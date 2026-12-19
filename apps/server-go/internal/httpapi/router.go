@@ -53,6 +53,8 @@ type Deps struct {
 	Registry *tools.Registry
 	// Snapshots serves GET /workspaces/{id}/diff and POST /workspaces/{id}/revert.
 	Snapshots *services.SnapshotService
+	// PRs serves POST /workspaces/{id}/pr and GET /workspaces/{id}/prs.
+	PRs *services.PRService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -95,6 +97,8 @@ func NewRouter(deps Deps) http.Handler {
 		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
 		api.Get("/workspaces/{id}/diff", workspaceDiffHandler(deps))
 		api.Post("/workspaces/{id}/revert", revertWorkspaceHandler(deps))
+		api.Post("/workspaces/{id}/pr", createPRHandler(deps))
+		api.Get("/workspaces/{id}/prs", listPRsHandler(deps))
 
 		api.Get("/sessions", listSessionsHandler(deps))
 		api.Post("/sessions", createSessionHandler(deps))

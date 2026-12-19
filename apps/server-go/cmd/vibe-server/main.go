@@ -164,6 +164,7 @@ func run() error {
 
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	snapshotSvc := services.NewSnapshotService(queries)
+	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
@@ -209,6 +210,7 @@ func run() error {
 		Settings:            settingsSvc,
 		Registry:            registry,
 		Snapshots:           snapshotSvc,
+		PRs:                 prSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

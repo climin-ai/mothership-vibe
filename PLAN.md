@@ -157,7 +157,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `GET /workspaces/{id}/diff` — staged/unstaged/new, lockfile collapse, 250 KB cap, `snapshot_id` binding (workspace + HEAD + file list + hashes).
   - Files: `internal/services/diff.go`, `internal/httpapi/diff.routes.go`, tests.
   - Verify: `snapshot_id` stable for same tree, changes when files change; lockfile collapsed but counted; >250 KB → `truncated: true`.
-- [ ] **P3.2 — PR shipper** · Deps: P3.1
+- [x] **P3.2 — PR shipper** · Deps: P3.1
   - Build: `POST /workspaces/{id}/pr` (revalidate snapshot, branch `vibe/<slug>`, commit snapshot only, push with PAT, GitHub REST PR), `GET /workspaces/{id}/prs`; `pull_requests` row with recovery fields.
   - Files: `internal/services/pr.go`, `internal/httpapi/diff.routes.go`, `internal/db/migrations.go` (`007`).
   - Verify: against a scratch repo — PR created and URL returned; stale snapshot → 409; pending PR row when GitHub fails.

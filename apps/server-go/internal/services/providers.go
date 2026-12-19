@@ -27,6 +27,9 @@ var (
 	ErrConflict           = errors.New("conflict")
 	ErrNotFound           = errors.New("not found")
 	ErrUnprocessable      = errors.New("unprocessable")
+	ErrPolicyBlocked      = errors.New("policy blocked")
+	ErrServiceUnavailable = errors.New("service unavailable")
+	ErrInternal           = errors.New("internal")
 	ErrSecretsUnavailable = errors.New("secrets unavailable")
 )
 
@@ -54,6 +57,13 @@ func notFoundErr(format string, args ...any) error {
 
 func unprocessableErr(format string, args ...any) error {
 	return &ServiceError{Kind: ErrUnprocessable, Message: fmt.Sprintf(format, args...)}
+}
+
+// serviceErrDetails builds a ServiceError with machine-readable details (the
+// PR shipper's recovery payload: stage, branch_name, commit_sha, retryable,
+// pr_url, rollback).
+func serviceErrDetails(kind error, details map[string]any, format string, args ...any) error {
+	return &ServiceError{Kind: kind, Message: fmt.Sprintf(format, args...), Details: details}
 }
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)

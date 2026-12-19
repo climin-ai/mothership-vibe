@@ -1134,6 +1134,151 @@ func (q *Queries) HasNewerTurnSnapshot(ctx context.Context, workspaceID, created
 	return true, nil
 }
 
+// PullRequestRecord is one shipped branch/PR (docs/DATABASE.md §2.8). PRNumber
+// and PRURL stay NULL while a pushed branch is waiting for its pull request.
+type PullRequestRecord struct {
+	ID          string
+	WorkspaceID string
+	SessionID   *string
+	BranchName  string
+	CommitSHA   string
+	PRNumber    *int
+	PRURL       *string
+	SnapshotID  *string
+	Title       string
+	Status      string
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+const pullRequestCols = `id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, snapshot_id, title, status, created_at, updated_at`
+
+func scanPullRequest(row interface{ Scan(...any) error }) (*PullRequestRecord, error) {
+	var p PullRequestRecord
+	var sessionID sql.NullString
+	var prNumber sql.NullInt64
+	var prURL, snapshotID sql.NullString
+	if err := row.Scan(&p.ID, &p.WorkspaceID, &sessionID, &p.BranchName, &p.CommitSHA, &prNumber, &prURL, &snapshotID, &p.Title, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	p.SessionID = fromNullString(sessionID)
+	if prNumber.Valid {
+		n := int(prNumber.Int64)
+		p.PRNumber = &n
+	}
+	p.PRURL = fromNullString(prURL)
+	p.SnapshotID = fromNullString(snapshotID)
+	return &p, nil
+}
+
+// CreatePullRequest inserts a pull_requests row, assigning an ID and
+// timestamps when the caller left them empty.
+func (q *Queries) CreatePullRequest(ctx context.Context, p *PullRequestRecord) error {
+	now := nowUTC()
+	if p.ID == "" {
+		p.ID = "pr_" + randomHex(12)
+	}
+	if p.CreatedAt == "" {
+		p.CreatedAt = now
+	}
+	if p.UpdatedAt == "" {
+		p.UpdatedAt = p.CreatedAt
+	}
+	if p.Status == "" {
+		p.Status = "open"
+	}
+	var sessionID, snapshotID, prURL any
+	if p.SessionID != nil {
+		sessionID = *p.SessionID
+	}
+	if p.SnapshotID != nil {
+		snapshotID = *p.SnapshotID
+	}
+	if p.PRURL != nil {
+		prURL = *p.PRURL
+	}
+	var prNumber any
+	if p.PRNumber != nil {
+		prNumber = *p.PRNumber
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO pull_requests (id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, snapshot_id, title, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.WorkspaceID, sessionID, p.BranchName, p.CommitSHA, prNumber, prURL, snapshotID, p.Title, p.Status, p.CreatedAt, p.UpdatedAt)
+	return err
+}
+
+// UpdatePullRequestResult records the created pull request on a row.
+func (q *Queries) UpdatePullRequestResult(ctx context.Context, id string, prNumber int, prURL, status string) error {
+	now := nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE pull_requests SET pr_number = ?, pr_url = ?, status = ?, updated_at = ? WHERE id = ?`,
+		prNumber, prURL, status, now, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GetPullRequest loads one pull_requests row by ID.
+func (q *Queries) GetPullRequest(ctx context.Context, id string) (*PullRequestRecord, error) {
+	return scanPullRequest(q.db.QueryRowContext(ctx, `SELECT `+pullRequestCols+` FROM pull_requests WHERE id = ?`, id))
+}
+
+// FindPullRequestBySnapshot returns the newest pull_requests row for a
+// (workspace, reviewed snapshot) pair, or ErrNotFound.
+func (q *Queries) FindPullRequestBySnapshot(ctx context.Context, workspaceID, snapshotID string) (*PullRequestRecord, error) {
+	return scanPullRequest(q.db.QueryRowContext(ctx, `
+		SELECT `+pullRequestCols+` FROM pull_requests
+		WHERE workspace_id = ? AND snapshot_id = ?
+		ORDER BY created_at DESC, id DESC LIMIT 1`, workspaceID, snapshotID))
+}
+
+// ListPullRequests returns a workspace's PR history newest first, optionally
+// filtered by status, with cursor pagination.
+func (q *Queries) ListPullRequests(ctx context.Context, workspaceID string, params ListParams, status string) ([]PullRequestRecord, *string, error) {
+	limit := params.limit()
+	where := `workspace_id = ?`
+	args := []any{workspaceID}
+	if status != "" {
+		where += ` AND status = ?`
+		args = append(args, status)
+	}
+	var rows *sql.Rows
+	var err error
+	if params.Cursor == "" {
+		args = append(args, limit+1)
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+pullRequestCols+` FROM pull_requests WHERE `+where+`
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
+	} else {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		args = append(args, key, key, id, limit+1)
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+pullRequestCols+` FROM pull_requests WHERE `+where+`
+			 AND (created_at < ? OR (created_at = ? AND id < ?))
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanPullRequest, limit, func(p *PullRequestRecord) string { return p.CreatedAt }, func(p *PullRequestRecord) string { return p.ID })
+}
+
 // GetSetting returns the raw JSON value of one app_settings key.
 func (q *Queries) GetSetting(ctx context.Context, key string) (string, bool, error) {
 	var value string

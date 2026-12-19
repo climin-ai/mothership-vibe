@@ -72,12 +72,21 @@ type DiffResult struct {
 // since a turn snapshot (`turn_snapshot_id`). Lockfiles are collapsed (counted,
 // hunks omitted) and the unified diff is capped at 250 KB.
 func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts DiffOptions) (*DiffResult, error) {
+	res, _, _, err := s.reviewWithTrees(ctx, workspaceID, opts)
+	return res, err
+}
+
+// reviewWithTrees is Diff plus the exact git trees it compared (baseTree =
+// HEAD / turn snapshot / empty tree, targetTree = the reviewed working-tree or
+// index tree). The PR shipper uses targetTree to commit exactly what was
+// reviewed.
+func (s *SnapshotService) reviewWithTrees(ctx context.Context, workspaceID string, opts DiffOptions) (*DiffResult, string, string, error) {
 	ws, err := s.q.GetWorkspace(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
-			return nil, notFoundErr("Workspace not found")
+			return nil, "", "", notFoundErr("Workspace not found")
 		}
-		return nil, err
+		return nil, "", "", err
 	}
 
 	s.mu.Lock()
@@ -85,7 +94,7 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 
 	repoRoot, err := s.repoRoot(ctx, ws.LocalPath)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	head := s.head(ctx, repoRoot)
 
@@ -95,16 +104,16 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 		snap, serr := s.q.GetTurnSnapshot(ctx, id)
 		if serr != nil {
 			if errors.Is(serr, db.ErrNotFound) {
-				return nil, notFoundErr("Turn snapshot not found")
+				return nil, "", "", notFoundErr("Turn snapshot not found")
 			}
-			return nil, serr
+			return nil, "", "", serr
 		}
 		if snap.WorkspaceID != workspaceID {
-			return nil, conflictErr("Turn snapshot does not belong to this workspace")
+			return nil, "", "", conflictErr("Turn snapshot does not belong to this workspace")
 		}
 		out, _, gerr := s.git(ctx, repoRoot, nil, "rev-parse", snap.SnapshotRef+"^{tree}")
 		if gerr != nil {
-			return nil, conflictErr("Snapshot objects are missing from the repository")
+			return nil, "", "", conflictErr("Snapshot objects are missing from the repository")
 		}
 		baseTree = strings.TrimSpace(out)
 		turnSnapshotID = snap.ID
@@ -112,12 +121,12 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 		if head == "" {
 			baseTree, err = s.emptyTree(ctx, repoRoot)
 			if err != nil {
-				return nil, err
+				return nil, "", "", err
 			}
 		} else {
 			out, _, gerr := s.git(ctx, repoRoot, nil, "rev-parse", head+"^{tree}")
 			if gerr != nil {
-				return nil, gerr
+				return nil, "", "", gerr
 			}
 			baseTree = strings.TrimSpace(out)
 		}
@@ -126,20 +135,20 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 	if turnSnapshotID == "" && opts.Staged {
 		out, _, gerr := s.git(ctx, repoRoot, nil, "write-tree")
 		if gerr != nil {
-			return nil, unprocessableErr("Index could not be read: %s", gerr.Error())
+			return nil, "", "", unprocessableErr("Index could not be read: %s", gerr.Error())
 		}
 		targetTree = strings.TrimSpace(out)
 	} else {
 		targetTree, err = s.workTreeTree(ctx, repoRoot)
 		if err != nil {
-			return nil, unprocessableErr("Working tree could not be inspected: %s", err.Error())
+			return nil, "", "", unprocessableErr("Working tree could not be inspected: %s", err.Error())
 		}
 	}
 
 	raw, totalBytes, _, err := s.gitCapped(ctx, repoRoot, DiffPreviewCapBytes, "diff",
 		"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", baseTree, targetTree)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	truncated := totalBytes > DiffPreviewCapBytes
 	if truncated {
@@ -158,7 +167,7 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 
 	lsTree, _, err := s.git(ctx, repoRoot, nil, "ls-tree", "-r", "-z", targetTree)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	snapshotID := computeSnapshotID(ws.ID, head, baseTree, targetTree, lsTree)
 
@@ -181,7 +190,7 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 		Files:          files,
 		CollapsedFiles: collapsed,
 		TurnSnapshotID: turnSnapshotID,
-	}, nil
+	}, baseTree, targetTree, nil
 }
 
 // computeSnapshotID binds a review to the workspace, HEAD, both trees and the

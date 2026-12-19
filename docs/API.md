@@ -316,12 +316,13 @@ Caps at 500 lines / 50 KB (`truncated: true`).
 ```json
 { "snapshot_id": "snap_9f2c...", "title": "Add retry helper", "body": "Adds retry to the client.", "session_id": "sess_..." }
 ```
+`branch_name` (default `vibe/<workspace-slug>`), `commit_message` (default the title) and the web-client aliases `pr_title` / `pr_body` are also accepted. An optional `Idempotency-Key` header replays the result for 10 minutes. The reviewed snapshot is revalidated before anything is committed (`409` when files changed since the review); the reviewed tree is committed on the branch without touching HEAD, the index or the working tree, pushed with the workspace PAT (injected only into the push subprocess), then the GitHub PR is opened.
 * **201 response:**
 ```json
 { "id": "pr_01J...", "branch_name": "vibe/my-app", "commit_sha": "9e8d7c6", "pr_number": 42,
   "pr_url": "https://github.com/climin-ai/my-app/pull/42", "status": "open", "snapshot_id": "snap_9f2c..." }
 ```
-If the push succeeds but GitHub fails to create the PR, the row is returned with `pr_number: null, pr_url: null` and `"pending_pr": true` (retryable via the same call with the same `snapshot_id`).
+If the push succeeds but GitHub fails to create the PR, the row is persisted as pending (`pr_number: null, pr_url: null`, listed with `"pending_pr": true`) and the call returns `503 SERVICE_UNAVAILABLE` with recovery details `{ "stage": "pull_request", "branch_name": "...", "commit_sha": "...", "retryable": true }`; retrying the same call with the same `snapshot_id` finishes the PR without creating a second commit or branch. Push failures return `403 POLICY_BLOCKED` (auth, `stage: "push"`), `409 CONFLICT` (non-fast-forward, `stage: "push"`, `retryable: false`) or `503` with `{ stage: "push", branch_name, commit_sha, retryable: true }` when the remote is unreachable (the local branch and commit remain). GitHub errors map `401/403` → `403 POLICY_BLOCKED`, `404` → `404 NOT_FOUND`, `422` → `422 UNPROCESSABLE`, `429/5xx`/network → retried up to 3 attempts (honoring `Retry-After`) then `503` (`stage: "pull_request"`).
 * **Errors:** `400`, `403`, `404`, `409 CONFLICT` (stale/incomplete snapshot, missing PAT → `POLICY_BLOCKED` 403), `422` (not a git repo), `503` (GitHub unreachable), `429` (§6), `401`.
 
 ### 5.10 `GET /api/v1/workspaces/{id}/prs`

@@ -10,6 +10,14 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
+func prServiceOr503(w http.ResponseWriter, deps Deps) (*services.PRService, bool) {
+	if deps.PRs == nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Pull request service unavailable", nil)
+		return nil, false
+	}
+	return deps.PRs, true
+}
+
 func snapshotServiceOr503(w http.ResponseWriter, deps Deps) (*services.SnapshotService, bool) {
 	if deps.Snapshots == nil {
 		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Snapshot service unavailable", nil)
@@ -70,5 +78,58 @@ func revertWorkspaceHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// POST /api/v1/workspaces/{id}/pr (docs/API.md §5.9)
+//
+// Body: { snapshot_id, title | pr_title, body | pr_body, session_id?,
+// branch_name?, commit_message? }. Optional Idempotency-Key header replays the
+// result for 10 minutes. Revalidates the snapshot (409 when files changed),
+// commits the reviewed tree on the branch, pushes it with the workspace PAT and
+// opens the GitHub PR. 201 returns the pull_requests row; when the push
+// succeeded but GitHub failed, the row stays pending (pr_number/pr_url null)
+// and the error carries recovery details (stage, branch_name, commit_sha,
+// retryable).
+func createPRHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := prServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		var in services.PRCreateInput
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		dto, err := svc.Create(r.Context(), chi.URLParam(r, "id"), in, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, dto)
+	}
+}
+
+// GET /api/v1/workspaces/{id}/prs (docs/API.md §5.10)
+//
+// Query: limit, cursor, sort, status (open|merged|closed). Newest first.
+func listPRsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := prServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		items, next, err := svc.List(r.Context(), chi.URLParam(r, "id"), params, r.URL.Query().Get("status"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
 	}
 }

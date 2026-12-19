@@ -217,6 +217,30 @@ CREATE INDEX IF NOT EXISTS idx_turn_snapshots_run
 CREATE INDEX IF NOT EXISTS idx_turn_snapshots_workspace_created
   ON turn_snapshots(workspace_id, created_at DESC);`,
 	},
+	{
+		ID: "012_create_pull_requests",
+		SQL: `
+CREATE TABLE IF NOT EXISTS pull_requests (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  branch_name TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  pr_number INTEGER DEFAULT NULL,
+  pr_url TEXT DEFAULT NULL,
+  snapshot_id TEXT DEFAULT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merged', 'closed')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pull_requests_workspace
+  ON pull_requests(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pull_requests_session
+  ON pull_requests(session_id, created_at DESC) WHERE session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pull_requests_snapshot
+  ON pull_requests(workspace_id, snapshot_id) WHERE snapshot_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

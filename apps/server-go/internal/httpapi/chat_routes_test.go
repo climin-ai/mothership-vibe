@@ -89,6 +89,7 @@ type chatTestEnv struct {
 	q         *db.Queries
 	chat      *ChatHandler
 	snapshots *services.SnapshotService
+	prs       *services.PRService
 }
 
 func newChatTestEnv(t *testing.T) *chatTestEnv {
@@ -136,13 +137,19 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		mutate(&chatDeps)
 	}
 	chat := NewChatHandler(chatDeps)
+	snapshotSvc := chatDeps.Snapshots
+	if snapshotSvc == nil {
+		snapshotSvc = services.NewSnapshotService(q)
+	}
+	prSvc := services.NewPRService(q, store, snapshotSvc)
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc, Chat: chat,
-		Snapshots: chatDeps.Snapshots,
+		Snapshots: snapshotSvc,
+		PRs:       prSvc,
 	})
-	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: chatDeps.Snapshots}
+	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc}
 }
 
 func (e *chatTestEnv) setupSession(t *testing.T, baseURL string, kind string) (sessionID, workspaceID string) {
