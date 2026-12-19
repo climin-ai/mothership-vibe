@@ -1279,6 +1279,204 @@ func (q *Queries) ListPullRequests(ctx context.Context, workspaceID string, para
 	return collectPage(rows, scanPullRequest, limit, func(p *PullRequestRecord) string { return p.CreatedAt }, func(p *PullRequestRecord) string { return p.ID })
 }
 
+// AttachmentRecord is one uploaded attachment (docs/DATABASE.md §2.9).
+type AttachmentRecord struct {
+	ID           string
+	SessionID    string
+	WorkspaceID  *string
+	OriginalName string
+	MediaType    string
+	SizeBytes    int
+	Kind         string
+	StorageKey   string
+	DerivedJSON  *string
+	Status       string
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+const attachmentCols = `id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, derived_json, status, created_at, updated_at`
+
+func scanAttachment(row interface{ Scan(...any) error }) (*AttachmentRecord, error) {
+	var a AttachmentRecord
+	var workspaceID, derived sql.NullString
+	if err := row.Scan(&a.ID, &a.SessionID, &workspaceID, &a.OriginalName, &a.MediaType, &a.SizeBytes, &a.Kind, &a.StorageKey, &derived, &a.Status, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	a.WorkspaceID = fromNullString(workspaceID)
+	a.DerivedJSON = fromNullString(derived)
+	return &a, nil
+}
+
+// CreateAttachment inserts a new attachment row (status processing by default).
+func (q *Queries) CreateAttachment(ctx context.Context, a *AttachmentRecord) error {
+	now := nowUTC()
+	if a.ID == "" {
+		a.ID = "att_" + randomHex(12)
+	}
+	if a.Status == "" {
+		a.Status = "processing"
+	}
+	if a.CreatedAt == "" {
+		a.CreatedAt = now
+	}
+	if a.UpdatedAt == "" {
+		a.UpdatedAt = a.CreatedAt
+	}
+	var workspaceID, derived any
+	if a.WorkspaceID != nil {
+		workspaceID = *a.WorkspaceID
+	}
+	if a.DerivedJSON != nil {
+		derived = *a.DerivedJSON
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO attachments (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, derived_json, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.SessionID, workspaceID, a.OriginalName, a.MediaType, a.SizeBytes, a.Kind, a.StorageKey, derived, a.Status, a.CreatedAt, a.UpdatedAt)
+	return err
+}
+
+// GetAttachment loads one attachment row by ID.
+func (q *Queries) GetAttachment(ctx context.Context, id string) (*AttachmentRecord, error) {
+	return scanAttachment(q.db.QueryRowContext(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE id = ?`, id))
+}
+
+// ListAttachments returns a session's attachments newest first with cursor pagination.
+func (q *Queries) ListAttachments(ctx context.Context, sessionID string, params ListParams) ([]AttachmentRecord, *string, error) {
+	limit := params.limit()
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if params.Cursor == "" {
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+attachmentCols+` FROM attachments WHERE session_id = ?
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, sessionID, limit+1)
+	} else {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+attachmentCols+` FROM attachments
+			 WHERE session_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, sessionID, key, key, id, limit+1)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanAttachment, limit, func(a *AttachmentRecord) string { return a.CreatedAt }, func(a *AttachmentRecord) string { return a.ID })
+}
+
+// MarkAttachmentReady records the processed media type, stored size and derived metadata.
+func (q *Queries) MarkAttachmentReady(ctx context.Context, id, mediaType string, sizeBytes int, derivedJSON *string) error {
+	var derived any
+	if derivedJSON != nil {
+		derived = *derivedJSON
+	}
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE attachments SET media_type = ?, size_bytes = ?, derived_json = ?, status = 'ready', updated_at = ? WHERE id = ?`,
+		mediaType, sizeBytes, derived, nowUTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// MarkAttachmentFailed marks a processing attachment as failed.
+func (q *Queries) MarkAttachmentFailed(ctx context.Context, id string) error {
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE attachments SET status = 'failed', updated_at = ? WHERE id = ?`, nowUTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteAttachment removes an attachment row; it reports whether a row was deleted.
+func (q *Queries) DeleteAttachment(ctx context.Context, id string) (bool, error) {
+	res, err := q.db.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// SessionAttachmentBytes is the total stored size of a session's attachments.
+func (q *Queries) SessionAttachmentBytes(ctx context.Context, sessionID string) (int64, error) {
+	var total sql.NullInt64
+	if err := q.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(size_bytes), 0) FROM attachments WHERE session_id = ?`, sessionID).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total.Int64, nil
+}
+
+// FailProcessingAttachments marks every attachment left in processing (a
+// crashed upload) as failed; used by boot recovery.
+func (q *Queries) FailProcessingAttachments(ctx context.Context) (int64, error) {
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE attachments SET status = 'failed', updated_at = ? WHERE status = 'processing'`, nowUTC())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ListAttachmentsOlderThan returns ready attachments created before cutoff
+// (candidates for the abandoned-upload sweep).
+func (q *Queries) ListAttachmentsOlderThan(ctx context.Context, cutoff string) ([]AttachmentRecord, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+attachmentCols+` FROM attachments WHERE status = 'ready' AND created_at < ? ORDER BY created_at ASC`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AttachmentRecord
+	for rows.Next() {
+		var a AttachmentRecord
+		var workspaceID, derived sql.NullString
+		if err := rows.Scan(&a.ID, &a.SessionID, &workspaceID, &a.OriginalName, &a.MediaType, &a.SizeBytes, &a.Kind, &a.StorageKey, &derived, &a.Status, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, err
+		}
+		a.WorkspaceID = fromNullString(workspaceID)
+		a.DerivedJSON = fromNullString(derived)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AttachmentReferenced reports whether any message in the session mentions the
+// attachment id in its parts_json (a data-attachment reference).
+func (q *Queries) AttachmentReferenced(ctx context.Context, sessionID, attachmentID string) (bool, error) {
+	var one int
+	err := q.db.QueryRowContext(ctx,
+		`SELECT 1 FROM messages WHERE session_id = ? AND parts_json IS NOT NULL AND parts_json LIKE ? LIMIT 1`,
+		sessionID, "%"+attachmentID+"%").Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // GetSetting returns the raw JSON value of one app_settings key.
 func (q *Queries) GetSetting(ctx context.Context, key string) (string, bool, error) {
 	var value string

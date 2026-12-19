@@ -44,6 +44,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusConflict, CodeConflict, se.Message, se.Details)
 		case errors.Is(se.Kind, services.ErrUnprocessable):
 			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, se.Message, se.Details)
+		case errors.Is(se.Kind, services.ErrPayloadTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, CodePayloadTooLarge, se.Message, se.Details)
+		case errors.Is(se.Kind, services.ErrUnsupportedMedia):
+			writeError(w, http.StatusUnsupportedMediaType, CodeUnsupportedMedia, se.Message, se.Details)
 		case errors.Is(se.Kind, services.ErrPolicyBlocked):
 			writeError(w, http.StatusForbidden, CodePolicyBlocked, se.Message, se.Details)
 		case errors.Is(se.Kind, services.ErrServiceUnavailable), errors.Is(se.Kind, services.ErrSecretsUnavailable):

@@ -87,11 +87,13 @@ func newFakeLLM(t *testing.T, scripts ...[]string) *fakeLLM {
 func (f *fakeLLM) baseURL() string { return f.srv.URL + "/v1" }
 
 type chatTestEnv struct {
-	router    http.Handler
-	q         *db.Queries
-	chat      *ChatHandler
-	snapshots *services.SnapshotService
-	prs       *services.PRService
+	router      http.Handler
+	q           *db.Queries
+	chat        *ChatHandler
+	snapshots   *services.SnapshotService
+	prs         *services.PRService
+	attachments *services.AttachmentsService
+	dataDir     string
 }
 
 func newChatTestEnv(t *testing.T) *chatTestEnv {
@@ -144,14 +146,17 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		snapshotSvc = services.NewSnapshotService(q)
 	}
 	prSvc := services.NewPRService(q, store, snapshotSvc)
+	dataDir := t.TempDir()
+	attachmentSvc := services.NewAttachmentsService(q, dataDir)
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc, Chat: chat,
-		Snapshots: snapshotSvc,
-		PRs:       prSvc,
+		Snapshots:   snapshotSvc,
+		PRs:         prSvc,
+		Attachments: attachmentSvc,
 	})
-	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc}
+	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc, attachments: attachmentSvc, dataDir: dataDir}
 }
 
 func (e *chatTestEnv) setupSession(t *testing.T, baseURL string, kind string) (sessionID, workspaceID string) {

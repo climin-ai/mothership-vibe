@@ -55,6 +55,8 @@ type Deps struct {
 	Snapshots *services.SnapshotService
 	// PRs serves POST /workspaces/{id}/pr and GET /workspaces/{id}/prs.
 	PRs *services.PRService
+	// Attachments serves the session attachment upload/list/raw/delete routes.
+	Attachments *services.AttachmentsService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -109,6 +111,11 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/sessions/{id}/runs", listSessionRunsHandler(deps))
 		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
 		api.Get("/sessions/{id}/export", exportSessionHandler(deps))
+		api.Get("/sessions/{id}/attachments", listSessionAttachmentsHandler(deps))
+		api.Post("/sessions/{id}/attachments", uploadSessionAttachmentHandler(deps))
+		api.Get("/attachments/{id}", getAttachmentHandler(deps))
+		api.Get("/attachments/{id}/raw", rawAttachmentHandler(deps))
+		api.Delete("/attachments/{id}", deleteAttachmentHandler(deps))
 		api.Delete("/sessions/{id}/grants/{grant_id}", deleteSessionGrantHandler(deps))
 
 		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {

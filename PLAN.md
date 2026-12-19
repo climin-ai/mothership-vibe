@@ -173,7 +173,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: inspector `DocumentPanel` (presets, Preview/Edit, Copy, Export `.md`, Clear), `Send to Document` from replies/code blocks, `GET /sessions/{id}/export`.
   - Files: `apps/web/src/components/inspector/DocumentPanel.tsx`, `apps/web/src/lib/document-draft.ts`, `apps/web/src/lib/chat-export.ts`, `internal/httpapi/sessions.routes.go`.
   - Verify: `Send to Document` fills the canvas; Export `.md` downloads; drafts survive reload.
-- [ ] **P3.6 — Attachments backend** · Deps: P1.5
+- [x] **P3.6 — Attachments backend** · Deps: P1.5
   - Build: migration `008` `attachments`; multipart upload (magic-byte check, size/count/quota caps, UTF-8 text decode, image downscale ≤1568 px + EXIF strip), `GET /attachments/{id}/raw`, `DELETE`, session-scoped storage; boot recovery + 24 h abandoned sweep.
   - Files: `internal/services/attachments.go`, `internal/httpapi/attachments.routes.go`, `internal/db/migrations.go`.
   - Verify: valid text/image → `ready`; binary-as-text → 400; oversized → 413; wrong type → 415; raw bytes match.

@@ -241,6 +241,28 @@ CREATE INDEX IF NOT EXISTS idx_pull_requests_session
 CREATE INDEX IF NOT EXISTS idx_pull_requests_snapshot
   ON pull_requests(workspace_id, snapshot_id) WHERE snapshot_id IS NOT NULL;`,
 	},
+	{
+		ID: "013_create_attachments",
+		SQL: `
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  original_name TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+  kind TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+  storage_key TEXT NOT NULL,
+  derived_json TEXT DEFAULT NULL,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'failed')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_session_created
+  ON attachments(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attachments_status_updated
+  ON attachments(status, updated_at);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

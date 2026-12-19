@@ -166,6 +166,30 @@ func run() error {
 	snapshotSvc := services.NewSnapshotService(queries)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
+	attachmentSvc := services.NewAttachmentsService(queries, cfg.DataDir)
+	// Boot recovery: interrupted uploads become failed and abandoned uploads
+	// older than 24 h are swept; the sweep then runs hourly.
+	if failed, swept, recErr := attachmentSvc.Recover(ctx); recErr != nil {
+		logger.Warn("attachment recovery failed", "error", recErr)
+	} else if failed > 0 || swept > 0 {
+		logger.Info("attachment recovery", "failed", failed, "swept", swept)
+	}
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if swept, serr := attachmentSvc.SweepAbandoned(ctx); serr != nil {
+					logger.Warn("attachment sweep failed", "error", serr)
+				} else if swept > 0 {
+					logger.Info("attachment sweep", "swept", swept)
+				}
+			}
+		}
+	}()
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
@@ -212,6 +236,7 @@ func run() error {
 		Registry:            registry,
 		Snapshots:           snapshotSvc,
 		PRs:                 prSvc,
+		Attachments:         attachmentSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

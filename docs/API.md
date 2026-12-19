@@ -492,37 +492,54 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 ### 6.12 `GET /api/v1/sessions/{id}/attachments`
 * **Purpose:** List session attachments for the composer/attachment group.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C7 · `attachments`.
-* **Query:** `limit`, `cursor`, `sort` (`created_at` default `-created_at`).
-* **200 response:**
+* **Query:** `limit`, `cursor`, `sort` (`created_at` default `-created_at`). Returns every status (`processing` / `ready` / `failed`); the UI treats anything but `ready` as unavailable.
+* **200 response** (the shared `AttachmentMetadata` schema — never a storage key or path):
 ```json
-{ "items": [ { "id": "att_...", "original_name": "screenshot.png", "media_type": "image/png", "size_bytes": 184320,
-  "kind": "image", "status": "ready", "derived_json": "{\"width\":1280,\"height\":720}", "created_at": "..." } ],
+{ "items": [ { "id": "att_...", "session_id": "sess_...", "original_name": "screenshot.png", "media_type": "image/png",
+  "size_bytes": 184320, "kind": "image", "status": "ready",
+  "derived": { "width": 1280, "height": 720, "preview": "preview.png" },
+  "created_at": "...", "updated_at": "..." } ],
   "next_cursor": null, "has_more": false }
 ```
-* **Errors:** `404`, `401`.
+* **Errors:** `404` (unknown session), `400` (bad cursor), `401`.
 
 ### 6.13 `POST /api/v1/sessions/{id}/attachments`
 * **Purpose:** Upload a text/code or image attachment (multipart).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C7 · `attachments`.
-* **Request:** `multipart/form-data` with field `file` (one per request). Limits: 2 MB text/code, 10 MB image, 10 files/message, 25 MB/message, 100 MB/session. Accepted: `.md .txt .log` + common source extensions + `.json .yaml .yml .xml .csv` + PNG/JPEG/WebP. Validated by extension + declared MIME + magic bytes; images downscaled to ≤1568 px with EXIF stripped.
-* **201 response:**
+* **Request:** `multipart/form-data` with field `file` (one per request). Limits: 2 MB text/code, 10 MB image, 100 MB/session (10 files and 25 MB per message are enforced when the message is sent); request body cap 11 MB. Accepted: `.md .txt .log .ts .tsx .js .py .css .json .yaml .yml .xml .csv` + PNG/JPEG/WebP. Validated by extension + declared MIME (empty / `application/octet-stream` allowed) + magic bytes:
+  - text must be valid UTF-8 with no NUL bytes and no binary signature (PNG/JPEG/PDF/ELF/ZIP/…), else `400`;
+  - PNG/JPEG are decoded (≤ 24 megapixels), downscaled to ≤ 1568 px and re-encoded from pixels — all metadata (EXIF included) is dropped; `size_bytes` is the stored (normalized) size and `media_type` the normalized type;
+  - WebP is parsed for dimensions, stripped of `EXIF`/`XMP ` chunks and must already be ≤ 1568 px (the Go standard library has no WebP decoder, so larger WebP files are refused with `400` — convert to PNG/JPEG).
+  - Text files are stored byte-for-byte; `derived` records `truncated` (the model bound is 100 000 characters), `characters` and `originalCharacters`.
+  - Files live under `${VIBE_DATA_DIR}/attachments/<session_id>/<attachment_id>/` (outside every workspace).
+* **201 response** (`AttachmentMetadata`):
 ```json
-{ "id": "att_...", "original_name": "notes.md", "media_type": "text/markdown", "size_bytes": 2310, "kind": "text",
-  "status": "ready", "storage_key": "sess_.../att_...", "derived_json": "{\"truncated\":false,\"chars\":2310}" }
+{ "id": "att_...", "session_id": "sess_...", "original_name": "notes.md", "media_type": "text/markdown",
+  "size_bytes": 2310, "kind": "text", "status": "ready",
+  "derived": { "truncated": false, "characters": 2310, "originalCharacters": 2310 },
+  "created_at": "...", "updated_at": "..." }
 ```
-* **Errors:** `400 VALIDATION_ERROR` (binary disguised as text / corrupt image), `404`, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `409 CONFLICT` (quota exceeded), `429` (§6), `401`.
+* **Errors:** `400 VALIDATION_ERROR` (binary disguised as text / corrupt image / empty file / missing `file` field / non-multipart body), `404` (unknown session), `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE` (extension or declared MIME), `409 CONFLICT` (session quota exceeded), `429` (§6), `401`.
 
 ### 6.14 `GET /api/v1/attachments/{id}/raw`
 * **Purpose:** Authorized preview/download of an attachment (image preview in the feed, download button).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C7 · `attachments`.
-* **200 response:** raw bytes with `Content-Type` from `media_type` and `Content-Disposition: inline|attachment`.
-* **Errors:** `404` (deleted/failed/other session), `401`.
+* **200 response:** raw bytes with `Content-Type` from `media_type`, `X-Content-Type-Options: nosniff` and `Content-Disposition: inline; filename="..."` for images (the normalized, EXIF-stripped preview) or `attachment; filename="..."` for text (the original upload, byte-for-byte).
+* **Errors:** `404` (deleted / failed / processing / unknown), `401`.
+
+### 6.14a `GET /api/v1/attachments/{id}`
+* **Purpose:** Public metadata for one attachment (used by the feed's attachment cards).
+* **Auth:** Bearer token. **Maps to:** PRD §5.1 C7 · `attachments`.
+* **200 response:** one `AttachmentMetadata` object (any status).
+* **Errors:** `404`, `401`.
 
 ### 6.15 `DELETE /api/v1/attachments/{id}`
 * **Purpose:** Remove an attachment row and its files.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C7 · `attachments`.
 * **200 response:** `{ "id": "att_...", "deleted": true }`
 * **Errors:** `404`, `401`.
+
+* **Lifecycle:** on boot, rows left in `processing` by an interrupted upload become `failed`; ready attachments older than 24 h that no message in their session references (a `data-attachment` part) are swept together with their files (at boot and then hourly).
 
 ### 6.16 `GET /api/v1/sessions/{id}/grants` and `DELETE /api/v1/sessions/{id}/grants/{grant_id}`
 * **Purpose:** List/remove "remember for session" approval grants (Settings/Approval card).

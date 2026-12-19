@@ -27,6 +27,8 @@ var (
 	ErrConflict           = errors.New("conflict")
 	ErrNotFound           = errors.New("not found")
 	ErrUnprocessable      = errors.New("unprocessable")
+	ErrPayloadTooLarge    = errors.New("payload too large")
+	ErrUnsupportedMedia   = errors.New("unsupported media type")
 	ErrPolicyBlocked      = errors.New("policy blocked")
 	ErrServiceUnavailable = errors.New("service unavailable")
 	ErrInternal           = errors.New("internal")
