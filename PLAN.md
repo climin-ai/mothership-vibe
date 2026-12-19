@@ -67,7 +67,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: canonical path resolution (symlinks), protected paths (`.git/`, `.env*`), `list_files`, `read_file` (500 lines/50 KB), `search_code` (`rg`, 5 s/50 matches) with table-driven tests.
   - Files: `internal/tools/sandbox.go`, `internal/tools/registry.go`, `list_files.go`, `read_file.go`, `search_code.go`, `internal/tools/__tests__/*_test.go`.
   - Verify: `go test ./internal/tools` — traversal blocked, `.git`/`.env` writes blocked, caps applied.
-- [ ] **P1.7 — Agent loop: OpenAI-compatible client** · Deps: P1.3, P1.6
+- [x] **P1.7 — Agent loop: OpenAI-compatible client** · Deps: P1.3, P1.6
   - Build: streaming chat-completions client (SSE parse, tool-call deltas, usage), orchestrator loop with step limits, static/dynamic system prompt builder, bounded `AGENTS.md` injection.
   - Files: `internal/agent/llm.go`, `internal/agent/orchestrator.go`, `internal/agent/prompts.go`.
   - Verify: `go test` against a fake SSE server — text + tool-call round-trip completes; prompt split asserted.

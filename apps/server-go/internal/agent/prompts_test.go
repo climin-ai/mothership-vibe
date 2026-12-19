@@ -1,0 +1,121 @@
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPromptSplitStaticIsIdenticalAcrossTurns(t *testing.T) {
+	t1 := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+	t2 := time.Date(2027, 1, 2, 18, 30, 0, 0, time.UTC)
+	tools := []string{"list_files", "read_file", "search_code"}
+
+	staticA, dynamicA := BuildSystemPrompt(PromptOptions{
+		WorkspacePath: "/home/u/project-a", WorkspaceName: "project-a", IsGitRepo: true, Branch: "main",
+		Mode: "build", PermissionMode: "folder_jail", ToolNames: tools, AgentsMD: "Follow the style guide.", Now: t1,
+	})
+	staticB, dynamicB := BuildSystemPrompt(PromptOptions{
+		WorkspacePath: "/home/u/project-b", WorkspaceName: "project-b", IsGitRepo: true, Branch: "feature/x",
+		Mode: "build", PermissionMode: "folder_jail", ToolNames: tools, AgentsMD: "Different instructions.", Now: t2,
+	})
+
+	if staticA != staticB {
+		t.Fatalf("static part must be identical across turns/workspaces\nA:\n%s\nB:\n%s", staticA, staticB)
+	}
+	if dynamicA == dynamicB {
+		t.Fatal("dynamic part should differ between workspaces/dates")
+	}
+	// Static prefix must not leak per-turn data.
+	for _, leak := range []string{"/home/u/project-a", "project-a", "2026-12-19", "feature/x", "Follow the style guide"} {
+		if strings.Contains(staticA, leak) {
+			t.Errorf("static part contains per-turn data %q", leak)
+		}
+	}
+	// Dynamic part carries the per-turn data.
+	for _, want := range []string{"/home/u/project-a", "project-a", "Git branch: main", "2026-12-19 09:00", "Mode: build", "folder_jail", "Follow the style guide"} {
+		if !strings.Contains(dynamicA, want) {
+			t.Errorf("dynamic part missing %q\n%s", want, dynamicA)
+		}
+	}
+	// Combined prompt starts with the static prefix (prompt-cache friendly).
+	combined := CombinedSystemPrompt(staticA, dynamicA)
+	if !strings.HasPrefix(combined, strings.TrimRight(staticA, "\n")) {
+		t.Fatal("combined prompt must start with the static part")
+	}
+	_ = dynamicB
+}
+
+func TestPromptListsToolsAndChatMode(t *testing.T) {
+	static, dynamic := BuildSystemPrompt(PromptOptions{
+		Mode: "build", ToolNames: []string{"list_files", "read_file", "search_code"},
+		WorkspacePath: "/w", Branch: "main", IsGitRepo: true,
+	})
+	for _, tool := range []string{"list_files", "read_file", "search_code"} {
+		if !strings.Contains(static, "- "+tool+":") {
+			t.Errorf("static prompt missing tool %q", tool)
+		}
+	}
+	if !strings.Contains(static, ".env") || !strings.Contains(static, "Never read or write .git/") {
+		t.Errorf("static prompt missing protection rules:\n%s", static)
+	}
+	_ = dynamic
+
+	chatStatic, chatDynamic := BuildSystemPrompt(PromptOptions{Mode: "chat", ToolNames: []string{"web_fetch"}})
+	if !strings.Contains(chatStatic, "Mode: Chat") || !strings.Contains(chatStatic, "web_fetch") || !strings.Contains(chatStatic, "no repository workspace") {
+		t.Fatalf("chat static prompt = %s", chatStatic)
+	}
+	if strings.Contains(chatDynamic, "Workspace path") || strings.Contains(chatDynamic, "Git branch") {
+		t.Fatalf("chat dynamic prompt must not include workspace data:\n%s", chatDynamic)
+	}
+}
+
+func TestLoadAgentsMDBounded(t *testing.T) {
+	root := t.TempDir()
+	if got := LoadAgentsMD(root, 0); got != "" {
+		t.Fatalf("missing AGENTS.md = %q, want empty", got)
+	}
+	small := "# Rules\nUse tabs.\n"
+	_ = os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(small), 0o644)
+	if got := LoadAgentsMD(root, 0); got != small {
+		t.Fatalf("small AGENTS.md = %q", got)
+	}
+	big := strings.Repeat("a", DefaultMaxAgentsMDBytes+500)
+	_ = os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(big), 0o644)
+	got := LoadAgentsMD(root, 0)
+	if !strings.HasSuffix(got, "[AGENTS.md truncated]") {
+		t.Fatal("large AGENTS.md must be truncated with a marker")
+	}
+	if len(got) > DefaultMaxAgentsMDBytes+64 {
+		t.Fatalf("bounded AGENTS.md length = %d", len(got))
+	}
+}
+
+func TestDefaultToolSpecs(t *testing.T) {
+	specs := DefaultToolSpecs([]string{"list_files", "read_file", "search_code"})
+	if len(specs) != 3 {
+		t.Fatalf("specs = %d", len(specs))
+	}
+	byName := map[string]ToolSpec{}
+	for _, s := range specs {
+		byName[s.Function.Name] = s
+		if s.Type != "function" || s.Function.Description == "" {
+			t.Fatalf("spec %+v incomplete", s)
+		}
+	}
+	read := byName["read_file"].Function.Parameters
+	req, _ := read["required"].([]string)
+	if len(req) != 1 || req[0] != "path" {
+		t.Fatalf("read_file required = %v", read["required"])
+	}
+	if _, ok := byName["list_files"].Function.Parameters["required"]; ok {
+		t.Fatal("list_files should have no required args")
+	}
+	search := byName["search_code"].Function.Parameters
+	req, _ = search["required"].([]string)
+	if len(req) != 1 || req[0] != "query" {
+		t.Fatalf("search_code required = %v", search["required"])
+	}
+}
