@@ -57,8 +57,8 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
                 onClick={() => onDraftChange((current) => ({ ...current, filename: preset }))}
                 className={
                   draft.filename === preset
-                    ? 'rounded-md border border-line bg-elevated px-2 py-1 font-mono text-code text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-                    : 'rounded-md border border-line bg-card px-2 py-1 font-mono text-code text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                    ? 'rounded-md border border-border bg-muted px-2 py-1 font-mono text-code text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                    : 'rounded-md border border-border bg-card px-2 py-1 font-mono text-code text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
                 }
               >
                 {preset}
@@ -78,13 +78,13 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
               onDraftChange((current) => ({ ...current, filename: event.target.value }))
             }
             dir="ltr"
-            className="w-full rounded-md border border-input-border bg-background px-2.5 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="w-full rounded-md border border-border-strong bg-background px-2.5 py-1.5 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             placeholder="PLAN.md"
           />
         </div>
 
         <div
-          className="flex items-center gap-1 rounded-md border border-line bg-card p-1"
+          className="flex items-center gap-1 rounded-md border border-border bg-card p-1"
           role="group"
           aria-label="Document view"
         >
@@ -94,8 +94,8 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
             onClick={() => onDraftChange((current) => ({ ...current, view: 'preview' }))}
             className={
               draft.view === 'preview'
-                ? 'flex-1 rounded px-2 py-1 text-ui font-medium text-ink bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-                : 'flex-1 rounded px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                ? 'flex-1 rounded px-2 py-1 text-ui font-medium text-foreground bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                : 'flex-1 rounded px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
             }
           >
             Preview
@@ -106,8 +106,8 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
             onClick={() => onDraftChange((current) => ({ ...current, view: 'edit' }))}
             className={
               draft.view === 'edit'
-                ? 'flex-1 rounded px-2 py-1 text-ui font-medium text-ink bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-                : 'flex-1 rounded px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                ? 'flex-1 rounded px-2 py-1 text-ui font-medium text-foreground bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                : 'flex-1 rounded px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
             }
           >
             Edit
@@ -127,11 +127,11 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
             placeholder="Write Markdown here…"
           />
         ) : (
-          <div className="min-h-[240px] rounded-md border border-line bg-canvas p-3">
+          <div className="min-h-[240px] rounded-md border border-border bg-background p-3">
             {hasContent ? (
-              <MarkdownText text={draft.content} className="text-body text-ink" />
+              <MarkdownText text={draft.content} className="text-body text-foreground" />
             ) : (
-              <p className="text-ui text-ink-secondary">
+              <p className="text-ui text-muted-foreground">
                 Click Send to Document on any reply or code block, or switch to Edit to write
                 Markdown.
               </p>
@@ -139,12 +139,12 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
           <button
             type="button"
             disabled={!hasContent}
             onClick={() => void handleCopy()}
-            className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            className="rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
           >
             <span aria-live="polite">
               {copyFailed ? 'Copy failed' : copied ? 'Copied ✓' : 'Copy'}
@@ -156,7 +156,7 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
             onClick={() =>
               downloadMarkdownFile(sanitizeMarkdownFilename(draft.filename), draft.content)
             }
-            className="rounded-md border border-ink-secondary bg-elevated px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            className="rounded-md border border-muted-foreground bg-muted px-2.5 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
           >
             Export .md
           </button>
@@ -164,7 +164,7 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
             type="button"
             disabled={!hasContent}
             onClick={() => onDraftChange((current) => ({ ...current, content: '' }))}
-            className="ms-auto rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            className="ms-auto rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
           >
             Clear
           </button>

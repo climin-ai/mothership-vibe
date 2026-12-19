@@ -42,13 +42,13 @@ export function ChatModeWelcome() {
         <Card>
           <CardContent className="flex flex-col gap-3 p-6">
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-page-title text-ink">Chat Mode</h1>
-              <p className="max-w-xl text-body text-ink-secondary">
+              <h1 className="text-display text-foreground">Chat Mode</h1>
+              <p className="max-w-xl text-body text-muted-foreground">
                 Chat with the selected model without cloning a repository. Test speed and reasoning,
                 draft Markdown files, or send a reply to the Document Canvas.
               </p>
               {!selectedProvider ? (
-                <p role="alert" className="text-ui text-crimson-text">
+                <p role="alert" className="text-ui text-error-text">
                   Add an AI provider in Settings or Setup Provider before starting a chat.
                 </p>
               ) : null}

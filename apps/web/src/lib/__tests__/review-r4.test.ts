@@ -269,7 +269,7 @@ describe('R40 consolidated recovery errors and announcements', () => {
     expect(card).toContain('Restore incomplete: the workspace files could not be fully restored.');
     // Generic error text is visual only; toast/fresh-outcome owns live alerts.
     expect(card).toMatch(
-      /\{error && \(!recovery \|\| error !== recoveryMessage\) \? \(\s*<p className="text-micro text-crimson-text">/,
+      /\{error && \(!recovery \|\| error !== recoveryMessage\) \? \(\s*<p className="text-micro text-error-text">/,
     );
     // Network retry leaves the toast as the single live announcement.
     expect(card).toContain("setError(null);\n        toast.error('Could not reach the server.");

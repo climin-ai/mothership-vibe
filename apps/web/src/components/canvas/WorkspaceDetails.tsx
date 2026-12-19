@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { CircleNotch, Key, ShieldCheck } from '@phosphor-icons/react';
+import { Lock, Shield } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { ApiClientError, api, type WorkspacePullRequest } from '@/lib/api';
 import { formatShippedPrDate, safePullRequestUrl } from '@/lib/shipped-prs';
@@ -104,8 +105,8 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
         <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
           <Card>
             <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-              <h1 className="text-page-title text-ink">No repositories yet</h1>
-              <p className="max-w-sm text-body text-ink-secondary">
+              <h1 className="text-display text-foreground">No repositories yet</h1>
+              <p className="max-w-sm text-body text-muted-foreground">
                 Clone a GitHub repository onto this server to give the agent something to work on.
               </p>
               <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -139,8 +140,8 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
         <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
           <Card>
             <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-              <h1 className="text-page-title text-ink">Select an open repository</h1>
-              <p className="max-w-sm text-body text-ink-secondary">
+              <h1 className="text-display text-foreground">Select an open repository</h1>
+              <p className="max-w-sm text-body text-muted-foreground">
                 An open repository tab is available. Choose it to continue.
               </p>
               <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -165,8 +166,8 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
       <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-            <h1 className="text-page-title text-ink">No open workspace</h1>
-            <p className="max-w-sm text-body text-ink-secondary">
+            <h1 className="text-display text-foreground">No open workspace</h1>
+            <p className="max-w-sm text-body text-muted-foreground">
               All repository tabs are closed. Choose a repository in the sidebar to reopen its tab.
             </p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -232,13 +233,13 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             <div className="min-w-0 flex-1">
               <p className="label-micro">Repository</p>
               <p
-                className="mt-1 break-all font-mono text-code text-ink"
+                className="mt-1 break-all font-mono text-code text-foreground"
                 title={activeWorkspace.repo_url}
               >
                 {activeWorkspace.repo_url}
               </p>
               <p
-                className="mt-1 break-all font-mono text-code text-ink-secondary"
+                className="mt-1 break-all font-mono text-code text-muted-foreground"
                 title={activeWorkspace.local_path}
               >
                 {activeWorkspace.local_path}
@@ -260,7 +261,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                 variant="outline"
                 size="sm"
                 onClick={() => setRemoveOpen(true)}
-                className="border-crimson-border text-crimson-text hover:bg-crimson-bg"
+                className="border-error-border text-error-text hover:bg-error-bg"
               >
                 Remove Repo
               </Button>
@@ -274,15 +275,15 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="min-w-0">
               <p className="label-micro">Branch</p>
-              <p className="mt-1 break-all font-mono text-code text-ink">
+              <p className="mt-1 break-all font-mono text-code text-foreground">
                 {activeWorkspace.default_branch}
               </p>
             </div>
 
             <div className="min-w-0">
               <p className="label-micro">Permission</p>
-              <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
-                <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+              <p className="mt-1 flex items-center gap-1.5 text-code text-foreground">
+                <Shield aria-hidden="true" className="h-3 w-3 shrink-0 text-muted-foreground" />
                 {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
               </p>
             </div>
@@ -290,7 +291,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             <div className="min-w-0">
               <p className="label-micro">GitHub access token</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <Key aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+                <Lock aria-hidden="true" className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
                   {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
                 </Badge>
@@ -324,7 +325,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     disabled={patSaving}
                     onChange={(event) => setPatValue(event.target.value)}
                     placeholder="Paste a GitHub access token"
-                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                    className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
@@ -333,7 +334,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                       disabled={patSaving || patValue.trim().length === 0}
                     >
                       {patSaving ? (
-                        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                        <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                       ) : null}
                       <span>{patSaving ? 'Saving…' : 'Save token'}</span>
                     </Button>
@@ -351,14 +352,14 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                       Cancel
                     </Button>
                   </div>
-                  <p className="text-micro text-ink-secondary">
+                  <p className="text-micro text-muted-foreground">
                     Stored encrypted; never shown again.
                   </p>
                 </form>
               ) : null}
 
               {patError ? (
-                <p role="alert" className="mt-1.5 text-micro text-crimson-text">
+                <p role="alert" className="mt-1.5 text-micro text-error-text">
                   {patError}
                 </p>
               ) : null}
@@ -368,10 +369,10 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
       </Card>
 
       {hasRunnablePlan ? (
-        <Card className="border-royal-border bg-royal">
+        <Card className="border-primary-border bg-primary-surface">
           <CardContent className="p-3">
-            <p className="label-micro text-royal-text">PLAN.md detected</p>
-            <p className="mt-1 text-ui text-royal-text">
+            <p className="label-micro text-primary-text">PLAN.md detected</p>
+            <p className="mt-1 text-ui text-primary-text">
               <code className="font-mono">/next</code> can run the next unchecked task in this
               repository.
             </p>
@@ -384,14 +385,14 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
           <p className="label-micro">Pull Requests</p>
 
           {prsLoading ? (
-            <p className="mt-1.5 flex items-center gap-1.5 text-ui text-ink-secondary">
-              <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            <p className="mt-1.5 flex items-center gap-1.5 text-ui text-muted-foreground">
+              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
               Loading pull requests…
             </p>
           ) : prsError ? (
             <div
               role="alert"
-              className="mt-1.5 flex flex-wrap items-center gap-2 text-ui text-crimson-text"
+              className="mt-1.5 flex flex-wrap items-center gap-2 text-ui text-error-text"
             >
               <span>{prsError}</span>
               <Button
@@ -404,7 +405,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
               </Button>
             </div>
           ) : prs.length === 0 ? (
-            <p className="mt-1.5 text-ui text-ink-secondary">
+            <p className="mt-1.5 text-ui text-muted-foreground">
               No pull requests opened from this workspace yet.
             </p>
           ) : (
@@ -417,11 +418,11 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-ui text-ink">
+                      <span className="block truncate text-ui text-foreground">
                         {pr.pr_number !== null ? `PR #${pr.pr_number}` : 'Pull request pending'} ·{' '}
                         {pr.title}
                       </span>
-                      <span className="block text-micro text-ink-secondary">
+                      <span className="block text-micro text-muted-foreground">
                         {pr.status} · {formatShippedPrDate(pr.created_at)}
                       </span>
                     </span>
@@ -430,7 +431,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                         href={safeUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 text-ui font-semibold text-emerald-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="shrink-0 text-ui font-semibold text-success-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         Open pull request
                       </a>

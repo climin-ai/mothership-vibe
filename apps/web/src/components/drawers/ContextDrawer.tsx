@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { CircleNotch, DownloadSimple } from '@phosphor-icons/react';
+import { Download } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { api } from '@/lib/api';
 import { cn, formatCost, formatCount, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -72,19 +73,19 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
       {telemetryError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-crimson-border bg-crimson-bg px-2.5 py-2 text-ui text-crimson-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2.5 py-2 text-ui text-error-text"
         >
           <span className="min-w-0 break-words">{telemetryError}</span>
           <button
             type="button"
             onClick={() => void refreshTelemetry()}
-            className="shrink-0 rounded-md border border-crimson-border px-2 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="shrink-0 rounded-md border border-error-border px-2 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Retry
           </button>
         </div>
       ) : !activeSession ? (
-        <p className="text-ui text-ink-secondary">No conversation selected.</p>
+        <p className="text-ui text-muted-foreground">No conversation selected.</p>
       ) : telemetryLoading && !telemetryLoaded ? (
         <div className="grid grid-cols-2 gap-2" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
@@ -92,12 +93,12 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           ))}
         </div>
       ) : !telemetryLoaded ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-ui text-ink-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-ui text-muted-foreground">
           <span>Usage data unavailable.</span>
           <button
             type="button"
             onClick={() => void refreshTelemetry()}
-            className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-border px-2.5 py-1 text-micro text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Retry
           </button>
@@ -106,9 +107,9 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
         <>
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (
-              <div key={metric.label} className="rounded-md border border-line bg-surface p-2">
+              <div key={metric.label} className="rounded-md border border-border bg-card p-2">
                 <p className="label-micro">{metric.label}</p>
-                <p className="mt-0.5 truncate font-mono text-code text-ink" title={metric.value}>
+                <p className="mt-0.5 truncate font-mono text-code text-foreground" title={metric.value}>
                   {metric.value}
                 </p>
               </div>
@@ -123,18 +124,18 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   type="button"
                   onClick={() => void handleCompact()}
                   disabled={compacting}
-                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:text-ink-secondary"
+                  className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-muted px-2 py-1 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground"
                 >
                   {compacting ? (
-                    <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
+                    <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
                   ) : null}
                   <span>{compacting ? 'Summarizing…' : 'Summarize'}</span>
                 </button>
                 <a
                   href={api.sessions.exportUrl(activeSession.id)}
-                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-muted px-2 py-1 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  <DownloadSimple aria-hidden="true" className="h-3 w-3" />
+                  <Download aria-hidden="true" className="h-3 w-3" />
                   <span>Export JSON</span>
                 </a>
               </div>
@@ -142,11 +143,11 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
 
           {(telemetry?.messages.length ?? 0) === 0 ? (
-            <p className="mt-2 text-ui text-ink-secondary">No messages in this conversation yet.</p>
+            <p className="mt-2 text-ui text-muted-foreground">No messages in this conversation yet.</p>
           ) : (
-            <table className="mt-2 w-full border border-line bg-surface text-start">
+            <table className="mt-2 w-full border border-border bg-card text-start">
               <thead>
-                <tr className="border-b border-line bg-sidebar">
+                <tr className="border-b border-border bg-sidebar">
                   <th scope="col" className="px-2 py-1 label-micro">
                     Role
                   </th>
@@ -159,19 +160,19 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 {(telemetry?.messages ?? []).slice(-50).map((message) => (
                   <tr
                     key={message.id}
-                    className="border-b border-line last:border-0 hover:bg-elevated"
+                    className="border-b border-border last:border-0 hover:bg-muted"
                   >
                     <td
                       className={cn(
                         'whitespace-nowrap px-2 py-1 font-mono text-micro',
                         message.role === 'assistant'
-                          ? 'font-medium text-ink'
-                          : 'text-ink-secondary',
+                          ? 'font-medium text-foreground'
+                          : 'text-muted-foreground',
                       )}
                     >
                       {message.role}
                     </td>
-                    <td className="px-2 py-1 font-mono text-code text-ink">
+                    <td className="px-2 py-1 font-mono text-code text-foreground">
                       <span className="line-clamp-2 break-all">
                         {message.content || '(no text)'}
                       </span>
@@ -183,8 +184,8 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           )}
 
           {telemetryLoading && telemetryLoaded ? (
-            <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
-              <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
+            <p className="mt-2 flex items-center gap-1.5 text-code text-muted-foreground">
+              <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
               Refreshing usage…
             </p>
           ) : null}

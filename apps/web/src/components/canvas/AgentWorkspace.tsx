@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
-import { ArrowDown } from '@phosphor-icons/react';
+import { ArrowDown } from '@neaticons/react';
 import type {
   AttachmentMetadata,
   PermissionMode,
@@ -136,7 +136,7 @@ export function AgentWorkspace({
       <div className="flex flex-1 flex-col gap-3 p-6">
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5 text-ui text-crimson-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-error-border bg-error-bg px-3.5 py-2.5 text-ui text-error-text"
         >
           <span className="min-w-0 break-words">
             Could not load conversation history. {history.error}
@@ -144,7 +144,7 @@ export function AgentWorkspace({
           <button
             type="button"
             onClick={() => setHistoryReload((current) => current + 1)}
-            className="shrink-0 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="shrink-0 rounded-md border border-error-border px-2.5 py-1 text-ui text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Retry
           </button>
@@ -885,7 +885,7 @@ function AgentCanvas({
               type="button"
               onClick={handleJumpToBottom}
               aria-label="Scroll to latest response"
-              className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-ui text-ink shadow-popover transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-ui text-foreground shadow-popover transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Jump to latest</span>

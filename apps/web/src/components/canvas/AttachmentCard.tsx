@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DownloadSimple, FileText, Image as ImageIcon } from '@phosphor-icons/react';
+import { Download, FileText, Image } from '@neaticons/react';
 import { attachmentPreviewUrl } from '@/lib/attachments';
 import {
   attachmentTypeLabel,
@@ -45,20 +45,20 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
     >
       <div className="flex min-w-0 items-center gap-2">
         {card.kind === 'image' ? (
-          <ImageIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-secondary" />
+          <Image aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
         ) : (
-          <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-secondary" />
+          <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
 
         <span className="min-w-0 flex-1 text-start">
-          <span className="block truncate text-ui text-ink">{card.name}</span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-micro text-ink-secondary">
+          <span className="block truncate text-ui text-foreground">{card.name}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-micro text-muted-foreground">
             {unavailable ? (
               <span>Attachment unavailable</span>
             ) : (
               <>
                 <span>{formatAttachmentSize(card.sizeBytes ?? 0)}</span>
-                <span className="rounded border border-border bg-elevated px-1 py-0.5">
+                <span className="rounded border border-border bg-muted px-1 py-0.5">
                   {typeLabel}
                 </span>
                 {card.truncated ? <span>Shortened for the model</span> : null}
@@ -71,9 +71,9 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
           <a
             href={attachmentPreviewUrl(card.id)}
             download={card.name}
-            className="shrink-0 rounded px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="shrink-0 rounded px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <DownloadSimple aria-hidden="true" className="me-1 inline h-3.5 w-3.5" />
+            <Download aria-hidden="true" className="me-1 inline h-3.5 w-3.5" />
             Download
           </a>
         ) : null}
@@ -84,7 +84,7 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
           src={attachmentPreviewUrl(card.id)}
           alt={`Preview of ${card.name}`}
           onError={() => setPreviewFailed(true)}
-          className="max-h-48 max-w-full rounded border border-border bg-canvas object-contain"
+          className="max-h-48 max-w-full rounded border border-border bg-background object-contain"
         />
       ) : null}
     </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CaretRight } from '@phosphor-icons/react';
+import { ChevronRight } from '@neaticons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
@@ -108,10 +108,10 @@ export function AgentFeed({
       <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
-            <h1 className="text-page-title text-ink">
+            <h1 className="text-display text-foreground">
               {chatMode ? 'Start a chat without a repository' : 'Start a conversation'}
             </h1>
-            <p className="mt-2 max-w-md text-body text-ink-secondary">
+            <p className="mt-2 max-w-md text-body text-muted-foreground">
               {chatMode
                 ? 'Chat with the selected model without cloning a repository. Test speed and reasoning, or draft Markdown files.'
                 : shellAvailable
@@ -158,14 +158,14 @@ export function AgentFeed({
             key={message.id}
             className={
               isUser
-                ? 'min-w-0 self-end max-w-[85%] rounded-xl border border-line bg-elevated px-3.5 py-2.5'
+                ? 'min-w-0 self-end max-w-[85%] rounded-xl border border-border bg-muted px-3.5 py-2.5'
                 : 'w-full min-w-0'
             }
           >
             {!isUser ? (
               <p className="label-micro mb-1.5">Mothership</p>
             ) : (
-              <p className="label-micro mb-1 text-ink-secondary">You</p>
+              <p className="label-micro mb-1 text-muted-foreground">You</p>
             )}
 
             <div className="flex flex-col gap-2">
@@ -198,7 +198,7 @@ export function AgentFeed({
                   return (
                     <p
                       key={`${message.id}-text-${index}`}
-                      className="whitespace-pre-wrap break-words text-body text-ink"
+                      className="whitespace-pre-wrap break-words text-body text-foreground"
                     >
                       {part.text}
                     </p>
@@ -245,9 +245,9 @@ export function AgentFeed({
                   return (
                     <div
                       key={`${message.id}-approval-${index}`}
-                      className="rounded-lg border border-amber-border bg-amber-bg px-3 py-2"
+                      className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2"
                     >
-                      <p className="text-ui text-amber-text">
+                      <p className="text-ui text-warning-text">
                         The agent is waiting for your approval in the message box.
                       </p>
                     </div>
@@ -286,16 +286,16 @@ function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
   return (
     <details
       data-tool-group
-      className="group overflow-hidden rounded-lg border border-line bg-surface"
+      className="group overflow-hidden rounded-lg border border-border bg-card"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <CaretRight
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <ChevronRight
           aria-hidden="true"
-          className="h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150 group-open:rotate-90"
+          className="h-3 w-3 shrink-0 text-text-muted transition-transform duration-150 group-open:rotate-90"
         />
-        <span className="shrink-0 text-ui text-ink-secondary">{summarizeToolGroup(parts)}</span>
+        <span className="shrink-0 text-ui text-muted-foreground">{summarizeToolGroup(parts)}</span>
         {preview.length > 0 ? (
-          <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-ink-secondary">
+          <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-muted-foreground">
             {preview}
           </span>
         ) : (
@@ -312,7 +312,7 @@ function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
           };
 
           return (
-            <div key={`${toolPart.type}-${index}`} className="border-t border-line px-3 py-1.5">
+            <div key={`${toolPart.type}-${index}`} className="border-t border-border px-3 py-1.5">
               <ToolCallCard
                 name={toolPart.type.replace(/^tool-/, '')}
                 state={toolPart.state}
@@ -346,7 +346,7 @@ function AssistantMessageText({
     <>
       <MarkdownText
         text={shown}
-        className="text-body text-ink"
+        className="text-body text-foreground"
         onSendToDocument={onSendToDocument}
       />
       {onSendToDocument ? (
@@ -354,7 +354,7 @@ function AssistantMessageText({
           <button
             type="button"
             onClick={() => onSendToDocument(text)}
-            className="w-fit rounded-md border border-line bg-card px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Send to Document
           </button>
@@ -364,7 +364,7 @@ function AssistantMessageText({
         <button
           type="button"
           onClick={() => setExpanded((current) => !current)}
-          className="w-fit rounded-md border border-line bg-card px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {expanded ? 'Show less' : 'Show full message'}
         </button>

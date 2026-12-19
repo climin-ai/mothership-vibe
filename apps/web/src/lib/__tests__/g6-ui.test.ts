@@ -10,25 +10,25 @@ describe('G6 visual hierarchy contracts', () => {
     const bar = source('components/layout/TopWorkspaceBar.tsx');
     expect(bar).toContain('usePreferences()');
     expect(bar).toContain('!preferences.showStatusBar && shell');
-    expect(bar).toContain('h-1.5 w-1.5 rounded-full bg-amber-text');
+    expect(bar).toContain('h-1.5 w-1.5 rounded-full bg-warning-text');
     expect(bar).toContain(
-      'hidden items-center gap-1.5 font-mono text-micro text-ink-secondary xl:flex',
+      'hidden items-center gap-1.5 font-mono text-micro text-muted-foreground xl:flex',
     );
-    expect(bar).not.toContain('border-amber-border bg-amber-bg');
+    expect(bar).not.toContain('border-warning-border bg-warning-bg');
     expect(bar).toContain('id="mobile-sidebar-trigger"');
     expect(bar).toContain('aria-controls="mobile-sidebar"');
     expect(bar).toContain('overflow-hidden');
     expect(bar).toContain('border-t-2');
-    expect(bar).toContain('border-cherry bg-canvas');
+    expect(bar).toContain('border-primary bg-background');
 
     const status = source('components/layout/StatusBar.tsx');
     expect(status).toContain('h-7');
     expect(status).toContain('aria-label="Status bar"');
     expect(status).toContain("streaming ? 'session streaming' : 'ready'");
     expect(status).toContain('h-1.5 w-1.5 rounded-full');
-    expect(status).toContain('bg-amber-text');
-    expect(status).toContain('bg-emerald-text');
-    expect(status).toContain('bg-crimson-text');
+    expect(status).toContain('bg-warning-text');
+    expect(status).toContain('bg-success-text');
+    expect(status).toContain('bg-error-text');
     expect(status).toContain('Commands off');
     expect(status).toContain('Server OK');
     expect(status).toContain('Server down');
@@ -52,28 +52,27 @@ describe('G6 visual hierarchy contracts', () => {
 
   it('keeps the VpsFilesDrawer sections on hairlines and the PLAN queue neutral', () => {
     const drawer = source('components/drawers/VpsFilesDrawer.tsx');
-    expect(drawer).toContain('border-t border-line pt-3');
-    expect(drawer).toContain('mt-4 rounded-lg border border-line bg-card p-3');
-    expect(drawer).not.toContain('bg-royal');
-    expect(drawer).not.toContain('border-royal-border');
+    expect(drawer).toContain('border-t border-border pt-3');
+    expect(drawer).toContain('mt-4 rounded-lg border border-border bg-card p-3');
+    expect(drawer).not.toContain('bg-primary-surface');
+    expect(drawer).not.toContain('border-primary-border');
     expect(drawer).toContain('Loading attachments…');
     expect(drawer).toContain('No attachments in this session');
-    expect(drawer).toContain('label-micro text-royal-text">PLAN.md Tasks');
+    expect(drawer).toContain('label-micro text-primary-text">PLAN.md Tasks');
     expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** items for /next.');
     expect(drawer).toContain('Run next task');
   });
 
   it('calms the LeftSidebar active hierarchy and plan indicator', () => {
     const sidebar = source('components/layout/LeftSidebar.tsx');
-    expect(sidebar).toContain('bg-elevated font-medium text-ink border-s-2 border-cherry');
-    expect(sidebar).not.toContain('bg-cherry-surface');
-    expect(sidebar).not.toContain('text-cherry-text');
-    expect(sidebar).toContain('text-ink font-medium');
+    expect(sidebar).toContain('bg-muted font-medium text-foreground border-s-2 border-primary');
+    expect(sidebar).not.toContain('bg-primary-surface');
+    expect(sidebar).toContain('text-foreground font-medium');
     expect(sidebar).toContain(
-      'border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated',
+      'border border-border bg-card px-2 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-border-strong hover:bg-muted',
     );
-    expect(sidebar).toContain('disabled:text-ink-secondary');
-    expect(sidebar).toContain('<span dir="ltr" className="font-mono text-micro text-royal-text">');
+    expect(sidebar).toContain('disabled:text-muted-foreground');
+    expect(sidebar).toContain('<span dir="ltr" className="font-mono text-micro text-primary-text">');
     expect(sidebar).not.toContain('variant="outline" className="font-mono text-code"');
   });
 
@@ -85,11 +84,11 @@ describe('G6 visual hierarchy contracts', () => {
     expect(expandedStart).toBeGreaterThan(compactStart);
 
     const compact = tool.slice(compactStart, expandedStart);
-    expect(compact).not.toMatch(/bg-royal(?!-)/);
-    expect(compact).not.toContain('border-royal-border');
-    expect(compact).toContain('text-royal-text');
-    expect(compact).toContain('font-mono text-code text-ink-secondary');
-    expect(compact).toContain('font-mono text-code text-ink');
+    expect(compact).not.toMatch(/bg-primary-surface(?!-)/);
+    expect(compact).not.toContain('border-primary-border');
+    expect(compact).toContain('text-primary-text');
+    expect(compact).toContain('font-mono text-code text-muted-foreground');
+    expect(compact).toContain('font-mono text-code text-foreground');
     expect(compact).toContain('truncate');
     expect(tool).toContain('overflow-auto');
     expect(tool).toContain('Edit File');
@@ -105,8 +104,8 @@ describe('G6 visual hierarchy contracts', () => {
     expect(feed).toContain('summarizeToolGroup');
     expect(feed).toContain('data-tool-group');
     expect(feed).toContain('rounded-lg');
-    expect(feed).toContain('border border-line bg-surface');
-    expect(feed).toContain('border-t border-line');
+    expect(feed).toContain('border border-border bg-card');
+    expect(feed).toContain('border-t border-border');
     expect(feed).toContain('group-open:rotate-90');
     expect(feed).toContain('focus-visible:outline-2');
     expect(feed).toContain('focus-visible:outline-offset-2');

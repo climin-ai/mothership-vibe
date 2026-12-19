@@ -86,7 +86,7 @@ describe('G8 layout polish contracts', () => {
       'max-lg:absolute max-lg:bottom-0 max-lg:end-0 max-lg:top-[44px] max-lg:z-30 max-lg:shadow-drawer',
     );
     expect(drawer).toContain('lg:static lg:inset-auto lg:shrink-0 lg:shadow-none');
-    expect(drawer).toContain('border-s border-line bg-sidebar');
+    expect(drawer).toContain('border-s border-border bg-sidebar');
     expect(drawer).toContain('max-lg:w-[calc(100vw-1rem)]');
     expect(drawer).toContain("width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]'");
   });
@@ -165,13 +165,13 @@ describe('G8 layout polish contracts', () => {
     expect(indicator).toContain('role="status"');
     expect(indicator).toContain('aria-live="polite"');
     expect(indicator).toContain('data-agent-activity={activity.phase}');
-    expect(indicator).toContain('rounded-lg border border-line bg-surface px-3.5 py-2.5');
+    expect(indicator).toContain('rounded-lg border border-border bg-card px-3.5 py-2.5');
     expect(indicator).toContain('agent-activity-orbit');
     expect(indicator).toContain('agent-activity-bar');
-    expect(indicator).toContain('text-royal-text');
-    expect(indicator).toContain('bg-royal-text');
-    expect(indicator).toContain('text-cherry-text');
-    expect(indicator).toContain('bg-cherry');
+    expect(indicator).toContain('text-primary-text');
+    expect(indicator).toContain('bg-primary-text');
+    expect(indicator).toContain('text-primary-text');
+    expect(indicator).toContain('bg-primary');
   });
 });
 

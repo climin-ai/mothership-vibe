@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleNotch } from '@phosphor-icons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { api } from '@/lib/api';
 import { loadBootstrap } from '@/lib/bootstrap';
 import { WorkspacePage } from '@/pages/WorkspacePage';
@@ -47,9 +47,9 @@ export function App() {
 
   if (boot.status === 'checking') {
     return (
-      <main className="grid h-full place-items-center bg-canvas">
-        <div className="flex items-center gap-2 text-ui text-ink-secondary">
-          <CircleNotch aria-hidden="true" className="h-4 w-4 animate-spin" />
+      <main className="grid h-full place-items-center bg-background">
+        <div className="flex items-center gap-2 text-ui text-muted-foreground">
+          <Spinner aria-hidden="true" className="h-4 w-4 animate-spin" />
           <span role="status">Connecting to sidecar…</span>
         </div>
       </main>
@@ -58,18 +58,18 @@ export function App() {
 
   if (boot.status === 'error') {
     return (
-      <main className="grid min-h-dvh place-items-center bg-canvas p-4">
+      <main className="grid min-h-dvh place-items-center bg-background p-4">
         <div
           role="alert"
-          className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-crimson-border bg-crimson-bg p-4 text-ui text-crimson-text"
+          className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-error-border bg-error-bg p-4 text-ui text-error-text"
         >
-          <p className="font-medium text-ink">Could not reach the Mothership Vibe sidecar</p>
+          <p className="font-medium text-foreground">Could not reach the Mothership Vibe sidecar</p>
           <p className="break-words">{boot.message}</p>
           <div>
             <button
               type="button"
               onClick={() => void connect()}
-              className="inline-flex min-h-9 items-center rounded-md border border-crimson-border bg-surface px-3 py-1.5 text-ui font-medium text-crimson-text transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-9 items-center rounded-md border border-error-border bg-card px-3 py-1.5 text-ui font-medium text-error-text transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>

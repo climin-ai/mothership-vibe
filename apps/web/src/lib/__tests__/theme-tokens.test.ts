@@ -1,49 +1,94 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contrastRatio, resolveColour } from '../theme-contrast';
+import { contrastRatio, over, resolveColour, type Srgb } from '../theme-contrast';
 
 /**
- * E1: the theme contract.
+ * P1.10 — the Sleek Pro theme contract (DESIGN.md §2).
  *
  * The appearance contract lives in CSS custom properties, so a token that is
  * missing from one theme, an alias that points at nothing, or a colour that
  * silently drops below its contrast threshold fails without any visible error.
  * These tests read the real source files and compute WCAG ratios from the real
- * resolved colours, so E2 can drive the themes at runtime without re-litigating
- * them.
+ * resolved colours, so the Velvet (dark) and Glacier (light) palettes cannot
+ * drift from DESIGN.md §2.7.
  */
 
 const webRoot = path.resolve(import.meta.dirname, '../../..');
 const css = fs.readFileSync(path.join(webRoot, 'src/index.css'), 'utf8');
 const html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
 const entry = fs.readFileSync(path.join(webRoot, 'src/main.tsx'), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(webRoot, 'package.json'), 'utf8')) as {
+  dependencies?: Record<string, string>;
+};
+const componentsJson = JSON.parse(
+  fs.readFileSync(path.join(webRoot, 'components.json'), 'utf8'),
+) as { registries?: Record<string, unknown> };
 
-/** Parse the `--name: value` declarations of one selector block. */
-function tokensOf(selector: string): Map<string, string> {
-  const start = css.indexOf(selector);
-  expect(start, `selector ${selector} not found`).toBeGreaterThan(-1);
+/** Strip CSS comments so token values are read cleanly. */
+function stripComments(input: string): string {
+  return input.replace(/\/\*[\s\S]*?\*\//g, '');
+}
 
-  const open = css.indexOf('{', start);
-  const close = css.indexOf('\n}', open);
-  const tokens = new Map<string, string>();
+const cleanCss = stripComments(css);
 
-  for (const line of css.slice(open + 1, close).split('\n')) {
-    const match = line.match(/^\s*(--[a-z0-9-]+):\s*([^;]+);/i);
-    if (match?.[1] && match[2]) tokens.set(match[1], match[2].trim());
+interface TokenBlock {
+  selector: string;
+  tokens: Map<string, string>;
+}
+
+/** Every top-level `selector { … }` block that declares custom properties. */
+function tokenBlocks(source: string): TokenBlock[] {
+  const blocks: TokenBlock[] = [];
+  const blockStart = /(^|\n)([^{}\n][^{}]*?)\s*\{/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = blockStart.exec(source)) !== null) {
+    const open = blockStart.lastIndex - 1;
+    const close = source.indexOf('}', open);
+    if (close === -1) break;
+
+    const body = source.slice(open + 1, close);
+    const tokens = new Map<string, string>();
+    for (const declaration of body.split(';')) {
+      const kv = declaration.match(/^\s*(--[a-z0-9-]+)\s*:\s*([\s\S]+)$/i);
+      if (kv?.[1] && kv[2]) tokens.set(kv[1], kv[2].replace(/\s+/g, ' ').trim());
+    }
+
+    const selector = (match[2] ?? '').trim();
+    if (tokens.size > 0 && (selector === ':root' || selector === '.dark' || selector === 'html')) {
+      blocks.push({ selector, tokens });
+    }
+    blockStart.lastIndex = close + 1;
   }
 
-  return tokens;
+  return blocks;
 }
+
+const blocks = tokenBlocks(cleanCss);
+
+const lightBlock = blocks.find(
+  (block) => block.selector === ':root' && block.tokens.has('--background'),
+);
+const darkBlock = blocks.find((block) => block.selector === '.dark');
+const aliasBlock = blocks.find(
+  (block) => block.selector === ':root' && block.tokens.has('--brand'),
+);
+const motionBlock = blocks.find((block) => block.selector === 'html');
+
+const light = lightBlock?.tokens ?? new Map<string, string>();
+const dark = darkBlock?.tokens ?? new Map<string, string>();
+const aliases = aliasBlock?.tokens ?? new Map<string, string>();
 
 /** The variables the `@theme inline` block maps into the utility vocabulary. */
 function themeMappings(): Map<string, string> {
-  const start = css.indexOf('@theme inline');
-  const open = css.indexOf('{', start);
-  const close = css.indexOf('\n}', open);
+  const start = cleanCss.indexOf('@theme inline');
+  expect(start, '@theme inline block').toBeGreaterThan(-1);
+  const open = cleanCss.indexOf('{', start);
+  const close = cleanCss.indexOf('\n}', open);
   const mappings = new Map<string, string>();
 
-  for (const line of css.slice(open + 1, close).split('\n')) {
+  for (const line of cleanCss.slice(open + 1, close).split('\n')) {
     const match = line.match(/^\s*--color-([a-z0-9-]+):\s*var\((--[a-z0-9-]+)\);/i);
     if (match?.[1] && match[2]) mappings.set(match[1], match[2]);
   }
@@ -51,27 +96,36 @@ function themeMappings(): Map<string, string> {
   return mappings;
 }
 
-const light = tokensOf(':root {');
-const dark = tokensOf('.dark {');
+/** Follow `var(--x)` references until a concrete value is reached. */
+function resolveValue(tokens: Map<string, string>, value: string, depth = 0): string | null {
+  if (depth > 6) return null;
+  const ref = value.match(/^var\((--[a-z0-9-]+)\)$/i);
+  if (!ref?.[1]) return value;
 
-/** Resolve a token, failing loudly on a missing or unsupported value. */
-function colour(tokens: Map<string, string>, token: string, theme: string) {
-  const value = tokens.get(`--${token}`);
-  expect(value, `${theme} --${token} is not declared`).toBeDefined();
-
-  const resolved = resolveColour(value as string);
-  expect(
-    resolved,
-    `${theme} --${token} is not a resolvable colour: ${String(value)}`,
-  ).not.toBeNull();
-
-  return resolved as NonNullable<ReturnType<typeof resolveColour>>;
+  const next = tokens.get(ref[1]) ?? aliases.get(ref[1]);
+  if (next === undefined) return null;
+  return resolveValue(tokens, next, depth + 1);
 }
 
-/** The WCAG ratio for a declared pair, rounded only for the failure message. */
-function ratioOf(theme: 'light' | 'dark', foreground: string, background: string): number {
+/** Resolve a token to an sRGB colour, failing loudly on a missing value. */
+function colour(tokens: Map<string, string>, token: string, theme: string): Srgb {
+  const raw = tokens.get(`--${token}`);
+  expect(raw, `${theme} --${token} is not declared`).toBeDefined();
+
+  const value = resolveValue(tokens, raw as string);
+  const resolved = value === null ? null : resolveColour(value);
+  expect(resolved, `${theme} --${token} is not a resolvable colour: ${String(raw)}`).not.toBeNull();
+
+  return resolved as Srgb;
+}
+
+/** Contrast of a foreground token on a background token (alpha composited). */
+function ratioOf(theme: 'light' | 'dark', fg: string, bg: string, overToken?: string): number {
   const tokens = theme === 'light' ? light : dark;
-  return contrastRatio(colour(tokens, foreground, theme), colour(tokens, background, theme));
+  const background = colour(tokens, bg, theme);
+  const base = overToken ? colour(tokens, overToken, theme) : null;
+  const resolvedBg = base ? over(background, base) : background;
+  return contrastRatio(colour(tokens, fg, theme), resolvedBg);
 }
 
 const SHADCN_TOKENS = [
@@ -92,7 +146,6 @@ const SHADCN_TOKENS = [
   'destructive',
   'border',
   'input',
-  'input-border',
   'ring',
   'sidebar',
   'sidebar-foreground',
@@ -104,14 +157,19 @@ const SHADCN_TOKENS = [
   'sidebar-ring',
 ];
 
-const PROJECT_TOKENS = [
-  'primary-surface',
+/** DESIGN.md §2.2 / §2.3 — every Sleek Pro token is declared in both themes. */
+const VIBE_TOKENS = [
+  'primary-hover',
   'primary-text',
-  'royal-surface',
-  'royal-border',
-  'royal-text',
+  'primary-surface',
+  'primary-border',
+  'brand-accent',
+  'border-strong',
+  'overlay-surface',
   'text-muted',
   'backdrop',
+  'destructive-fill',
+  'destructive-fill-hover',
   'success-bg',
   'success-border',
   'success-text',
@@ -121,224 +179,177 @@ const PROJECT_TOKENS = [
   'error-bg',
   'error-border',
   'error-text',
+  'diff-add-bg',
+  'diff-add-text',
+  'diff-del-bg',
+  'diff-del-text',
+  'diff-hunk-bg',
+  'diff-hunk-text',
+  'heat-0',
+  'heat-1',
+  'heat-2',
+  'heat-3',
+  'heat-4',
 ];
 
-/** Every required token-level pair. Component-level gaps are listed in E3. */
+const NON_COLOUR_TOKENS = [
+  'highlight',
+  'gradient-spotlight',
+  'gradient-mesh',
+  'shadow-popover-value',
+  'shadow-dialog-value',
+];
+
+/** DESIGN.md §2.7 — the measured contrast outcomes. */
+const DOCUMENTED: Array<{ label: string; fg: string; bg: string; over?: string; ratio: number }> = [
+  { label: 'body text / card', fg: 'foreground', bg: 'card', ratio: 15.42 },
+  { label: 'body text / background', fg: 'foreground', bg: 'background', ratio: 16.64 },
+  { label: 'secondary text / card', fg: 'muted-foreground', bg: 'card', ratio: 7.84 },
+  { label: 'secondary text / background', fg: 'muted-foreground', bg: 'background', ratio: 8.46 },
+  { label: 'secondary text / input fill', fg: 'muted-foreground', bg: 'input', ratio: 7.31 },
+  { label: 'primary text / card', fg: 'primary-text', bg: 'card', ratio: 8.05 },
+  {
+    label: 'primary text / primary wash over card',
+    fg: 'primary-text',
+    bg: 'primary-surface',
+    over: 'card',
+    ratio: 6.58,
+  },
+  { label: 'white on primary fill', fg: 'primary-foreground', bg: 'primary', ratio: 4.7 },
+  { label: 'white on primary hover', fg: 'primary-foreground', bg: 'primary-hover', ratio: 5.22 },
+  { label: 'focus ring / card', fg: 'ring', bg: 'card', ratio: 10.41 },
+  { label: 'focus ring / muted', fg: 'ring', bg: 'muted', ratio: 9.35 },
+  { label: 'interactive boundary / card', fg: 'border-strong', bg: 'card', ratio: 3.56 },
+  {
+    label: 'interactive boundary / background',
+    fg: 'border-strong',
+    bg: 'background',
+    ratio: 3.53,
+  },
+  { label: 'success text / success bg', fg: 'success-text', bg: 'success-bg', ratio: 9.75 },
+  { label: 'warning text / warning bg', fg: 'warning-text', bg: 'warning-bg', ratio: 8.79 },
+  { label: 'error text / error bg', fg: 'error-text', bg: 'error-bg', ratio: 7.36 },
+  {
+    label: 'diff addition text / addition bg over card',
+    fg: 'diff-add-text',
+    bg: 'diff-add-bg',
+    over: 'card',
+    ratio: 9.76,
+  },
+  {
+    label: 'diff deletion text / deletion bg over card',
+    fg: 'diff-del-text',
+    bg: 'diff-del-bg',
+    over: 'card',
+    ratio: 7.7,
+  },
+  {
+    label: 'white on destructive fill',
+    fg: 'primary-foreground',
+    bg: 'destructive-fill',
+    ratio: 5.05,
+  },
+  {
+    label: 'white on destructive fill hover',
+    fg: 'primary-foreground',
+    bg: 'destructive-fill-hover',
+    ratio: 4.83,
+  },
+  { label: 'text muted / card', fg: 'text-muted', bg: 'card', ratio: 3.74 },
+];
+
+/** The dark column of DESIGN.md §2.7 (Velvet). */
+const DOCUMENTED_DARK = [
+  15.42, 16.64, 7.84, 8.46, 7.31, 8.05, 6.58, 4.7, 5.22, 10.41, 9.35, 3.56, 3.53, 9.75, 8.79, 7.36,
+  9.76, 7.7, 5.05, 4.83, 3.74,
+];
+
+/** The light column of DESIGN.md §2.7 (Glacier). */
+const DOCUMENTED_LIGHT = [
+  16.29, 14.69, 6.08, 5.48, 5.65, 6.53, 5.55, 5.39, 7.0, 4.08, 3.41, 3.27, 3.19, 5.78, 5.76, 5.62,
+  5.44, 5.55, 5.05, 4.83, 3.26,
+];
+
+/** Every required token-level pair (DESIGN.md §2.7 closing paragraph). */
 const CONTRAST_MATRIX: Array<{
-  theme: 'light' | 'dark';
   label: string;
   fg: string;
   bg: string;
+  over?: string;
   min: number;
 }> = [
+  { label: 'body text on background', fg: 'foreground', bg: 'background', min: 4.5 },
+  { label: 'body text on card', fg: 'foreground', bg: 'card', min: 4.5 },
+  { label: 'body text on sidebar', fg: 'foreground', bg: 'sidebar', min: 4.5 },
+  { label: 'popover text', fg: 'popover-foreground', bg: 'popover', min: 4.5 },
+  { label: 'secondary text on background', fg: 'muted-foreground', bg: 'background', min: 4.5 },
+  { label: 'secondary text on card', fg: 'muted-foreground', bg: 'card', min: 4.5 },
+  { label: 'secondary text on muted', fg: 'muted-foreground', bg: 'muted', min: 4.5 },
+  { label: 'secondary text on sidebar', fg: 'muted-foreground', bg: 'sidebar', min: 4.5 },
+  { label: 'secondary text on popover', fg: 'muted-foreground', bg: 'popover', min: 4.5 },
+  { label: 'placeholder on input fill', fg: 'muted-foreground', bg: 'input', min: 4.5 },
+  { label: 'primary text on card', fg: 'primary-text', bg: 'card', min: 4.5 },
+  { label: 'primary text on background', fg: 'primary-text', bg: 'background', min: 4.5 },
   {
-    theme: 'light',
-    label: 'body text on background',
-    fg: 'foreground',
-    bg: 'background',
-    min: 4.5,
-  },
-  { theme: 'dark', label: 'body text on background', fg: 'foreground', bg: 'background', min: 4.5 },
-  { theme: 'light', label: 'body text on card', fg: 'foreground', bg: 'card', min: 4.5 },
-  { theme: 'dark', label: 'body text on card', fg: 'foreground', bg: 'card', min: 4.5 },
-  { theme: 'light', label: 'popover text', fg: 'popover-foreground', bg: 'popover', min: 4.5 },
-  { theme: 'dark', label: 'popover text', fg: 'popover-foreground', bg: 'popover', min: 4.5 },
-
-  {
-    theme: 'light',
-    label: 'secondary text on background',
-    fg: 'muted-foreground',
-    bg: 'background',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'secondary text on background',
-    fg: 'muted-foreground',
-    bg: 'background',
-    min: 4.5,
-  },
-  { theme: 'light', label: 'secondary text on card', fg: 'muted-foreground', bg: 'card', min: 4.5 },
-  { theme: 'dark', label: 'secondary text on card', fg: 'muted-foreground', bg: 'card', min: 4.5 },
-  {
-    theme: 'light',
-    label: 'secondary text on muted',
-    fg: 'muted-foreground',
-    bg: 'muted',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'secondary text on muted',
-    fg: 'muted-foreground',
-    bg: 'muted',
-    min: 4.5,
-  },
-  {
-    theme: 'light',
-    label: 'secondary text on sidebar',
-    fg: 'muted-foreground',
-    bg: 'sidebar',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'secondary text on sidebar',
-    fg: 'muted-foreground',
-    bg: 'sidebar',
-    min: 4.5,
-  },
-
-  {
-    theme: 'light',
-    label: 'primary button text',
-    fg: 'primary-foreground',
-    bg: 'primary',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'primary button text',
-    fg: 'primary-foreground',
-    bg: 'primary',
-    min: 4.5,
-  },
-  {
-    theme: 'light',
-    label: 'primary hover text',
-    fg: 'sidebar-primary-foreground',
-    bg: 'sidebar-primary',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'primary hover text',
-    fg: 'sidebar-primary-foreground',
-    bg: 'sidebar-primary',
-    min: 4.5,
-  },
-  {
-    theme: 'light',
-    label: 'secondary button text',
-    fg: 'secondary-foreground',
-    bg: 'secondary',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'secondary button text',
-    fg: 'secondary-foreground',
-    bg: 'secondary',
-    min: 4.5,
-  },
-  { theme: 'light', label: 'accent text', fg: 'accent-foreground', bg: 'accent', min: 4.5 },
-  { theme: 'dark', label: 'accent text', fg: 'accent-foreground', bg: 'accent', min: 4.5 },
-
-  {
-    theme: 'light',
-    label: 'cherry text on surface',
+    label: 'primary text on primary wash over card',
     fg: 'primary-text',
     bg: 'primary-surface',
+    over: 'card',
+    min: 4.5,
+  },
+  { label: 'primary button text', fg: 'primary-foreground', bg: 'primary', min: 4.5 },
+  { label: 'primary hover text', fg: 'primary-foreground', bg: 'primary-hover', min: 4.5 },
+  { label: 'secondary button text', fg: 'secondary-foreground', bg: 'secondary', min: 4.5 },
+  { label: 'accent text', fg: 'accent-foreground', bg: 'accent', min: 4.5 },
+  { label: 'destructive text on card', fg: 'destructive', bg: 'card', min: 4.5 },
+  {
+    label: 'white on destructive fill',
+    fg: 'primary-foreground',
+    bg: 'destructive-fill',
     min: 4.5,
   },
   {
-    theme: 'dark',
-    label: 'cherry text on surface',
-    fg: 'primary-text',
-    bg: 'primary-surface',
+    label: 'white on destructive fill hover',
+    fg: 'primary-foreground',
+    bg: 'destructive-fill-hover',
+    min: 4.5,
+  },
+  { label: 'success text', fg: 'success-text', bg: 'success-bg', min: 4.5 },
+  { label: 'warning text', fg: 'warning-text', bg: 'warning-bg', min: 4.5 },
+  { label: 'error text', fg: 'error-text', bg: 'error-bg', min: 4.5 },
+  {
+    label: 'diff addition',
+    fg: 'diff-add-text',
+    bg: 'diff-add-bg',
+    over: 'card',
     min: 4.5,
   },
   {
-    theme: 'light',
-    label: 'cherry text on background',
-    fg: 'primary-text',
-    bg: 'background',
+    label: 'diff deletion',
+    fg: 'diff-del-text',
+    bg: 'diff-del-bg',
+    over: 'card',
     min: 4.5,
   },
   {
-    theme: 'dark',
-    label: 'cherry text on background',
-    fg: 'primary-text',
-    bg: 'background',
+    label: 'diff hunk header',
+    fg: 'diff-hunk-text',
+    bg: 'diff-hunk-bg',
+    over: 'card',
     min: 4.5,
   },
-
-  { theme: 'light', label: 'royal badge text', fg: 'royal-text', bg: 'royal-surface', min: 4.5 },
-  { theme: 'dark', label: 'royal badge text', fg: 'royal-text', bg: 'royal-surface', min: 4.5 },
-  {
-    theme: 'light',
-    label: 'royal text on background',
-    fg: 'royal-text',
-    bg: 'background',
-    min: 4.5,
-  },
-  {
-    theme: 'dark',
-    label: 'royal text on background',
-    fg: 'royal-text',
-    bg: 'background',
-    min: 4.5,
-  },
-  { theme: 'light', label: 'royal text on card', fg: 'royal-text', bg: 'card', min: 4.5 },
-  { theme: 'dark', label: 'royal text on card', fg: 'royal-text', bg: 'card', min: 4.5 },
-
-  { theme: 'light', label: 'success text', fg: 'success-text', bg: 'success-bg', min: 4.5 },
-  { theme: 'dark', label: 'success text', fg: 'success-text', bg: 'success-bg', min: 4.5 },
-  { theme: 'light', label: 'warning text', fg: 'warning-text', bg: 'warning-bg', min: 4.5 },
-  { theme: 'dark', label: 'warning text', fg: 'warning-text', bg: 'warning-bg', min: 4.5 },
-  { theme: 'light', label: 'error text', fg: 'error-text', bg: 'error-bg', min: 4.5 },
-  { theme: 'dark', label: 'error text', fg: 'error-text', bg: 'error-bg', min: 4.5 },
-
-  { theme: 'light', label: 'diff addition', fg: 'success-text', bg: 'success-bg', min: 4.5 },
-  { theme: 'dark', label: 'diff addition', fg: 'success-text', bg: 'success-bg', min: 4.5 },
-  { theme: 'light', label: 'diff deletion', fg: 'primary-text', bg: 'primary-surface', min: 4.5 },
-  { theme: 'dark', label: 'diff deletion', fg: 'primary-text', bg: 'primary-surface', min: 4.5 },
-  { theme: 'light', label: 'diff hunk header', fg: 'royal-text', bg: 'royal-surface', min: 4.5 },
-  { theme: 'dark', label: 'diff hunk header', fg: 'royal-text', bg: 'royal-surface', min: 4.5 },
-
-  { theme: 'light', label: 'focus ring on background', fg: 'ring', bg: 'background', min: 3 },
-  { theme: 'dark', label: 'focus ring on background', fg: 'ring', bg: 'background', min: 3 },
-  { theme: 'light', label: 'focus ring on card', fg: 'ring', bg: 'card', min: 3 },
-  { theme: 'dark', label: 'focus ring on card', fg: 'ring', bg: 'card', min: 3 },
-  { theme: 'light', label: 'focus ring on sidebar', fg: 'ring', bg: 'sidebar', min: 3 },
-  { theme: 'dark', label: 'focus ring on sidebar', fg: 'ring', bg: 'sidebar', min: 3 },
-  { theme: 'light', label: 'sidebar focus ring', fg: 'sidebar-ring', bg: 'sidebar', min: 3 },
-  { theme: 'dark', label: 'sidebar focus ring', fg: 'sidebar-ring', bg: 'sidebar', min: 3 },
-
-  { theme: 'light', label: 'interactive boundary on card', fg: 'input-border', bg: 'card', min: 3 },
-  { theme: 'dark', label: 'interactive boundary on card', fg: 'input-border', bg: 'card', min: 3 },
-  {
-    theme: 'light',
-    label: 'interactive boundary on background',
-    fg: 'input-border',
-    bg: 'background',
-    min: 3,
-  },
-  {
-    theme: 'dark',
-    label: 'interactive boundary on background',
-    fg: 'input-border',
-    bg: 'background',
-    min: 3,
-  },
-
-  {
-    theme: 'light',
-    label: 'destructive on background',
-    fg: 'destructive',
-    bg: 'background',
-    min: 3,
-  },
-  {
-    theme: 'dark',
-    label: 'destructive on background',
-    fg: 'destructive',
-    bg: 'background',
-    min: 3,
-  },
+  { label: 'focus ring on background', fg: 'ring', bg: 'background', min: 3 },
+  { label: 'focus ring on card', fg: 'ring', bg: 'card', min: 3 },
+  { label: 'focus ring on muted', fg: 'ring', bg: 'muted', min: 3 },
+  { label: 'sidebar focus ring', fg: 'sidebar-ring', bg: 'sidebar', min: 3 },
+  { label: 'interactive boundary on card', fg: 'border-strong', bg: 'card', min: 3 },
+  { label: 'interactive boundary on background', fg: 'border-strong', bg: 'background', min: 3 },
+  { label: 'interactive boundary on sidebar', fg: 'border-strong', bg: 'sidebar', min: 3 },
+  // Decorative only — never meaningful text, but must stay visible.
+  { label: 'text muted on card (decorative)', fg: 'text-muted', bg: 'card', min: 3 },
 ];
 
-describe('E1 colour maths', () => {
+describe('colour maths', () => {
   it('matches the WCAG reference pairs', () => {
     const black = resolveColour('#000000');
     const white = resolveColour('#ffffff');
@@ -351,124 +362,178 @@ describe('E1 colour maths', () => {
   });
 
   it('composites alpha in sRGB, matching the browser', () => {
-    const card = resolveColour('#16181d')!;
-    const edge = resolveColour('oklch(1 0 0 / 15%)')!;
+    const card = resolveColour('#1e1222')!;
+    const edge = resolveColour('rgba(255, 255, 255, 0.38)')!;
 
-    // Linear-light compositing would report ~3.46:1 for this pair.
-    expect(contrastRatio(edge, card)).toBeCloseTo(1.58, 1);
+    // Gamma-encoded sRGB compositing over the Velvet card.
+    const composited = over(edge, card);
+    expect(contrastRatio(composited, card)).toBeCloseTo(3.56, 1);
   });
 
-  it('refuses to treat an unsupported colour as passing', () => {
-    expect(resolveColour('rgb(1, 2, 3)')).toBeNull();
+  it('resolves rgba, rgb, hex and oklch, and refuses unsupported formats', () => {
+    expect(resolveColour('rgba(200, 64, 122, 0.2)')).toMatchObject({ alpha: 0.2 });
+    expect(resolveColour('rgb(18, 10, 20)')).toMatchObject({ alpha: 1 });
+    expect(resolveColour('oklch(1 0 0 / 15%)')).toMatchObject({ alpha: 0.15 });
     expect(resolveColour('color-mix(in oklch, red, blue)')).toBeNull();
     expect(resolveColour('')).toBeNull();
   });
 });
 
-describe('E1 theme token contract', () => {
+describe('Sleek Pro theme token contract', () => {
+  it('finds the Velvet (dark), Glacier (light), alias and motion blocks', () => {
+    expect(lightBlock, ':root light theme block').toBeDefined();
+    expect(darkBlock, '.dark theme block').toBeDefined();
+    expect(aliasBlock, ':root alias block').toBeDefined();
+    expect(motionBlock, 'html motion block').toBeDefined();
+  });
+
   it('declares every token in both themes', () => {
-    for (const token of [...SHADCN_TOKENS, ...PROJECT_TOKENS]) {
+    for (const token of [...SHADCN_TOKENS, ...VIBE_TOKENS, ...NON_COLOUR_TOKENS]) {
       expect(light.has(`--${token}`), `light --${token}`).toBe(true);
       expect(dark.has(`--${token}`), `dark --${token}`).toBe(true);
     }
   });
 
-  it('resolves every declared colour token in both themes', () => {
+  it('resolves every colour token in both themes', () => {
     for (const [theme, tokens] of [
       ['light', light],
       ['dark', dark],
     ] as const) {
-      for (const [name, value] of tokens) {
-        // Radius and shadow values are not colours.
-        if (name === '--radius' || name.includes('shadow')) continue;
-        expect(resolveColour(value), `${theme} ${name} = ${value}`).not.toBeNull();
+      for (const token of [...SHADCN_TOKENS, ...VIBE_TOKENS]) {
+        expect(() => colour(tokens, token, theme), `${theme} --${token}`).not.toThrow();
       }
     }
   });
 
+  it('uses the exact Velvet and Glacier anchor colours', () => {
+    // DESIGN.md §2 anchor table.
+    expect(dark.get('--background')).toBe('#120a14');
+    expect(dark.get('--card')).toBe('#1e1222');
+    expect(dark.get('--primary')).toBe('#c8407a');
+    expect(dark.get('--brand-accent')).toBe('#e7b7d4');
+    expect(dark.get('--foreground')).toBe('#f6eaf1');
+
+    expect(light.get('--background')).toBe('#e8f0f6');
+    expect(light.get('--card')).toBe('#f8fbfd');
+    expect(light.get('--primary')).toBe('#1e6fa8');
+    expect(light.get('--brand-accent')).toBe('#e2554f');
+    expect(light.get('--foreground')).toBe('#0f1e2b');
+  });
+
   it('declares a theme-independent radius once, on the root', () => {
-    expect(light.has('--radius')).toBe(true);
+    expect(light.get('--radius')).toBe('0.5rem');
     expect(dark.has('--radius')).toBe(false);
+  });
+
+  it('declares the Vibe aliases once on the root and points them at per-theme tokens', () => {
+    expect(aliases.get('--surface-1')).toBe('var(--card)');
+    expect(aliases.get('--surface-2')).toBe('var(--muted)');
+    expect(aliases.get('--surface-3')).toBe('var(--popover)');
+    expect(aliases.get('--hairline')).toBe('var(--border)');
+    expect(aliases.get('--hairline-strong')).toBe('var(--border-strong)');
+    expect(aliases.get('--brand')).toBe('var(--primary)');
+    expect(aliases.get('--brand-hover')).toBe('var(--primary-hover)');
+    expect(aliases.get('--brand-text')).toBe('var(--primary-text)');
+    expect(aliases.get('--brand-surface')).toBe('var(--primary-surface)');
+    expect(aliases.get('--brand-border')).toBe('var(--primary-border)');
+    expect(aliases.get('--status-done')).toBe('var(--success-text)');
+    expect(aliases.get('--status-failed')).toBe('var(--error-text)');
+
+    for (const [name, value] of aliases) {
+      const ref = value.match(/^var\((--[a-z0-9-]+)\)$/i);
+      expect(ref, `${name} should resolve to a variable`).not.toBeNull();
+      expect(light.has(ref![1]!), `light defines ${ref![1]}`).toBe(true);
+      expect(dark.has(ref![1]!), `dark defines ${ref![1]}`).toBe(true);
+    }
   });
 
   it('resolves every utility alias to a variable both themes define', () => {
     const mappings = themeMappings();
 
-    expect(mappings.size).toBeGreaterThan(25);
+    expect(mappings.size).toBeGreaterThan(40);
 
     for (const [utility, variable] of mappings) {
-      expect(light.has(variable), `light: ${utility} -> ${variable}`).toBe(true);
-      expect(dark.has(variable), `dark: ${utility} -> ${variable}`).toBe(true);
+      const defined = (light.has(variable) && dark.has(variable)) || aliases.has(variable);
+      expect(defined, `${utility} -> ${variable} must be defined`).toBe(true);
     }
   });
 
-  it('maps royal to dedicated tokens, not to neutral surfaces', () => {
+  it('maps the shadcn vocabulary and the Vibe aliases', () => {
     const mappings = themeMappings();
 
-    expect(mappings.get('royal')).toBe('--royal-surface');
-    expect(mappings.get('royal-border')).toBe('--royal-border');
-    expect(mappings.get('royal-text')).toBe('--royal-text');
-
-    // Royal blue is a hue, not a grey ramp.
-    for (const token of ['royal-surface', 'royal-border', 'royal-text']) {
-      const value = dark.get(`--${token}`) ?? '';
-      expect(value, `dark --${token}`).toMatch(/^#[0-9a-f]{6}$/i);
-    }
-  });
-
-  it('maps the boundary alias separately from the input fill', () => {
-    const mappings = themeMappings();
-
-    expect(mappings.get('line-strong')).toBe('--input-border');
-    expect(mappings.get('input')).toBe('--input');
-    /**
-     * E1-R1: the primitives adopt `border-input-border` in E3. Tailwind 4 only
-     * generates that utility when `--color-input-border` is mapped in
-     * `@theme inline`, so the mapping itself is part of the contract.
-     */
-    expect(mappings.get('input-border')).toBe('--input-border');
-    // Two different roles must not collapse into one token.
-    expect(light.get('--input')).not.toBe(light.get('--input-border'));
-    expect(dark.get('--input')).not.toBe(dark.get('--input-border'));
-  });
-
-  it('keeps the cherry-border alias that D5-R22 introduced', () => {
-    expect(themeMappings().get('cherry-border')).toBe('--primary');
-  });
-
-  it('keeps the PRD cherry identity', () => {
-    expect(dark.get('--primary')?.toLowerCase()).toBe('#8e132d');
-    expect(dark.get('--sidebar-primary')?.toLowerCase()).toBe('#a81837');
-    expect(dark.get('--primary-text')?.toLowerCase()).toBe('#e85a76');
-
-    // The same brand red serves the light theme, where white on it is 9.21:1.
-    expect(light.get('--primary')?.toLowerCase()).toBe('#8e132d');
-    expect(light.get('--sidebar-primary')?.toLowerCase()).toBe('#a81837');
-  });
-
-  it('keeps the generic shadcn surfaces neutral', () => {
-    for (const [theme, tokens] of [
-      ['light', light],
-      ['dark', dark],
+    for (const [utility, variable] of [
+      ['background', '--background'],
+      ['foreground', '--foreground'],
+      ['card', '--card'],
+      ['primary', '--primary'],
+      ['primary-foreground', '--primary-foreground'],
+      ['primary-hover', '--primary-hover'],
+      ['primary-text', '--primary-text'],
+      ['primary-surface', '--primary-surface'],
+      ['border-strong', '--border-strong'],
+      ['surface-1', '--surface-1'],
+      ['hairline', '--hairline'],
+      ['brand', '--brand'],
+      ['brand-accent', '--brand-accent'],
+      ['text-muted', '--text-muted'],
+      ['success-text', '--success-text'],
+      ['warning-text', '--warning-text'],
+      ['error-text', '--error-text'],
+      ['diff-add-text', '--diff-add-text'],
+      ['heat-4', '--heat-4'],
+      ['backdrop', '--backdrop'],
     ] as const) {
-      for (const token of ['secondary', 'muted', 'accent', 'card', 'background']) {
-        const resolved = colour(tokens, token, theme);
-        const chroma =
-          Math.max(resolved.r, resolved.g, resolved.b) -
-          Math.min(resolved.r, resolved.g, resolved.b);
-        /**
-         * A charcoal may lean cool (PRD `#1c1f26` spreads 10/255 ≈ 0.04), but a
-         * royal surface spreads 40/255 ≈ 0.16. The threshold separates a tinted
-         * grey from a blue surface.
-         */
-        expect(chroma, `${theme} --${token} should stay neutral`).toBeLessThan(0.06);
-      }
+      expect(mappings.get(utility), utility).toBe(variable);
     }
+  });
+
+  it('carries no legacy Mothership Code palette aliases', () => {
+    const mappings = themeMappings();
+
+    for (const legacy of [
+      'canvas',
+      'surface',
+      'elevated',
+      'line',
+      'line-strong',
+      'ink',
+      'ink-secondary',
+      'ink-muted',
+      'cherry',
+      'cherry-hover',
+      'cherry-surface',
+      'cherry-text',
+      'cherry-border',
+      'royal',
+      'royal-border',
+      'royal-text',
+      'emerald-bg',
+      'emerald-border',
+      'emerald-text',
+      'amber-bg',
+      'amber-border',
+      'amber-text',
+      'crimson-bg',
+      'crimson-border',
+      'crimson-text',
+      'focusring',
+      'input-border',
+    ]) {
+      expect(mappings.has(legacy), `legacy alias ${legacy}`).toBe(false);
+    }
+  });
+
+  it('keeps the border fill separate from the interactive boundary', () => {
+    // DESIGN.md §2.3.1: --input is the fill tint, --border-strong the boundary.
+    expect(light.get('--input')).not.toBe(light.get('--border-strong'));
+    expect(dark.get('--input')).not.toBe(dark.get('--border-strong'));
+    expect(dark.get('--border')).not.toBe(dark.get('--border-strong'));
+    expect(light.get('--border')).not.toBe(light.get('--border-strong'));
   });
 
   it('declares the native colour scheme per theme', () => {
-    expect(css).toMatch(/:root\s*{[^}]*color-scheme:\s*light/s);
-    expect(css).toMatch(/\.dark\s*{[^}]*color-scheme:\s*dark/s);
+    expect(cleanCss).toMatch(/:root\s*{[^}]*color-scheme:\s*light/s);
+    expect(cleanCss).toMatch(/\.dark\s*{[^}]*color-scheme:\s*dark/s);
   });
 
   it('ships dark as the markup default, whatever the OS prefers', () => {
@@ -476,79 +541,106 @@ describe('E1 theme token contract', () => {
     expect(html).not.toMatch(/prefers-color-scheme/);
   });
 
-  it('keeps surfaces opaque', () => {
+  it('keeps the base surfaces opaque', () => {
     for (const token of ['background', 'card', 'popover', 'sidebar', 'muted']) {
-      expect(css).not.toMatch(new RegExp(`--${token}:\\s*oklch\\([^)]*\\/`));
+      expect(light.get(`--${token}`), `light --${token}`).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(dark.get(`--${token}`), `dark --${token}`).toMatch(/^#[0-9a-f]{6}$/i);
     }
-    expect(css.toLowerCase()).not.toContain('backdrop-blur');
+  });
+
+  it('limits backdrop blur to the floating overlay surface', () => {
+    // DESIGN.md §2.1: translucency + blur belong to floating layers only.
+    expect(dark.get('--overlay-surface')).toMatch(/^rgba\(/);
+    expect(light.get('--overlay-surface')).toMatch(/^rgba\(/);
+    expect(cleanCss).not.toContain('backdrop-blur');
+  });
+
+  it('declares the motion tokens from DESIGN.md §4', () => {
+    const motion = motionBlock!.tokens;
+
+    expect(motion.get('--ease-out')).toBe('cubic-bezier(0.23, 1, 0.32, 1)');
+    expect(motion.get('--ease-in-out')).toBe('cubic-bezier(0.77, 0, 0.175, 1)');
+    expect(motion.get('--ease-drawer')).toBe('cubic-bezier(0.32, 0.72, 0, 1)');
+    expect(motion.get('--duration-press')).toBe('100ms');
+    expect(motion.get('--duration-hover')).toBe('140ms');
+    expect(motion.get('--duration-panel')).toBe('200ms');
+    expect(motion.get('--duration-exit')).toBe('90ms');
   });
 });
 
-describe('E1 typography contract', () => {
-  it('declares Geist for UI and Geist Mono for code', () => {
-    expect(css).toMatch(/--font-sans:\s*'Geist', ui-sans-serif, system-ui, sans-serif;/);
-    expect(css).toMatch(/--font-mono:\s*'Geist Mono', ui-monospace, SFMono-Regular, monospace;/);
+describe('Sleek Pro typography contract', () => {
+  it('declares Inter Variable for UI and JetBrains Mono Variable for code', () => {
+    expect(cleanCss).toMatch(
+      /--font-sans:\s*'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;/,
+    );
+    expect(cleanCss).toMatch(
+      /--font-mono:\s*'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;/,
+    );
   });
 
-  it('bundles both families locally at the weights the type scale uses', () => {
-    // 400 body, 500 UI/micro, 600 titles — all served from the app origin.
-    expect(entry).toContain("'@fontsource/geist/400.css'");
-    expect(entry).toContain("'@fontsource/geist/500.css'");
-    expect(entry).toContain("'@fontsource/geist/600.css'");
-    expect(entry).toContain("'@fontsource/geist-mono/400.css'");
-    expect(entry).toContain("'@fontsource/geist-mono/600.css'");
-    expect(entry).not.toContain('@fontsource/inter/');
-    expect(entry).not.toContain('@fontsource/jetbrains-mono/');
+  it('bundles both families locally via @fontsource-variable', () => {
+    expect(entry).toContain("import '@fontsource-variable/inter';");
+    expect(entry).toContain("import '@fontsource-variable/jetbrains-mono';");
+    expect(entry).not.toContain('@fontsource/geist');
+    expect(entry).not.toContain('public-sans');
   });
 
   it('never loads a font from another origin', () => {
     expect(entry).not.toMatch(/https?:\/\/[^'"]*fonts?\./i);
-    expect(css).not.toMatch(/@import\s+url\(['"]?https?:/i);
+    expect(cleanCss).not.toMatch(/@import\s+url\(['"]?https?:/i);
+  });
+
+  it('declares the DESIGN.md §3 type scale', () => {
+    for (const token of ['display', 'title', 'body', 'ui', 'code', 'micro']) {
+      expect(cleanCss).toContain(`--text-${token}:`);
+      expect(cleanCss).toContain(`--text-${token}--line-height:`);
+      expect(cleanCss).toContain(`--text-${token}--font-weight:`);
+    }
   });
 });
 
-describe('E1 token-level contrast', () => {
-  for (const check of CONTRAST_MATRIX) {
-    it(`${check.theme}: ${check.label}`, () => {
-      const ratio = ratioOf(check.theme, check.fg, check.bg);
+describe('Sleek Pro stack contract', () => {
+  it('uses Neat Icons and drops Phosphor and Lucide', () => {
+    expect(manifest.dependencies?.['@neaticons/react']).toBeDefined();
+    expect(manifest.dependencies?.['@phosphor-icons/react']).toBeUndefined();
+    expect(manifest.dependencies?.['lucide-react']).toBeUndefined();
+  });
 
-      // Compare full precision; the message rounds for readability only.
-      expect(
-        ratio,
-        `${check.theme} ${check.fg} on ${check.bg} = ${ratio.toFixed(3)}:1, needs ${check.min}:1`,
-      ).toBeGreaterThanOrEqual(check.min);
-    });
+  it('wraps the app in AnimateUIProvider with the DESIGN.md §4 settings', () => {
+    expect(manifest.dependencies?.['motion']).toBeDefined();
+    expect(manifest.dependencies?.['@animate-ui/react']).toBeDefined();
+    expect(entry).toContain("from '@animate-ui/react/provider'");
+    expect(entry).toContain('<AnimateUIProvider tempo={1} checkAnimation="draw">');
+  });
+
+  it('declares the SVGL registry in components.json', () => {
+    expect(componentsJson.registries?.['@svgl']).toBe('https://svgl.app/r/{name}.json');
+  });
+});
+
+describe('Sleek Pro token-level contrast', () => {
+  for (const check of CONTRAST_MATRIX) {
+    for (const theme of ['dark', 'light'] as const) {
+      it(`${theme}: ${check.label}`, () => {
+        const ratio = ratioOf(theme, check.fg, check.bg, check.over);
+
+        // Compare full precision; the message rounds for readability only.
+        expect(
+          ratio,
+          `${theme} ${check.fg} on ${check.bg}${check.over ? ` over ${check.over}` : ''} = ${ratio.toFixed(3)}:1, needs ${check.min}:1`,
+        ).toBeGreaterThanOrEqual(check.min);
+      });
+    }
   }
 
-  it('keeps the input fill legible for text and placeholders', () => {
-    // The generated primitives paint `bg-input/50`, so the fill is a 50% tint of
-    // --input over the card. Keeping that subtle is what keeps placeholders
-    // readable; the 3:1 boundary is --input-border's job.
-    for (const [theme, tokens] of [
-      ['light', light],
-      ['dark', dark],
-    ] as const) {
-      const card = colour(tokens, 'card', theme);
-      const fill = {
-        ...colour(tokens, 'input', theme),
-        alpha: 0.5,
-      };
-      const composited = { ...fill };
-      const withAlpha = contrastRatio(composited, card);
+  it('matches every measured ratio in DESIGN.md §2.7', () => {
+    DOCUMENTED.forEach((entryRow, index) => {
+      const darkRatio = ratioOf('dark', entryRow.fg, entryRow.bg, entryRow.over);
+      const lightRatio = ratioOf('light', entryRow.fg, entryRow.bg, entryRow.over);
 
-      expect(withAlpha, `${theme} input fill`).toBeGreaterThan(1);
-
-      const placeholder = contrastRatio(colour(tokens, 'muted-foreground', theme), {
-        r: fill.r * 0.5 + card.r * 0.5,
-        g: fill.g * 0.5 + card.g * 0.5,
-        b: fill.b * 0.5 + card.b * 0.5,
-        alpha: 1,
-      });
-
-      expect(
-        placeholder,
-        `${theme} placeholder on the input fill = ${placeholder.toFixed(2)}:1`,
-      ).toBeGreaterThanOrEqual(4.5);
-    }
+      expect(darkRatio, `dark ${entryRow.label}`).toBeCloseTo(DOCUMENTED_DARK[index]!, 1);
+      expect(lightRatio, `light ${entryRow.label}`).toBeCloseTo(DOCUMENTED_LIGHT[index]!, 1);
+      expect(darkRatio, `dark ${entryRow.label} vs doc`).toBeCloseTo(entryRow.ratio, 1);
+    });
   });
 });

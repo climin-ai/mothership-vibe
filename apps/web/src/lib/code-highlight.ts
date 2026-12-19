@@ -92,15 +92,15 @@ const KEYWORDS = new Set([
 export function tokenClass(kind: CodeTokenKind): string {
   switch (kind) {
     case 'keyword':
-      return 'text-royal-text';
+      return 'text-primary-text';
     case 'string':
-      return 'text-emerald-text';
+      return 'text-success-text';
     case 'number':
-      return 'text-amber-text';
+      return 'text-warning-text';
     case 'comment':
-      return 'text-ink-secondary';
+      return 'text-muted-foreground';
     default:
-      return 'text-ink';
+      return 'text-foreground';
   }
 }
 

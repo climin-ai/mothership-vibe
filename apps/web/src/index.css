@@ -6,22 +6,16 @@
 @import 'shadcn/tailwind.css';
 
 /**
- * DESIGN.md §2 — the Mothership theme on the shadcn `ui-sdk-luma` foundation.
+ * DESIGN.md §2 — Sleek Pro: the Velvet (dark, default) and Glacier (light)
+ * palettes on the shadcn `ui-sdk-luma` foundation.
  *
- * PRD.md §5 owns the brand identity and outranks DESIGN.md: matte charcoal
- * surfaces, Cherry Royal Dark Red as the primary accent and Royal Dark Blue as
- * the restrained secondary accent for tool badges, permissions and `/next`.
- * The preset still supplies the structure — the shadcn variable vocabulary, the
- * radius scale and the neutral `secondary`/`muted`/`accent` surfaces — so every
- * generated component resolves unchanged. Where a brand colour cannot meet a
- * contrast threshold, an accessible variant is used for that role only; the
- * brand value stays documented in DESIGN.md §2.
+ * Dark is the default theme: `.dark` on <html> selects Velvet; `:root` carries
+ * Glacier for the explicit Light choice. Every token is declared in both
+ * themes, and the contrast contract in DESIGN.md §2.7 is asserted by
+ * `src/lib/__tests__/theme-tokens.test.ts`.
  *
- * The project keeps its own semantic aliases (`base`, `surface`, `ink`,
- * `cherry`, `royal`, …) so existing components did not need a class rename; both
- * vocabularies resolve to the same variables.
- *
- * Dark is the default theme: `.dark` on <html> selects it.
+ * shadcn's variable names are canonical so generated UI SDK primitives resolve
+ * unchanged; the Vibe aliases of DESIGN.md §2.5 resolve to the same variables.
  */
 @custom-variant dark (&:is(.dark *));
 
@@ -44,9 +38,6 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
-  /* E1-R1: `border-input-border` is the utility the primitives must adopt in
-     E3; without this mapping Tailwind 4 generates no class for it. */
-  --color-input-border: var(--input-border);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -57,100 +48,117 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  /* Project aliases used by the existing components */
-  --color-canvas: var(--background);
-  --color-surface: var(--card);
-  --color-elevated: var(--muted);
-  --color-line: var(--border);
-  /* D6-R2a/E1: the boundary token, distinct from the input fill below. */
-  --color-line-strong: var(--input-border);
-  --color-ink: var(--foreground);
-  --color-ink-secondary: var(--muted-foreground);
-  --color-ink-muted: var(--text-muted);
-  --color-cherry: var(--primary);
-  --color-cherry-hover: var(--sidebar-primary);
-  --color-cherry-surface: var(--primary-surface);
-  --color-cherry-text: var(--primary-text);
-  /* D5-R22 used this alias for the error strip's top rule; it was never mapped,
-     so the border silently rendered nothing. It resolves to the accent, matching
-     the rest of the cherry family. */
-  --color-cherry-border: var(--primary);
-  /* PRD §5: Royal Dark Blue is a dedicated semantic accent, not a neutral. */
-  --color-royal: var(--royal-surface);
-  --color-royal-border: var(--royal-border);
-  --color-royal-text: var(--royal-text);
-  --color-emerald-bg: var(--success-bg);
-  --color-emerald-border: var(--success-border);
-  --color-emerald-text: var(--success-text);
-  --color-amber-bg: var(--warning-bg);
-  --color-amber-border: var(--warning-border);
-  --color-amber-text: var(--warning-text);
-  --color-crimson-bg: var(--error-bg);
-  --color-crimson-border: var(--error-border);
-  --color-crimson-text: var(--error-text);
-  --color-focusring: var(--ring);
+  /* Vibe aliases (DESIGN.md §2.5) */
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-hairline: var(--hairline);
+  --color-hairline-strong: var(--hairline-strong);
+  --color-border-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-text: var(--brand-text);
+  --color-brand-surface: var(--brand-surface);
+  --color-brand-border: var(--brand-border);
+  --color-brand-accent: var(--brand-accent);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-text: var(--primary-text);
+  --color-primary-surface: var(--primary-surface);
+  --color-primary-border: var(--primary-border);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-destructive-fill-hover: var(--destructive-fill-hover);
+  --color-text-muted: var(--text-muted);
   --color-backdrop: var(--backdrop);
+  --color-overlay-surface: var(--overlay-surface);
 
-  /* Radius scale derived from --radius (DESIGN.md §4). The preset's generated
-     components use the full scale, including rounded-4xl for buttons. */
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* Semantic families (DESIGN.md §2.4) */
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-success-text: var(--success-text);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-border: var(--warning-border);
+  --color-warning-text: var(--warning-text);
+  --color-error-bg: var(--error-bg);
+  --color-error-border: var(--error-border);
+  --color-error-text: var(--error-text);
 
-  /* Type scale (DESIGN.md §3) */
-  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  /* Diff roles */
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-del-text: var(--diff-del-text);
+  --color-diff-hunk-bg: var(--diff-hunk-bg);
+  --color-diff-hunk-text: var(--diff-hunk-text);
 
-  --text-page-title: 1.25rem;
-  --text-page-title--line-height: 1.75rem;
-  --text-page-title--font-weight: 600;
-  --text-section-title: 0.9375rem;
-  --text-section-title--line-height: 1.375rem;
-  --text-section-title--font-weight: 600;
-  --text-body: 0.84375rem;
-  --text-body--line-height: 1.375rem;
+  /* Force / status colours */
+  --color-status-idle: var(--status-idle);
+  --color-status-working: var(--status-working);
+  --color-status-waiting: var(--status-waiting);
+  --color-status-done: var(--status-done);
+  --color-status-failed: var(--status-failed);
+  --color-status-stopped: var(--status-stopped);
+
+  /* Heatmap intensity steps */
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+
+  /* Radius scale (DESIGN.md §4), derived from --radius: 0.5rem (8px). */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 24px;
+
+  /* Type (DESIGN.md §3) */
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-display: 1.375rem;
+  --text-display--line-height: 1.75rem;
+  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.02em;
+  --text-title: 0.9375rem;
+  --text-title--line-height: 1.375rem;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.01em;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.25rem;
   --text-body--font-weight: 400;
   --text-ui: 0.78125rem;
   --text-ui--line-height: 1.125rem;
   --text-ui--font-weight: 500;
-  --text-code: 0.71875rem;
+  --text-code: 0.75rem;
   --text-code--line-height: 1.125rem;
   --text-code--font-weight: 400;
-  --text-micro: 0.65625rem;
+  --text-micro: 0.6875rem;
   --text-micro--line-height: 0.875rem;
   --text-micro--font-weight: 500;
 
   /* Floating layers only (DESIGN.md §4) */
+  --shadow-highlight: var(--highlight);
   --shadow-popover: var(--shadow-popover-value);
-  --shadow-drawer: var(--shadow-drawer-value);
+  --shadow-dialog: var(--shadow-dialog-value);
+  --shadow-palette: var(--shadow-dialog-value);
 
   --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
   --animate-fade-in: fade-in 150ms ease-out;
 }
 
-/* Theme-independent motion tokens: enter/exit durations, easing, travel. */
+/* Theme-independent motion tokens (DESIGN.md §4). */
 html {
-  --dur-micro: 120ms;
-  --dur-micro-exit: 90ms;
-  --dur-ui: 240ms;
-  --dur-ui-exit: 170ms;
-  --dur-large: 480ms;
-  --dur-large-exit: 340ms;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --shift-sm: 4px;
-  --shift-md: 12px;
-  --shift-lg: 24px;
-  --scale-from: 0.96;
-  --stagger: 40ms;
-  --stagger-max: 300ms;
-  /* Decorative loop lengths for the welcome tour card graphics. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 100ms;
+  --duration-hover: 140ms;
+  --duration-panel: 200ms;
+  --duration-exit: 90ms;
+  /* Loop timings still used by the copied Welcome tour graphics until P1.11. */
   --dur-tour-pulse: 2400ms;
   --dur-tour-spin: 12000ms;
   --dur-tour-flow: 1800ms;
@@ -175,7 +183,7 @@ html {
   }
 }
 
-/* G8: live agent activity indicator (orbital ring + 3-bar telemetry pulse). */
+/* Legacy activity strip + welcome tour graphics, replaced by the Vibe Shell in P1.11. */
 @keyframes agent-activity-bar {
   0%,
   100% {
@@ -202,7 +210,6 @@ html {
   }
 }
 
-/* Welcome Tour card motion graphics: solid tokens, small areas, calm loops. */
 @keyframes tour-spin {
   to {
     transform: rotate(360deg);
@@ -300,7 +307,6 @@ html {
   animation: tour-knob var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
 }
 
-/* G8: Option A login-only showcase backdrop and quiet wordmark. */
 .agent-activity-orbit {
   animation: agent-activity-orbit 1.8s linear infinite;
 }
@@ -314,30 +320,6 @@ html {
 .agent-activity-beacon {
   transform-origin: center;
   animation: agent-activity-beacon 1.2s ease-in-out infinite;
-}
-
-.login-showcase-mesh {
-  background-color: #111215;
-  background-image:
-    radial-gradient(circle at 18% 22%, #8e132d 0%, transparent 44%),
-    radial-gradient(circle at 54% 92%, #2b1219 0%, transparent 56%);
-}
-
-.login-code-wordmark {
-  display: inline-block;
-  color: #f2f4f7;
-  padding-bottom: 0.04em;
-  border-bottom: 1px solid #23262e;
-}
-
-.login-ruler-ticks {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    #23262e 0,
-    #23262e 1px,
-    transparent 1px,
-    transparent 12px
-  );
 }
 
 /* Composer: one unified input surface; focus indication lives on the outer form. */
@@ -372,136 +354,195 @@ html {
   }
 }
 
-/* ── Light ─────────────────────────────────────────────────────────────────── */
+/* ── Glacier (light) ──────────────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: oklch(0.148 0.004 228.8);
-  --card: #ffffff;
-  --card-foreground: oklch(0.148 0.004 228.8);
+  --background: #e8f0f6;
+  --foreground: #0f1e2b;
+  --card: #f8fbfd;
+  --card-foreground: #0f1e2b;
   --popover: #ffffff;
-  --popover-foreground: oklch(0.148 0.004 228.8);
-  /* PRD brand red. White on it is 9.21:1, so the same brand value serves both
-     themes; only the hover differs from the dark theme's secondary ramp. */
-  --primary: #8e132d;
-  --primary-foreground: #fdf2f4;
-  --secondary: oklch(0.963 0.002 197.1);
-  --secondary-foreground: oklch(0.218 0.008 223.9);
-  --muted: oklch(0.963 0.002 197.1);
-  --muted-foreground: oklch(0.535 0.02 213);
-  --accent: oklch(0.963 0.002 197.1);
-  --accent-foreground: oklch(0.218 0.008 223.9);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.905 0.005 214.3);
-  /* Fill tint for the generated inputs (`bg-input/50`). Kept subtle so the
-     placeholder stays legible; the boundary role lives in --input-border. */
-  --input: oklch(0.945 0.003 214);
-  --input-border: oklch(0.55 0.01 214);
-  --ring: oklch(0.45 0.02 214);
-  --radius: 0.625rem;
+  --popover-foreground: #0f1e2b;
+  --primary: #1e6fa8;
+  --primary-foreground: #ffffff;
+  --primary-hover: #175d8f;
+  --primary-text: #1a5f92;
+  --primary-surface: rgba(30, 111, 168, 0.12);
+  --primary-border: rgba(30, 111, 168, 0.4);
+  --brand-accent: #e2554f;
+  --secondary: #dde8f0;
+  --secondary-foreground: #0f1e2b;
+  --muted: #dde8f0;
+  --muted-foreground: #4e6274;
+  --accent: #dde8f0;
+  --accent-foreground: #0f1e2b;
+  --destructive: #b42318;
+  --destructive-fill: #c93a3f;
+  --destructive-fill-hover: #dc2626;
+  --border: rgba(15, 30, 43, 0.12);
+  --border-strong: rgba(15, 30, 43, 0.5);
+  --input: #edf3f8;
+  --ring: #d9483f;
+  --radius: 0.5rem;
 
-  --sidebar: oklch(0.985 0.002 197.1);
-  --sidebar-foreground: oklch(0.148 0.004 228.8);
-  --sidebar-primary: #a81837;
-  --sidebar-primary-foreground: #fdf2f4;
-  --sidebar-accent: oklch(0.963 0.002 197.1);
-  --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
-  --sidebar-border: oklch(0.905 0.005 214.3);
-  --sidebar-ring: oklch(0.45 0.02 214);
+  --sidebar: #f1f6fa;
+  --sidebar-foreground: #0f1e2b;
+  --sidebar-primary: #1e6fa8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dde8f0;
+  --sidebar-accent-foreground: #0f1e2b;
+  --sidebar-border: rgba(15, 30, 43, 0.12);
+  --sidebar-ring: #d9483f;
 
-  /* Cherry: the brand red as a surface, a text role and a border. */
-  --primary-surface: #fdf0f3;
-  --primary-text: #8e132d;
+  --overlay-surface: rgba(248, 251, 253, 0.9);
+  --text-muted: #7a8e9f;
+  --backdrop: rgba(15, 30, 43, 0.32);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --gradient-spotlight: radial-gradient(
+    1000px 460px at 50% -160px,
+    rgba(30, 111, 168, 0.12),
+    transparent 70%
+  );
+  --gradient-mesh:
+    radial-gradient(680px 380px at 12% 0%, rgba(30, 111, 168, 0.12), transparent 65%),
+    radial-gradient(560px 340px at 88% 8%, rgba(226, 85, 79, 0.08), transparent 65%),
+    radial-gradient(520px 320px at 50% 110%, rgba(30, 111, 168, 0.05), transparent 70%);
 
-  /* Royal Dark Blue: accessible light equivalents of the PRD dark values. */
-  --royal-surface: #eaf1fc;
-  --royal-border: #93b2e8;
-  --royal-text: #1c4a8c;
-
-  --text-muted: oklch(0.65 0.015 214);
-  --backdrop: #ffffff;
-
-  /* Semantic extensions: the preset defines destructive only. */
-  --success-bg: #e6f6f0;
-  --success-border: #a7e3ce;
-  --success-text: #0f6e4e;
-  --warning-bg: #fef4e5;
-  --warning-border: #f7d49c;
-  --warning-text: #9a5b06;
-  --error-bg: #fdecec;
-  --error-border: #f5b7b7;
+  --success-bg: #e3f5ec;
+  --success-border: #a7dfc7;
+  --success-text: #0d6b45;
+  --warning-bg: #fdf2e0;
+  --warning-border: #f2d096;
+  --warning-text: #8a5206;
+  --error-bg: #fce9e8;
+  --error-border: #f3b4b1;
   --error-text: #b42318;
 
-  --shadow-popover-value: 0 8px 24px oklch(0.148 0.004 228.8 / 12%);
-  --shadow-drawer-value: 0 16px 40px oklch(0.148 0.004 228.8 / 18%);
+  --diff-add-bg: rgba(13, 107, 69, 0.1);
+  --diff-add-text: #0d6b45;
+  --diff-del-bg: rgba(180, 35, 24, 0.08);
+  --diff-del-text: #b42318;
+  --diff-hunk-bg: var(--primary-surface);
+  --diff-hunk-text: var(--primary-text);
+
+  --heat-0: var(--muted);
+  --heat-1: rgba(30, 111, 168, 0.2);
+  --heat-2: rgba(30, 111, 168, 0.45);
+  --heat-3: var(--primary);
+  --heat-4: var(--brand-accent);
+
+  --shadow-popover-value: 0 12px 32px rgba(9, 9, 11, 0.14);
+  --shadow-dialog-value: 0 24px 64px rgba(9, 9, 11, 0.18);
 
   color-scheme: light;
 }
 
-/* ── Dark (default) ───────────────────────────────────────────────────────── */
+/* ── Velvet (dark, default) ───────────────────────────────────────────────── */
 .dark {
-  /* PRD §5: matte charcoal base, sidebar and two elevated surfaces. */
-  --background: #0a0b0d;
-  --foreground: #f2f4f7;
-  --card: #16181d;
-  --card-foreground: #f2f4f7;
-  --popover: #16181d;
-  --popover-foreground: #f2f4f7;
-  --primary: #8e132d;
-  --primary-foreground: #fdf2f4;
-  --secondary: #1c1f26;
-  --secondary-foreground: #f2f4f7;
-  --muted: #1c1f26;
-  --muted-foreground: #a3aab4;
-  --accent: #1c1f26;
-  --accent-foreground: #f2f4f7;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: #23262e;
-  /* Fill tint for `bg-input/50`; the boundary role is --input-border. */
-  --input: #2a2e36;
-  --input-border: oklch(0.56 0.021 213.5);
-  --ring: #8b939d;
+  --background: #120a14;
+  --foreground: #f6eaf1;
+  --card: #1e1222;
+  --card-foreground: #f6eaf1;
+  --popover: #241729;
+  --popover-foreground: #f6eaf1;
+  --primary: #c8407a;
+  --primary-foreground: #ffffff;
+  --primary-hover: #bd3a74;
+  --primary-text: #f08fbe;
+  --primary-surface: rgba(200, 64, 122, 0.2);
+  --primary-border: rgba(200, 64, 122, 0.45);
+  --brand-accent: #e7b7d4;
+  --secondary: #2a1b2f;
+  --secondary-foreground: #f6eaf1;
+  --muted: #2a1b2f;
+  --muted-foreground: #b8a5ba;
+  --accent: #2a1b2f;
+  --accent-foreground: #f6eaf1;
+  --destructive: #ff8585;
+  --destructive-fill: #c93a3f;
+  --destructive-fill-hover: #dc2626;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.38);
+  --input: #26182c;
+  --ring: #e7b7d4;
 
-  --sidebar: #111215;
-  --sidebar-foreground: #f2f4f7;
-  --sidebar-primary: #a81837;
-  --sidebar-primary-foreground: #fdf2f4;
-  --sidebar-accent: #1c1f26;
-  --sidebar-accent-foreground: #f2f4f7;
-  --sidebar-border: #23262e;
-  --sidebar-ring: #8b939d;
+  --sidebar: #160c19;
+  --sidebar-foreground: #f6eaf1;
+  --sidebar-primary: #c8407a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2a1b2f;
+  --sidebar-accent-foreground: #f6eaf1;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #e7b7d4;
 
-  --primary-surface: #2b1219;
-  --primary-text: #e85a76;
+  --overlay-surface: rgba(36, 23, 41, 0.88);
+  --text-muted: #7e6c82;
+  --backdrop: rgba(0, 0, 0, 0.62);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --gradient-spotlight: radial-gradient(
+    1000px 460px at 50% -160px,
+    rgba(200, 64, 122, 0.2),
+    transparent 70%
+  );
+  --gradient-mesh:
+    radial-gradient(680px 380px at 12% 0%, rgba(200, 64, 122, 0.2), transparent 65%),
+    radial-gradient(560px 340px at 88% 8%, rgba(231, 183, 212, 0.1), transparent 65%),
+    radial-gradient(520px 320px at 50% 110%, rgba(200, 64, 122, 0.07), transparent 70%);
 
-  --royal-surface: #15233d;
-  --royal-border: #254173;
-  --royal-text: #7ba7f0;
+  --success-bg: #0e2a20;
+  --success-border: #1e5a42;
+  --success-text: #5ee6a8;
+  --warning-bg: #2e1f0a;
+  --warning-border: #6e4f14;
+  --warning-text: #f5b544;
+  --error-bg: #2e1218;
+  --error-border: #7e262b;
+  --error-text: #ff8585;
 
-  --text-muted: #6f7783;
-  --backdrop: #000000;
+  --diff-add-bg: rgba(61, 214, 140, 0.12);
+  --diff-add-text: #7ee7b4;
+  --diff-del-bg: rgba(255, 107, 107, 0.12);
+  --diff-del-text: #ff9e9e;
+  --diff-hunk-bg: var(--primary-surface);
+  --diff-hunk-text: var(--primary-text);
 
-  --success-bg: #0f2920;
-  --success-border: #1d5441;
-  --success-text: #34d399;
-  --warning-bg: #2b1e0a;
-  --warning-border: #664615;
-  --warning-text: #f59e0b;
-  --error-bg: #2d0e14;
-  --error-border: #7f1d1d;
-  --error-text: #f87171;
+  --heat-0: var(--muted);
+  --heat-1: rgba(200, 64, 122, 0.3);
+  --heat-2: rgba(200, 64, 122, 0.55);
+  --heat-3: var(--primary);
+  --heat-4: var(--brand-accent);
 
-  --shadow-popover-value: 0 8px 24px oklch(0 0 0 / 60%);
-  --shadow-drawer-value: 0 16px 40px oklch(0 0 0 / 70%);
+  --shadow-popover-value: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-dialog-value: 0 24px 64px rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
 }
 
+/* Vibe aliases (DESIGN.md §2.5) — theme-independent, resolve per theme. */
+:root {
+  --surface-1: var(--card);
+  --surface-2: var(--muted);
+  --surface-3: var(--popover);
+  --hairline: var(--border);
+  --hairline-strong: var(--border-strong);
+  --brand: var(--primary);
+  --brand-hover: var(--primary-hover);
+  --brand-text: var(--primary-text);
+  --brand-surface: var(--primary-surface);
+  --brand-border: var(--primary-border);
+  --status-idle: var(--muted-foreground);
+  --status-working: var(--primary-text);
+  --status-waiting: var(--warning-text);
+  --status-done: var(--success-text);
+  --status-failed: var(--error-text);
+  --status-stopped: var(--text-muted);
+}
+
 @layer base {
   * {
-    @apply border-line;
-    /* E3: the focus outline always paints in `--ring`. Declaring the colour on
-       every element means a component that sets only width/style can never leave
-       it at `currentColor`. */
+    @apply border-border;
+    /* The focus outline always paints in `--ring`. Declaring the colour on
+       every element means a component that sets only width/style can never
+       leave it at `currentColor`. */
     outline-color: var(--ring);
   }
 
@@ -512,7 +553,7 @@ html {
   }
 
   body {
-    @apply bg-canvas font-sans text-body text-ink antialiased;
+    @apply bg-background font-sans text-body text-foreground antialiased;
     text-rendering: optimizeLegibility;
   }
 
@@ -552,8 +593,8 @@ html {
   /**
    * DESIGN.md §7 — always-visible focus ring, never removed.
    *
-   * E3: declared in the utilities layer, as longhands, so it is not dropped by
-   * the minifier and no component utility can leave `outline-color` at its
+   * Declared in the utilities layer, as longhands, so it is not dropped by the
+   * minifier and no component utility can leave `outline-color` at its
    * `currentColor` initial value. 2px ring, 2px offset, `--ring`.
    */
   :focus-visible {
@@ -564,7 +605,7 @@ html {
   }
 
   .label-micro {
-    @apply font-sans text-micro text-ink-secondary;
+    @apply font-sans text-micro uppercase text-muted-foreground;
   }
 
   .sr-only-focusable:not(:focus):not(:focus-within) {
@@ -590,23 +631,21 @@ html {
     scroll-behavior: auto !important;
   }
 
-  :root {
-    --shift-sm: 0px;
-    --shift-md: 0px;
-    --shift-lg: 0px;
-    --scale-from: 1;
-    --stagger: 0ms;
-    --ease-spring: var(--ease-out);
-    --dur-large: 200ms;
-    --dur-large-exit: 150ms;
-  }
-
   .agent-activity-orbit,
   .agent-activity-bar,
   .agent-activity-beacon,
-  .login-code-wordmark,
   .tour-motion,
   .tour-motion * {
     animation: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --overlay-surface: #ffffff;
+  }
+
+  .dark {
+    --overlay-surface: #241729;
   }
 }

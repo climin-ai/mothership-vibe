@@ -6,14 +6,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  ArrowsClockwise,
-  Check,
-  CircleNotch,
-  Key,
-  MagnifyingGlass,
-  X,
-} from '@phosphor-icons/react';
+import { Refresh, Check, Lock, Search, Close } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import {
   REASONING_EFFORTS,
@@ -374,21 +368,21 @@ export function ModelProviderModal() {
         showCloseButton={false}
       >
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
-          <DialogTitle className="text-section-title">Provider &amp; Model</DialogTitle>
+          <DialogTitle className="text-title">Provider &amp; Model</DialogTitle>
           <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
-            <X aria-hidden="true" />
+            <Close aria-hidden="true" />
           </DialogClose>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="border-b border-line px-4 py-3">
+          <div className="border-b border-border px-4 py-3">
             <label htmlFor={searchId} className="sr-only">
               Search providers and models
             </label>
             <div className="relative">
-              <MagnifyingGlass
+              <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted"
               />
               <input
                 id={searchId}
@@ -397,7 +391,7 @@ export function ModelProviderModal() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search providers or models…"
-                className="w-full rounded-md border border-input-border bg-background py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="w-full rounded-md border border-border-strong bg-background py-2 ps-8 pe-3 text-ui text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
             </div>
 
@@ -417,8 +411,8 @@ export function ModelProviderModal() {
                     className={cn(
                       'rounded-md border px-2 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       pricingFilter === filter
-                        ? 'border-border bg-elevated text-ink'
-                        : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                        ? 'border-border bg-muted text-foreground'
+                        : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                   >
                     {label} ({counts[filter]})
@@ -428,7 +422,7 @@ export function ModelProviderModal() {
             </div>
           </div>
 
-          <div className="border-b border-line px-4 py-3">
+          <div className="border-b border-border px-4 py-3">
             <button
               type="button"
               aria-expanded={addOpen}
@@ -436,7 +430,7 @@ export function ModelProviderModal() {
                 setAddOpen((open) => !open);
                 setAddError(null);
               }}
-              className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <span>+ Add Provider</span>
             </button>
@@ -447,37 +441,37 @@ export function ModelProviderModal() {
                 className="mt-3 flex flex-col gap-2"
               >
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     Name
                     <input
                       value={addName}
                       disabled={addingProvider}
                       onChange={(event) => setAddName(event.target.value)}
                       placeholder="Local vLLM"
-                      className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
-                  <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     API URL
                     <input
                       value={addBaseUrl}
                       disabled={addingProvider}
                       onChange={(event) => setAddBaseUrl(event.target.value)}
                       placeholder="https://api.example.com/v1"
-                      className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
-                  <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     Default model
                     <input
                       value={addDefaultModel}
                       disabled={addingProvider}
                       onChange={(event) => setAddDefaultModel(event.target.value)}
                       placeholder="qwen3-coder"
-                      className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
-                  <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     API key (optional)
                     <input
                       type="password"
@@ -486,24 +480,24 @@ export function ModelProviderModal() {
                       disabled={addingProvider}
                       onChange={(event) => setAddApiKey(event.target.value)}
                       placeholder="Stored encrypted"
-                      className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
                 </div>
 
-                <label className="flex items-center gap-2 text-ui text-ink-secondary">
+                <label className="flex items-center gap-2 text-ui text-muted-foreground">
                   <input
                     type="checkbox"
                     checked={addIsDefault}
                     disabled={addingProvider}
                     onChange={(event) => setAddIsDefault(event.target.checked)}
-                    className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+                    className="h-3.5 w-3.5 rounded border border-border-strong bg-background accent-primary"
                   />
                   <span>Set as default</span>
                 </label>
 
                 {addError ? (
-                  <p role="alert" className="text-micro text-crimson-text">
+                  <p role="alert" className="text-micro text-error-text">
                     {addError}
                   </p>
                 ) : null}
@@ -512,10 +506,10 @@ export function ModelProviderModal() {
                   <button
                     type="submit"
                     disabled={addingProvider}
-                    className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                    className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
                   >
                     {addingProvider ? (
-                      <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                     ) : null}
                     <span>{addingProvider ? 'Adding…' : 'Add Provider'}</span>
                   </button>
@@ -562,13 +556,13 @@ export function ModelProviderModal() {
                                 ),
                           );
                         }}
-                        className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-start label-micro transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-start label-micro transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         <span className="min-w-0 truncate" title={provider.name}>
                           {provider.name}
                         </span>
                         {provider.is_default ? (
-                          <span className="ms-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
+                          <span className="ms-1.5 rounded border border-primary bg-primary-surface px-1 py-0.5 text-primary-text">
                             default
                           </span>
                         ) : null}
@@ -583,9 +577,9 @@ export function ModelProviderModal() {
                             loadedModelsRef.current.delete(provider.id);
                             void fetchModels(provider.id, true);
                           }}
-                          className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md border border-line bg-card px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                          className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                         >
-                          <ArrowsClockwise
+                          <Refresh
                             aria-hidden="true"
                             className={cn('h-3 w-3', loadingModels[provider.id] && 'animate-spin')}
                           />
@@ -595,13 +589,13 @@ export function ModelProviderModal() {
                     </div>
 
                     {!provider.has_api_key ? (
-                      <p className="px-2 pb-1 text-micro text-ink-secondary">
+                      <p className="px-2 pb-1 text-micro text-muted-foreground">
                         {PROVIDER_KEY_LOCK_NOTE}
                       </p>
                     ) : null}
 
                     {meta?.warning ? (
-                      <p role="status" className="px-2 pb-1 text-micro text-amber-text">
+                      <p role="status" className="px-2 pb-1 text-micro text-warning-text">
                         {meta.warning}
                       </p>
                     ) : null}
@@ -625,10 +619,10 @@ export function ModelProviderModal() {
                           className={cn(
                             'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150',
                             locked
-                              ? 'cursor-not-allowed text-ink-secondary disabled:text-ink-secondary'
+                              ? 'cursor-not-allowed text-muted-foreground disabled:text-muted-foreground'
                               : isSelected
-                                ? 'bg-cherry-surface text-cherry-text'
-                                : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                                ? 'bg-primary-surface text-primary-text'
+                                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                           )}
                         >
                           <span className="min-w-0">
@@ -637,23 +631,23 @@ export function ModelProviderModal() {
                                 {model.label}
                               </span>
                               {model.supports_vision === true ? (
-                                <span className="shrink-0 rounded border border-line bg-elevated px-1 py-0.5 font-mono text-micro text-ink-secondary">
+                                <span className="shrink-0 rounded border border-border bg-muted px-1 py-0.5 font-mono text-micro text-muted-foreground">
                                   Images
                                 </span>
                               ) : null}
                               {model.pricing_tier === 'free' ? (
-                                <span className="shrink-0 rounded border border-emerald-border bg-emerald-bg px-1 py-0.5 font-mono text-micro text-emerald-text">
+                                <span className="shrink-0 rounded border border-success-border bg-success-bg px-1 py-0.5 font-mono text-micro text-success-text">
                                   Free
                                 </span>
                               ) : null}
                               {model.pricing_tier === 'paid' ? (
-                                <span className="shrink-0 rounded border border-amber-border bg-amber-bg px-1 py-0.5 font-mono text-micro text-amber-text">
+                                <span className="shrink-0 rounded border border-warning-border bg-warning-bg px-1 py-0.5 font-mono text-micro text-warning-text">
                                   Paid
                                 </span>
                               ) : null}
                             </span>
                             <span
-                              className="block truncate font-mono text-code text-ink-secondary"
+                              className="block truncate font-mono text-code text-muted-foreground"
                               title={model.id}
                             >
                               {model.id}
@@ -670,11 +664,11 @@ export function ModelProviderModal() {
               })}
 
               {showEmpty || grouped.length === 0 ? (
-                <p className="px-2 py-6 text-center text-ui text-ink-secondary">{emptyText}</p>
+                <p className="px-2 py-6 text-center text-ui text-muted-foreground">{emptyText}</p>
               ) : null}
             </div>
 
-            <div className="w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
+            <div className="w-full border-t border-border px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
               <p className="label-micro">Reasoning level</p>
               <div className="mt-1.5 flex flex-col gap-1">
                 {REASONING_EFFORTS.map((effort) => {
@@ -691,8 +685,8 @@ export function ModelProviderModal() {
                       className={cn(
                         'flex items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150',
                         isSelected
-                          ? 'bg-royal text-royal-text'
-                          : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                          ? 'bg-primary-surface text-primary-text'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                       )}
                     >
                       <span className="flex items-center gap-1.5">
@@ -700,7 +694,7 @@ export function ModelProviderModal() {
                         {isAdvertised ? (
                           <span
                             aria-hidden="true"
-                            className="h-1.5 w-1.5 rounded-full bg-ink-secondary"
+                            className="h-1.5 w-1.5 rounded-full bg-muted-foreground"
                           />
                         ) : null}
                       </span>
@@ -712,25 +706,25 @@ export function ModelProviderModal() {
 
               {draftProvider ? (
                 <>
-                  <div className="mt-4 border-t border-line pt-3">
+                  <div className="mt-4 border-t border-border pt-3">
                     <p className="label-micro">Reasoning support</p>
-                    <p className="mt-1 font-mono text-code text-ink">
+                    <p className="mt-1 font-mono text-code text-foreground">
                       {formatReasoningSummary(draftModel)}
                     </p>
                   </div>
-                  <div className="mt-4 border-t border-line pt-3">
+                  <div className="mt-4 border-t border-border pt-3">
                     <p className="label-micro">Context size</p>
-                    <p className="mt-1 font-mono text-code text-ink">
+                    <p className="mt-1 font-mono text-code text-foreground">
                       {formatCapacity(draftModelId, draftModels, draftProvider.slug)}
                     </p>
                   </div>
-                  <div className="mt-4 border-t border-line pt-3">
+                  <div className="mt-4 border-t border-border pt-3">
                     <p className="label-micro">Accepts</p>
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {formatSupportedInputs(draftModel).map((input) => (
                         <span
                           key={input}
-                          className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink-secondary"
+                          className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
                         >
                           {input}
                         </span>
@@ -743,15 +737,15 @@ export function ModelProviderModal() {
           </div>
 
           {draftProvider ? (
-            <div className="border-t border-line px-4 py-3">
-              <label htmlFor={keyId} className="mb-1.5 block text-ui text-ink-secondary">
+            <div className="border-t border-border px-4 py-3">
+              <label htmlFor={keyId} className="mb-1.5 block text-ui text-muted-foreground">
                 {draftProvider.name} API key
                 <span
                   className={cn(
                     'ms-2 rounded border px-1 py-0.5 font-mono text-micro',
                     draftProvider.has_api_key
-                      ? 'border-emerald-border bg-emerald-bg text-emerald-text'
-                      : 'border-line bg-canvas text-ink-secondary',
+                      ? 'border-success-border bg-success-bg text-success-text'
+                      : 'border-border bg-background text-muted-foreground',
                   )}
                 >
                   {draftProvider.has_api_key ? 'key saved' : 'no key'}
@@ -767,24 +761,24 @@ export function ModelProviderModal() {
                   disabled={savingKey}
                   onChange={(event) => setApiKey(event.target.value)}
                   placeholder="Paste an API key"
-                  className="min-w-0 flex-1 rounded-md border border-input-border bg-background px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  className="min-w-0 flex-1 rounded-md border border-border-strong bg-background px-3 py-1.5 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                 />
                 <button
                   type="button"
                   onClick={() => void handleSaveKey()}
                   disabled={savingKey || apiKey.trim().length === 0}
-                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+                  className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-muted px-3 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
                 >
                   {savingKey ? (
-                    <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                    <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                    <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                   )}
                   <span>Save</span>
                 </button>
               </div>
 
-              <p className="mt-1.5 text-micro text-ink-secondary">
+              <p className="mt-1.5 text-micro text-muted-foreground">
                 Stored encrypted and never shown again.
               </p>
             </div>
@@ -792,12 +786,12 @@ export function ModelProviderModal() {
         </div>
 
         {error ? (
-          <p id={errorId} role="alert" className="shrink-0 px-4 py-2 text-micro text-crimson-text">
+          <p id={errorId} role="alert" className="shrink-0 px-4 py-2 text-micro text-error-text">
             {error}
           </p>
         ) : null}
 
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sidebar px-4 py-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-sidebar px-4 py-3">
           <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
             Cancel
           </Button>
@@ -809,10 +803,10 @@ export function ModelProviderModal() {
               !draftProvider ||
               !canUseModelSelection(draftProvider, draftModelId)
             }
-            className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+            className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
           >
             {savingSelection ? (
-              <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
             ) : null}
             <span>{savingSelection ? 'Saving…' : 'Use this model'}</span>
           </button>

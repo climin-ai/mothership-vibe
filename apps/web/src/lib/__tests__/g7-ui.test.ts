@@ -33,8 +33,8 @@ describe('G7.5 snapshot-bound discard changes contract', () => {
     expect(diff).toContain('setDiscardOpen(next)');
     expect(diff).toContain('role="alert"');
     expect(diff).toContain('toast.error(message)');
-    expect(diff).toContain('CircleNotch');
-    expect(diff).toContain('border-crimson-border bg-crimson-bg text-crimson-text');
+    expect(diff).toContain('Spinner');
+    expect(diff).toContain('border-error-border bg-error-bg text-error-text');
     expect(diff).toContain('api.workspaces.revert(startedFor, { snapshot_id: snapshotId })');
     expect(diff).toContain('Promise.all([refreshDiff(), refreshFiles(), refreshPlan()])');
     expect(diff).toContain("setBranch('')");
@@ -42,9 +42,9 @@ describe('G7.5 snapshot-bound discard changes contract', () => {
     expect(diff).toContain("setPrTitle('')");
 
     const dialog = diff.slice(diff.indexOf('<Dialog'), diff.lastIndexOf('</Dialog>') + 9);
-    expect(dialog).not.toMatch(/backdrop-blur|gradient|shadow-|bg-cherry|bg-royal/);
-    expect(dialog).toContain('text-body text-ink-secondary');
-    expect(dialog).toContain('font-medium text-ink');
-    expect(dialog).toContain('text-crimson-text');
+    expect(dialog).not.toMatch(/backdrop-blur|gradient|shadow-|bg-primary|bg-primary-surface/);
+    expect(dialog).toContain('text-body text-muted-foreground');
+    expect(dialog).toContain('font-medium text-foreground');
+    expect(dialog).toContain('text-error-text');
   });
 });

@@ -64,11 +64,11 @@ describe('G8 AgentWorkspace sticky auto-scroll contract', () => {
   });
 
   it('renders the solid Jump to latest pill with ArrowDown', () => {
-    expect(workspace).toContain("import { ArrowDown } from '@phosphor-icons/react'");
+    expect(workspace).toContain("import { ArrowDown } from '@neaticons/react'");
     expect(workspace).toContain('aria-label="Scroll to latest response"');
     expect(workspace).toContain('Jump to latest');
-    expect(workspace).toContain('rounded-full border border-line bg-surface px-3 py-1.5');
-    expect(workspace).toContain('shadow-popover transition-colors duration-150 hover:bg-elevated');
+    expect(workspace).toContain('rounded-full border border-border bg-card px-3 py-1.5');
+    expect(workspace).toContain('shadow-popover transition-colors duration-150 hover:bg-muted');
     expect(workspace).toContain('focus-visible:outline-2');
     expect(workspace).toContain('focus-visible:outline-offset-2');
     expect(workspace).toContain('focus-visible:outline-ring');

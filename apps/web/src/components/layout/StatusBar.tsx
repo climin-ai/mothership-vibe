@@ -55,7 +55,7 @@ export function StatusBar() {
   return (
     <footer
       aria-label="Status bar"
-      className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-line bg-sidebar px-2.5 py-0.5 font-mono text-micro leading-4 text-ink-secondary"
+      className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-border bg-sidebar px-2.5 py-0.5 font-mono text-micro leading-4 text-muted-foreground"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         <span className="flex shrink-0 items-center gap-1.5">
@@ -63,10 +63,10 @@ export function StatusBar() {
             aria-hidden="true"
             className={cn(
               'h-1.5 w-1.5 rounded-full',
-              streaming ? 'bg-emerald-text' : 'bg-ink-secondary',
+              streaming ? 'bg-success-text' : 'bg-muted-foreground',
             )}
           />
-          <span className="text-ink-secondary">
+          <span className="text-muted-foreground">
             {isChatMode ? (streaming ? 'live' : 'ready') : codeStatusLabel}
           </span>
         </span>
@@ -93,7 +93,7 @@ export function StatusBar() {
                     : 'Open server files (loading changes)'
             }
             title={diffError ? diffError : undefined}
-            className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="shrink-0 rounded px-1 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {changedLabel}
           </button>
@@ -103,16 +103,16 @@ export function StatusBar() {
       <div className="flex min-w-0 shrink-0 items-center gap-2">
         {!isChatMode && shellLabel ? (
           <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex" title={shellTitle}>
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
-            <span className="text-ink-secondary">{shellLabel}</span>
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning-text" />
+            <span className="text-muted-foreground">{shellLabel}</span>
           </span>
         ) : null}
         {!isChatMode && effectivePermission ? (
-          <span className="hidden shrink-0 text-ink-secondary md:inline">
+          <span className="hidden shrink-0 text-muted-foreground md:inline">
             {PERMISSION_MODE_LABELS[effectivePermission]}
           </span>
         ) : null}
-        <span className="hidden shrink-0 text-ink-secondary sm:inline">
+        <span className="hidden shrink-0 text-muted-foreground sm:inline">
           {formatTokensPerSecond(tokensPerSecond)}
         </span>
         <span
@@ -129,17 +129,17 @@ export function StatusBar() {
             aria-hidden="true"
             className={cn(
               'h-1.5 w-1.5 rounded-full',
-              healthLoading ? 'bg-ink-secondary' : healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+              healthLoading ? 'bg-muted-foreground' : healthy ? 'bg-success-text' : 'bg-error-text',
             )}
           />
-          <span className="text-ink-secondary">
+          <span className="text-muted-foreground">
             {healthLoading ? 'Server checking…' : healthy ? 'Server OK' : 'Server down'}
           </span>
         </span>
         <button
           type="button"
           onClick={(event) => openSettings(event.currentTarget)}
-          className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="shrink-0 rounded px-1 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           Settings / About
         </button>

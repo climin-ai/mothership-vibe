@@ -57,10 +57,10 @@ function MarkdownBlockView({
     case 'heading': {
       const className =
         block.level === 1
-          ? 'text-section-title font-semibold text-ink'
+          ? 'text-title font-semibold text-foreground'
           : block.level === 2
-            ? 'text-ui font-semibold text-ink'
-            : 'text-body font-semibold text-ink';
+            ? 'text-ui font-semibold text-foreground'
+            : 'text-body font-semibold text-foreground';
       if (block.level === 1) {
         return <h1 className={className}>{renderInline(block.children, `${prefix}-h`)}</h1>;
       }
@@ -72,7 +72,7 @@ function MarkdownBlockView({
 
     case 'paragraph':
       return (
-        <p className="whitespace-pre-wrap break-words text-body text-ink">
+        <p className="whitespace-pre-wrap break-words text-body text-foreground">
           {renderInline(block.children, `${prefix}-p`)}
         </p>
       );
@@ -88,7 +88,7 @@ function MarkdownBlockView({
 
     case 'list': {
       const className = cn(
-        'flex list-inside flex-col gap-1 ps-5 text-body text-ink',
+        'flex list-inside flex-col gap-1 ps-5 text-body text-foreground',
         block.ordered ? 'list-decimal' : 'list-disc',
       );
       const items = block.items.map((item, itemIndex) => (
@@ -104,7 +104,7 @@ function MarkdownBlockView({
     }
 
     case 'hr':
-      return <hr className="border-line" />;
+      return <hr className="border-border" />;
 
     case 'table':
       return (
@@ -116,7 +116,7 @@ function MarkdownBlockView({
                   <th
                     key={`${prefix}-th-${cellIndex}`}
                     className={cn(
-                      'whitespace-nowrap border border-line bg-elevated px-2 py-1 text-start font-medium text-ink',
+                      'whitespace-nowrap border border-border bg-muted px-2 py-1 text-start font-medium text-foreground',
                       alignClass(block.align[cellIndex]),
                     )}
                   >
@@ -132,7 +132,7 @@ function MarkdownBlockView({
                     <td
                       key={`${prefix}-td-${rowIndex}-${cellIndex}`}
                       className={cn(
-                        'whitespace-nowrap border border-line px-2 py-1 align-top text-ink',
+                        'whitespace-nowrap border border-border px-2 py-1 align-top text-foreground',
                         alignClass(block.align[cellIndex]),
                       )}
                     >
@@ -163,7 +163,7 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
     }
     if (node.type === 'bold') {
       return (
-        <strong key={key} className="font-semibold text-ink">
+        <strong key={key} className="font-semibold text-foreground">
           {renderInline(node.children, key)}
         </strong>
       );
@@ -178,7 +178,7 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
     return (
       <code
         key={key}
-        className="break-all rounded-sm border border-line bg-elevated px-1 py-0.5 font-mono text-code text-ink"
+        className="break-all rounded-sm border border-border bg-muted px-1 py-0.5 font-mono text-code text-foreground"
       >
         {node.text}
       </code>
@@ -222,9 +222,9 @@ function CodeBlock({
   }
 
   return (
-    <div className="max-w-full overflow-hidden rounded-md border border-line bg-canvas">
-      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
-        <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+    <div className="max-w-full overflow-hidden rounded-md border border-border bg-background">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
           {language ?? 'code'}
         </span>
         <div className="flex items-center gap-1.5">
@@ -232,7 +232,7 @@ function CodeBlock({
             <button
               type="button"
               onClick={() => onSendToDocument(code)}
-              className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="rounded-md border border-border bg-card px-2 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Send to Document
             </button>
@@ -241,7 +241,7 @@ function CodeBlock({
             type="button"
             aria-label="Copy code"
             onClick={() => void handleCopy()}
-            className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md border border-border bg-card px-2 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <span aria-live="polite">{copyFailed ? 'Copy failed' : copyLabel}</span>
           </button>
@@ -249,7 +249,7 @@ function CodeBlock({
       </div>
       <pre
         className={cn(
-          'max-w-full overflow-x-auto bg-canvas p-3 font-mono text-code text-ink',
+          'max-w-full overflow-x-auto bg-background p-3 font-mono text-code text-foreground',
           preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-words',
         )}
       >
@@ -258,7 +258,7 @@ function CodeBlock({
             <span key={line.number} className="flex min-w-0">
               <span
                 aria-hidden="true"
-                className="me-3 inline-block w-8 shrink-0 select-none text-end text-ink-secondary"
+                className="me-3 inline-block w-8 shrink-0 select-none text-end text-muted-foreground"
               >
                 {line.number}
               </span>

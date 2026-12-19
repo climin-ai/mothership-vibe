@@ -16,7 +16,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ArrowUp, CaretDown, Cpu, Paperclip, Square } from '@phosphor-icons/react';
+import { ArrowUp, ChevronDown, Sparkles, Attachment, Stop } from '@neaticons/react';
 import {
   CODE_SESSION_MODES,
   REASONING_EFFORT_LABELS,
@@ -478,13 +478,13 @@ export function FloatingComposer({
       {providerNeedsKey ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-border bg-amber-bg px-3 py-2 text-ui text-amber-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-ui text-warning-text"
         >
           <span>No API key configured for {providerLabel}. Add one in Provider &amp; Model.</span>
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Add API key
           </button>
@@ -514,8 +514,8 @@ export function FloatingComposer({
                   className={cn(
                     'flex w-full items-center rounded-md px-2 py-1.5 text-start font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     index === safeMenuIndex
-                      ? 'bg-elevated text-ink'
-                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                      ? 'bg-muted text-foreground'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                 >
                   <span className="truncate">@{path}</span>
@@ -537,12 +537,12 @@ export function FloatingComposer({
                   className={cn(
                     'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     index === safeMenuIndex
-                      ? 'bg-elevated text-ink'
-                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                      ? 'bg-muted text-foreground'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                 >
-                  <span className="shrink-0 font-mono text-code text-ink">{command.command}</span>
-                  <span className="min-w-0 truncate text-micro text-ink-secondary">
+                  <span className="shrink-0 font-mono text-code text-foreground">{command.command}</span>
+                  <span className="min-w-0 truncate text-micro text-muted-foreground">
                     {command.action === 'compact' && compacting
                       ? 'Summarizing…'
                       : command.description}
@@ -558,19 +558,19 @@ export function FloatingComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'composer-surface relative rounded-xl border bg-surface transition-colors duration-150',
+          'composer-surface relative rounded-xl border bg-card transition-colors duration-150',
           error || failed
-            ? 'border-crimson-border'
-            : 'border-input-border focus-within:border-focusring',
-          dragging && 'border-focusring',
+            ? 'border-error-border'
+            : 'border-border-strong focus-within:border-ring',
+          dragging && 'border-ring',
         )}
       >
         {dragging ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-elevated"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-muted"
           >
-            <span className="text-ui text-ink-secondary">Drop to attach</span>
+            <span className="text-ui text-muted-foreground">Drop to attach</span>
           </div>
         ) : null}
 
@@ -625,7 +625,7 @@ export function FloatingComposer({
         />
 
         {value.length === 0 ? (
-          <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
+          <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-muted-foreground">
             {chatMode ? (
               <>
                 <span className="font-mono">/</span> commands · attach files or images
@@ -641,13 +641,13 @@ export function FloatingComposer({
         ) : null}
 
         {shellError ? (
-          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-error-text">
             {shellError}
           </p>
         ) : null}
 
         {error ? (
-          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-error-text">
             {error}
           </p>
         ) : null}
@@ -674,19 +674,19 @@ export function FloatingComposer({
               aria-label="Attach files"
               disabled={attachmentsDisabled}
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Paperclip aria-hidden="true" className="h-4 w-4" />
+              <Attachment aria-hidden="true" className="h-4 w-4" />
             </button>
 
             {!chatMode ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-                  className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
+                  className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground data-open:bg-muted data-open:text-foreground"
                 >
                   <span>{SESSION_MODE_LABELS[mode]}</span>
-                  <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+                  <ChevronDown aria-hidden="true" className="h-3 w-3 opacity-70" />
                 </DropdownMenuTrigger>
 
                 <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
@@ -698,7 +698,7 @@ export function FloatingComposer({
                       <DropdownMenuRadioItem
                         key={option}
                         value={option}
-                        className="text-ink-secondary"
+                        className="text-muted-foreground"
                       >
                         {SESSION_MODE_LABELS[option]}
                       </DropdownMenuRadioItem>
@@ -722,19 +722,19 @@ export function FloatingComposer({
               type="button"
               onClick={(event) => onOpenProviderModal(event.currentTarget)}
               aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
-              className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               title="Choose provider, model and reasoning effort"
             >
-              <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               {/* R28: provider details collapse into this labelled icon trigger
                 when the available composer width is insufficient. */}
               <span className="hidden min-w-0 max-w-[120px] truncate @2xl/composer:inline">
                 {providerLabel}
               </span>
-              <span className="hidden min-w-0 max-w-[112px] truncate font-mono text-code text-ink @2xl/composer:inline">
+              <span className="hidden min-w-0 max-w-[112px] truncate font-mono text-code text-foreground @2xl/composer:inline">
                 {modelLabel}
               </span>
-              <span className="hidden shrink-0 font-mono text-code text-ink-secondary @2xl/composer:inline">
+              <span className="hidden shrink-0 font-mono text-code text-muted-foreground @2xl/composer:inline">
                 {REASONING_EFFORT_LABELS[reasoningEffort]}
               </span>
             </button>
@@ -749,9 +749,9 @@ export function FloatingComposer({
                 onClick={onStop}
                 aria-label="Stop the run"
                 size="icon-sm"
-                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
-                <Square aria-hidden="true" className="fill-current" />
+                <Stop aria-hidden="true" className="fill-current" />
               </Button>
             ) : (
               <Button
@@ -759,7 +759,7 @@ export function FloatingComposer({
                 disabled={!canSubmit}
                 aria-label="Send prompt"
                 size="icon-sm"
-                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 <ArrowUp aria-hidden="true" />
               </Button>

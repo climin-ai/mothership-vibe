@@ -202,7 +202,7 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
       expect(dialog).toContain(
         'DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}',
       );
-      expect(dialog).toContain('<X aria-hidden="true" />');
+      expect(dialog).toContain('<Close aria-hidden="true" />');
     }
   });
 
@@ -211,7 +211,7 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     expect(subheader).toContain('title="Setup provider"');
     expect(subheader).toContain('aria-label="Setup provider"');
     expect(subheader).toContain('Setup Provider');
-    expect(subheader).toContain('<Cpu aria-hidden="true" className="shrink-0" />');
+    expect(subheader).toContain('<Sparkles aria-hidden="true" className="shrink-0" />');
     expect(subheader).toContain('openProviderModal(event.currentTarget)');
     expect(subheader).not.toContain('Choose provider, model and reasoning effort');
     expect(subheader).not.toContain('selectedProvider?.name');

@@ -31,12 +31,12 @@ describe('G5 code highlighting', () => {
 
   it('maps every token kind to an approved DESIGN.md colour token', () => {
     const allowed = new Set([
-      'text-royal-text',
-      'text-emerald-text',
-      'text-cherry-text',
-      'text-amber-text',
-      'text-ink-secondary',
-      'text-ink',
+      'text-primary-text',
+      'text-success-text',
+      'text-primary-text',
+      'text-warning-text',
+      'text-muted-foreground',
+      'text-foreground',
     ]);
     for (const kind of ['plain', 'keyword', 'string', 'number', 'comment'] as const) {
       expect(allowed.has(tokenClass(kind))).toBe(true);

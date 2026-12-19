@@ -32,6 +32,29 @@ fn vibe_bootstrap(supervisor: tauri::State<'_, Arc<Supervisor>>) -> Result<Boots
     bootstrap::bootstrap_info(supervisor)
 }
 
+/// DESIGN.md §5.6 — window controls for the in-app Main header (`decorations: false`).
+#[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|error| error.to_string())
+}
+
+/// Maximizes a normal window and restores a maximized one; returns the new state.
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let maximized = window.is_maximized().map_err(|error| error.to_string())?;
+    if maximized {
+        window.unmaximize().map_err(|error| error.to_string())?;
+    } else {
+        window.maximize().map_err(|error| error.to_string())?;
+    }
+    Ok(!maximized)
+}
+
+#[tauri::command]
+fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         // Native folder picker (xdg-desktop-portal / GTK dialog).
@@ -54,6 +77,9 @@ fn main() {
             vibe_sidecar_info,
             vibe_bootstrap,
             keyring_status,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
             dialogs::pick_folder,
         ])
         .build(tauri::generate_context!())

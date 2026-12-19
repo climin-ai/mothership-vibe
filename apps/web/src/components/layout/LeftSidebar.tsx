@@ -7,20 +7,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import {
-  CaretDown,
-  Chats,
-  CircleNotch,
-  Code,
-  FileCode,
-  GearSix,
-  House,
-  MagnifyingGlass,
-  Plus,
-  SignOut,
-  Trash,
-  X,
-} from '@phosphor-icons/react';
+import { ChevronDown, Chat, Code, FileText, Settings, Home, Search, Plus, Logout, Trash, Close } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
 import {
   clampSidebarWidth,
@@ -378,7 +366,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         data-mobile-open={mobileSidebarOpen ? 'true' : 'false'}
         style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
         className={cn(
-          'relative flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar lg:w-[var(--sidebar-width)]',
+          'relative flex w-[240px] shrink-0 flex-col border-e border-border bg-sidebar lg:w-[var(--sidebar-width)]',
           'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-40 max-lg:w-[280px] max-lg:max-w-[85vw] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
           'max-lg:shadow-drawer max-lg:transition-transform max-lg:duration-150',
           mobileSidebarOpen
@@ -393,9 +381,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           type="button"
           aria-label="Close sidebar"
           onClick={closeMobileSidebar}
-          className="inline-flex max-lg:sticky max-lg:top-0 max-lg:z-10 self-end items-center justify-center rounded p-2 text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+          className="inline-flex max-lg:sticky max-lg:top-0 max-lg:z-10 self-end items-center justify-center rounded p-2 text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
         >
-          <X aria-hidden="true" className="h-4 w-4" />
+          <Close aria-hidden="true" className="h-4 w-4" />
         </button>
         <div className="flex flex-col gap-1 p-2">
           <button
@@ -403,20 +391,20 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             aria-current={!activeSession ? 'page' : undefined}
             onClick={() => closeDrawerAnd(() => selectSession(null))}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md border-s-2 px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              'flex w-full items-center gap-2 rounded-md border-s-2 px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
               !activeSession
-                ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
-                : 'border-transparent text-ink-secondary',
+                ? 'bg-muted font-medium text-foreground border-s-2 border-primary'
+                : 'border-transparent text-muted-foreground',
             )}
           >
-            <House aria-hidden="true" className="h-3.5 w-3.5" />
+            <Home aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Home</span>
           </button>
 
           <div className="relative">
-            <MagnifyingGlass
+            <Search
               aria-hidden="true"
-              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted"
             />
             <Input
               ref={searchRef}
@@ -443,15 +431,15 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               setDrawer('files');
             }}
             className={cn(
-              'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-              drawer === 'files' ? 'bg-elevated text-ink' : 'text-ink-secondary',
+              'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              drawer === 'files' ? 'bg-muted text-foreground' : 'text-muted-foreground',
             )}
           >
             <span className="flex items-center gap-2">
-              <FileCode aria-hidden="true" className="h-3.5 w-3.5" />
+              <FileText aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Automations</span>
             </span>
-            <span dir="ltr" className="font-mono text-code text-ink-secondary">
+            <span dir="ltr" className="font-mono text-code text-muted-foreground">
               /next
             </span>
           </button>
@@ -464,8 +452,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               className={cn(
                 'flex items-center justify-center gap-1 whitespace-nowrap rounded-md border px-1 py-1.5 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                 appMode === 'code'
-                  ? 'border-line bg-elevated font-medium text-ink'
-                  : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                  ? 'border-border bg-muted font-medium text-foreground'
+                  : 'border-transparent text-muted-foreground hover:bg-card hover:text-foreground',
               )}
             >
               <Code aria-hidden="true" className="h-3 w-3 shrink-0" />
@@ -478,11 +466,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               className={cn(
                 'flex items-center justify-center gap-1 whitespace-nowrap rounded-md border px-1 py-1.5 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                 appMode === 'chat'
-                  ? 'border-line bg-elevated font-medium text-ink'
-                  : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                  ? 'border-border bg-muted font-medium text-foreground'
+                  : 'border-transparent text-muted-foreground hover:bg-card hover:text-foreground',
               )}
             >
-              <Chats aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <Chat aria-hidden="true" className="h-3 w-3 shrink-0" />
               <span>Chat Mode</span>
             </button>
           </div>
@@ -492,7 +480,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               type="button"
               onClick={() => void handleNewSession()}
               disabled={!canCreateSession || creating}
-              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-border-strong hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
             >
               <Plus aria-hidden="true" className="h-3.5 w-3.5" />
               <span>{creating ? 'Creating…' : 'New session'}</span>
@@ -502,7 +490,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               type="button"
               onClick={() => void handleNewChat()}
               disabled={!canCreateChat || creating}
-              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-border-strong hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
             >
               <Plus aria-hidden="true" className="h-3.5 w-3.5" />
               <span>{creating ? 'Creating…' : 'New chat'}</span>
@@ -521,7 +509,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                   <Skeleton className="h-4 w-2/3" />
                 </div>
               ) : visibleWorkspaces.length === 0 ? (
-                <p className="px-1 py-3 text-ui text-ink-secondary">
+                <p className="px-1 py-3 text-ui text-muted-foreground">
                   {workspaces.length === 0
                     ? 'No repositories cloned yet.'
                     : 'No sessions match that search.'}
@@ -540,13 +528,13 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                         >
                           <summary
                             className={cn(
-                              'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
+                              'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-card',
                               isActive
-                                ? 'text-ink font-medium'
-                                : 'text-ink-secondary hover:text-ink',
+                                ? 'text-foreground font-medium'
+                                : 'text-muted-foreground hover:text-foreground',
                             )}
                           >
-                            <CaretDown
+                            <ChevronDown
                               aria-hidden="true"
                               className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
                             />
@@ -559,7 +547,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                               {workspace.name}
                             </button>
                             {workspace.has_plan_md ? (
-                              <span dir="ltr" className="font-mono text-micro text-royal-text">
+                              <span dir="ltr" className="font-mono text-micro text-primary-text">
                                 plan
                               </span>
                             ) : null}
@@ -571,11 +559,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                               <Skeleton className="h-3 w-1/2" />
                             </div>
                           ) : workspaceSessions.length === 0 ? (
-                            <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
+                            <p className="px-6 py-1.5 text-code font-mono text-muted-foreground">
                               No sessions yet
                             </p>
                           ) : (
-                            <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
+                            <ul className="ms-3 flex flex-col gap-0.5 border-s border-border ps-2">
                               {workspaceSessions.map((session) => {
                                 const isCurrent = session.id === activeSession?.id;
 
@@ -598,8 +586,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                       className={cn(
                                         'min-w-0 flex-1 flex flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
                                         isCurrent
-                                          ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
-                                          : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                                          ? 'bg-muted font-medium text-foreground border-s-2 border-primary'
+                                          : 'border-transparent text-muted-foreground hover:bg-card hover:text-foreground',
                                       )}
                                       title={session.title}
                                     >
@@ -608,7 +596,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                       </span>
                                       <span
                                         dir="ltr"
-                                        className="truncate font-mono text-code text-ink-secondary"
+                                        className="truncate font-mono text-code text-muted-foreground"
                                       >
                                         {formatRelativeTime(session.last_activity_at)}
                                       </span>
@@ -618,7 +606,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                       aria-label={`Delete ${session.title}`}
                                       title="Delete session"
                                       onClick={() => openDeleteSession(session)}
-                                      className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-ink-secondary opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-crimson-bg hover:text-crimson-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                      className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-error-bg hover:text-error-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     >
                                       <Trash aria-hidden="true" className="h-3.5 w-3.5" />
                                     </button>
@@ -643,7 +631,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                   <Skeleton className="h-4 w-2/3" />
                 </div>
               ) : visibleChatSessions.length === 0 ? (
-                <p className="px-1 py-3 text-ui text-ink-secondary">
+                <p className="px-1 py-3 text-ui text-muted-foreground">
                   {chatSessions.length === 0
                     ? 'No chat sessions yet.'
                     : 'No chats match that search.'}
@@ -663,8 +651,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                           className={cn(
                             'min-w-0 flex-1 flex flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
                             isCurrent
-                              ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
-                              : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                              ? 'bg-muted font-medium text-foreground border-s-2 border-primary'
+                              : 'border-transparent text-muted-foreground hover:bg-card hover:text-foreground',
                           )}
                           title={session.title}
                         >
@@ -674,11 +662,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
                             <span
                               dir="ltr"
-                              className="truncate font-mono text-code text-ink-secondary"
+                              className="truncate font-mono text-code text-muted-foreground"
                             >
                               {formatRelativeTime(session.last_activity_at)}
                             </span>
-                            <span className="max-w-[96px] truncate rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                            <span className="max-w-[96px] truncate rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
                               {modelLabel}
                             </span>
                           </span>
@@ -688,7 +676,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                           aria-label={`Delete ${session.title}`}
                           title="Delete session"
                           onClick={() => openDeleteSession(session)}
-                          className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-ink-secondary opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-crimson-bg hover:text-crimson-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-error-bg hover:text-error-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                           <Trash aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
@@ -704,7 +692,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         {/* E4: Settings lives in the sidebar footer, reachable on desktop and in
             the off-canvas drawer. On a phone the drawer closes so the dialog is
             not buried behind it. */}
-        <div className="border-t border-line px-2 py-1.5">
+        <div className="border-t border-border px-2 py-1.5">
           <button
             type="button"
             onClick={(event) => {
@@ -714,17 +702,17 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               openSettings(trigger);
             }}
             aria-label="Settings"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <GearSix aria-hidden="true" className="h-3.5 w-3.5" />
+            <Settings aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Settings</span>
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">
+        <div className="flex items-center justify-between gap-1 border-t border-border px-2 py-1.5">
           <span
             dir="ltr"
-            className="truncate font-mono text-code text-ink-secondary"
+            className="truncate font-mono text-code text-muted-foreground"
             title={mountPath}
           >
             {mountPath}
@@ -732,7 +720,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
           <div className="flex shrink-0 items-center gap-1">
             <span
-              className="flex items-center gap-1.5 font-mono text-code text-ink-secondary"
+              className="flex items-center gap-1.5 font-mono text-code text-muted-foreground"
               title={
                 healthLoading
                   ? 'Checking server health'
@@ -746,10 +734,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
                   healthLoading
-                    ? 'bg-ink-secondary'
+                    ? 'bg-muted-foreground'
                     : healthy
-                      ? 'bg-emerald-text'
-                      : 'bg-crimson-text',
+                      ? 'bg-success-text'
+                      : 'bg-error-text',
                 )}
               />
               {healthLoading ? 'Checking…' : healthy ? 'Server OK' : 'Server down'}
@@ -760,9 +748,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               onClick={onSignOut}
               aria-label="Sign out"
               title="Sign out"
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <SignOut aria-hidden="true" className="h-3.5 w-3.5" />
+              <Logout aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -782,7 +770,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             onDoubleClick={() => updatePreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}
             className="absolute inset-y-0 end-0 z-20 hidden lg:flex w-2 cursor-col-resize touch-none items-center justify-center transition-colors duration-150 hover:bg-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <span aria-hidden="true" className="h-8 w-0.5 rounded-full bg-line" />
+            <span aria-hidden="true" className="h-8 w-0.5 rounded-full bg-border" />
           </div>
         ) : null}
       </aside>
@@ -790,17 +778,17 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
       <Dialog open={deleteTarget !== null} onOpenChange={handleDeleteDialogChange}>
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm flex-col gap-4 overflow-y-auto p-4 sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-section-title">Delete session?</DialogTitle>
+            <DialogTitle className="text-title">Delete session?</DialogTitle>
           </DialogHeader>
 
-          <p className="text-body text-ink-secondary">
-            <span className="font-medium text-ink">{deleteTarget?.title}</span> will be
+          <p className="text-body text-muted-foreground">
+            <span className="font-medium text-foreground">{deleteTarget?.title}</span> will be
             soft-deleted. Its messages, runs and tool calls stay in the database, and its
             attachments are purged.
           </p>
 
           {deleteError ? (
-            <p role="alert" className="text-micro text-crimson-text">
+            <p role="alert" className="text-micro text-error-text">
               {deleteError}
             </p>
           ) : null}
@@ -817,10 +805,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               variant="outline"
               disabled={deletingSession}
               onClick={() => void confirmDeleteSession()}
-              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
+              className="border-error-border bg-error-bg text-error-text hover:bg-error-border hover:text-error-text"
             >
               {deletingSession ? (
-                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Trash aria-hidden="true" className="h-3.5 w-3.5" />
               )}

@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowsClockwise,
-  CaretRight,
-  CircleNotch,
-  DownloadSimple,
-  FileCode,
-  Folder,
-  NotePencil,
-  Play,
-} from '@phosphor-icons/react';
+import { Refresh, ChevronRight, Download, FileText, Folder, Edit, Play } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { api, type WorkspaceFilePreview } from '@/lib/api';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -230,23 +222,23 @@ export function VpsFilesDrawer({
 
   return (
     <SlideOverDrawer open={open} onClose={onClose} title="Server Files" width="files">
-      <div className="border-t border-line pt-3 pb-3">
+      <div className="border-t border-border pt-3 pb-3">
         <div className="flex items-center justify-between">
           <p className="label-micro">Workspace Files</p>
-          <span className="font-mono text-micro text-ink-secondary">
+          <span className="font-mono text-micro text-muted-foreground">
             {filesLoaded ? `${files.length} items` : '—'}
           </span>
         </div>
         {filesError ? (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
           >
             <span className="min-w-0 break-words">{filesError}</span>
             <button
               type="button"
               onClick={() => void refreshFiles()}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
@@ -257,21 +249,21 @@ export function VpsFilesDrawer({
             <Skeleton className="h-3 w-1/2" />
           </div>
         ) : !filesLoaded ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Workspace files unavailable.</span>
             <button
               type="button"
               onClick={() => void refreshFiles()}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-border px-2.5 py-1 text-micro text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
           </div>
         ) : tree.length === 0 ? (
-          <p className="mt-2 text-ui text-ink-secondary">No files found in the workspace.</p>
+          <p className="mt-2 text-ui text-muted-foreground">No files found in the workspace.</p>
         ) : (
           <div
-            className="mt-2 max-h-56 overflow-y-auto rounded-md border border-line bg-card p-1.5"
+            className="mt-2 max-h-56 overflow-y-auto rounded-md border border-border bg-card p-1.5"
             data-file-tree
           >
             <FileTree
@@ -284,10 +276,10 @@ export function VpsFilesDrawer({
         )}
 
         {selectedPath ? (
-          <div className="mt-3 rounded-md border border-line bg-canvas">
-            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-line px-2 py-1.5">
+          <div className="mt-3 rounded-md border border-border bg-background">
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-2 py-1.5">
               <span
-                className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                className="min-w-0 flex-1 truncate font-mono text-code text-foreground"
                 title={selectedPath}
               >
                 {selectedPath}
@@ -298,7 +290,7 @@ export function VpsFilesDrawer({
                   aria-label="Copy file content"
                   disabled={!previewReady}
                   onClick={() => void copyPreview()}
-                  className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2.5 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                  className="inline-flex min-h-6 items-center rounded-md border border-border bg-card px-2.5 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                 >
                   <span aria-live="polite">
                     {previewCopyState === 'copied'
@@ -319,29 +311,29 @@ export function VpsFilesDrawer({
                         ? 'Wait for the file preview to load'
                         : undefined
                   }
-                  className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2.5 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                  className="inline-flex min-h-6 items-center rounded-md border border-border bg-card px-2.5 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                 >
                   Insert @path in prompt
                 </button>
               </div>
             </div>
             {previewLoading ? (
-              <p className="flex items-center gap-1.5 px-2 py-2 text-ui text-ink-secondary">
-                <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
+              <p className="flex items-center gap-1.5 px-2 py-2 text-ui text-muted-foreground">
+                <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
                 Loading file…
               </p>
             ) : previewError ? (
-              <p role="alert" className="px-2 py-2 text-ui text-crimson-text">
+              <p role="alert" className="px-2 py-2 text-ui text-error-text">
                 {previewError}
               </p>
             ) : previewReady && preview ? (
               <>
-                <div className="max-h-64 overflow-auto p-2 font-mono text-code text-ink">
+                <div className="max-h-64 overflow-auto p-2 font-mono text-code text-foreground">
                   {tokenizeCode(preview.content).map((line) => (
                     <div key={line.number} className="flex min-w-0">
                       <span
                         aria-hidden="true"
-                        className="me-2 inline-block w-6 shrink-0 select-none text-end text-ink-secondary"
+                        className="me-2 inline-block w-6 shrink-0 select-none text-end text-muted-foreground"
                       >
                         {line.number}
                       </span>
@@ -356,13 +348,13 @@ export function VpsFilesDrawer({
                   ))}
                 </div>
                 {preview.truncated ? (
-                  <p className="border-t border-line px-2 py-1 text-micro text-amber-text">
+                  <p className="border-t border-border px-2 py-1 text-micro text-warning-text">
                     Preview cut off at 500 lines / 50 KB.
                   </p>
                 ) : null}
               </>
             ) : (
-              <p className="px-2 py-2 text-ui text-ink-secondary">
+              <p className="px-2 py-2 text-ui text-muted-foreground">
                 Preview unavailable for this file.
               </p>
             )}
@@ -370,7 +362,7 @@ export function VpsFilesDrawer({
         ) : null}
       </div>
 
-      <div className="border-t border-line pt-3 pb-3">
+      <div className="border-t border-border pt-3 pb-3">
         <div className="flex items-center justify-between">
           <p className="label-micro">Changed on server</p>
           <button
@@ -381,9 +373,9 @@ export function VpsFilesDrawer({
               void refreshDiff();
             }}
             aria-label="Refresh server files"
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <ArrowsClockwise
+            <Refresh
               aria-hidden="true"
               className={cn('h-3 w-3', (filesLoading || diffLoading) && 'animate-spin')}
             />
@@ -391,12 +383,12 @@ export function VpsFilesDrawer({
         </div>
 
         {diffError ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text">
             <span className="min-w-0 break-words">{diffError}</span>
             <button
               type="button"
               onClick={() => void refreshDiff()}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
@@ -408,18 +400,18 @@ export function VpsFilesDrawer({
             <Skeleton className="h-3 w-1/2" />
           </div>
         ) : !diffLoaded || !diff ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Changed files unavailable.</span>
             <button
               type="button"
               onClick={() => void refreshDiff()}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-border px-2.5 py-1 text-micro text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
           </div>
         ) : diff.files_changed === 0 ? (
-          <p className="mt-2 text-ui text-ink-secondary">No files changed on this server.</p>
+          <p className="mt-2 text-ui text-muted-foreground">No files changed on this server.</p>
         ) : (
           <>
             <ul className="mt-2 flex flex-col gap-0.5">
@@ -427,28 +419,28 @@ export function VpsFilesDrawer({
                 const counts = diffCount(file.additions, file.deletions);
                 return (
                   <li key={file.path} className="flex items-center gap-1.5">
-                    <NotePencil aria-hidden="true" className="h-3 w-3 shrink-0 text-amber-text" />
+                    <Edit aria-hidden="true" className="h-3 w-3 shrink-0 text-warning-text" />
                     <span
-                      className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                      className="min-w-0 flex-1 truncate font-mono text-code text-foreground"
                       title={file.path}
                     >
                       {file.path}
                     </span>
                     {file.collapsed ? (
-                      <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-ink-secondary">
+                      <span className="shrink-0 rounded border border-border bg-background px-1 font-mono text-micro text-muted-foreground">
                         collapsed
                       </span>
                     ) : null}
-                    <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-amber-text">
+                    <span className="shrink-0 rounded border border-border bg-background px-1 font-mono text-micro text-warning-text">
                       {file.status}
                     </span>
                     {counts.added ? (
-                      <span className="shrink-0 font-mono text-micro text-emerald-text">
+                      <span className="shrink-0 font-mono text-micro text-success-text">
                         +{counts.added}
                       </span>
                     ) : null}
                     {counts.removed ? (
-                      <span className="shrink-0 font-mono text-micro text-crimson-text">
+                      <span className="shrink-0 font-mono text-micro text-error-text">
                         -{counts.removed}
                       </span>
                     ) : null}
@@ -456,7 +448,7 @@ export function VpsFilesDrawer({
                 );
               })}
             </ul>
-            <p className="mt-2 font-mono text-code text-ink-secondary">
+            <p className="mt-2 font-mono text-code text-muted-foreground">
               +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
             </p>
           </>
@@ -464,38 +456,38 @@ export function VpsFilesDrawer({
       </div>
 
       {/* F6: session attachments, separate from the Git changed-files list. */}
-      <div className="border-t border-line pt-3 pb-3">
+      <div className="border-t border-border pt-3 pb-3">
         <p className="label-micro">Attachments</p>
 
         {attachmentsError ? (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
           >
             <span className="min-w-0 break-words">{attachmentsError}</span>
             <button
               type="button"
               onClick={() => setAttachmentsReload((current) => current + 1)}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
           </div>
         ) : attachmentsLoading && !attachmentsLoaded ? (
-          <p className="mt-2 text-ui text-ink-secondary">Loading attachments…</p>
+          <p className="mt-2 text-ui text-muted-foreground">Loading attachments…</p>
         ) : !attachmentsLoaded ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Attachments unavailable.</span>
             <button
               type="button"
               onClick={() => setAttachmentsReload((current) => current + 1)}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-border px-2.5 py-1 text-micro text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Retry
             </button>
           </div>
         ) : attachments.length === 0 ? (
-          <p className="mt-2 text-ui text-ink-secondary">No attachments in this session</p>
+          <p className="mt-2 text-ui text-muted-foreground">No attachments in this session</p>
         ) : (
           <ul className="mt-2 flex flex-col gap-1.5">
             {attachments.map((attachment) => {
@@ -511,14 +503,14 @@ export function VpsFilesDrawer({
                     <img
                       src={attachmentPreviewUrl(attachment.id)}
                       alt=""
-                      className="h-8 w-8 shrink-0 rounded border border-border bg-canvas object-contain"
+                      className="h-8 w-8 shrink-0 rounded border border-border bg-background object-contain"
                     />
                   ) : null}
                   <span className="min-w-0 flex-1 text-start">
-                    <span className="block truncate text-ui text-ink">
+                    <span className="block truncate text-ui text-foreground">
                       {attachment.original_name}
                     </span>
-                    <span className="block text-micro text-ink-secondary">
+                    <span className="block text-micro text-muted-foreground">
                       {ready
                         ? formatAttachmentSize(attachment.size_bytes)
                         : attachment.status === 'failed'
@@ -531,9 +523,9 @@ export function VpsFilesDrawer({
                       href={attachmentPreviewUrl(attachment.id)}
                       download={attachment.original_name}
                       aria-label={`Download ${attachment.original_name}`}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
-                      <DownloadSimple aria-hidden="true" className="h-3.5 w-3.5" />
+                      <Download aria-hidden="true" className="h-3.5 w-3.5" />
                     </a>
                   ) : null}
                 </li>
@@ -543,57 +535,57 @@ export function VpsFilesDrawer({
         )}
       </div>
 
-      <div className="border-t border-line">
-        <div className="mt-4 rounded-lg border border-line bg-card p-3">
-          <p className="label-micro text-royal-text">PLAN.md Tasks</p>
+      <div className="border-t border-border">
+        <div className="mt-4 rounded-lg border border-border bg-card p-3">
+          <p className="label-micro text-primary-text">PLAN.md Tasks</p>
 
           {planError ? (
             <div
               role="alert"
-              className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+              className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
             >
               <span className="min-w-0 break-words">{planError}</span>
               <button
                 type="button"
                 onClick={() => void refreshPlan()}
-                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Retry
               </button>
             </div>
           ) : planLoading && !planLoaded ? (
-            <p className="mt-1.5 text-ui text-royal-text">Reading PLAN.md…</p>
+            <p className="mt-1.5 text-ui text-primary-text">Reading PLAN.md…</p>
           ) : !planLoaded || !plan ? (
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
               <span>PLAN.md unavailable.</span>
               <button
                 type="button"
                 onClick={() => void refreshPlan()}
-                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-border px-2.5 py-1 text-micro text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Retry
               </button>
             </div>
           ) : !plan.has_plan_md ? (
-            <p className="mt-1.5 text-ui text-royal-text">
+            <p className="mt-1.5 text-ui text-primary-text">
               {hasPlanFile
                 ? 'PLAN.md exists, but has no - [ ] **Task** items for /next.'
                 : 'No PLAN.md found in the project root.'}
             </p>
           ) : plan.next_slice === null ? (
-            <p className="mt-1.5 text-ui text-royal-text">
+            <p className="mt-1.5 text-ui text-primary-text">
               All PLAN.md tasks complete ✓ ({plan.completed_count}/{plan.total_count})
             </p>
           ) : (
             <>
-              <p className="mt-1.5 font-mono text-code text-royal-text">{plan.next_slice.phase}</p>
-              <p className="mt-1 text-ui font-medium text-ink">{plan.next_slice.title}</p>
+              <p className="mt-1.5 font-mono text-code text-primary-text">{plan.next_slice.phase}</p>
+              <p className="mt-1 text-ui font-medium text-foreground">{plan.next_slice.title}</p>
               {plan.next_slice.verify_command ? (
-                <p className="mt-1 break-all font-mono text-code text-royal-text">
+                <p className="mt-1 break-all font-mono text-code text-primary-text">
                   Check: {plan.next_slice.verify_command}
                 </p>
               ) : null}
-              <p className="mt-1 font-mono text-code text-royal-text">
+              <p className="mt-1 font-mono text-code text-primary-text">
                 {plan.completed_count}/{plan.total_count} tasks complete
               </p>
 
@@ -612,8 +604,8 @@ export function VpsFilesDrawer({
       </div>
 
       {filesLoading ? (
-        <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
-          <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
+        <p className="mt-2 flex items-center gap-1.5 text-code text-muted-foreground">
+          <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
           Reading server storage…
         </p>
       ) : null}
@@ -639,15 +631,15 @@ function FileTree({
           return (
             <li key={node.path}>
               <details open={depth === 0} className="group">
-                <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 rounded px-1.5 py-1 text-ui text-ink-secondary hover:bg-elevated hover:text-ink">
-                  <CaretRight
+                <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 rounded px-1.5 py-1 text-ui text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <ChevronRight
                     aria-hidden="true"
                     className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
                   />
                   <Folder aria-hidden="true" className="h-3 w-3 shrink-0" />
                   <span className="truncate font-mono text-code">{node.name}</span>
                 </summary>
-                <div className="ms-3 border-s border-line ps-2">
+                <div className="ms-3 border-s border-border ps-2">
                   <FileTree
                     nodes={node.children}
                     depth={depth + 1}
@@ -669,11 +661,11 @@ function FileTree({
               className={cn(
                 'flex min-h-6 w-full items-center gap-1 rounded px-1.5 py-1 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                 selected
-                  ? 'bg-elevated text-ink'
-                  : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  ? 'bg-muted text-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >
-              <FileCode aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <FileText aria-hidden="true" className="h-3 w-3 shrink-0" />
               <span className="truncate font-mono text-code">{node.name}</span>
             </button>
           </li>

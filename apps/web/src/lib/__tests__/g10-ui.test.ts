@@ -65,7 +65,7 @@ describe('G10 LeftSidebar per-row session delete', () => {
     const sidebar = source('components/layout/LeftSidebar.tsx');
     expect(sidebar).toContain('Delete session?');
     expect(sidebar).toContain('attachments are purged');
-    expect(sidebar).toContain('CircleNotch');
+    expect(sidebar).toContain('Spinner');
     expect(sidebar).toContain('deletingSession');
     expect(sidebar).toContain('if (!open && deletingSession) return;');
     expect(sidebar).toContain('await deleteSession(deleteTarget.id)');

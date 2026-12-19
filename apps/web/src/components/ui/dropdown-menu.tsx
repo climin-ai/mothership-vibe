@@ -1,7 +1,7 @@
 import * as React from 'react';
 import * as MenuPrimitive from '@ui-sdk/react/menu';
 import { cn } from 'cn';
-import { CaretRightIcon, CheckIcon } from '@phosphor-icons/react';
+import { ChevronRight, Check } from '@neaticons/react';
 
 function DropdownMenu({ ...props }: React.ComponentProps<typeof MenuPrimitive.Menu>) {
   return <MenuPrimitive.Menu {...props} />;
@@ -100,7 +100,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <CaretRightIcon className="rtl:rotate-180 ms-auto" />
+      <ChevronRight className="rtl:rotate-180 ms-auto" />
     </MenuPrimitive.MenuSubTrigger>
   );
 }
@@ -155,7 +155,7 @@ function DropdownMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute end-2 flex items-center justify-center">
         <MenuPrimitive.MenuItemIndicator>
-          <CheckIcon />
+          <Check />
         </MenuPrimitive.MenuItemIndicator>
       </span>
       {children}
@@ -191,7 +191,7 @@ function DropdownMenuRadioItem({
     >
       <span className="pointer-events-none absolute end-2 flex items-center justify-center">
         <MenuPrimitive.MenuItemIndicator>
-          <CheckIcon />
+          <Check />
         </MenuPrimitive.MenuItemIndicator>
       </span>
       {children}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { CircleNotch, X } from '@phosphor-icons/react';
+import { Close } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { ApiClientError, api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
@@ -118,16 +119,16 @@ export function CloneRepoModal() {
         showCloseButton={false}
       >
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
-          <DialogTitle className="text-section-title">Clone GitHub Repository</DialogTitle>
+          <DialogTitle className="text-title">Clone GitHub Repository</DialogTitle>
           <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
-            <X aria-hidden="true" />
+            <Close aria-hidden="true" />
           </DialogClose>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit}>
           <div className="flex flex-col gap-4 px-4 py-4">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={urlId} className="text-ui text-ink-secondary">
+              <label htmlFor={urlId} className="text-ui text-muted-foreground">
                 GitHub Repository URL
               </label>
               <Input
@@ -147,8 +148,8 @@ export function CloneRepoModal() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={patId} className="text-ui text-ink-secondary">
-                GitHub access token <span className="text-ink-secondary">(optional)</span>
+              <label htmlFor={patId} className="text-ui text-muted-foreground">
+                GitHub access token <span className="text-muted-foreground">(optional)</span>
               </label>
               <Input
                 id={patId}
@@ -161,13 +162,13 @@ export function CloneRepoModal() {
                 aria-describedby={patHelpId}
                 className="font-mono text-code"
               />
-              <p id={patHelpId} className="text-micro text-ink-secondary">
+              <p id={patHelpId} className="text-micro text-muted-foreground">
                 Stored encrypted on the server. Only needed for private repositories.
               </p>
             </div>
 
             {error ? (
-              <p id={errorId} role="alert" className="text-micro text-crimson-text">
+              <p id={errorId} role="alert" className="text-micro text-error-text">
                 {error}
               </p>
             ) : null}
@@ -185,7 +186,7 @@ export function CloneRepoModal() {
 
             <Button type="submit" disabled={submitting}>
               {submitting ? (
-                <CircleNotch className="animate-spin" data-icon="inline-start" />
+                <Spinner className="animate-spin" data-icon="inline-start" />
               ) : null}
               {submitting ? 'Cloning…' : 'Clone repository'}
             </Button>

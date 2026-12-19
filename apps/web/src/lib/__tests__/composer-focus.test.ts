@@ -10,8 +10,8 @@ describe('Floating composer unified focus surface', () => {
     const composer = source('components/composer/FloatingComposer.tsx');
     expect(composer).toContain('composer-surface');
     expect(composer).toContain('composer-input');
-    expect(composer).toContain('focus-within:border-focusring');
-    expect(composer).toContain('border-crimson-border');
+    expect(composer).toContain('focus-within:border-ring');
+    expect(composer).toContain('border-error-border');
     expect(composer).not.toContain('outline-none');
 
     const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');

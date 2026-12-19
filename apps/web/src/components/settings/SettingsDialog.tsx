@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, CircleNotch, Key, MagnifyingGlass, Plus, Trash } from '@phosphor-icons/react';
+import { Check, Lock, Search, Plus, Trash } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import {
   REASONING_EFFORTS,
   REASONING_EFFORT_LABELS,
@@ -114,13 +115,13 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
 ];
 
 const fieldClass =
-  'min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar';
+  'min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar';
 
 const buttonClass =
-  'flex items-center justify-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary';
+  'flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground';
 
 const primaryButtonClass =
-  'flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary';
+  'flex items-center justify-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground';
 
 export function SettingsDialog({
   onOpenTour,
@@ -591,25 +592,25 @@ export function SettingsDialog({
       aria-modal="true"
       aria-label="Settings"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-hidden"
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-background focus:outline-hidden"
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-sidebar px-3">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-3">
         <button type="button" onClick={() => closeSettings()} className={buttonClass}>
           <span>← Back to app</span>
         </button>
-        <h1 className="truncate text-section-title font-semibold text-ink">Settings</h1>
+        <h1 className="truncate text-title font-semibold text-foreground">Settings</h1>
         <span className="flex-1" />
-        <span className="hidden font-mono text-micro text-ink-secondary sm:inline">
+        <span className="hidden font-mono text-micro text-muted-foreground sm:inline">
           Mothership Code · Settings
         </span>
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="hidden w-56 shrink-0 flex-col gap-3 border-e border-line bg-sidebar p-3 sm:flex">
+        <aside className="hidden w-56 shrink-0 flex-col gap-3 border-e border-border bg-sidebar p-3 sm:flex">
           <div className="relative">
-            <MagnifyingGlass
+            <Search
               aria-hidden="true"
-              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
               id={searchId}
@@ -631,25 +632,25 @@ export function SettingsDialog({
                 className={cn(
                   'rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   activeSection === section.id
-                    ? 'bg-elevated text-ink'
-                    : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 {section.label}
               </button>
             ))}
             {filteredSections.length === 0 ? (
-              <p className="px-2 py-2 text-ui text-ink-secondary">No matching settings.</p>
+              <p className="px-2 py-2 text-ui text-muted-foreground">No matching settings.</p>
             ) : null}
           </nav>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex flex-col gap-2 border-b border-line bg-sidebar p-3 sm:hidden">
+          <div className="flex flex-col gap-2 border-b border-border bg-sidebar p-3 sm:hidden">
             <div className="relative">
-              <MagnifyingGlass
+              <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+                className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <input
                 type="search"
@@ -706,7 +707,7 @@ export function SettingsDialog({
                           key={section.id}
                           type="button"
                           onClick={() => setActiveSection(section.id)}
-                          className="inline-flex min-h-8 items-center rounded-md border border-line bg-card px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          className="inline-flex min-h-8 items-center rounded-md border border-border bg-card px-3 py-1.5 text-ui text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                           {section.label}
                         </button>
@@ -722,10 +723,10 @@ export function SettingsDialog({
                     title="Preferences"
                     description="These options change the app right away."
                   />
-                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
+                  <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <span className="text-ui text-ink">Message width</span>
-                      <div className="flex items-center gap-0.5 rounded-md border border-line bg-canvas p-0.5">
+                      <span className="text-ui text-foreground">Message width</span>
+                      <div className="flex items-center gap-0.5 rounded-md border border-border bg-background p-0.5">
                         {(['comfortable', 'wide'] as const).map((width) => (
                           <button
                             key={width}
@@ -735,8 +736,8 @@ export function SettingsDialog({
                             className={cn(
                               'rounded border px-2 py-1 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                               preferences.timelineWidth === width
-                                ? 'border-border bg-elevated text-ink'
-                                : 'border-transparent text-ink-secondary hover:bg-elevated hover:text-ink',
+                                ? 'border-border bg-muted text-foreground'
+                                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
                             )}
                           >
                             {width === 'comfortable' ? 'Comfortable' : 'Wide'}
@@ -770,7 +771,7 @@ export function SettingsDialog({
                       onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
                     />
                     <div className="grid gap-2 px-3 py-2 sm:grid-cols-2">
-                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                      <label className="flex flex-col gap-1 text-ui text-muted-foreground">
                         Default message mode
                         <select
                           value={preferences.defaultComposerMode}
@@ -786,7 +787,7 @@ export function SettingsDialog({
                           <option value="ask">{SESSION_MODE_LABELS.ask}</option>
                         </select>
                       </label>
-                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                      <label className="flex flex-col gap-1 text-ui text-muted-foreground">
                         Default reasoning level
                         <select
                           value={preferences.defaultReasoningEffort}
@@ -845,27 +846,27 @@ export function SettingsDialog({
                             'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-start transition-colors duration-150',
                             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                             selected
-                              ? 'border-border bg-elevated text-ink'
-                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                              ? 'border-border bg-muted text-foreground'
+                              : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
                           )}
                         >
                           <span className="flex min-w-0 flex-col">
                             <span className="text-ui font-medium">{option.label}</span>
-                            <span className="truncate text-micro text-ink-secondary">
+                            <span className="truncate text-micro text-muted-foreground">
                               {option.description}
                             </span>
                           </span>
                           {selected ? (
-                            <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-ink" />
+                            <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-foreground" />
                           ) : null}
                         </button>
                       );
                     })}
                   </div>
                   {onOpenTour ? (
-                    <div className="flex flex-col gap-2 border-t border-line pt-3">
-                      <h3 className="text-ui font-semibold text-ink">Welcome Tour</h3>
-                      <p className="text-ui text-ink-secondary">
+                    <div className="flex flex-col gap-2 border-t border-border pt-3">
+                      <h3 className="text-ui font-semibold text-foreground">Welcome Tour</h3>
+                      <p className="text-ui text-muted-foreground">
                         Open the five-step welcome tour again.
                       </p>
                       <button
@@ -889,14 +890,14 @@ export function SettingsDialog({
                     title="Shortcuts"
                     description="Keyboard shortcuts for the workspace."
                   />
-                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
+                  <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
                     {SHORTCUTS.map((shortcut) => (
                       <div
                         key={shortcut.keys}
                         className="flex items-center justify-between gap-2 px-3 py-2"
                       >
-                        <span className="text-ui text-ink-secondary">{shortcut.action}</span>
-                        <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-code text-ink">
+                        <span className="text-ui text-muted-foreground">{shortcut.action}</span>
+                        <span className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-code text-foreground">
                           {shortcut.keys}
                         </span>
                       </div>
@@ -912,12 +913,12 @@ export function SettingsDialog({
                     description="Connected AI services, saved API keys, and common presets."
                   />
                   {providerError ? (
-                    <p role="alert" className="text-ui text-crimson-text">
+                    <p role="alert" className="text-ui text-error-text">
                       {providerError}
                     </p>
                   ) : null}
                   {providerNotice ? (
-                    <p role="status" className="text-ui text-emerald-text">
+                    <p role="status" className="text-ui text-success-text">
                       {providerNotice}
                     </p>
                   ) : null}
@@ -930,17 +931,17 @@ export function SettingsDialog({
                       return (
                         <div
                           key={provider.id}
-                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                          className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
                               <p
-                                className="truncate text-ui font-medium text-ink"
+                                className="truncate text-ui font-medium text-foreground"
                                 title={provider.name}
                               >
                                 {provider.name}
                               </p>
-                              <p className="truncate font-mono text-code text-ink-secondary">
+                              <p className="truncate font-mono text-code text-muted-foreground">
                                 {provider.base_url}
                               </p>
                             </div>
@@ -949,14 +950,14 @@ export function SettingsDialog({
                                 className={cn(
                                   'rounded border px-1.5 py-0.5 font-mono text-micro',
                                   provider.has_api_key
-                                    ? 'border-emerald-border bg-emerald-bg text-emerald-text'
-                                    : 'border-line bg-canvas text-ink-secondary',
+                                    ? 'border-success-border bg-success-bg text-success-text'
+                                    : 'border-border bg-background text-muted-foreground',
                                 )}
                               >
                                 {provider.has_api_key ? 'key saved' : 'no key'}
                               </span>
                               {provider.is_default ? (
-                                <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                                <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro text-foreground">
                                   default
                                 </span>
                               ) : (
@@ -1006,12 +1007,12 @@ export function SettingsDialog({
                               className={buttonClass}
                             >
                               {savingProviderId === provider.id ? (
-                                <CircleNotch
+                                <Spinner
                                   aria-hidden="true"
                                   className="h-3.5 w-3.5 animate-spin"
                                 />
                               ) : (
-                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
                               <span>Save key</span>
                             </button>
@@ -1022,7 +1023,7 @@ export function SettingsDialog({
                                     type="button"
                                     disabled={providerActionId !== null}
                                     onClick={() => void handleRemoveProvider(provider.id)}
-                                    className="rounded-md border border-crimson-border bg-crimson-bg px-2 py-1 text-micro text-crimson-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                                    className="rounded-md border border-error-border bg-error-bg px-2 py-1 text-micro text-error-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                                   >
                                     {providerActionId === provider.id &&
                                     providerActionKind === 'remove'
@@ -1044,7 +1045,7 @@ export function SettingsDialog({
                                   onClick={() => setConfirmRemoveProviderId(provider.id)}
                                   className={cn(
                                     buttonClass,
-                                    'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                                    'border-error-border text-error-text hover:bg-error-bg',
                                   )}
                                 >
                                   <Trash aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1058,17 +1059,17 @@ export function SettingsDialog({
                     })}
                   </div>
 
-                  <div className="flex flex-col gap-2 border-t border-line pt-3">
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
                     <p className="label-micro">Popular providers</p>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {POPULAR_PROVIDERS.map((preset) => (
                         <div
                           key={preset.name}
-                          className="flex items-center justify-between gap-2 rounded-md border border-line bg-card p-2.5"
+                          className="flex items-center justify-between gap-2 rounded-md border border-border bg-card p-2.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-ui text-ink">{preset.name}</p>
-                            <p className="truncate font-mono text-code text-ink-secondary">
+                            <p className="truncate text-ui text-foreground">{preset.name}</p>
+                            <p className="truncate font-mono text-code text-muted-foreground">
                               {preset.baseUrl}
                             </p>
                           </div>
@@ -1089,11 +1090,11 @@ export function SettingsDialog({
                   {connectOpen ? (
                     <form
                       onSubmit={(event) => void handleConnectSubmit(event)}
-                      className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                      className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
                     >
-                      <p className="text-ui font-medium text-ink">Add provider</p>
+                      <p className="text-ui font-medium text-foreground">Add provider</p>
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                        <label className="flex flex-col gap-1 text-micro text-muted-foreground">
                           Name
                           <input
                             value={connectName}
@@ -1102,7 +1103,7 @@ export function SettingsDialog({
                             className={fieldClass}
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                        <label className="flex flex-col gap-1 text-micro text-muted-foreground">
                           API URL
                           <input
                             value={connectBaseUrl}
@@ -1111,7 +1112,7 @@ export function SettingsDialog({
                             className={fieldClass}
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                        <label className="flex flex-col gap-1 text-micro text-muted-foreground">
                           Default model
                           <input
                             value={connectDefaultModel}
@@ -1120,7 +1121,7 @@ export function SettingsDialog({
                             className={fieldClass}
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                        <label className="flex flex-col gap-1 text-micro text-muted-foreground">
                           API key (optional)
                           <input
                             type="password"
@@ -1132,25 +1133,25 @@ export function SettingsDialog({
                           />
                         </label>
                       </div>
-                      <label className="flex items-center gap-2 text-ui text-ink-secondary">
+                      <label className="flex items-center gap-2 text-ui text-muted-foreground">
                         <input
                           type="checkbox"
                           checked={connectIsDefault}
                           disabled={connecting}
                           onChange={(event) => setConnectIsDefault(event.target.checked)}
-                          className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+                          className="h-3.5 w-3.5 rounded border border-border-strong bg-background accent-primary"
                         />
                         <span>Set as default</span>
                       </label>
                       {connectError ? (
-                        <p role="alert" className="text-micro text-crimson-text">
+                        <p role="alert" className="text-micro text-error-text">
                           {connectError}
                         </p>
                       ) : null}
                       <div className="flex items-center gap-2">
                         <button type="submit" disabled={connecting} className={primaryButtonClass}>
                           {connecting ? (
-                            <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                            <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                           ) : null}
                           <span>{connecting ? 'Adding…' : 'Add Provider'}</span>
                         </button>
@@ -1178,7 +1179,7 @@ export function SettingsDialog({
                     description="Models from your connected services."
                   />
                   {modelError ? (
-                    <p role="alert" className="text-ui text-crimson-text">
+                    <p role="alert" className="text-ui text-error-text">
                       {modelError}
                     </p>
                   ) : null}
@@ -1205,7 +1206,7 @@ export function SettingsDialog({
                     >
                       {modelsRefreshing ||
                       connectedProviders.some((provider) => settingsModelLoading[provider.id]) ? (
-                        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                        <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                       ) : null}
                       <span>{modelsRefreshing ? 'Refreshing…' : 'Refresh'}</span>
                     </button>
@@ -1226,8 +1227,8 @@ export function SettingsDialog({
                           className={cn(
                             'rounded-md border px-2 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                             modelPricingFilter === filter
-                              ? 'border-border bg-elevated text-ink'
-                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                              ? 'border-border bg-muted text-foreground'
+                              : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
                           )}
                         >
                           {label} ({modelCounts[filter]})
@@ -1237,7 +1238,7 @@ export function SettingsDialog({
                   </div>
 
                   {connectedProviders.length === 0 ? (
-                    <p className="text-ui text-ink-secondary">
+                    <p className="text-ui text-muted-foreground">
                       Connect a provider to browse models.
                     </p>
                   ) : null}
@@ -1248,7 +1249,7 @@ export function SettingsDialog({
                     );
                     if (failed.length === 0) return null;
                     return (
-                      <p role="status" className="text-ui text-amber-text">
+                      <p role="status" className="text-ui text-warning-text">
                         {failed.length === connectedProviders.length
                           ? 'Could not refresh models from any provider. Showing saved models.'
                           : `Showing saved models for ${failed.length} of ${connectedProviders.length} providers: ${failed.map((provider) => provider.name).join(', ')}.`}
@@ -1268,7 +1269,7 @@ export function SettingsDialog({
                         <div className="flex items-center justify-between gap-2">
                           <p className="label-micro">{provider.name}</p>
                           {meta?.warning ? (
-                            <span role="status" className="text-micro text-amber-text">
+                            <span role="status" className="text-micro text-warning-text">
                               {meta.warning}
                             </span>
                           ) : null}
@@ -1276,31 +1277,31 @@ export function SettingsDialog({
                         {filtered.map((model) => (
                           <div
                             key={`${provider.id}:${model.id}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-card px-2.5 py-1.5"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5"
                           >
                             <div className="min-w-0">
-                              <p className="flex flex-wrap items-center gap-1.5 text-ui text-ink">
+                              <p className="flex flex-wrap items-center gap-1.5 text-ui text-foreground">
                                 <span className="truncate" title={model.label}>
                                   {model.label}
                                 </span>
                                 {model.supports_vision ? (
-                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                  <span className="rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
                                     Images
                                   </span>
                                 ) : null}
                                 {model.pricing_tier === 'free' ? (
-                                  <span className="rounded border border-emerald-border bg-emerald-bg px-1 font-mono text-micro text-emerald-text">
+                                  <span className="rounded border border-success-border bg-success-bg px-1 font-mono text-micro text-success-text">
                                     Free
                                   </span>
                                 ) : null}
                                 {model.pricing_tier === 'paid' ? (
-                                  <span className="rounded border border-amber-border bg-amber-bg px-1 font-mono text-micro text-amber-text">
+                                  <span className="rounded border border-warning-border bg-warning-bg px-1 font-mono text-micro text-warning-text">
                                     Paid
                                   </span>
                                 ) : null}
                               </p>
                               <p
-                                className="truncate font-mono text-code text-ink-secondary"
+                                className="truncate font-mono text-code text-muted-foreground"
                                 title={model.id}
                               >
                                 {model.id}
@@ -1310,7 +1311,7 @@ export function SettingsDialog({
                               </p>
                             </div>
                             {provider.default_model === model.id && provider.is_default ? (
-                              <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                              <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro text-foreground">
                                 Default
                               </span>
                             ) : (
@@ -1332,7 +1333,7 @@ export function SettingsDialog({
                   })}
 
                   {connectedProviders.length > 0 && filteredModelCount === 0 ? (
-                    <p className="text-ui text-ink-secondary">
+                    <p className="text-ui text-muted-foreground">
                       {emptyModelsMessage(modelPricingFilter, modelQuery)}
                     </p>
                   ) : null}
@@ -1346,7 +1347,7 @@ export function SettingsDialog({
                     description="Cloned repositories, GitHub access tokens, and removal."
                   />
                   {projectError ? (
-                    <p role="alert" className="text-ui text-crimson-text">
+                    <p role="alert" className="text-ui text-error-text">
                       {projectError}
                     </p>
                   ) : null}
@@ -1372,29 +1373,29 @@ export function SettingsDialog({
                     </button>
                   </div>
                   {filteredProjects.length === 0 ? (
-                    <p className="text-ui text-ink-secondary">No projects match that search.</p>
+                    <p className="text-ui text-muted-foreground">No projects match that search.</p>
                   ) : (
                     <div className="flex flex-col gap-2">
                       {filteredProjects.map((workspace) => (
                         <div
                           key={workspace.id}
-                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                          className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="flex items-center gap-1.5 text-ui font-medium text-ink">
+                              <p className="flex items-center gap-1.5 text-ui font-medium text-foreground">
                                 <span className="truncate">{workspace.name}</span>
                                 {workspace.has_plan_md ? (
-                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                  <span className="rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
                                     PLAN.md
                                   </span>
                                 ) : null}
                               </p>
-                              <p className="truncate font-mono text-code text-ink-secondary">
+                              <p className="truncate font-mono text-code text-muted-foreground">
                                 {workspace.local_path}
                               </p>
                             </div>
-                            <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                            <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
                               {workspace.has_github_pat ? 'Token saved' : 'No token'}
                             </span>
                           </div>
@@ -1429,12 +1430,12 @@ export function SettingsDialog({
                               className={buttonClass}
                             >
                               {projectPatSavingId === workspace.id ? (
-                                <CircleNotch
+                                <Spinner
                                   aria-hidden="true"
                                   className="h-3.5 w-3.5 animate-spin"
                                 />
                               ) : (
-                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
                               <span>Save token</span>
                             </button>
@@ -1446,7 +1447,7 @@ export function SettingsDialog({
                               }}
                               className={cn(
                                 buttonClass,
-                                'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                                'border-error-border text-error-text hover:bg-error-bg',
                               )}
                             >
                               <Trash aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1467,59 +1468,59 @@ export function SettingsDialog({
                     description="Server health, command access, and sign-in security."
                   />
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-md border border-line bg-card p-3">
+                    <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Server hostname</p>
-                      <p className="mt-1 truncate font-mono text-code text-ink">
+                      <p className="mt-1 truncate font-mono text-code text-foreground">
                         {system?.hostname ?? 'unavailable'}
                       </p>
                     </div>
-                    <div className="rounded-md border border-line bg-card p-3">
+                    <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Service status</p>
                       <p
                         className={cn(
                           'mt-1 font-mono text-code',
                           healthLoading
-                            ? 'text-ink-secondary'
+                            ? 'text-muted-foreground'
                             : healthy
-                              ? 'text-emerald-text'
-                              : 'text-crimson-text',
+                              ? 'text-success-text'
+                              : 'text-error-text',
                         )}
                       >
                         {healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'}
                       </p>
                     </div>
-                    <div className="rounded-md border border-line bg-card p-3 sm:col-span-2">
+                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
                       <p className="label-micro">Server storage</p>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-elevated">
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
                         <div
-                          className="h-full bg-emerald-text"
+                          className="h-full bg-success-text"
                           style={{ width: `${ssdPercent}%` }}
                         />
                       </div>
-                      <p className="mt-1 font-mono text-code text-ink-secondary">
+                      <p className="mt-1 font-mono text-code text-muted-foreground">
                         {system
                           ? `${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
                           : 'unavailable'}
                       </p>
                     </div>
-                    <div className="rounded-md border border-line bg-card p-3">
+                    <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Command access</p>
                       <p
                         className={cn(
                           'mt-1 text-ui',
-                          shellCapability(system) === 'disabled' ? 'text-amber-text' : 'text-ink',
+                          shellCapability(system) === 'disabled' ? 'text-warning-text' : 'text-foreground',
                         )}
                       >
                         {shellPolicyLabel(system)}
                       </p>
-                      <p className="mt-1 break-words text-micro text-ink-secondary">
+                      <p className="mt-1 break-words text-micro text-muted-foreground">
                         {shellPolicyHelper(system)}
                       </p>
                     </div>
-                    <div className="rounded-md border border-line bg-card p-3">
+                    <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Sign-in security</p>
-                      <p className="mt-1 text-ui text-ink">Keys and tokens are encrypted</p>
-                      <p className="mt-1 text-micro text-ink-secondary">Protected session cookie</p>
+                      <p className="mt-1 text-ui text-foreground">Keys and tokens are encrypted</p>
+                      <p className="mt-1 text-micro text-muted-foreground">Protected session cookie</p>
                     </div>
                   </div>
                   <button
@@ -1530,7 +1531,7 @@ export function SettingsDialog({
                     }}
                     className={cn(
                       buttonClass,
-                      'w-fit border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                      'w-fit border-error-border text-error-text hover:bg-error-bg',
                     )}
                   >
                     Sign out
@@ -1542,12 +1543,12 @@ export function SettingsDialog({
                 <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
                   <div className="flex flex-col items-center gap-3 text-center">
                     <MothershipMark className="h-12 w-12" />
-                    <h2 className="text-page-title text-ink">Mothership Code</h2>
-                    <p className="font-mono text-code text-ink-secondary">Version 1.0.0</p>
-                    <p className="text-body text-ink-secondary">
+                    <h2 className="text-display text-foreground">Mothership Code</h2>
+                    <p className="font-mono text-code text-muted-foreground">Version 1.0.0</p>
+                    <p className="text-body text-muted-foreground">
                       TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
                     </p>
-                    <p className="text-ui text-ink">
+                    <p className="text-ui text-foreground">
                       “Built for the Fireworks Ultra-fast Buildathon”
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
@@ -1555,7 +1556,7 @@ export function SettingsDialog({
                         href={`https://${domain}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         {domain}
                       </a>
@@ -1563,7 +1564,7 @@ export function SettingsDialog({
                         href="https://github.com/climin-ai/mother-ship-code"
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         GitHub
                       </a>
@@ -1571,7 +1572,7 @@ export function SettingsDialog({
                         href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         Docs
                       </a>
@@ -1592,7 +1593,7 @@ export function SettingsDialog({
                     ) : null}
                   </div>
 
-                  <section className="rounded-xl border border-line bg-card p-4">
+                  <section className="rounded-xl border border-border bg-card p-4">
                     <div className="flex items-start gap-3">
                       <img
                         src="/zvirox-logo.png"
@@ -1600,16 +1601,16 @@ export function SettingsDialog({
                         className="h-9 w-auto object-contain"
                       />
                       <div className="min-w-0">
-                        <h3 className="text-section-title text-ink">Maintainer &amp; Builder</h3>
-                        <p className="mt-1 text-ui font-medium text-ink">
+                        <h3 className="text-title text-foreground">Maintainer &amp; Builder</h3>
+                        <p className="mt-1 text-ui font-medium text-foreground">
                           Prakashpuri Gauswami (@zvirox)
                         </p>
-                        <p className="mt-1 text-micro text-ink-secondary">
+                        <p className="mt-1 text-micro text-muted-foreground">
                           Cybersecurity Analyst &amp; SOC Practitioner · AI Builder · Gujarat, India
                         </p>
                       </div>
                     </div>
-                    <p className="mt-3 text-ui text-ink-secondary">
+                    <p className="mt-3 text-ui text-muted-foreground">
                       Builds privacy-first Linux, web, and Android tools with AI coding agents under
                       the Zvirox open-source project.
                     </p>
@@ -1618,7 +1619,7 @@ export function SettingsDialog({
                         href="https://zvirox.in"
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-muted px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-card hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         zvirox.in
                       </a>
@@ -1626,28 +1627,28 @@ export function SettingsDialog({
                         href="https://github.com/zvirox"
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-muted px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-card hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         GitHub
                       </a>
                       <a
                         href="mailto:info@zvirox.in"
-                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-muted px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-card hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         info@zvirox.in
                       </a>
                       <a
                         href="mailto:zvirox@proton.me"
-                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-muted px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-card hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         zvirox@proton.me
                       </a>
                     </div>
                   </section>
 
-                  <section className="rounded-xl border border-line bg-card p-4">
+                  <section className="rounded-xl border border-border bg-card p-4">
                     <div className="flex items-start gap-3">
-                      <div className="shrink-0 rounded-md border border-line bg-[#FFFFFF] p-1">
+                      <div className="shrink-0 rounded-md border border-border bg-[#FFFFFF] p-1">
                         <img
                           src="/climin-logo.png"
                           alt="Climin AI"
@@ -1655,14 +1656,14 @@ export function SettingsDialog({
                         />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-section-title text-ink">Native AI Gateway</h3>
-                        <p className="mt-1 text-ui font-medium text-ink">Climin AI Gateway</p>
-                        <p className="mt-1 font-mono text-code text-ink-secondary">
+                        <h3 className="text-title text-foreground">Native AI Gateway</h3>
+                        <p className="mt-1 text-ui font-medium text-foreground">Climin AI Gateway</p>
+                        <p className="mt-1 font-mono text-code text-muted-foreground">
                           climin-ai-gateway
                         </p>
                       </div>
                     </div>
-                    <p className="mt-3 text-ui text-ink-secondary">
+                    <p className="mt-3 text-ui text-muted-foreground">
                       The AI gateway built for Mothership Code. It handles model access, billing,
                       and model checks for developers.
                     </p>
@@ -1671,14 +1672,14 @@ export function SettingsDialog({
                         href="https://github.com/climin-ai"
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="rounded-md border border-border bg-muted px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-card hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         github.com/climin-ai
                       </a>
                     </div>
                   </section>
 
-                  <p className="border-t border-line pt-4 text-center text-micro text-ink-secondary">
+                  <p className="border-t border-border pt-4 text-center text-micro text-muted-foreground">
                     Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration
                     attribution; Mothership Code is an independent project. © 2026 Mothership Code.
                   </p>
@@ -1701,8 +1702,8 @@ export function SettingsDialog({
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="text-section-title font-semibold text-ink">{title}</h2>
-      <p className="text-ui text-ink-secondary">{description}</p>
+      <h2 className="text-title font-semibold text-foreground">{title}</h2>
+      <p className="text-ui text-muted-foreground">{description}</p>
     </div>
   );
 }
@@ -1717,13 +1718,13 @@ function PreferenceToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 px-3 py-2 text-ui text-ink">
+    <label className="flex items-center justify-between gap-3 px-3 py-2 text-ui text-foreground">
       <span>{label}</span>
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="h-3.5 w-3.5 rounded border border-border-strong bg-background accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       />
     </label>
   );

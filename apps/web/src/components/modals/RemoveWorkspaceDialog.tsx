@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { CircleNotch } from '@phosphor-icons/react';
+import { Spinner } from '@/components/ui/spinner';
 import type { WorkspaceDto } from '@mothership/shared';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -57,28 +57,28 @@ export function RemoveWorkspaceDialog({
     <Dialog open={open} onOpenChange={(next) => !removing && onOpenChange(next)}>
       <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-section-title">Remove repository?</DialogTitle>
+          <DialogTitle className="text-title">Remove repository?</DialogTitle>
         </DialogHeader>
 
-        <p className="text-body text-ink-secondary">
-          <span className="font-medium text-ink">{workspace.name}</span> will be removed from
+        <p className="text-body text-muted-foreground">
+          <span className="font-medium text-foreground">{workspace.name}</span> will be removed from
           Mothership Code. Its sessions and history are hidden, not erased.
         </p>
 
-        <label htmlFor={checkboxId} className="flex items-start gap-2 text-ui text-ink-secondary">
+        <label htmlFor={checkboxId} className="flex items-start gap-2 text-ui text-muted-foreground">
           <input
             id={checkboxId}
             type="checkbox"
             checked={purgeFiles}
             disabled={removing}
             onChange={(event) => setPurgeFiles(event.target.checked)}
-            className="mt-0.5 h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+            className="mt-0.5 h-3.5 w-3.5 rounded border border-border-strong bg-background accent-primary"
           />
           <span>Also delete the repository files from the server</span>
         </label>
 
         {error ? (
-          <p role="alert" className="text-micro text-crimson-text">
+          <p role="alert" className="text-micro text-error-text">
             {error}
           </p>
         ) : null}
@@ -96,10 +96,10 @@ export function RemoveWorkspaceDialog({
             type="button"
             disabled={removing}
             onClick={() => void confirm()}
-            className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
+            className="border-error-border bg-error-bg text-error-text hover:bg-error-border hover:text-error-text"
           >
             {removing ? (
-              <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
             ) : null}
             <span>{removing ? 'Removing…' : 'Remove Repo'}</span>
           </Button>

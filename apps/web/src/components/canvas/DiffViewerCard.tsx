@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CaretRight, Check, CircleNotch, GitPullRequest } from '@phosphor-icons/react';
+import { ChevronRight, Check, GitBranch } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { ApiClientError, api } from '@/lib/api';
 import {
   canShipReview,
@@ -59,10 +60,10 @@ function classify(line: string): DiffLineKind {
 }
 
 const LINE_CLASS: Record<DiffLineKind, string> = {
-  add: 'bg-emerald-bg text-emerald-text',
-  del: 'bg-cherry-surface text-cherry-text',
-  hunk: 'bg-royal text-royal-text',
-  meta: 'text-ink-secondary',
+  add: 'bg-success-bg text-success-text',
+  del: 'bg-primary-surface text-primary-text',
+  hunk: 'bg-primary-surface text-primary-text',
+  meta: 'text-muted-foreground',
 };
 
 export function DiffViewerCard() {
@@ -250,16 +251,16 @@ export function DiffViewerCard() {
     return (
       <section
         aria-label="Pull request shipped"
-        className="overflow-hidden rounded-lg border border-line bg-surface"
+        className="overflow-hidden rounded-lg border border-border bg-card"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-          <p className="text-ui font-medium text-ink">Pull request opened</p>
+          <p className="text-ui font-medium text-foreground">Pull request opened</p>
           {shipped.url && isPullRequestUrl(shipped.url) ? (
             <a
               href={shipped.url}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text hover:underline"
             >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
               PR #{shipped.number} Opened ✓
@@ -267,7 +268,7 @@ export function DiffViewerCard() {
           ) : (
             <span
               role="status"
-              className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text"
+              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text"
             >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
               PR #{shipped.number} Opened ✓
@@ -282,7 +283,7 @@ export function DiffViewerCard() {
     return (
       <div
         role="alert"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-crimson-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-error-border bg-error-bg px-3 py-2 text-ui text-error-text"
       >
         <span className="min-w-0 break-words">{diffError}</span>
         <Button
@@ -302,9 +303,9 @@ export function DiffViewerCard() {
     return (
       <p
         role="status"
-        className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-start text-ui text-muted-foreground"
       >
-        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+        <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
         <span>Loading changes…</span>
       </p>
     );
@@ -314,7 +315,7 @@ export function DiffViewerCard() {
     return (
       <div
         role="status"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-start text-ui text-muted-foreground"
       >
         <span>Changes unavailable.</span>
         <Button
@@ -334,7 +335,7 @@ export function DiffViewerCard() {
     return (
       <p
         dir="auto"
-        className="rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+        className="rounded-lg border border-border bg-card px-3 py-2 text-start text-ui text-muted-foreground"
       >
         No changes to review.
       </p>
@@ -598,43 +599,43 @@ export function DiffViewerCard() {
   return (
     <section
       aria-label="Changed files"
-      className="@container/diff overflow-hidden rounded-lg border border-line bg-surface"
+      className="@container/diff overflow-hidden rounded-lg border border-border bg-card"
     >
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated"
+        className="flex w-full items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-muted"
       >
-        <CaretRight
+        <ChevronRight
           aria-hidden="true"
           className={cn(
-            'h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150',
+            'h-3 w-3 shrink-0 text-text-muted transition-transform duration-150',
             expanded && 'rotate-90',
           )}
         />
-        <span className="text-ui font-medium text-ink">Changed files</span>
-        <span className="font-mono text-code text-ink-secondary">
+        <span className="text-ui font-medium text-foreground">Changed files</span>
+        <span className="font-mono text-code text-muted-foreground">
           {diffLoaded ? filesChanged : '—'}
         </span>
         {diffLoaded && summaryCounts.added ? (
-          <span className="font-mono text-code text-emerald-text">{summaryCounts.added}</span>
+          <span className="font-mono text-code text-success-text">{summaryCounts.added}</span>
         ) : null}
         {diffLoaded && summaryCounts.removed ? (
-          <span className="font-mono text-code text-cherry-text">{summaryCounts.removed}</span>
+          <span className="font-mono text-code text-primary-text">{summaryCounts.removed}</span>
         ) : null}
         <span className="flex-1" />
         {diffLoading ? (
-          <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-secondary" />
+          <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
         ) : null}
       </button>
 
       {expanded ? (
-        <div className="border-t border-line">
+        <div className="border-t border-border">
           {diffError && recovery && shownFreshReviewState !== 'error' ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-crimson-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text"
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-error-border bg-error-bg px-3 py-2 text-ui text-error-text"
             >
               <span className="min-w-0 break-words">
                 Could not refresh the preview: {diffError}. Your shipping recovery is still saved.
@@ -651,7 +652,7 @@ export function DiffViewerCard() {
             </div>
           ) : null}
 
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-border">
             {(diff?.files ?? []).map((file) => {
               const counts = diffCount(file.additions, file.deletions);
 
@@ -661,32 +662,32 @@ export function DiffViewerCard() {
                     className={cn(
                       'w-4 shrink-0 text-center font-mono text-micro',
                       file.status === 'A'
-                        ? 'text-emerald-text'
+                        ? 'text-success-text'
                         : file.status === 'D'
-                          ? 'text-cherry-text'
-                          : 'text-amber-text',
+                          ? 'text-primary-text'
+                          : 'text-warning-text',
                     )}
                   >
                     {file.status}
                   </span>
                   <span
-                    className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                    className="min-w-0 flex-1 truncate font-mono text-code text-foreground"
                     title={file.path}
                   >
                     {file.path}
                   </span>
                   {file.collapsed ? (
-                    <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                    <span className="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
                       lockfile collapsed
                     </span>
                   ) : null}
                   {counts.added ? (
-                    <span className="shrink-0 font-mono text-code text-emerald-text">
+                    <span className="shrink-0 font-mono text-code text-success-text">
                       {counts.added}
                     </span>
                   ) : null}
                   {counts.removed ? (
-                    <span className="shrink-0 font-mono text-code text-cherry-text">
+                    <span className="shrink-0 font-mono text-code text-primary-text">
                       {counts.removed}
                     </span>
                   ) : null}
@@ -696,7 +697,7 @@ export function DiffViewerCard() {
           </ul>
 
           {diff?.truncated && !(recovery && shownFreshReviewState === 'truncated') ? (
-            <p className="border-t border-cherry-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text">
+            <p className="border-t border-primary-border bg-error-bg px-3 py-2 text-ui text-error-text">
               This review is too large to ship. Remove some changes and refresh.
             </p>
           ) : null}
@@ -704,7 +705,7 @@ export function DiffViewerCard() {
           {lines.length > 0 && diff?.diff ? (
             <pre
               className={cn(
-                'max-h-72 overflow-auto border-t border-line bg-canvas py-1 font-mono text-code',
+                'max-h-72 overflow-auto border-t border-border bg-background py-1 font-mono text-code',
                 preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-all',
               )}
             >
@@ -723,7 +724,7 @@ export function DiffViewerCard() {
             </pre>
           ) : null}
 
-          <div className="flex flex-col gap-2 border-t border-line bg-sidebar px-3 py-2.5">
+          <div className="flex flex-col gap-2 border-t border-border bg-sidebar px-3 py-2.5">
             <div className="grid grid-cols-1 gap-2 @md/diff:grid-cols-3">
               <input
                 value={branch}
@@ -731,7 +732,7 @@ export function DiffViewerCard() {
                 onChange={(event) => setBranch(event.target.value)}
                 placeholder="feat/branch-name"
                 aria-label="Branch name"
-                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
+                className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted-foreground"
               />
               <input
                 value={commitMessage}
@@ -739,7 +740,7 @@ export function DiffViewerCard() {
                 onChange={(event) => setCommitMessage(event.target.value)}
                 placeholder="Commit message"
                 aria-label="Commit message"
-                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
+                className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted-foreground"
               />
               <input
                 value={prTitle}
@@ -747,18 +748,18 @@ export function DiffViewerCard() {
                 onChange={(event) => setPrTitle(event.target.value)}
                 placeholder="Pull request title"
                 aria-label="Pull request title"
-                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
+                className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted-foreground"
               />
             </div>
 
             {error && (!recovery || error !== recoveryMessage) ? (
-              <p className="text-micro text-crimson-text">{error}</p>
+              <p className="text-micro text-error-text">{error}</p>
             ) : null}
 
             {recovery ? (
               <div
                 data-ship-recovery
-                className="rounded-md border border-amber-border bg-amber-bg px-2.5 py-2 text-ui text-amber-text"
+                className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-ui text-warning-text"
               >
                 <p className="break-words font-medium">
                   {recoveryTitle(recovery)}
@@ -776,7 +777,7 @@ export function DiffViewerCard() {
                   ) : null}
                 </p>
                 {recovery.rollbackIncomplete ? (
-                  <p className="mt-1.5 rounded border border-crimson-border bg-crimson-bg px-2 py-1 text-ui text-crimson-text">
+                  <p className="mt-1.5 rounded border border-error-border bg-error-bg px-2 py-1 text-ui text-error-text">
                     {recoveryMessage ??
                       'Restore incomplete: the workspace files could not be fully restored. Check the workspace before continuing.'}
                   </p>
@@ -798,7 +799,7 @@ export function DiffViewerCard() {
                     type="button"
                     onClick={() => void ship(lastPayload ?? undefined)}
                     disabled={shipping || !lastPayload || reverting}
-                    className="mt-1.5 rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                    className="mt-1.5 rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                   >
                     {shipping
                       ? 'Retrying…'
@@ -814,7 +815,7 @@ export function DiffViewerCard() {
                       type="button"
                       onClick={() => void reviewCurrentChanges()}
                       disabled={shownFreshReviewState === 'loading' || shipping || reverting}
-                      className="w-fit rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                      className="w-fit rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                     >
                       {shownFreshReviewState === 'loading'
                         ? 'Checking current changes…'
@@ -849,7 +850,7 @@ export function DiffViewerCard() {
             ) : null}
 
             <div className="flex flex-col gap-2 @sm/diff:flex-row @sm/diff:items-center @sm/diff:justify-between">
-              <span className="min-w-0 break-words font-mono text-code text-ink-secondary">
+              <span className="min-w-0 break-words font-mono text-code text-muted-foreground">
                 {diff?.branch ? (
                   <>
                     on&nbsp;<span className="break-all">{diff.branch}</span>
@@ -876,7 +877,7 @@ export function DiffViewerCard() {
                       href={shipped.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text hover:underline"
                     >
                       <Check aria-hidden="true" className="h-3.5 w-3.5" />
                       PR #{shipped.number} Opened ✓
@@ -884,7 +885,7 @@ export function DiffViewerCard() {
                   ) : (
                     <span
                       role="status"
-                      className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text"
+                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text"
                     >
                       <Check aria-hidden="true" className="h-3.5 w-3.5" />
                       PR #{shipped.number} Opened ✓
@@ -895,12 +896,12 @@ export function DiffViewerCard() {
                     type="button"
                     onClick={() => void ship()}
                     disabled={!canShip || shipping || reverting}
-                    className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                    className="flex items-center gap-2 rounded-md border border-muted-foreground bg-primary px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
                   >
                     {shipping ? (
-                      <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <GitPullRequest aria-hidden="true" className="h-3.5 w-3.5" />
+                      <GitBranch aria-hidden="true" className="h-3.5 w-3.5" />
                     )}
                     <span>{shipping ? 'Shipping…' : 'Commit & Open PR'}</span>
                   </button>
@@ -925,12 +926,12 @@ export function DiffViewerCard() {
       >
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-4 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-section-title">Discard changes?</DialogTitle>
+            <DialogTitle className="text-title">Discard changes?</DialogTitle>
           </DialogHeader>
 
-          <p className="text-body text-ink-secondary">
+          <p className="text-body text-muted-foreground">
             This reverts{' '}
-            <span className="font-medium text-ink">
+            <span className="font-medium text-foreground">
               {discardBinding?.filesChanged ?? filesChanged}{' '}
               {(discardBinding?.filesChanged ?? filesChanged) === 1 ? 'file' : 'files'}
             </span>{' '}
@@ -938,13 +939,13 @@ export function DiffViewerCard() {
           </p>
 
           {discardInvalidation ? (
-            <p role="alert" className="text-micro text-crimson-text">
+            <p role="alert" className="text-micro text-error-text">
               {discardInvalidation}
             </p>
           ) : null}
 
           {discardError ? (
-            <p role="alert" className="text-micro text-crimson-text">
+            <p role="alert" className="text-micro text-error-text">
               {discardError}
             </p>
           ) : null}
@@ -966,10 +967,10 @@ export function DiffViewerCard() {
               type="button"
               disabled={reverting || Boolean(discardInvalidation) || !discardBinding}
               onClick={() => void discardChanges()}
-              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
+              className="border-error-border bg-error-bg text-error-text hover:bg-error-border hover:text-error-text"
             >
               {reverting ? (
-                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
               ) : null}
               <span>{reverting ? 'Discarding…' : 'Discard changes'}</span>
             </Button>

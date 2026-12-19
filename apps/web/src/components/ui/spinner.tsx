@@ -1,13 +1,19 @@
 import { cn } from 'cn';
-import { SpinnerIcon } from '@phosphor-icons/react';
 
-function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
+/**
+ * DESIGN.md §5.1 — inline loading spinner: a CSS ring in `currentColor`, not an
+ * icon (Neat Icons' free edition has no spinner glyph).
+ */
+function Spinner({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <SpinnerIcon
+    <span
       data-slot="spinner"
       role="status"
       aria-label="Loading"
-      className={cn('size-4 animate-spin', className)}
+      className={cn(
+        'inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-e-transparent',
+        className,
+      )}
       {...props}
     />
   );

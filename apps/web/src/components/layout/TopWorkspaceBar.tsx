@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
+import { Database, Plus, LayoutSidebar, Close } from '@neaticons/react';
 import { shellState } from '@/lib/capabilities';
 import { usePreferences } from '@/lib/preferences';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
@@ -61,7 +61,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
   }, [activeWorkspace?.id, openWorkspaceIds.length]);
 
   return (
-    <header className="flex h-[44px] shrink-0 items-center gap-2 overflow-hidden border-b border-line bg-sidebar px-2.5 ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))]">
+    <header className="flex h-[44px] shrink-0 items-center gap-2 overflow-hidden border-b border-border bg-sidebar px-2.5 ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))]">
       {/* E3: below `lg` the same control opens the off-canvas sidebar; above it,
           the original column collapse. Two buttons, so neither behaviour needs a
           viewport check at render time. */}
@@ -75,7 +75,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
         aria-controls="mobile-sidebar"
         className="lg:hidden"
       >
-        <SidebarSimple aria-hidden="true" />
+        <LayoutSidebar aria-hidden="true" />
       </Button>
 
       <Button
@@ -86,19 +86,19 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
         aria-expanded={!sidebarCollapsed}
         className="hidden lg:inline-flex"
       >
-        <SidebarSimple aria-hidden="true" />
+        <LayoutSidebar aria-hidden="true" />
       </Button>
 
       <div className="flex shrink-0 items-center gap-1.5">
         <MothershipMark className="h-5 w-5" />
-        <span className="hidden text-ui font-semibold text-ink lg:inline">Mothership</span>
+        <span className="hidden text-ui font-semibold text-foreground lg:inline">Mothership</span>
       </div>
 
       <span
-        className="hidden items-center gap-1.5 font-mono text-micro text-ink-secondary xl:flex"
+        className="hidden items-center gap-1.5 font-mono text-micro text-muted-foreground xl:flex"
         title="Server storage used by projects"
       >
-        <HardDrives aria-hidden="true" className="h-3 w-3" />
+        <Database aria-hidden="true" className="h-3 w-3" />
         {system
           ? `${system.hostname} · ${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
           : 'Server metrics unavailable'}
@@ -108,10 +108,10 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
           StatusBar is hidden so "Commands off" never appears twice. */}
       {!preferences.showStatusBar && shell && appMode === 'code' ? (
         <span
-          className="flex shrink-0 items-center gap-1.5 font-mono text-micro text-ink-secondary"
+          className="flex shrink-0 items-center gap-1.5 font-mono text-micro text-muted-foreground"
           title={shell.title}
         >
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning-text" />
           <span>{shell.label}</span>
         </span>
       ) : null}
@@ -121,13 +121,13 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
         className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto"
       >
         {appMode === 'chat' ? (
-          <span className="self-center px-2 font-mono text-micro text-ink-secondary">
+          <span className="self-center px-2 font-mono text-micro text-muted-foreground">
             Chat Mode · no repository
           </span>
         ) : (
           <>
             {openWorkspaces.length === 0 ? (
-              <span className="self-center px-2 font-mono text-micro text-ink-secondary">
+              <span className="self-center px-2 font-mono text-micro text-muted-foreground">
                 No open tabs
               </span>
             ) : null}
@@ -148,8 +148,8 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
                     className={cn(
                       'flex items-center gap-1.5 rounded-b-md border-t-2 px-2.5 text-ui transition-colors duration-150',
                       isActive
-                        ? 'border-cherry bg-canvas font-medium text-ink'
-                        : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                        ? 'border-primary bg-background font-medium text-foreground'
+                        : 'border-transparent text-muted-foreground hover:bg-card hover:text-foreground',
                     )}
                   >
                     <span className="max-w-[180px] truncate">{workspace.name}</span>
@@ -162,7 +162,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
                     aria-label={`Close ${workspace.name} tab`}
                     className="ms-0.5 self-center"
                   >
-                    <X aria-hidden="true" />
+                    <Close aria-hidden="true" />
                   </Button>
                 </div>
               );
@@ -186,7 +186,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
       {/* Only shown while a run is live: an idle "-- tokens/s" reads as broken. */}
       {throughputActive ? (
         <span
-          className="hidden shrink-0 font-mono text-code text-emerald-text md:inline"
+          className="hidden shrink-0 font-mono text-code text-success-text md:inline"
           aria-live="off"
         >
           {formatTokensPerSecond(tokensPerSecond)}

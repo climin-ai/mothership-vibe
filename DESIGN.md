@@ -96,7 +96,7 @@ The same Sleek Pro identity on the Glacier ice-blue foundation: ocean-blue prima
 | Popover / dialog | `--popover` | `#FFFFFF` | `16.92:1` foreground |
 | Floating overlay | `--overlay-surface` | `rgba(248, 251, 253, 0.90)` + `backdrop-blur-xl` | — |
 | Hairline border | `--border` | `rgba(15, 30, 43, 0.12)` | `#DCE0E4` on card |
-| Interactive boundary | `--border-strong` | `rgba(15, 30, 43, 0.50)` | `3.28:1` on card |
+| Interactive boundary | `--border-strong` | `rgba(15, 30, 43, 0.50)` | `3.27:1` on card |
 | Foreground | `--foreground` | `#0F1E2B` | `16.29:1` on card |
 | Muted foreground | `--muted-foreground` | `#4E6274` | `6.08:1` on card |
 | Text muted | `--text-muted` | `#7A8E9F` | `3.26:1` on card — **decorative only** |
@@ -120,7 +120,7 @@ The same Sleek Pro identity on the Glacier ice-blue foundation: ocean-blue prima
 `--input` and `--border-strong` are deliberately two tokens:
 
 * `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `7.31:1` dark, `5.65:1` light).
-* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.56:1` dark, `3.28:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
+* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.56:1` dark, `3.27:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
 
 ### 2.4 Semantic extensions
 
@@ -195,13 +195,13 @@ Measured from the resolved sRGB values with WCAG 2.x relative luminance; alpha c
 | White on primary hover | `5.22:1` | `7.00:1` |
 | Focus ring / card | `10.41:1` | `4.08:1` |
 | Focus ring / muted | `9.35:1` | `3.41:1` |
-| Interactive boundary / card | `3.56:1` | `3.28:1` |
-| Interactive boundary / background | `3.52:1` | `3.18:1` |
+| Interactive boundary / card | `3.56:1` | `3.27:1` |
+| Interactive boundary / background | `3.53:1` | `3.19:1` |
 | Success text / success bg | `9.75:1` | `5.78:1` |
 | Warning text / warning bg | `8.79:1` | `5.76:1` |
 | Error text / error bg | `7.36:1` | `5.62:1` |
-| Diff addition text / addition bg over card | `9.70:1` | `5.46:1` |
-| Diff deletion text / deletion bg over card | `7.68:1` | `5.57:1` |
+| Diff addition text / addition bg over card | `9.76:1` | `5.44:1` |
+| Diff deletion text / deletion bg over card | `7.70:1` | `5.55:1` |
 | White on destructive fill / hover | `5.05:1` / `4.83:1` | `5.05:1` / `4.83:1` |
 | Text muted / card *(decorative only)* | `3.74:1` | `3.26:1` |
 

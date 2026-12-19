@@ -1,4 +1,5 @@
-import { CircleNotch, Image as ImageIcon, Paperclip, X } from '@phosphor-icons/react';
+import { Image, Attachment, Close } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { attachmentPreviewUrl } from '@/lib/attachments';
 import { formatAttachmentSize, type DraftAttachment } from '@/lib/attachment-drafts';
 import { cn } from '@/lib/utils';
@@ -35,9 +36,9 @@ function RemoveButton({
       aria-label={`Remove ${name}`}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 sm:h-6 sm:w-6"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 sm:h-6 sm:w-6"
     >
-      <X aria-hidden="true" className="h-3 w-3" />
+      <Close aria-hidden="true" className="h-3 w-3" />
     </button>
   );
 }
@@ -70,7 +71,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
                 role="alert"
                 className="flex min-w-0 max-w-full items-start gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1 text-error-text"
               >
-                <Paperclip aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
+                <Attachment aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
                 <span className="min-w-0 flex-1 text-start">
                   <span className="block max-w-full break-all text-ui" title={draft.name}>
                     {draft.name}
@@ -108,7 +109,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               key={draft.localId}
               data-status={draft.status}
               className={cn(
-                'relative flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-elevated px-2 py-1 text-ink',
+                'relative flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-foreground',
                 disabled && 'opacity-60',
               )}
             >
@@ -121,17 +122,17 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               ) : isImage ? (
                 <span
                   aria-hidden="true"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-border bg-card text-ink-secondary"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground"
                 >
-                  <ImageIcon className="h-4 w-4" />
+                  <Image className="h-4 w-4" />
                 </span>
               ) : (
-                <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+                <Attachment aria-hidden="true" className="h-3 w-3 shrink-0 text-muted-foreground" />
               )}
 
               <span className="min-w-0 flex-1">
                 <span className="block max-w-[160px] truncate text-ui">{draft.name}</span>
-                <span className="block text-micro text-ink-secondary">
+                <span className="block text-micro text-muted-foreground">
                   {uploading
                     ? `${draft.progress}%`
                     : processing
@@ -141,9 +142,9 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               </span>
 
               {uploading ? (
-                <CircleNotch
+                <Spinner
                   aria-hidden="true"
-                  className="h-3 w-3 shrink-0 animate-spin text-ink-secondary"
+                  className="h-3 w-3 shrink-0 animate-spin text-muted-foreground"
                 />
               ) : null}
 
@@ -174,7 +175,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
       </div>
 
       {/* F7: what actually leaves the box when this message is sent. */}
-      <p className="text-start text-micro text-ink-secondary">
+      <p className="text-start text-micro text-muted-foreground">
         Attachments go to your AI provider. Text is trimmed to fit the context limit, and images are
         resized and sent only if the selected model can read images.
       </p>

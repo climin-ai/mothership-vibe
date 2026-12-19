@@ -113,8 +113,8 @@ describe('G1 MarkdownText copy UI contract', () => {
     expect(markdown).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );
-    expect(markdown).toContain('bg-canvas');
-    expect(markdown).toContain('border-line');
+    expect(markdown).toContain('bg-background');
+    expect(markdown).toContain('border-border');
     expect(markdown).toContain('font-mono');
   });
 });

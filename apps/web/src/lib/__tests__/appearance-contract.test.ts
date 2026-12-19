@@ -88,7 +88,7 @@ describe('E3 component token migration', () => {
       const file = uiFiles.find((entry) => entry.file.endsWith(`/${name}`));
       expect(file, name).toBeDefined();
 
-      expect(file!.code, name).toContain('border-input-border');
+      expect(file!.code, name).toContain('border-border-strong');
       expect(file!.code, name).toContain('bg-background');
       expect(file!.code, name).not.toContain('border-transparent');
     }
@@ -107,7 +107,7 @@ describe('E3 component token migration', () => {
   it('keeps primary fills solid and hover on the brand hover token', () => {
     const button = uiFiles.find((entry) => entry.file.endsWith('/button.tsx'))!.code;
 
-    expect(button).toContain('bg-primary text-primary-foreground hover:bg-sidebar-primary');
+    expect(button).toContain('bg-primary text-primary-foreground hover:bg-primary-hover');
   });
 
   it('uses the primary foreground token on the cherry send and PR buttons', () => {
@@ -125,13 +125,13 @@ describe('E3 component token migration', () => {
     // `--text-muted` is decorative only (DESIGN.md §2.7). A disabled control, a
     // field hint and a permission description all carry information.
     const checks: Array<[string, RegExp]> = [
-      ['components/layout/LeftSidebar.tsx', /disabled:text-ink-secondary/],
-      ['components/modals/ModelProviderModal.tsx', /disabled:text-ink-secondary/],
+      ['components/layout/LeftSidebar.tsx', /disabled:text-muted-foreground/],
+      ['components/modals/ModelProviderModal.tsx', /disabled:text-muted-foreground/],
       [
         'components/modals/CloneRepoModal.tsx'.replace('modals', 'modals'),
-        /text-ink-secondary">\(optional\)/,
+        /text-muted-foreground">\(optional\)/,
       ],
-      ['components/composer/PermissionSelector.tsx', /leading-4 text-ink-secondary/],
+      ['components/composer/PermissionSelector.tsx', /leading-4 text-muted-foreground/],
     ];
 
     for (const [relative, pattern] of checks) {
@@ -221,7 +221,7 @@ describe('F5 composer attachment contract', () => {
     expect(bar).toContain('Attachments go to your AI provider.');
     expect(bar).toContain('Text is trimmed to fit the context limit');
     expect(bar).toContain('resized and sent only if the selected model can read images');
-    expect(bar).toContain('text-start text-micro text-ink-secondary');
+    expect(bar).toContain('text-start text-micro text-muted-foreground');
   });
 
   it('renders the attachment bar with approved solid tokens only', () => {
@@ -230,7 +230,7 @@ describe('F5 composer attachment contract', () => {
     // No blur, glow, translucency or suppressed focus.
     expect(bar).not.toMatch(/backdrop-blur|shadow-|\/\d{1,2}\b|outline-none/);
     // The documented tokens for chips, progress and errors.
-    expect(bar).toContain('bg-elevated');
+    expect(bar).toContain('bg-muted');
     expect(bar).toContain('bg-error-bg');
     expect(bar).toContain('border-error-border');
     expect(bar).toContain('text-error-text');
@@ -264,7 +264,7 @@ describe('F5 composer attachment contract', () => {
     expect(composer).toContain('onDragLeave={handleDragLeave}');
     expect(composer).toContain('onDrop={handleDrop}');
     expect(composer).toContain('Drop to attach');
-    expect(composer).toContain("dragging && 'border-focusring'");
+    expect(composer).toContain("dragging && 'border-ring'");
     // Paste on the textarea.
     expect(composer).toContain('onPaste={handlePaste}');
     expect(composer).toContain("item.type.startsWith('image/')");
@@ -376,11 +376,11 @@ describe('E3 review corrections', () => {
     expect(modal).toContain('max-h-[90dvh]');
     expect(modal).toContain('flex-col sm:flex-row');
     expect(modal).toContain(
-      'w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s',
+      'w-full border-t border-border px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s',
     );
     // The raw inputs adopt the boundary token and a solid surface.
-    expect(modal).not.toContain('border-ink-secondary bg-canvas');
-    expect(modal.match(/border-input-border bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(
+    expect(modal).not.toContain('border-muted-foreground bg-background');
+    expect(modal.match(/border-border-strong bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(
       2,
     );
   });
@@ -421,20 +421,20 @@ describe('E3 review corrections', () => {
   it('R4 — keeps the raw message log roles neutral', () => {
     const drawer = file('components/drawers/ContextDrawer.tsx');
     expect(drawer).toContain("message.role === 'assistant'");
-    expect(drawer).toContain('font-medium text-ink');
-    expect(drawer).toContain('text-ink-secondary');
-    expect(drawer).not.toContain('text-cherry-text');
-    expect(drawer).not.toContain('text-royal-text');
+    expect(drawer).toContain('font-medium text-foreground');
+    expect(drawer).toContain('text-muted-foreground');
+    expect(drawer).not.toContain('text-primary-text');
+    expect(drawer).not.toContain('text-primary-text');
   });
 
   it('R4 — gives the destructive confirm a distinct hover', () => {
-    expect(file('components/layout/WorkspaceSubHeader.tsx')).toContain('hover:bg-crimson-border');
+    expect(file('components/layout/WorkspaceSubHeader.tsx')).toContain('hover:bg-error-border');
   });
 
   it('R4 — uses the boundary token on the raw inputs in the diff card', () => {
     const diff = file('components/canvas/DiffViewerCard.tsx');
-    expect(diff.match(/border-input-border bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    expect(diff).not.toContain('border-ink-secondary bg-canvas');
+    expect(diff.match(/border-border-strong bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    expect(diff).not.toContain('border-muted-foreground bg-background');
   });
 });
 
@@ -464,7 +464,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     expect(modal).toContain('canUseModelSelection');
     expect(modal).toContain('PROVIDER_KEY_LOCK_NOTE');
     expect(modal).toContain('disabled={locked}');
-    expect(modal).toContain('disabled:text-ink-secondary');
+    expect(modal).toContain('disabled:text-muted-foreground');
     expect(modal).toContain('savingSelection');
     expect(modal).toContain('role="alert"');
     expect(modal).toContain('aria-pressed={draftProviderId === provider.id}');
@@ -500,8 +500,8 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
     expect(markdown).toContain('overflow-x-auto');
-    expect(markdown).toContain('bg-canvas');
-    expect(markdown).toContain('border-line');
+    expect(markdown).toContain('bg-background');
+    expect(markdown).toContain('border-border');
     expect(markdown).toContain('font-mono');
     expect(markdown).toContain('text-start');
     expect(file('components/canvas/AgentFeed.tsx')).toContain('MarkdownText');
@@ -517,7 +517,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('api.workspaces.update(activeWorkspace.id, { github_pat: trimmed })');
-    expect(details).toContain('border-input-border bg-background');
+    expect(details).toContain('border-border-strong bg-background');
     expect(details).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );
@@ -550,9 +550,9 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(tour).toContain('focus-visible:outline-offset-2');
     expect(tour).toContain('focus-visible:outline-ring');
     expect(tour).not.toMatch(/backdrop-blur|shadow-|opacity-|outline-none|\/\d{1,2}\b/);
-    expect(tour).toContain('bg-cherry');
+    expect(tour).toContain('bg-primary');
     expect(tour).toContain('text-primary-foreground');
-    expect(tour).toContain('border-line');
+    expect(tour).toContain('border-border');
     expect(tour).toContain('text-start');
   });
 
@@ -579,14 +579,14 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
     expect(markdown).toContain('aria-label="Copy code"');
     expect(markdown).toContain('Copied ✓');
-    expect(markdown).toContain('bg-surface');
-    expect(markdown).toContain('text-ink-secondary');
+    expect(markdown).toContain('bg-card');
+    expect(markdown).toContain('text-muted-foreground');
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('Pull Requests');
     expect(details).toContain('border border-border bg-card');
-    expect(details).toContain('text-emerald-text');
+    expect(details).toContain('text-success-text');
 
     const sidebar = file('components/layout/LeftSidebar.tsx');
     expect(sidebar).toContain('aria-current={!activeSession ?');
@@ -616,7 +616,7 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     const modal = file('components/modals/ModelProviderModal.tsx');
     expect(modal).toContain('+ Add Provider');
     expect(modal).toMatch(/>\s*Images\s*</);
-    expect(modal).toContain('border-input-border bg-background');
+    expect(modal).toContain('border-border-strong bg-background');
     expect(modal).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );
@@ -629,7 +629,7 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     const drawer = file('components/drawers/ContextDrawer.tsx');
     expect(drawer).toContain('Summarize');
     expect(drawer).toContain('Summarizing…');
-    expect(drawer).toContain('border-ink-secondary bg-elevated');
+    expect(drawer).toContain('border-muted-foreground bg-muted');
     expect(drawer).toContain('focus-visible:outline-2');
     expect(drawer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
   });
@@ -647,14 +647,14 @@ describe('G4 live model discovery and filter appearance contract', () => {
     expect(modal).toContain("filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid'");
     expect(modal).toContain('counts[filter]');
     expect(modal).toContain('Refresh');
-    expect(modal).toContain('ArrowsClockwise');
+    expect(modal).toContain('Refresh');
     expect(modal).toContain('api.providers.models(providerId)');
     expect(modal).toContain('PROVIDER_KEY_LOCK_NOTE');
     expect(modal).toContain('meta?.warning');
     expect(modal).toContain('context_limit');
     expect(modal).toContain('Free');
     expect(modal).toContain('Paid');
-    expect(modal).toContain('border-input-border bg-background');
+    expect(modal).toContain('border-border-strong bg-background');
     expect(modal).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );

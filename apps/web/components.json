@@ -9,7 +9,6 @@
     "baseColor": "neutral",
     "cssVariables": true
   },
-  "iconLibrary": "phosphor",
   "aliases": {
     "components": "@/components",
     "hooks": "@/hooks",
@@ -19,5 +18,8 @@
   },
   "rtl": true,
   "menuColor": "default-translucent",
-  "menuAccent": "subtle"
+  "menuAccent": "subtle",
+  "registries": {
+    "@svgl": "https://svgl.app/r/{name}.json"
+  }
 }

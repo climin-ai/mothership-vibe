@@ -78,10 +78,10 @@ describe('E4 Settings → Appearance contract', () => {
 
   it('keeps chrome neutral: no royal accent and no decorative text token', () => {
     expect(settings).not.toContain('royal');
-    expect(settings).not.toContain('text-ink-muted');
+    expect(settings).not.toContain('text-text-muted');
     // Selected and unselected states both use approved neutral tokens.
-    expect(settings).toContain('border-border bg-elevated text-ink');
-    expect(settings).toContain('border-line bg-card text-ink-secondary');
+    expect(settings).toContain('border-border bg-muted text-foreground');
+    expect(settings).toContain('border-border bg-card text-muted-foreground');
     expect(settings).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );

@@ -1,11 +1,12 @@
 /**
- * E1: colour maths for the theme contract tests.
+ * Colour maths for the theme contract tests.
  *
  * The values under test are the ones the application actually declares, so this
- * resolves the same formats `index.css` uses — OKLCH and HEX — and composites
- * alpha the way a browser does: **in gamma-encoded sRGB**, not in linear light.
- * Compositing in linear space overstates a translucent border badly (an
- * `oklch(1 0 0 / 15%)` edge over the dark card reads 3.46:1 instead of 1.58:1).
+ * resolves the same formats `index.css` uses — OKLCH, HEX and RGB/RGBA — and
+ * composites alpha the way a browser does: **in gamma-encoded sRGB**, not in
+ * linear light. Compositing in linear space overstates a translucent border
+ * badly (an `oklch(1 0 0 / 15%)` edge over the dark card reads 3.46:1 instead
+ * of 1.58:1).
  */
 
 export interface Srgb {
@@ -49,6 +50,7 @@ function oklchToSrgb(lightness: number, chroma: number, hue: number): Srgb {
 
 const OKLCH = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)%)?\s*\)$/i;
 const HEX = /^#([0-9a-f]{6})$/i;
+const RGB = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)$/i;
 
 /**
  * Resolve a supported CSS colour, or `null` when the format is not understood.
@@ -73,6 +75,16 @@ export function resolveColour(value: string): Srgb | null {
       g: ((packed >> 8) & 255) / 255,
       b: (packed & 255) / 255,
       alpha: 1,
+    };
+  }
+
+  const rgb = text.match(RGB);
+  if (rgb) {
+    return {
+      r: clamp01(Number(rgb[1]) / 255),
+      g: clamp01(Number(rgb[2]) / 255),
+      b: clamp01(Number(rgb[3]) / 255),
+      alpha: rgb[4] === undefined ? 1 : clamp01(Number(rgb[4])),
     };
   }
 

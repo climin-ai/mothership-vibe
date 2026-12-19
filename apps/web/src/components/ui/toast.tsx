@@ -5,14 +5,8 @@ import * as ToastPrimitive from '@ui-sdk/react/toast';
 import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
-import {
-  XIcon,
-  CheckCircleIcon,
-  InfoIcon,
-  WarningIcon,
-  XCircleIcon,
-  SpinnerIcon,
-} from '@phosphor-icons/react';
+import { Close, CheckCircle, InfoCircle, AlertTriangle, CloseCircle } from '@neaticons/react';
+import { Spinner } from '@/components/ui/spinner';
 
 const toast = ToastPrimitive.toast;
 const createToaster = ToastPrimitive.createToaster;
@@ -77,7 +71,7 @@ function ToastTitle({
 }: React.ComponentProps<typeof ToastPrimitive.ToastTitle>) {
   return (
     <ToastPrimitive.ToastTitle
-      className={cn('text-ui font-medium text-ink', className)}
+      className={cn('text-ui font-medium text-foreground', className)}
       {...props}
     />
   );
@@ -89,7 +83,7 @@ function ToastDescription({
 }: React.ComponentProps<typeof ToastPrimitive.ToastDescription>) {
   return (
     <ToastPrimitive.ToastDescription
-      className={cn('text-ui text-ink-secondary', className)}
+      className={cn('text-ui text-muted-foreground', className)}
       {...props}
     />
   );
@@ -121,7 +115,7 @@ function ToastClose({
       )}
       {...props}
     >
-      {children ?? <XIcon aria-hidden="true" />}
+      {children ?? <Close aria-hidden="true" />}
     </ToastPrimitive.ToastClose>
   );
 }
@@ -130,23 +124,23 @@ function ToastIcon({ type }: { type: string | undefined }) {
   let icon: React.ReactNode = null;
 
   if (type === 'success') {
-    icon = <CheckCircleIcon aria-hidden="true" />;
+    icon = <CheckCircle aria-hidden="true" />;
   }
 
   if (type === 'info') {
-    icon = <InfoIcon aria-hidden="true" />;
+    icon = <InfoCircle aria-hidden="true" />;
   }
 
   if (type === 'warning') {
-    icon = <WarningIcon aria-hidden="true" />;
+    icon = <AlertTriangle aria-hidden="true" />;
   }
 
   if (type === 'error') {
-    icon = <XCircleIcon className="text-error-text" aria-hidden="true" />;
+    icon = <CloseCircle className="text-error-text" aria-hidden="true" />;
   }
 
   if (type === 'loading') {
-    icon = <SpinnerIcon className="animate-spin" aria-hidden="true" />;
+    icon = <Spinner className="animate-spin" aria-hidden="true" />;
   }
 
   if (!icon) {

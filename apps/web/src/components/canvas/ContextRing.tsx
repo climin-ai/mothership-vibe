@@ -37,12 +37,12 @@ export function ContextRing({
       className={cn(
         'flex items-center gap-1.5 rounded-md border px-1.5 py-1 transition-colors duration-150',
         expanded
-          ? 'border-focusring bg-elevated'
-          : 'border-line bg-surface hover:border-ink hover:bg-elevated',
+          ? 'border-ring bg-muted'
+          : 'border-border bg-card hover:border-foreground hover:bg-muted',
       )}
     >
       <svg viewBox="0 0 24 24" className="h-5 w-5 -rotate-90" aria-hidden="true">
-        <circle cx="12" cy="12" r={radius} className="fill-none stroke-line" strokeWidth="2.5" />
+        <circle cx="12" cy="12" r={radius} className="fill-none stroke-border" strokeWidth="2.5" />
         <circle
           cx="12"
           cy="12"
@@ -53,14 +53,14 @@ export function ContextRing({
           className={cn(
             'fill-none',
             clamped >= 90
-              ? 'stroke-crimson-text'
+              ? 'stroke-error-text'
               : clamped >= 70
-                ? 'stroke-amber-text'
-                : 'stroke-royal-text',
+                ? 'stroke-warning-text'
+                : 'stroke-primary-text',
           )}
         />
       </svg>
-      <span className={cn('font-mono text-micro text-ink-secondary', labelClassName)}>
+      <span className={cn('font-mono text-micro text-muted-foreground', labelClassName)}>
         {percent === null ? '—' : `${percent.toFixed(1)}%`}
       </span>
     </button>

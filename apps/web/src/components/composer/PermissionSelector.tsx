@@ -1,4 +1,4 @@
-import { Check, ShieldCheck, CaretDown } from '@phosphor-icons/react';
+import { Check, Shield, ChevronDown } from '@neaticons/react';
 import {
   DEFAULT_AVAILABLE_PERMISSION_MODES,
   PERMISSION_MODE_LABELS,
@@ -43,16 +43,16 @@ export function PermissionSelector({
           'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-ui transition-colors duration-150',
           'disabled:pointer-events-none disabled:opacity-60',
           isReadOnly
-            ? 'border-emerald-border bg-emerald-bg text-emerald-text'
+            ? 'border-success-border bg-success-bg text-success-text'
             : isAvailable
-              ? 'border-royal-border bg-royal text-royal-text'
-              : 'border-amber-border bg-amber-bg text-amber-text',
-          'data-open:border-ink',
+              ? 'border-primary-border bg-primary-surface text-primary-text'
+              : 'border-warning-border bg-warning-bg text-warning-text',
+          'data-open:border-foreground',
         )}
       >
-        <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+        <Shield aria-hidden="true" className="h-3.5 w-3.5" />
         <span>{PERMISSION_MODE_LABELS[value]}</span>
-        <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+        <ChevronDown aria-hidden="true" className="h-3 w-3 opacity-70" />
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" side="top" className="min-w-[248px]">
@@ -60,7 +60,7 @@ export function PermissionSelector({
           value={value}
           onValueChange={(next) => onChange(next as PermissionMode)}
         >
-          <DropdownMenuLabel className="text-micro text-ink-secondary">
+          <DropdownMenuLabel className="text-micro text-muted-foreground">
             File access
           </DropdownMenuLabel>
           {PERMISSION_MODES.map((mode) => {
@@ -73,7 +73,7 @@ export function PermissionSelector({
                 disabled={!available}
                 className={cn(
                   'items-start gap-2',
-                  available ? 'text-ink-secondary' : 'cursor-not-allowed text-ink-secondary',
+                  available ? 'text-muted-foreground' : 'cursor-not-allowed text-muted-foreground',
                 )}
               >
                 <span className="mt-0.5 w-3.5 shrink-0">
@@ -82,7 +82,7 @@ export function PermissionSelector({
                 <span className="min-w-0">
                   <span className="block">{PERMISSION_MODE_LABELS[mode]}</span>
                   {!available ? (
-                    <span className="block text-micro leading-4 text-ink-secondary">
+                    <span className="block text-micro leading-4 text-muted-foreground">
                       Not available on this server
                     </span>
                   ) : null}

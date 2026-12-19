@@ -14,8 +14,9 @@
         "title": "Mothership Vibe",
         "width": 1440,
         "height": 900,
-        "minWidth": 960,
-        "minHeight": 640
+        "minWidth": 1024,
+        "minHeight": 680,
+        "decorations": false
       }
     ],
     "security": {

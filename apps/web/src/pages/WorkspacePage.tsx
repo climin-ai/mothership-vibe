@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CircleNotch } from '@phosphor-icons/react';
+import { Spinner } from '@/components/ui/spinner';
 import { findUsableFocusTarget } from '@/lib/focus';
 import { InspectorProvider } from '@/store/inspector-store';
 import { Toaster } from '@/components/ui/toast';
@@ -75,7 +75,7 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
   }
 
   return (
-    <div className="flex h-full max-h-full w-full min-w-0 flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
+    <div className="flex h-full max-h-full w-full min-w-0 flex-col overflow-hidden bg-background h-dvh pb-[env(safe-area-inset-bottom)]">
       <TopWorkspaceBar tokensPerSecond={tokensPerSecond} streaming={streaming} />
 
       <div className="relative flex min-h-0 flex-1 min-w-0 w-full overflow-hidden">
@@ -93,21 +93,21 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
               <ChatModeWelcome />
             )
           ) : loading ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-ui text-ink-secondary">
-              <CircleNotch aria-hidden="true" className="h-4 w-4 animate-spin" />
+            <div className="flex flex-1 items-center justify-center gap-2 text-ui text-muted-foreground">
+              <Spinner aria-hidden="true" className="h-4 w-4 animate-spin" />
               <span role="status">Loading workspaces…</span>
             </div>
           ) : error ? (
             <div className="p-4">
               <div
                 role="alert"
-                className="rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5"
+                className="rounded-lg border border-error-border bg-error-bg px-3.5 py-2.5"
               >
-                <p className="text-ui text-crimson-text">{error}</p>
+                <p className="text-ui text-error-text">{error}</p>
                 <button
                   type="button"
                   onClick={() => void refresh()}
-                  className="mt-2 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface"
+                  className="mt-2 rounded-md border border-error-border px-2.5 py-1 text-ui text-error-text hover:bg-card"
                 >
                   Retry
                 </button>

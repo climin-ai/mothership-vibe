@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { X } from '@phosphor-icons/react';
+import { Close } from '@neaticons/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/hooks/use-escape-key';
@@ -61,7 +61,7 @@ export function SlideOverDrawer({
     <aside
       aria-label={title}
       className={cn(
-        'flex flex-col border-s border-line bg-sidebar',
+        'flex flex-col border-s border-border bg-sidebar',
         // Below `lg`: anchored overlay drawer with a shadow.
         'max-lg:absolute max-lg:bottom-0 max-lg:end-0 max-lg:top-[44px] max-lg:z-30 max-lg:shadow-drawer',
         'max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
@@ -72,8 +72,8 @@ export function SlideOverDrawer({
         width === 'document' ? 'lg:w-[440px]' : drawerWidthClass,
       )}
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
-        <h2 className="text-section-title text-ink">{title}</h2>
+      <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
+        <h2 className="text-title text-foreground">{title}</h2>
         <Button
           ref={closeRef}
           variant="ghost"
@@ -81,7 +81,7 @@ export function SlideOverDrawer({
           onClick={onClose}
           aria-label={`Close ${title}`}
         >
-          <X aria-hidden="true" />
+          <Close aria-hidden="true" />
         </Button>
       </div>
 

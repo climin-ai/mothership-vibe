@@ -315,7 +315,7 @@ describe('composer and attachment correctness contracts', () => {
     expect(composer).toContain('optionRefs');
     expect(composer).toContain("scrollIntoView?.({ block: 'nearest' })");
     expect(composer).toContain('shellStateFromCapability');
-    expect(composer).toContain('border-input-border');
+    expect(composer).toContain('border-border-strong');
     expect(composer).toContain('shellSubmissionError');
   });
 
@@ -376,11 +376,11 @@ describe('shared primitive polish contracts', () => {
     expect(button).not.toContain('disabled:opacity-50');
 
     const input = source('components/ui/input.tsx');
-    expect(input).toContain('disabled:bg-sidebar disabled:text-ink-secondary');
-    expect(input).toContain('hover:border-ink');
+    expect(input).toContain('disabled:bg-sidebar disabled:text-muted-foreground');
+    expect(input).toContain('hover:border-foreground');
 
     const textarea = source('components/ui/textarea.tsx');
-    expect(textarea).toContain('disabled:bg-sidebar disabled:text-ink-secondary');
-    expect(textarea).toContain('hover:border-ink');
+    expect(textarea).toContain('disabled:bg-sidebar disabled:text-muted-foreground');
+    expect(textarea).toContain('hover:border-foreground');
   });
 });
