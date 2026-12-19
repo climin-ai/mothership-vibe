@@ -136,7 +136,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: migration `011` `turn_snapshots`; capture tree snapshot before each turn; `POST /workspaces/{id}/revert`; turn diff via `turn_snapshot_id`.
   - Files: `internal/services/snapshots.go`, `internal/httpapi/diff.routes.go` (revert), `internal/db/migrations.go`, `internal/agent/orchestrator.go`.
   - Verify: make edits via agent → revert restores working tree + index; snapshot row marked `reverted_at`; diff-since-snapshot works.
-- [ ] **P2.10 — UI: Revert turn + turn diff** · Deps: P2.9
+- [x] **P2.10 — UI: Revert turn + turn diff** · Deps: P2.9
   - Build: `Revert this turn` quiet button + `RevertTurnDialog`; turn diff card.
   - Files: `apps/web/src/components/modals/RevertTurnDialog.tsx`, `AgentFeed.tsx`, `apps/web/src/lib/diff-review.ts`.
   - Verify: revert restores files; dialog loading/error states per DESIGN.md §5.4.

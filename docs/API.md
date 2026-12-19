@@ -436,9 +436,11 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 ```json
 { "items": [ { "id": "run_...", "model_id": "climin/code-fast", "status": "completed", "input_tokens": 4200, "output_tokens": 880,
   "cache_read_tokens": 3000, "context_tokens": 5080, "context_limit": 1000000, "tokens_per_sec": 142.5,
-  "cost_usd": 0.0, "duration_ms": 6175, "error_code": null, "created_at": "2026-12-19T11:05:00.000Z" } ],
+  "cost_usd": 0.0, "duration_ms": 6175, "error_code": null,
+  "turn_snapshot_id": "ts_...", "turn_reverted_at": null, "created_at": "2026-12-19T11:05:00.000Z" } ],
   "next_cursor": null, "has_more": false }
 ```
+`turn_snapshot_id` is the pre-turn snapshot captured for the run (P2.9/P2.10; `null` for chat sessions, non-git workspaces and failed captures) — the target of **Revert this turn** (`POST /workspaces/{id}/revert`) and the turn diff (`GET /workspaces/{id}/diff?turn_snapshot_id=`). `turn_reverted_at` is set once that snapshot has been reverted.
 * **Errors:** `404`, `401`.
 
 ### 6.8 `POST /api/v1/sessions/{id}/compact`

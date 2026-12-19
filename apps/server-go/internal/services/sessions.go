@@ -27,11 +27,14 @@ type SessionDTO struct {
 }
 
 // MessageDTO is one message returned by GET /sessions/{id}/messages.
+// RunID links assistant messages to the run (turn) that produced them so the
+// feed can attach the turn's diff and Revert this turn action (P2.10).
 type MessageDTO struct {
 	ID        string  `json:"id"`
 	Role      string  `json:"role"`
 	Content   string  `json:"content"`
 	PartsJSON *string `json:"parts_json"`
+	RunID     *string `json:"run_id"`
 	CreatedAt string  `json:"created_at"`
 }
 
@@ -49,7 +52,12 @@ type RunDTO struct {
 	CostUSD         float64 `json:"cost_usd"`
 	DurationMS      int     `json:"duration_ms"`
 	ErrorCode       *string `json:"error_code"`
-	CreatedAt       string  `json:"created_at"`
+	// TurnSnapshotID is the pre-turn snapshot captured for this run (nil for
+	// runs that had no snapshot: chat sessions, non-git workspaces, failures).
+	TurnSnapshotID *string `json:"turn_snapshot_id"`
+	// TurnRevertedAt is when that snapshot was reverted, or nil.
+	TurnRevertedAt *string `json:"turn_reverted_at"`
+	CreatedAt      string  `json:"created_at"`
 }
 
 // CreateSessionInput is the body of POST /sessions (docs/API.md §6.2).
@@ -418,7 +426,7 @@ func (s *SessionService) Messages(ctx context.Context, sessionID string, params 
 	}
 	out := make([]MessageDTO, 0, len(items))
 	for _, m := range items {
-		out = append(out, MessageDTO{ID: m.ID, Role: m.Role, Content: m.Content, PartsJSON: m.PartsJSON, CreatedAt: m.CreatedAt})
+		out = append(out, MessageDTO{ID: m.ID, Role: m.Role, Content: m.Content, PartsJSON: m.PartsJSON, RunID: m.RunID, CreatedAt: m.CreatedAt})
 	}
 	return out, next, nil
 }
@@ -439,9 +447,24 @@ func (s *SessionService) Runs(ctx context.Context, sessionID string, params db.L
 		}
 		return nil, nil, err
 	}
+	// Turn snapshots keyed by run id (newest first wins if a run ever had more
+	// than one) so each run row carries its Revert this turn target.
+	snaps, err := s.q.ListTurnSnapshots(ctx, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	byRun := make(map[string]db.TurnSnapshot, len(snaps))
+	for _, snap := range snaps {
+		if snap.RunID == nil {
+			continue
+		}
+		if _, exists := byRun[*snap.RunID]; !exists {
+			byRun[*snap.RunID] = snap
+		}
+	}
 	out := make([]RunDTO, 0, len(items))
 	for _, r := range items {
-		out = append(out, RunDTO{
+		dto := RunDTO{
 			ID:              r.ID,
 			ModelID:         r.ModelID,
 			Status:          r.Status,
@@ -455,7 +478,13 @@ func (s *SessionService) Runs(ctx context.Context, sessionID string, params db.L
 			DurationMS:      r.DurationMS,
 			ErrorCode:       r.ErrorCode,
 			CreatedAt:       r.CreatedAt,
-		})
+		}
+		if snap, ok := byRun[r.ID]; ok {
+			id := snap.ID
+			dto.TurnSnapshotID = &id
+			dto.TurnRevertedAt = snap.RevertedAt
+		}
+		out = append(out, dto)
 	}
 	return out, next, nil
 }

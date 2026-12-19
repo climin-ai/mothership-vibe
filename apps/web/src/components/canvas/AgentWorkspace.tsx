@@ -8,7 +8,8 @@ import type {
   ReasoningEffort,
   SessionMode,
 } from '@mothership/shared';
-import { api, apiUrl, authHeaders } from '@/lib/api';
+import { api, apiUrl, authHeaders, type RevertTurnResult } from '@/lib/api';
+import { turnSnapshotMap, type TurnSnapshotInfo } from '@/lib/diff-review';
 import { cn } from '@/lib/utils';
 import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
 import { readableRunError } from '@/lib/run-error';
@@ -52,19 +53,33 @@ function toUIMessage(row: {
   role: 'system' | 'user' | 'assistant';
   content: string;
   parts_json: string | null;
+  /** P2.10: the run (turn) that produced this message, so the feed can attach
+   * the turn's diff card and Revert this turn action. */
+  run_id?: string | null;
 }): UIMessage {
+  const metadata = row.run_id ? { run_id: row.run_id } : undefined;
   if (row.parts_json) {
     try {
       const parts = JSON.parse(row.parts_json) as UIMessage['parts'];
       if (Array.isArray(parts) && parts.length > 0) {
-        return { id: row.id, role: row.role, parts };
+        return {
+          id: row.id,
+          role: row.role,
+          parts,
+          ...(metadata ? { metadata } : {}),
+        } as UIMessage;
       }
     } catch {
       // Fall through to the text-only shape.
     }
   }
 
-  return { id: row.id, role: row.role, parts: [{ type: 'text', text: row.content }] };
+  return {
+    id: row.id,
+    role: row.role,
+    parts: [{ type: 'text', text: row.content }],
+    ...(metadata ? { metadata } : {}),
+  } as UIMessage;
 }
 
 export function AgentWorkspace({
@@ -78,6 +93,8 @@ export function AgentWorkspace({
   const [history, setHistory] = useState<{
     sessionId: string;
     messages: UIMessage[];
+    /** P2.10: runId → pre-turn snapshot (turn diff card + Revert this turn). */
+    turnSnapshots: Record<string, TurnSnapshotInfo>;
     error: string | null;
   } | null>(null);
   const [historyReload, setHistoryReload] = useState(0);
@@ -97,6 +114,7 @@ export function AgentWorkspace({
           setHistory({
             sessionId,
             messages: detail.messages.map(toUIMessage),
+            turnSnapshots: turnSnapshotMap(detail.runs),
             error: null,
           });
           setSessionAttachments(detail.attachments ?? []);
@@ -106,6 +124,7 @@ export function AgentWorkspace({
           setHistory({
             sessionId,
             messages: [],
+            turnSnapshots: {},
             error: caught instanceof Error ? caught.message : 'Could not load this conversation.',
           });
           setSessionAttachments([]);
@@ -159,6 +178,7 @@ export function AgentWorkspace({
     <AgentCanvas
       key={sessionId ?? 'no-session'}
       initialMessages={history?.messages ?? []}
+      initialTurnSnapshots={history?.turnSnapshots ?? EMPTY_TURN_SNAPSHOTS}
       attachments={sessionAttachments}
       onAttachmentsChange={setSessionAttachments}
       onSendToDocument={onSendToDocument}
@@ -166,17 +186,24 @@ export function AgentWorkspace({
   );
 }
 
+const EMPTY_TURN_SNAPSHOTS: Record<string, TurnSnapshotInfo> = {};
+
 function AgentCanvas({
   initialMessages,
+  initialTurnSnapshots,
   attachments: sessionAttachments,
   onAttachmentsChange: setSessionAttachments,
   onSendToDocument,
 }: {
   initialMessages: UIMessage[];
+  initialTurnSnapshots: Record<string, TurnSnapshotInfo>;
   attachments: AttachmentMetadata[];
   onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
   onSendToDocument?: (markdown: string) => void;
 }) {
+  // P2.10: turn snapshots per run id, refreshed after each settled run and
+  // updated in place when a turn is reverted.
+  const [turnSnapshots, setTurnSnapshots] = useState(initialTurnSnapshots);
   const { activeWorkspace, system, openInspector } = useWorkspaceStore();
   const {
     activeSession,
@@ -717,6 +744,9 @@ function AgentCanvas({
         if (cancelled) return;
         // F6: a finished turn may have uploaded attachments; refresh the cards.
         setSessionAttachments(detail.attachments ?? []);
+        // P2.10: the finished turn's pre-turn snapshot (turn diff card + Revert
+        // this turn) is now recorded on its run row.
+        setTurnSnapshots(turnSnapshotMap(detail.runs));
         const latest = detail.runs[0] as { tokens_per_sec?: number } | undefined;
         if (typeof latest?.tokens_per_sec === 'number') {
           setTokensPerSecond(latest.tokens_per_sec);
@@ -747,6 +777,26 @@ function AgentCanvas({
     refreshTelemetry,
     refreshSessions,
   ]);
+
+  // P2.10: after a turn is reverted, mark its snapshot reverted in place and
+  // refresh the workspace diff so Changed files reflects the restored tree.
+  const handleTurnReverted = useCallback(
+    (result: RevertTurnResult): void => {
+      setTurnSnapshots((current) => {
+        let changed = false;
+        const next: Record<string, TurnSnapshotInfo> = { ...current };
+        for (const [runId, info] of Object.entries(next)) {
+          if (info.turnSnapshotId === result.turn_snapshot_id) {
+            next[runId] = { ...info, revertedAt: result.reverted_at };
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+      if (!isChatMode) void refreshDiff();
+    },
+    [isChatMode, refreshDiff],
+  );
 
   const handleCompact = useCallback(async (): Promise<void> => {
     if (compacting || !activeSession) return;
@@ -875,6 +925,9 @@ function AgentCanvas({
               shellLabel={shell.label}
               chatMode={isChatMode}
               onSendToDocument={isChatMode ? onSendToDocument : undefined}
+              workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
+              turnSnapshots={turnSnapshots}
+              onTurnReverted={handleTurnReverted}
             />
 
             {!isChatMode ? (

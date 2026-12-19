@@ -278,6 +278,8 @@ export interface SessionMessageRow {
   role: 'system' | 'user' | 'assistant';
   content: string;
   parts_json: string | null;
+  /** P2.10: the run (turn) that produced an assistant message. */
+  run_id?: string | null;
   created_at: string;
 }
 
@@ -295,6 +297,10 @@ export type SessionRunRow = {
   cost_usd: number;
   duration_ms: number;
   error_code: string | null;
+  /** P2.10: the pre-turn snapshot captured for this run (the Revert this turn target). */
+  turn_snapshot_id?: string | null;
+  /** P2.10: when that snapshot was reverted, or null. */
+  turn_reverted_at?: string | null;
   created_at: string;
 };
 
@@ -333,6 +339,122 @@ export interface DiffPreview {
   snapshot_id: string | null;
   truncated: boolean;
   diff: string;
+}
+
+/** One line of a unified-diff hunk (docs/API.md §5.8). */
+export interface TurnDiffLine {
+  kind: 'add' | 'del' | 'context';
+  text: string;
+}
+
+export interface TurnDiffHunk {
+  header: string;
+  lines: TurnDiffLine[];
+}
+
+export interface TurnDiffFile {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  collapsed: boolean;
+  hunks?: TurnDiffHunk[];
+}
+
+/** P2.10: response of GET /workspaces/{id}/diff?turn_snapshot_id= (docs/API.md §5.8). */
+export interface TurnDiffResult {
+  workspace_id: string;
+  snapshot_id: string;
+  head: string;
+  branch: string;
+  clean: boolean;
+  truncated: boolean;
+  bytes: number;
+  files: TurnDiffFile[];
+  collapsed_files: TurnDiffFile[];
+  turn_snapshot_id?: string;
+}
+
+/** P2.10: body of POST /workspaces/{id}/revert (docs/API.md §5.11). */
+export interface RevertTurnInput {
+  turn_snapshot_id: string;
+  confirm: boolean;
+}
+
+/** P2.10: response of POST /workspaces/{id}/revert. */
+export interface RevertTurnResult {
+  turn_snapshot_id: string;
+  reverted_at: string;
+  head: string;
+  clean: boolean;
+}
+
+/** Raw Go payload of GET /workspaces/{id}/diff (docs/API.md §5.8). */
+export interface GoDiffResponse {
+  workspace_id: string;
+  snapshot_id: string;
+  head: string;
+  branch: string;
+  clean: boolean;
+  truncated: boolean;
+  bytes: number;
+  files: TurnDiffFile[];
+  collapsed_files: TurnDiffFile[];
+}
+
+function diffStatusLetter(status: string): string {
+  switch (status) {
+    case 'added':
+      return 'A';
+    case 'deleted':
+      return 'D';
+    case 'modified':
+      return 'M';
+    case 'renamed':
+      return 'R';
+    default:
+      return (status.trim()[0] ?? 'M').toUpperCase();
+  }
+}
+
+/**
+ * Adapt the Go §5.8 diff payload (files + hunks, collapsed lockfiles) to the
+ * flat `DiffPreview` shape the existing Changed files card renders. The
+ * unified diff string is rebuilt from the parsed hunks (collapsed lockfiles
+ * stay counted without hunks).
+ */
+export function toDiffPreview(raw: GoDiffResponse): DiffPreview {
+  const all = [...(raw.files ?? []), ...(raw.collapsed_files ?? [])];
+  const files: DiffFileEntry[] = all.map((file) => ({
+    path: file.path,
+    status: diffStatusLetter(file.status),
+    additions: file.additions,
+    deletions: file.deletions,
+    collapsed: file.collapsed,
+    hash: '',
+  }));
+  let diff = '';
+  for (const file of raw.files ?? []) {
+    if (!file.hunks || file.hunks.length === 0) continue;
+    diff += `diff --git a/${file.path} b/${file.path}\n`;
+    for (const hunk of file.hunks) {
+      diff += `${hunk.header}\n`;
+      for (const line of hunk.lines) {
+        diff += `${line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}${line.text}\n`;
+      }
+    }
+  }
+  return {
+    workspace_id: raw.workspace_id,
+    branch: raw.branch,
+    files_changed: files.length,
+    additions: all.reduce((total, file) => total + file.additions, 0),
+    deletions: all.reduce((total, file) => total + file.deletions, 0),
+    files,
+    snapshot_id: raw.clean ? null : raw.snapshot_id,
+    truncated: raw.truncated,
+    diff,
+  };
 }
 
 export interface PlanSummaryDto {
@@ -456,7 +578,8 @@ export const api = {
       del<{ deleted: true; id: string; files_purged: boolean }>(
         `/workspaces/${encodeURIComponent(id)}${purgeFiles ? '?purge_files=true' : ''}`,
       ),
-    diff: (id: string) => get<DiffPreview>(`/workspaces/${encodeURIComponent(id)}/diff`),
+    diff: async (id: string): Promise<DiffPreview> =>
+      toDiffPreview(await get<GoDiffResponse>(`/workspaces/${encodeURIComponent(id)}/diff`)),
     file: (id: string, path: string) =>
       get<WorkspaceFilePreview>(
         `/workspaces/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}`,
@@ -473,6 +596,22 @@ export const api = {
     plan: (id: string) => get<PlanSummaryDto>(`/workspaces/${encodeURIComponent(id)}/plan`),
     createPr: (id: string, input: CreatePullRequestInput) =>
       post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
+    /**
+     * P2.10: the diff since a turn's pre-turn snapshot — what the turn changed
+     * (docs/API.md §5.8, `turn_snapshot_id`). Lockfiles come back collapsed and
+     * the preview is capped at 250 KB.
+     */
+    turnDiff: (id: string, turnSnapshotId: string) =>
+      get<TurnDiffResult>(
+        `/workspaces/${encodeURIComponent(id)}/diff?turn_snapshot_id=${encodeURIComponent(turnSnapshotId)}`,
+      ),
+    /**
+     * P2.10: revert a turn — restore the workspace's working tree and index to
+     * the pre-turn snapshot (docs/API.md §5.11). The server refuses (409) when
+     * HEAD moved, a newer turn exists, or the snapshot was already reverted.
+     */
+    revertTurn: (id: string, input: RevertTurnInput) =>
+      post<RevertTurnResult>(`/workspaces/${encodeURIComponent(id)}/revert`, input),
     revert: (id: string, payload: { snapshot_id: string; paths?: string[] }) =>
       post<{
         reverted: boolean;

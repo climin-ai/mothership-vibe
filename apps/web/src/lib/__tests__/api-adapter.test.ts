@@ -85,7 +85,24 @@ describe('api adapter (P1.9)', () => {
       },
       {
         body: {
-          items: [{ id: 'm1', role: 'user', content: 'hi', parts_json: null, created_at: 'x' }],
+          items: [
+            {
+              id: 'm1',
+              role: 'user',
+              content: 'hi',
+              parts_json: null,
+              run_id: null,
+              created_at: 'x',
+            },
+            {
+              id: 'm2',
+              role: 'assistant',
+              content: 'done',
+              parts_json: '[]',
+              run_id: 'run_1',
+              created_at: 'y',
+            },
+          ],
           next_cursor: null,
           has_more: false,
         },
@@ -106,6 +123,8 @@ describe('api adapter (P1.9)', () => {
               cost_usd: 0,
               duration_ms: 420,
               error_code: null,
+              turn_snapshot_id: 'ts_1',
+              turn_reverted_at: null,
               created_at: '2026-12-19T10:00:05.000Z',
             },
           ],
@@ -124,11 +143,147 @@ describe('api adapter (P1.9)', () => {
     expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
     expect(detail.session.id).toBe('sess_1');
     expect(detail.session.cache_read_tokens).toBe(0);
-    expect(detail.messages).toHaveLength(1);
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[0]!.run_id).toBeNull();
+    expect(detail.messages[1]!.run_id).toBe('run_1');
     expect(detail.runs).toHaveLength(1);
     expect(detail.runs[0]!.tokens_per_sec).toBe(21);
     expect(detail.runs[0]!.context_limit).toBe(262144);
+    expect(detail.runs[0]!.turn_snapshot_id).toBe('ts_1');
+    expect(detail.runs[0]!.turn_reverted_at).toBeNull();
     expect(detail.attachments).toEqual([]);
+  });
+
+  it('workspaces.diff adapts the Go diff payload into the DiffPreview shape', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          workspace_id: 'ws_1',
+          snapshot_id: 'snap_abc',
+          head: 'a1b2c3',
+          branch: 'main',
+          clean: false,
+          truncated: false,
+          bytes: 120,
+          files: [
+            {
+              path: 'a.txt',
+              status: 'modified',
+              additions: 1,
+              deletions: 1,
+              collapsed: false,
+              hunks: [
+                {
+                  header: '@@ -1 +1 @@',
+                  lines: [
+                    { kind: 'del', text: 'alpha' },
+                    { kind: 'add', text: 'agent' },
+                  ],
+                },
+              ],
+            },
+          ],
+          collapsed_files: [
+            {
+              path: 'pnpm-lock.yaml',
+              status: 'modified',
+              additions: 40,
+              deletions: 12,
+              collapsed: true,
+            },
+          ],
+        },
+      },
+    ]);
+
+    const preview = await api.workspaces.diff('ws_1');
+    expect(calls[0]!.url).toBe('http://127.0.0.1:47613/api/v1/workspaces/ws_1/diff');
+    expect(preview.files_changed).toBe(2);
+    expect(preview.additions).toBe(41);
+    expect(preview.deletions).toBe(13);
+    expect(preview.files).toEqual([
+      { path: 'a.txt', status: 'M', additions: 1, deletions: 1, collapsed: false, hash: '' },
+      {
+        path: 'pnpm-lock.yaml',
+        status: 'M',
+        additions: 40,
+        deletions: 12,
+        collapsed: true,
+        hash: '',
+      },
+    ]);
+    expect(preview.diff).toContain('diff --git a/a.txt b/a.txt');
+    expect(preview.diff).toContain('@@ -1 +1 @@');
+    expect(preview.diff).toContain('-alpha');
+    expect(preview.diff).toContain('+agent');
+    expect(preview.diff).not.toContain('pnpm-lock.yaml');
+    expect(preview.snapshot_id).toBe('snap_abc');
+    expect(preview.truncated).toBe(false);
+  });
+
+  it('workspaces.turnDiff and revertTurn target the P2.9 endpoints', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          workspace_id: 'ws_1',
+          snapshot_id: 'snap_abc',
+          head: 'a1b2c3',
+          branch: 'main',
+          clean: false,
+          truncated: false,
+          bytes: 120,
+          files: [
+            {
+              path: 'a.txt',
+              status: 'modified',
+              additions: 1,
+              deletions: 1,
+              collapsed: false,
+              hunks: [
+                {
+                  header: '@@ -1 +1 @@',
+                  lines: [
+                    { kind: 'add', text: 'agent' },
+                    { kind: 'del', text: 'alpha' },
+                  ],
+                },
+              ],
+            },
+          ],
+          collapsed_files: [],
+          turn_snapshot_id: 'ts_1',
+        },
+      },
+      {
+        body: {
+          turn_snapshot_id: 'ts_1',
+          reverted_at: '2026-12-19T11:25:00.000Z',
+          head: 'a1b2c3',
+          clean: true,
+        },
+      },
+    ]);
+
+    const diff = await api.workspaces.turnDiff('ws_1', 'ts_1');
+    expect(calls[0]!.url).toBe(
+      'http://127.0.0.1:47613/api/v1/workspaces/ws_1/diff?turn_snapshot_id=ts_1',
+    );
+    expect(calls[0]!.method).toBe('GET');
+    expect(diff.clean).toBe(false);
+    expect(diff.files[0]!.hunks![0]!.lines[0]).toEqual({ kind: 'add', text: 'agent' });
+    expect(diff.turn_snapshot_id).toBe('ts_1');
+
+    const reverted = await api.workspaces.revertTurn('ws_1', {
+      turn_snapshot_id: 'ts_1',
+      confirm: true,
+    });
+    expect(calls[1]!.url).toBe('http://127.0.0.1:47613/api/v1/workspaces/ws_1/revert');
+    expect(calls[1]!.method).toBe('POST');
+    expect(calls[1]!.body).toEqual({ turn_snapshot_id: 'ts_1', confirm: true });
+    expect(reverted.reverted_at).toBe('2026-12-19T11:25:00.000Z');
+    expect(reverted.clean).toBe(true);
   });
 
   it('providers.models maps the Go model list into ProviderModelOption', async () => {

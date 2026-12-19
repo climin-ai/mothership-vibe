@@ -4,8 +4,11 @@ import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
 import { ApprovalCard } from '@/components/canvas/ApprovalCard';
+import { TurnDiffCard } from '@/components/canvas/TurnDiffCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { readApprovalRequest } from '@/lib/approval-cards';
+import { runIdOfMessage, type TurnSnapshotInfo } from '@/lib/diff-review';
+import type { RevertTurnResult } from '@/lib/api';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
@@ -40,6 +43,12 @@ interface AgentFeedProps {
   chatMode?: boolean;
   /** G9: send assistant text or a Markdown code block to the Document Canvas. */
   onSendToDocument?: (markdown: string) => void;
+  /** P2.10: turn snapshot info per run id (from GET /sessions/{id}/runs). */
+  turnSnapshots?: Record<string, TurnSnapshotInfo>;
+  /** P2.10: workspace for the turn diff card + revert (absent in Chat Mode). */
+  workspaceId?: string | null;
+  /** P2.10: called after a turn is reverted so runs/diff state can refresh. */
+  onTurnReverted?: (result: RevertTurnResult) => void;
 }
 
 const QUICK_STARTS = [
@@ -87,6 +96,9 @@ export function AgentFeed({
   shellLabel,
   chatMode = false,
   onSendToDocument,
+  turnSnapshots,
+  workspaceId = null,
+  onTurnReverted,
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
@@ -154,6 +166,10 @@ export function AgentFeed({
     >
       {visibleMessages.map((message) => {
         const isUser = message.role === 'user';
+        // P2.10: the turn's pre-turn snapshot (if any) drives the turn diff card
+        // and the Revert this turn button. Chat Mode has no repository.
+        const turnRunId = !isUser && !chatMode && workspaceId ? runIdOfMessage(message) : null;
+        const turnInfo = turnRunId ? turnSnapshots?.[turnRunId] : undefined;
 
         return (
           <article
@@ -267,6 +283,16 @@ export function AgentFeed({
                 return null;
               })}
             </div>
+
+            {!isUser && workspaceId && !chatMode && turnInfo ? (
+              <div className="mt-2">
+                <TurnDiffCard
+                  workspaceId={workspaceId}
+                  info={turnInfo}
+                  onReverted={onTurnReverted}
+                />
+              </div>
+            ) : null}
           </article>
         );
       })}

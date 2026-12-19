@@ -1,4 +1,4 @@
-import type { DiffPreview } from './api';
+import { ApiClientError, type DiffPreview, type SessionRunRow, type TurnDiffResult } from './api';
 
 /**
  * Pure review-state rules for the diff card.
@@ -106,4 +106,128 @@ export function classifyFreshReview(
   if (diff.files_changed === 0) return 'clean';
   if (!diff.snapshot_id) return 'incomplete';
   return 'complete';
+}
+
+// ---------------------------------------------------------------------------
+// P2.10 — per-turn snapshot + revert (turn diff card, RevertTurnDialog)
+// ---------------------------------------------------------------------------
+
+/** The pre-turn snapshot captured for one run (a turn). */
+export interface TurnSnapshotInfo {
+  runId: string;
+  turnSnapshotId: string;
+  revertedAt: string | null;
+}
+
+/**
+ * Build runId → turn snapshot info from `GET /sessions/{id}/runs`. Runs without
+ * a snapshot (chat sessions, non-git workspaces, failed captures) are omitted,
+ * so the feed shows no turn card or revert button for them.
+ */
+export function turnSnapshotMap(
+  runs: ReadonlyArray<SessionRunRow> | null | undefined,
+): Record<string, TurnSnapshotInfo> {
+  const map: Record<string, TurnSnapshotInfo> = {};
+  for (const run of runs ?? []) {
+    if (!run || typeof run.id !== 'string' || !run.turn_snapshot_id) continue;
+    map[run.id] = {
+      runId: run.id,
+      turnSnapshotId: run.turn_snapshot_id,
+      revertedAt: run.turn_reverted_at ?? null,
+    };
+  }
+  return map;
+}
+
+/**
+ * The run id of a feed message: hydrated assistant messages carry it in
+ * `metadata.run_id` (from GET /sessions/{id}/messages); live streamed messages
+ * carry the `data-run` SSE part emitted at the start of the run.
+ */
+export function runIdOfMessage(message: {
+  metadata?: unknown;
+  parts?: ReadonlyArray<{ type?: unknown; data?: unknown }>;
+}): string | null {
+  const metadata = message.metadata as { run_id?: unknown } | null | undefined;
+  if (metadata && typeof metadata.run_id === 'string' && metadata.run_id.length > 0) {
+    return metadata.run_id;
+  }
+  let found: string | null = null;
+  for (const part of message.parts ?? []) {
+    if (!part || part.type !== 'data-run') continue;
+    const data = part.data as { run_id?: unknown } | null | undefined;
+    if (data && typeof data.run_id === 'string' && data.run_id.length > 0) {
+      found = data.run_id;
+    }
+  }
+  return found;
+}
+
+/** A turn can be reverted when it has a snapshot that has not been reverted yet. */
+export function canRevertTurn(info: TurnSnapshotInfo | null | undefined): boolean {
+  return Boolean(info && info.turnSnapshotId.length > 0 && !info.revertedAt);
+}
+
+/** The exact body `POST /workspaces/{id}/revert` expects (docs/API.md §5.11). */
+export function revertTurnPayload(turnSnapshotId: string): {
+  turn_snapshot_id: string;
+  confirm: true;
+} {
+  return { turn_snapshot_id: turnSnapshotId, confirm: true };
+}
+
+export interface TurnDiffSummary {
+  files: number;
+  additions: number;
+  deletions: number;
+  collapsed: number;
+  truncated: boolean;
+}
+
+/** Header counts for the turn diff card; collapsed lockfiles still count. */
+export function summarizeTurnDiff(diff: TurnDiffResult | null | undefined): TurnDiffSummary {
+  const files = diff?.files ?? [];
+  const collapsed = diff?.collapsed_files ?? [];
+  let additions = 0;
+  let deletions = 0;
+  for (const file of [...files, ...collapsed]) {
+    additions += file.additions;
+    deletions += file.deletions;
+  }
+  return {
+    files: files.length + collapsed.length,
+    additions,
+    deletions,
+    collapsed: collapsed.length,
+    truncated: Boolean(diff?.truncated),
+  };
+}
+
+/** Compact A/M/D badge for a turn-diff file status. */
+export function turnDiffStatusBadge(status: string): string {
+  switch (status) {
+    case 'added':
+      return 'A';
+    case 'deleted':
+      return 'D';
+    case 'modified':
+      return 'M';
+    case 'renamed':
+      return 'R';
+    default:
+      return status.trim().slice(0, 1).toUpperCase() || '?';
+  }
+}
+
+/**
+ * Why a revert failed, in words the dialog can show inline (DESIGN.md §5.4
+ * error state): the server's 409/404/400 message passes through; a network or
+ * unknown failure gets a retry hint.
+ */
+export function revertErrorMessage(caught: unknown): string {
+  if (caught instanceof ApiClientError) return caught.message;
+  if (caught instanceof Error && caught.message.trim().length > 0) {
+    return `Could not revert this turn: ${caught.message.trim()}`;
+  }
+  return 'Could not revert this turn. Check the connection and try again.';
 }

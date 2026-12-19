@@ -146,6 +146,44 @@ func TestChatTurnSnapshotAndRevertHTTP(t *testing.T) {
 		t.Fatalf("snapshot run = %+v (err=%v)", run, err)
 	}
 
+	// GET /sessions/{id}/runs exposes the run's turn snapshot (the UI's Revert
+	// this turn target); GET /sessions/{id}/messages exposes each message's run_id.
+	runsRec := httptest.NewRecorder()
+	env.router.ServeHTTP(runsRec, authedRequest(http.MethodGet, "/api/v1/sessions/"+sessionID+"/runs", ""))
+	if runsRec.Code != http.StatusOK {
+		t.Fatalf("runs status = %d (%s)", runsRec.Code, runsRec.Body.String())
+	}
+	var runsResp struct {
+		Items []services.RunDTO `json:"items"`
+	}
+	if err := json.Unmarshal(runsRec.Body.Bytes(), &runsResp); err != nil {
+		t.Fatalf("runs JSON: %v", err)
+	}
+	if len(runsResp.Items) != 1 || runsResp.Items[0].TurnSnapshotID == nil || *runsResp.Items[0].TurnSnapshotID != snap.ID ||
+		runsResp.Items[0].TurnRevertedAt != nil {
+		t.Fatalf("runs response = %+v", runsResp.Items)
+	}
+	msgsRec := httptest.NewRecorder()
+	env.router.ServeHTTP(msgsRec, authedRequest(http.MethodGet, "/api/v1/sessions/"+sessionID+"/messages", ""))
+	var msgsResp struct {
+		Items []services.MessageDTO `json:"items"`
+	}
+	if err := json.Unmarshal(msgsRec.Body.Bytes(), &msgsResp); err != nil {
+		t.Fatalf("messages JSON: %v", err)
+	}
+	assistantWithRun := 0
+	for _, m := range msgsResp.Items {
+		if m.Role == "assistant" && m.RunID != nil && *m.RunID == *snap.RunID {
+			assistantWithRun++
+		}
+		if m.Role == "user" && m.RunID != nil {
+			t.Fatalf("user message should not carry a run_id: %+v", m)
+		}
+	}
+	if assistantWithRun == 0 {
+		t.Fatalf("assistant messages lack run_id: %+v", msgsResp.Items)
+	}
+
 	// Diff since the snapshot shows exactly the turn's edits.
 	rec = httptest.NewRecorder()
 	env.router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+workspaceID+"/diff?turn_snapshot_id="+snap.ID, ""))
@@ -201,6 +239,16 @@ func TestChatTurnSnapshotAndRevertHTTP(t *testing.T) {
 	}
 	if row.RevertedAt == nil || *row.RevertedAt != reverted.RevertedAt {
 		t.Fatalf("reverted_at = %v, want %q", row.RevertedAt, reverted.RevertedAt)
+	}
+	// The runs list now reports the revert time.
+	runsRec = httptest.NewRecorder()
+	env.router.ServeHTTP(runsRec, authedRequest(http.MethodGet, "/api/v1/sessions/"+sessionID+"/runs", ""))
+	runsResp = struct {
+		Items []services.RunDTO `json:"items"`
+	}{}
+	_ = json.Unmarshal(runsRec.Body.Bytes(), &runsResp)
+	if len(runsResp.Items) != 1 || runsResp.Items[0].TurnRevertedAt == nil || *runsResp.Items[0].TurnRevertedAt != reverted.RevertedAt {
+		t.Fatalf("runs after revert = %+v", runsResp.Items)
 	}
 
 	// Diff since the snapshot is clean now.
