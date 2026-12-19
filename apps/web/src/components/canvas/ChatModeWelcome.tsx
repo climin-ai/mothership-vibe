@@ -1,0 +1,95 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { cn } from '@/lib/utils';
+import { useSessionStore } from '@/store/session-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+
+const CHAT_WELCOME_STARTS = [
+  {
+    label: 'Draft a PLAN.md',
+    prompt: 'Draft a short PLAN.md with a checklist of clear tasks for a new project.',
+  },
+  {
+    label: 'Draft an AGENTS.md',
+    prompt: 'Draft a short AGENTS.md with project rules, limits, and how to check the work.',
+  },
+  {
+    label: 'Compare reasoning',
+    prompt: 'Compare how you would think through a tricky engineering trade-off step by step.',
+  },
+];
+
+/** G9 — unlocked repo-free Chat Mode landing state. */
+export function ChatModeWelcome() {
+  const { selectedProvider, createChatSession } = useSessionStore();
+  const { setDrawer } = useWorkspaceStore();
+  const preferences = usePreferences();
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
+  const [creating, setCreating] = useState(false);
+
+  async function startChat(prompt?: string): Promise<void> {
+    if (creating || !selectedProvider) return;
+    setCreating(true);
+    await createChatSession(prompt);
+    setCreating(false);
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-6">
+            <div className="flex flex-col gap-1.5">
+              <h1 className="text-page-title text-ink">Chat Mode</h1>
+              <p className="max-w-xl text-body text-ink-secondary">
+                Chat with the selected model without cloning a repository. Test speed and reasoning,
+                draft Markdown files, or send a reply to the Document Canvas.
+              </p>
+              {!selectedProvider ? (
+                <p role="alert" className="text-ui text-crimson-text">
+                  Add an AI provider in Settings or Setup Provider before starting a chat.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={creating || !selectedProvider}
+                onClick={() => void startChat()}
+              >
+                {creating ? 'Starting…' : 'Start New Chat'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDrawer('document')}
+              >
+                Open Document Canvas
+              </Button>
+            </div>
+
+            <div className="mt-1 flex flex-wrap gap-2">
+              {CHAT_WELCOME_STARTS.map((item) => (
+                <Button
+                  key={item.label}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={creating || !selectedProvider}
+                  onClick={() => void startChat(item.prompt)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

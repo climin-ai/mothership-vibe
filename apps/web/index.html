@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0A0B0D" />
+    <meta name="referrer" content="no-referrer" />
+    <!--
+      E2: the appearance bootstrap. A same-origin *classic* script (not a module)
+      so it runs synchronously before first paint; the strict CSP stays
+      `default-src 'self'` because nothing is inlined. The asset is generated from
+      `src/lib/theme.ts` — see `src/lib/theme-bootstrap.ts`. With no stored
+      preference it leaves the `dark` class above untouched.
+    -->
+    <!--
+      G6: a same-origin classic script that keeps Zod v4's CSP eval probe from
+      emitting a console security entry; the real UA is restored on load.
+    -->
+    <script src="/csp-eval-guard.js"></script>
+    <script src="/theme.js"></script>
+    <meta
+      name="description"
+      content="Mothership Code — a self-hosted, browser-based AI coding agent that clones GitHub repos, edits code, runs commands and opens pull requests on your own VPS."
+    />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/mothership-192.png" />
+    <meta property="og:title" content="Mothership Code" />
+    <meta
+      property="og:description"
+      content="Self-hosted AI coding agent for GitHub repositories on your VPS."
+    />
+    <meta property="og:image" content="/mothership-logo.png" />
+    <title>Mothership Code</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

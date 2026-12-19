@@ -1,0 +1,772 @@
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ArrowUp, CaretDown, Cpu, Paperclip, Square } from '@phosphor-icons/react';
+import {
+  CODE_SESSION_MODES,
+  REASONING_EFFORT_LABELS,
+  SESSION_MODE_LABELS,
+  type PermissionMode,
+  type ReasoningEffort,
+  type SessionMode,
+} from '@mothership/shared';
+import { cn } from '@/lib/utils';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { api } from '@/lib/api';
+import {
+  filterFileMentions,
+  filterSlashCommands,
+  findFileMention,
+  findSlashQuery,
+  inferTextEdit,
+  reconcileCompletedMentions,
+  selectFileMention,
+  shellDisabledSubmissionError,
+  shellSubmissionError,
+  type CompletedMention,
+  type SlashCommand,
+} from '@/lib/composer-menus';
+import { shellStateFromCapability } from '@/lib/capabilities';
+import { useEscapeKey } from '@/hooks/use-escape-key';
+import { PermissionSelector } from '@/components/composer/PermissionSelector';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { AttachmentBar } from '@/components/composer/AttachmentBar';
+import { ATTACHMENT_ACCEPT, pastedImageName, renamedFile } from '@/lib/attachments';
+import {
+  attachmentsBlockReason,
+  hasReadyAttachments,
+  type DraftAttachment,
+} from '@/lib/attachment-drafts';
+
+/**
+ * Zone 5 — floating bottom composer (DESIGN.md §6.2, §5.2).
+ *
+ * Auto-growing textarea, Enter to submit, Shift+Enter for a newline. While a run
+ * streams the Send button becomes the solid Stop square and the textarea stays
+ * editable so the next prompt can be queued.
+ */
+interface FloatingComposerProps {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: (text: string) => void;
+  onStop: () => void;
+  streaming: boolean;
+  disabled: boolean;
+  mode: SessionMode;
+  onModeChange: (mode: SessionMode) => void;
+  /** G9: repo-free Chat Mode hides coding modes, permission selector and repo triggers. */
+  chatMode?: boolean;
+  permissionMode: PermissionMode;
+  onPermissionChange: (mode: PermissionMode) => void;
+  /** A permission save is in flight; overlapping changes are refused. */
+  permissionDisabled?: boolean;
+  reasoningEffort: ReasoningEffort;
+  providerLabel: string;
+  /** R2: the active provider has no stored API key; offer a shortcut to add one. */
+  providerNeedsKey?: boolean;
+  modelLabel: string;
+  onOpenProviderModal: (trigger: HTMLElement) => void;
+  /** G2: workspace id for @file mentions; changing it clears/caches the file list. */
+  workspaceId?: string | null;
+  /** Deployment shell policy: true/false, or null while unknown (fail closed). */
+  runCommandEnabled?: boolean | null;
+  /** G2/G3 slash-command actions. */
+  onOpenFilesDrawer?: () => void;
+  onNewSession?: () => void;
+  onCompact?: () => void;
+  compacting?: boolean;
+  /** Validation message, announced inline (no toast accompanies it). */
+  error: string | null;
+  /** A run failed: border turns crimson, the toast carries the message. */
+  failed: boolean;
+  /** F5: the draft attachments for the active session. */
+  drafts?: DraftAttachment[];
+  /** F5: picked, dropped or pasted files to upload. */
+  onAddFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onRetryAttachment?: (localId: string) => void;
+}
+
+export function FloatingComposer({
+  value,
+  onChange,
+  onSubmit,
+  onStop,
+  streaming,
+  disabled,
+  mode,
+  onModeChange,
+  chatMode = false,
+  permissionMode,
+  onPermissionChange,
+  permissionDisabled = false,
+  reasoningEffort,
+  providerLabel,
+  providerNeedsKey = false,
+  modelLabel,
+  onOpenProviderModal,
+  workspaceId = null,
+  runCommandEnabled = null,
+  onOpenFilesDrawer,
+  onNewSession,
+  onCompact,
+  compacting = false,
+  error,
+  failed,
+  drafts = [],
+  onAddFiles,
+  onRemoveAttachment,
+  onRetryAttachment,
+}: FloatingComposerProps) {
+  const preferences = usePreferences();
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const menuId = useId();
+  const hintId = useId();
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  /** Enter/leave depth so moving over a child element does not flicker the hint. */
+  const dragDepth = useRef(0);
+  const fileCacheRef = useRef<Map<string, string[]>>(new Map());
+  const pendingCaretRef = useRef<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+  const [caret, setCaret] = useState(0);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState(false);
+  const [completedMentions, setCompletedMentions] = useState<CompletedMention[]>([]);
+  const [slashCompleted, setSlashCompleted] = useState<string | null>(null);
+  const [shellError, setShellError] = useState<string | null>(null);
+  const composingRef = useRef(false);
+  const previousValueRef = useRef(value);
+  const pendingEditRef = useRef<{ start: number; end: number } | null>(null);
+
+  // Auto-grow up to a cap so the canvas keeps most of the viewport.
+  useEffect(() => {
+    const element = textareaRef.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+  }, [value]);
+
+  // G2: fetch workspace files once per workspace; a switch clears stale files
+  // immediately and ignores late responses from the previous workspace.
+  useEffect(() => {
+    if (chatMode || !workspaceId) {
+      setWorkspaceFiles([]);
+      return;
+    }
+
+    const cached = fileCacheRef.current.get(workspaceId);
+    if (cached) {
+      setWorkspaceFiles(cached);
+      return;
+    }
+
+    setWorkspaceFiles([]);
+    let cancelled = false;
+
+    void api.workspaces
+      .files(workspaceId, { max_depth: 4 })
+      .then((result) => {
+        const paths = result.files.filter((file) => file.type === 'file').map((file) => file.path);
+        fileCacheRef.current.set(workspaceId, paths);
+        if (!cancelled) setWorkspaceFiles(paths);
+      })
+      .catch(() => {
+        if (!cancelled) setWorkspaceFiles([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, chatMode]);
+
+  useEffect(() => {
+    const pending = pendingCaretRef.current;
+    if (pending === null || !textareaRef.current) return;
+    pendingCaretRef.current = null;
+    textareaRef.current.focus();
+    textareaRef.current.setSelectionRange(pending, pending);
+  }, [value]);
+
+  useEffect(() => {
+    setMenuIndex(0);
+    setMenuDismissed(false);
+  }, [value]);
+
+  // Rebase or invalidate completed mention metadata as the draft changes, and
+  // clear a completed slash command once the operator edits or replaces it.
+  useEffect(() => {
+    const previous = previousValueRef.current;
+    if (previous === value) return;
+    previousValueRef.current = value;
+    const edit = pendingEditRef.current;
+    pendingEditRef.current = null;
+    setCompletedMentions((current) =>
+      reconcileCompletedMentions(previous, value, current, edit ?? undefined),
+    );
+    setSlashCompleted((current) => (current !== null && value !== current ? null : current));
+  }, [value]);
+
+  // Mention/slash completion metadata is scoped to the current workspace.
+  useEffect(() => {
+    setCompletedMentions([]);
+    setSlashCompleted(null);
+    pendingEditRef.current = null;
+    previousValueRef.current = value;
+  }, [workspaceId]);
+
+  const mention = useMemo(
+    () => (chatMode ? null : findFileMention(value, caret, completedMentions)),
+    [chatMode, value, caret, completedMentions],
+  );
+  const slash = useMemo(
+    () =>
+      slashCompleted !== null && value === slashCompleted ? null : findSlashQuery(value, caret),
+    [value, caret, slashCompleted],
+  );
+  const fileMatches = useMemo(
+    () => (mention ? filterFileMentions(workspaceFiles, mention.query) : []),
+    [mention, workspaceFiles],
+  );
+  const slashMatches = useMemo(() => {
+    const commands = slash ? filterSlashCommands(slash.query) : [];
+    return chatMode
+      ? commands.filter((command) => command.command === '/compact' || command.command === '/clear')
+      : commands;
+  }, [slash, chatMode]);
+  const menuKind: 'file' | 'slash' | null = menuDismissed
+    ? null
+    : slash && slashMatches.length > 0
+      ? 'slash'
+      : mention && fileMatches.length > 0
+        ? 'file'
+        : null;
+  const menuCount =
+    menuKind === 'slash' ? slashMatches.length : menuKind === 'file' ? fileMatches.length : 0;
+  const safeMenuIndex = menuCount > 0 ? Math.min(menuIndex, menuCount - 1) : 0;
+  const menuOpen = Boolean(menuKind && menuCount > 0);
+
+  // A composer suggestion palette sits above any open docked drawer on the
+  // shared Escape stack, so Escape dismisses only the palette first.
+  useEscapeKey(
+    menuOpen,
+    () => {
+      setMenuDismissed(true);
+      return true;
+    },
+    20,
+  );
+
+  useEffect(() => {
+    if (!menuKind || menuCount === 0) return;
+    optionRefs.current[safeMenuIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [menuKind, menuCount, safeMenuIndex]);
+
+  useEffect(() => {
+    setShellError(null);
+  }, [mode, permissionMode, runCommandEnabled]);
+
+  const shell = shellStateFromCapability(
+    runCommandEnabled === null || runCommandEnabled === undefined
+      ? 'unknown'
+      : runCommandEnabled
+        ? 'enabled'
+        : 'disabled',
+    mode,
+    permissionMode,
+  );
+  const shellHint = shell.hint;
+  const attachmentBlock = attachmentsBlockReason(drafts);
+  const canSendAttachments =
+    hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming;
+  const canSubmit =
+    (value.trim().length > 0 || canSendAttachments) && !disabled && !streaming && !attachmentBlock;
+
+  const attachmentsDisabled = disabled || streaming;
+
+  function handleSubmit(event?: FormEvent): void {
+    event?.preventDefault();
+    if (!canSubmit) return;
+    const trimmed = value.trim();
+    const deploymentMessage =
+      !chatMode && shell.capability === 'disabled'
+        ? shellDisabledSubmissionError(trimmed, false)
+        : null;
+    const disabledMessage = chatMode
+      ? null
+      : (deploymentMessage ?? shellSubmissionError(trimmed, shell));
+    if (disabledMessage) {
+      setShellError(disabledMessage);
+      return;
+    }
+    setShellError(null);
+    onSubmit(trimmed);
+  }
+
+  function selectFile(path: string): void {
+    if (!mention) return;
+    const selected = selectFileMention(value, mention, path, completedMentions);
+    pendingCaretRef.current = selected.caret;
+    setCompletedMentions(selected.completed);
+    setCaret(selected.caret);
+    setMenuDismissed(false);
+    pendingEditRef.current = null;
+    previousValueRef.current = selected.value;
+    onChange(selected.value);
+    textareaRef.current?.focus();
+  }
+
+  function executeSlash(command: SlashCommand): void {
+    setMenuDismissed(false);
+    setShellError(null);
+    setCompletedMentions([]);
+    pendingEditRef.current = null;
+
+    if (command.action === 'next') {
+      const completed = '/next';
+      pendingCaretRef.current = completed.length;
+      setCaret(completed.length);
+      setSlashCompleted(completed);
+      previousValueRef.current = completed;
+      onChange(completed);
+    } else {
+      setSlashCompleted(null);
+      setCaret(0);
+      previousValueRef.current = '';
+      onChange('');
+      if (command.action === 'compact') {
+        onCompact?.();
+      } else if (command.action === 'diff') {
+        onOpenFilesDrawer?.();
+      } else if (command.action === 'clear') {
+        onNewSession?.();
+      } else if (command.action === 'mode' && command.mode) {
+        onModeChange(command.mode);
+      }
+    }
+    textareaRef.current?.focus();
+  }
+
+  function selectMenuItem(index: number): void {
+    if (menuKind === 'slash') {
+      const command = slashMatches[index];
+      if (command) executeSlash(command);
+      return;
+    }
+    if (menuKind === 'file') {
+      const path = fileMatches[index];
+      if (path) selectFile(path);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    // Never hijack keys while an IME composition is active (e.g. CJK input).
+    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
+
+    // Shift+Enter always inserts a newline, even while a palette is open; it
+    // never accepts a suggestion, runs a slash command, or submits.
+    if (event.key === 'Enter' && event.shiftKey) return;
+
+    if (menuKind && menuCount > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMenuIndex((current) => (current + 1) % menuCount);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMenuIndex((current) => (current - 1 + menuCount) % menuCount);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        selectMenuItem(safeMenuIndex);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuDismissed(true);
+        return;
+      }
+    }
+
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      handleSubmit();
+    }
+  }
+
+  function pickFiles(files: FileList | null): void {
+    if (!files || files.length === 0 || !onAddFiles) return;
+    onAddFiles(Array.from(files));
+  }
+
+  /** F5: drop is scoped to the composer; anything dropped outside is ignored. */
+  function handleDragEnter(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLFormElement>): void {
+    if (!onAddFiles) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    pickFiles(event.dataTransfer.files);
+  }
+
+  /** F5: an image pasted into the textarea uploads like a picked screenshot. */
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+
+    const items = Array.from(event.clipboardData?.items ?? []);
+    const images = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+
+    if (images.length === 0) return;
+
+    event.preventDefault();
+    onAddFiles(images.map((file, index) => renamedFile(file, pastedImageName(file, index))));
+  }
+
+  return (
+    <div
+      className={cn(
+        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 @container/composer',
+        timelineMaxWidth,
+      )}
+    >
+      {providerNeedsKey ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-border bg-amber-bg px-3 py-2 text-ui text-amber-text"
+        >
+          <span>No API key configured for {providerLabel}. Add one in Provider &amp; Model.</span>
+          <button
+            type="button"
+            onClick={(event) => onOpenProviderModal(event.currentTarget)}
+            className="rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Add API key
+          </button>
+        </div>
+      ) : null}
+      {menuKind && menuCount > 0 ? (
+        <div
+          id={menuId}
+          role="listbox"
+          aria-label={menuKind === 'file' ? 'File mentions' : 'Slash commands'}
+          className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1"
+        >
+          {menuKind === 'file'
+            ? fileMatches.map((path, index) => (
+                <button
+                  key={path}
+                  id={`${menuId}-option-${index}`}
+                  ref={(element) => {
+                    optionRefs.current[index] = element;
+                  }}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === safeMenuIndex}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectFile(path)}
+                  className={cn(
+                    'flex w-full items-center rounded-md px-2 py-1.5 text-start font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    index === safeMenuIndex
+                      ? 'bg-elevated text-ink'
+                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  <span className="truncate">@{path}</span>
+                </button>
+              ))
+            : slashMatches.map((command, index) => (
+                <button
+                  key={command.command}
+                  id={`${menuId}-option-${index}`}
+                  ref={(element) => {
+                    optionRefs.current[index] = element;
+                  }}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === safeMenuIndex}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => executeSlash(command)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    index === safeMenuIndex
+                      ? 'bg-elevated text-ink'
+                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  <span className="shrink-0 font-mono text-code text-ink">{command.command}</span>
+                  <span className="min-w-0 truncate text-micro text-ink-secondary">
+                    {command.action === 'compact' && compacting
+                      ? 'Summarizing…'
+                      : command.description}
+                  </span>
+                </button>
+              ))}
+        </div>
+      ) : null}
+      <form
+        onSubmit={handleSubmit}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={cn(
+          'composer-surface relative rounded-xl border bg-surface transition-colors duration-150',
+          error || failed
+            ? 'border-crimson-border'
+            : 'border-input-border focus-within:border-focusring',
+          dragging && 'border-focusring',
+        )}
+      >
+        {dragging ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-elevated"
+          >
+            <span className="text-ui text-ink-secondary">Drop to attach</span>
+          </div>
+        ) : null}
+
+        <AttachmentBar
+          drafts={drafts}
+          onRemove={(localId) => onRemoveAttachment?.(localId)}
+          onRetry={(localId) => onRetryAttachment?.(localId)}
+          disabled={attachmentsDisabled}
+        />
+        <label htmlFor="composer-input" className="sr-only">
+          Prompt the agent
+        </label>
+
+        <Textarea
+          id="composer-input"
+          ref={textareaRef}
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-controls={menuKind && menuCount > 0 ? menuId : undefined}
+          aria-activedescendant={
+            menuKind && menuCount > 0 ? `${menuId}-option-${safeMenuIndex}` : undefined
+          }
+          aria-describedby={value.length === 0 ? hintId : undefined}
+          value={value}
+          onChange={(event) => {
+            const next = event.target.value;
+            const selectionStart = event.target.selectionStart ?? next.length;
+            const native = event.nativeEvent as InputEvent;
+            pendingEditRef.current = inferTextEdit(
+              value,
+              next,
+              selectionStart,
+              native.inputType,
+              native.data,
+            );
+            setCaret(selectionStart);
+            setShellError(null);
+            onChange(next);
+          }}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+          onKeyDown={handleKeyDown}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
+          onPaste={handlePaste}
+          rows={1}
+          placeholder={chatMode ? 'Message the model…' : 'Prompt the agent'}
+          className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
+        />
+
+        {value.length === 0 ? (
+          <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
+            {chatMode ? (
+              <>
+                <span className="font-mono">/</span> commands · attach files or images
+              </>
+            ) : (
+              <>
+                <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
+                files · <span className="font-mono">#</span> skills ·{' '}
+                <span className="font-mono">!</span> {shellHint}
+              </>
+            )}
+          </p>
+        ) : null}
+
+        {shellError ? (
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
+            {shellError}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2.5 pt-1">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ATTACHMENT_ACCEPT}
+              className="sr-only"
+              aria-label="Attach files"
+              tabIndex={-1}
+              disabled={attachmentsDisabled}
+              onChange={(event) => {
+                pickFiles(event.target.files);
+                // Reset so picking the same file again still fires `change`.
+                event.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Attach files"
+              disabled={attachmentsDisabled}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Paperclip aria-hidden="true" className="h-4 w-4" />
+            </button>
+
+            {!chatMode ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
+                  className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
+                >
+                  <span>{SESSION_MODE_LABELS[mode]}</span>
+                  <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
+                  <DropdownMenuRadioGroup
+                    value={mode}
+                    onValueChange={(next) => onModeChange(next as SessionMode)}
+                  >
+                    {CODE_SESSION_MODES.map((option) => (
+                      <DropdownMenuRadioItem
+                        key={option}
+                        value={option}
+                        className="text-ink-secondary"
+                      >
+                        {SESSION_MODE_LABELS[option]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+
+          <div className="order-last flex w-full min-w-0 items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-1">
+            {!chatMode ? (
+              <PermissionSelector
+                value={permissionMode}
+                onChange={onPermissionChange}
+                disabled={streaming || permissionDisabled}
+              />
+            ) : null}
+
+            <button
+              type="button"
+              onClick={(event) => onOpenProviderModal(event.currentTarget)}
+              aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
+              className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              title="Choose provider, model and reasoning effort"
+            >
+              <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              {/* R28: provider details collapse into this labelled icon trigger
+                when the available composer width is insufficient. */}
+              <span className="hidden min-w-0 max-w-[120px] truncate @2xl/composer:inline">
+                {providerLabel}
+              </span>
+              <span className="hidden min-w-0 max-w-[112px] truncate font-mono text-code text-ink @2xl/composer:inline">
+                {modelLabel}
+              </span>
+              <span className="hidden shrink-0 font-mono text-code text-ink-secondary @2xl/composer:inline">
+                {REASONING_EFFORT_LABELS[reasoningEffort]}
+              </span>
+            </button>
+          </div>
+
+          <span className="hidden min-w-2 flex-1 @lg/composer:block" />
+
+          <div className="ms-auto flex shrink-0 items-center">
+            {streaming ? (
+              <Button
+                type="button"
+                onClick={onStop}
+                aria-label="Stop the run"
+                size="icon-sm"
+                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              >
+                <Square aria-hidden="true" className="fill-current" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                disabled={!canSubmit}
+                aria-label="Send prompt"
+                size="icon-sm"
+                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

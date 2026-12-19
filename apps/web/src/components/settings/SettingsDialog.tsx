@@ -1,0 +1,1730 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check, CircleNotch, Key, MagnifyingGlass, Plus, Trash } from '@phosphor-icons/react';
+import {
+  REASONING_EFFORTS,
+  REASONING_EFFORT_LABELS,
+  SESSION_MODE_LABELS,
+  type ProviderModelOption,
+  type ReasoningEffort,
+} from '@mothership/shared';
+import { ApiClientError, api } from '@/lib/api';
+import { cn, formatBytes } from '@/lib/utils';
+import {
+  getThemePreference,
+  setThemePreference,
+  THEME_PREFERENCES,
+  type ThemePreference,
+} from '@/lib/theme';
+import { setPreferences, usePreferences } from '@/lib/preferences';
+import {
+  countModelsByPricing,
+  emptyModelsMessage,
+  fallbackModelOptions,
+  filterModels,
+  type PricingFilter,
+} from '@/lib/model-filters';
+import { buildProviderCreateInput } from '@/lib/provider-form';
+import { shellCapability, shellPolicyHelper, shellPolicyLabel } from '@/lib/capabilities';
+import { getTabbableElements, isTabbableElement, isVisibleElement } from '@/lib/focus';
+import { useEscapeKey } from '@/hooks/use-escape-key';
+import { resetWelcomeTour } from '@/lib/welcome-tour';
+import { MothershipMark } from '@/components/brand/MothershipMark';
+import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
+import { useSessionStore } from '@/store/session-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+
+/**
+ * G5 — full-pane Settings workspace (OpenCode-inspired).
+ *
+ * Replaces the small appearance popup with a responsive left rail + content
+ * pane: Preferences, Appearance, Shortcuts, Providers, Models, Projects,
+ * Server & Security and About. The Appearance radio group preserves the E4
+ * WCAG-verified ARIA/keyboard contract verbatim.
+ */
+type SettingsSection =
+  | 'preferences'
+  | 'appearance'
+  | 'shortcuts'
+  | 'providers'
+  | 'models'
+  | 'projects'
+  | 'server'
+  | 'about';
+
+const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
+  { id: 'preferences', label: 'Preferences' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'providers', label: 'Providers' },
+  { id: 'models', label: 'Models' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'server', label: 'Server & Security' },
+  { id: 'about', label: 'About' },
+];
+
+const OPTIONS: Array<{ value: ThemePreference; label: string; description: string }> = [
+  { value: 'dark', label: 'Dark', description: 'Dark theme' },
+  { value: 'light', label: 'Light', description: 'Light theme' },
+  { value: 'system', label: 'System', description: 'Match your device' },
+];
+
+const POPULAR_PROVIDERS = [
+  {
+    name: 'Fireworks Nexus',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    defaultModel: 'auto',
+  },
+  {
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+  },
+  { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
+  {
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+  },
+  {
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  },
+  {
+    name: 'Climin AI Gateway',
+    baseUrl: 'https://api.climin.ai/v1',
+    defaultModel: 'climin/auto-fast',
+  },
+  {
+    name: 'Custom OpenAI API',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o',
+  },
+];
+
+const SHORTCUTS: Array<{ keys: string; action: string }> = [
+  { keys: 'Enter', action: 'Send the message' },
+  { keys: 'Shift + Enter', action: 'Start a new line in the message box' },
+  { keys: '@', action: 'Mention a workspace file' },
+  { keys: '/', action: 'Open the command menu' },
+  { keys: 'ArrowUp / ArrowDown', action: 'Move through menus and lists' },
+  { keys: 'ArrowLeft / ArrowRight', action: 'Move through tour cards and theme options' },
+  { keys: 'Esc', action: 'Close menus, panels, dialogs, and Settings' },
+  { keys: 'Ctrl / Cmd + K', action: 'Jump to session search' },
+];
+
+const fieldClass =
+  'min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar';
+
+const buttonClass =
+  'flex items-center justify-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary';
+
+const primaryButtonClass =
+  'flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary';
+
+export function SettingsDialog({
+  onOpenTour,
+  onSignOut,
+  domain = 'localhost',
+}: {
+  onOpenTour?: (trigger?: HTMLElement | null) => void;
+  onSignOut?: () => void;
+  domain?: string;
+}) {
+  const {
+    settingsOpen,
+    setSettingsOpen,
+    settingsTrigger,
+    workspaces,
+    system,
+    healthy,
+    healthLoading,
+    refresh,
+    openCloneModal,
+  } = useWorkspaceStore();
+  const { providers, refreshProviders } = useSessionStore();
+  const preferences = usePreferences();
+
+  const [activeSection, setActiveSection] = useState<SettingsSection>('preferences');
+  const [sectionQuery, setSectionQuery] = useState('');
+  const [preference, setPreference] = useState<ThemePreference>(() => getThemePreference());
+  const labelId = useId();
+  const descriptionId = useId();
+  const searchId = useId();
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [savingProviderId, setSavingProviderId] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [providerNotice, setProviderNotice] = useState<string | null>(null);
+  const [confirmRemoveProviderId, setConfirmRemoveProviderId] = useState<string | null>(null);
+  const [providerActionId, setProviderActionId] = useState<string | null>(null);
+  const [providerActionKind, setProviderActionKind] = useState<'default' | 'remove' | null>(null);
+  const [modelActionId, setModelActionId] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectName, setConnectName] = useState('');
+  const [connectBaseUrl, setConnectBaseUrl] = useState('');
+  const [connectDefaultModel, setConnectDefaultModel] = useState('');
+  const [connectApiKey, setConnectApiKey] = useState('');
+  const [connectIsDefault, setConnectIsDefault] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  const [settingsModels, setSettingsModels] = useState<Record<string, ProviderModelOption[]>>({});
+  const [settingsModelMeta, setSettingsModelMeta] = useState<
+    Record<string, { source: string; warning?: string }>
+  >({});
+  const [settingsModelLoading, setSettingsModelLoading] = useState<Record<string, boolean>>({});
+  const [modelsRefreshing, setModelsRefreshing] = useState(false);
+  const settingsModelsLoadedRef = useRef<Set<string>>(new Set());
+  const modelInFlightRef = useRef<Set<string>>(new Set());
+  const [modelQuery, setModelQuery] = useState('');
+  const [modelPricingFilter, setModelPricingFilter] = useState<PricingFilter>('all');
+  const [modelError, setModelError] = useState<string | null>(null);
+  const modelSeqRef = useRef<Map<string, number>>(new Map());
+
+  const [projectQuery, setProjectQuery] = useState('');
+  const [projectPats, setProjectPats] = useState<Record<string, string>>({});
+  const [projectPatSavingId, setProjectPatSavingId] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<(typeof workspaces)[number] | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
+
+  const filteredSections = useMemo(() => {
+    const needle = sectionQuery.trim().toLowerCase();
+    if (needle.length === 0) return SECTIONS;
+    return SECTIONS.filter((section) => section.label.toLowerCase().includes(needle));
+  }, [sectionQuery]);
+  const activeSectionVisible = filteredSections.some((section) => section.id === activeSection);
+  const showSearchFallback = sectionQuery.trim().length > 0 && !activeSectionVisible;
+
+  const loadProviderModels = useCallback(
+    async (providerId: string, force = false): Promise<void> => {
+      if (modelInFlightRef.current.has(providerId)) return;
+      if (!force && settingsModelsLoadedRef.current.has(providerId)) return;
+
+      modelInFlightRef.current.add(providerId);
+      const sequence = (modelSeqRef.current.get(providerId) ?? 0) + 1;
+      modelSeqRef.current.set(providerId, sequence);
+      setSettingsModelLoading((current) => ({ ...current, [providerId]: true }));
+      try {
+        const response = await api.providers.models(providerId);
+        if (modelSeqRef.current.get(providerId) !== sequence) return;
+        settingsModelsLoadedRef.current.add(providerId);
+        setSettingsModels((current) => ({ ...current, [providerId]: response.data }));
+        setSettingsModelMeta((current) => ({
+          ...current,
+          [providerId]: {
+            source: response.source,
+            ...(response.warning ? { warning: response.warning } : {}),
+          },
+        }));
+      } catch (caught) {
+        if (modelSeqRef.current.get(providerId) !== sequence) return;
+        settingsModelsLoadedRef.current.delete(providerId);
+        setSettingsModelMeta((current) => ({
+          ...current,
+          [providerId]: {
+            source: 'fallback',
+            warning:
+              caught instanceof ApiClientError
+                ? caught.message
+                : 'Could not load models from this provider. Showing saved models.',
+          },
+        }));
+      } finally {
+        modelInFlightRef.current.delete(providerId);
+        if (modelSeqRef.current.get(providerId) === sequence) {
+          setSettingsModelLoading((current) => ({ ...current, [providerId]: false }));
+        }
+      }
+    },
+    [],
+  );
+
+  async function refreshAllModels(): Promise<void> {
+    if (modelsRefreshing) return;
+    const connected = providers.filter((provider) => provider.has_api_key);
+    if (connected.length === 0) return;
+    setModelsRefreshing(true);
+    try {
+      await Promise.allSettled(connected.map((provider) => loadProviderModels(provider.id, true)));
+    } finally {
+      setModelsRefreshing(false);
+    }
+  }
+
+  // Opening settings re-reads the preference so it can never show stale state.
+  useEffect(() => {
+    if (settingsOpen) setPreference(getThemePreference());
+  }, [settingsOpen]);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+  const pendingRestoreRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    // Move focus into the full-pane Settings workspace when it opens.
+    panelRef.current?.focus();
+  }, [settingsOpen]);
+
+  // Escape (event.key === 'Escape') closes only the topmost Settings layer. A
+  // nested confirm dialog (removeOpen) owns Escape itself; inline confirm/connect
+  // forms close first.
+  useEscapeKey(
+    settingsOpen,
+    () => {
+      if (removeOpen) return false;
+      if (confirmRemoveProviderId) {
+        const providerId = confirmRemoveProviderId;
+        setConfirmRemoveProviderId(null);
+        requestAnimationFrame(() => {
+          const trigger = Array.from(
+            panelRef.current?.querySelectorAll<HTMLElement>('[data-provider-remove-trigger]') ?? [],
+          ).find((element) => element.dataset.providerRemoveTrigger === providerId);
+          trigger?.focus();
+        });
+        return true;
+      }
+      if (connectOpen) {
+        setConnectOpen(false);
+        setConnectApiKey('');
+        setConnectError(null);
+        return true;
+      }
+      closeSettings();
+      return true;
+    },
+    30,
+  );
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== 'Tab' || !panelRef.current || removeOpen) return;
+      const focusable = getTabbableElements(panelRef.current);
+      if (focusable.length === 0) return;
+      const first = focusable[0] as HTMLElement;
+      const last = focusable[focusable.length - 1] as HTMLElement;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !panelRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !panelRef.current.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, removeOpen]);
+
+  const connectedProviderKey = providers
+    .filter((provider) => provider.has_api_key)
+    .map((provider) => provider.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!settingsOpen || activeSection !== 'models') return;
+    const connected = providers.filter((provider) => provider.has_api_key);
+    setSettingsModels((current) => {
+      const next = { ...current };
+      for (const provider of connected) {
+        if (!next[provider.id]) next[provider.id] = fallbackModelOptions(provider);
+      }
+      return next;
+    });
+    for (const provider of connected) void loadProviderModels(provider.id);
+  }, [settingsOpen, activeSection, connectedProviderKey, loadProviderModels]);
+
+  function clearSensitiveDrafts(): void {
+    setProviderKeys({});
+    setProjectPats({});
+    setConnectApiKey('');
+    setConnectError(null);
+    setConfirmRemoveProviderId(null);
+  }
+
+  function closeSettings({ restoreFocus = true }: { restoreFocus?: boolean } = {}): void {
+    clearSensitiveDrafts();
+    setSectionQuery('');
+    pendingRestoreRef.current = restoreFocus ? settingsTrigger : null;
+    setSettingsOpen(false);
+  }
+
+  // Focus restoration runs after the overlay has closed. If the opening trigger
+  // was the mobile sidebar Settings button (now hidden), fall back to the
+  // visible mobile sidebar trigger. A tour opened from Settings takes over focus
+  // restoration instead of competing with this effect.
+  useEffect(() => {
+    if (settingsOpen) return;
+    const pending = pendingRestoreRef.current;
+    if (!pending) return;
+    pendingRestoreRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (isVisibleElement(settingsTrigger) && isTabbableElement(settingsTrigger)) {
+        settingsTrigger?.focus();
+        return;
+      }
+      const fallback = document.getElementById('mobile-sidebar-trigger');
+      if (isVisibleElement(fallback) && isTabbableElement(fallback)) {
+        fallback.focus();
+        return;
+      }
+      if (isVisibleElement(pending) && isTabbableElement(pending)) pending.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [settingsOpen, settingsTrigger]);
+
+  // Any path that closes Settings drops secret drafts from memory.
+  useEffect(() => {
+    if (settingsOpen) return;
+    setProviderKeys({});
+    setProjectPats({});
+    setConnectApiKey('');
+    setConnectError(null);
+    setConfirmRemoveProviderId(null);
+    setConnectOpen(false);
+    setModelsRefreshing(false);
+    setSectionQuery('');
+  }, [settingsOpen]);
+
+  function choose(next: ThemePreference, focus = false): void {
+    setThemePreference(next);
+    setPreference(getThemePreference());
+    if (focus) {
+      const index = THEME_PREFERENCES.indexOf(next);
+      optionRefs.current[index]?.focus();
+    }
+  }
+
+  const onOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    const count = OPTIONS.length;
+    let next: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % count;
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft')
+      next = (index - 1 + count) % count;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = count - 1;
+    if (next === null) return;
+    event.preventDefault();
+    const option = OPTIONS[next];
+    if (option) choose(option.value, true);
+  };
+
+  function startConnect(preset: (typeof POPULAR_PROVIDERS)[number]): void {
+    setConnectOpen(true);
+    setConnectName(preset.name);
+    setConnectBaseUrl(preset.baseUrl);
+    setConnectDefaultModel(preset.defaultModel);
+    setConnectApiKey('');
+    setConnectIsDefault(false);
+    setConnectError(null);
+    setProviderError(null);
+  }
+
+  async function handleConnectSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (connecting) return;
+    const built = buildProviderCreateInput({
+      name: connectName,
+      baseUrl: connectBaseUrl,
+      defaultModel: connectDefaultModel,
+      apiKey: connectApiKey,
+      isDefault: connectIsDefault,
+    });
+    if (!built.input) {
+      setConnectError(built.error);
+      return;
+    }
+    setConnecting(true);
+    setConnectError(null);
+    try {
+      await api.providers.create(built.input);
+      await refreshProviders();
+      setConnectOpen(false);
+      setConnectApiKey('');
+      setProviderNotice(`${connectName.trim()} connected.`);
+    } catch (caught) {
+      setConnectError(
+        caught instanceof ApiClientError ? caught.message : 'Could not add the provider.',
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handleSaveProviderKey(providerId: string): Promise<void> {
+    const value = (providerKeys[providerId] ?? '').trim();
+    if (value.length === 0 || savingProviderId) return;
+    setSavingProviderId(providerId);
+    setProviderError(null);
+    try {
+      await api.providers.update(providerId, { api_key: value });
+      setProviderKeys((current) => ({ ...current, [providerId]: '' }));
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not save the API key.',
+      );
+    } finally {
+      setSavingProviderId(null);
+    }
+  }
+
+  async function handleSetDefaultProvider(providerId: string): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('default');
+    setProviderError(null);
+    try {
+      await api.providers.update(providerId, { is_default: true });
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not set the default provider.',
+      );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
+    }
+  }
+
+  async function handleRemoveProvider(providerId: string): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('remove');
+    setProviderError(null);
+    try {
+      await api.providers.remove(providerId);
+      setConfirmRemoveProviderId(null);
+      settingsModelsLoadedRef.current.delete(providerId);
+      setProviderKeys((current) => {
+        const next = { ...current };
+        delete next[providerId];
+        return next;
+      });
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not remove the provider.',
+      );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
+    }
+  }
+
+  async function handleSetDefaultModel(providerId: string, modelId: string): Promise<void> {
+    if (modelActionId) return;
+    setModelActionId(`${providerId}:${modelId}`);
+    setModelError(null);
+    try {
+      await api.providers.update(providerId, { default_model: modelId, is_default: true });
+      await refreshProviders();
+    } catch (caught) {
+      setModelError(
+        caught instanceof ApiClientError ? caught.message : 'Could not set the default model.',
+      );
+    } finally {
+      setModelActionId(null);
+    }
+  }
+
+  async function handleSaveProjectPat(workspaceId: string): Promise<void> {
+    const value = (projectPats[workspaceId] ?? '').trim();
+    if (value.length === 0 || projectPatSavingId) return;
+    setProjectPatSavingId(workspaceId);
+    setProjectError(null);
+    try {
+      await api.workspaces.update(workspaceId, { github_pat: value });
+      setProjectPats((current) => ({ ...current, [workspaceId]: '' }));
+      await refresh();
+    } catch (caught) {
+      setProjectError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not save the GitHub access token.',
+      );
+    } finally {
+      setProjectPatSavingId(null);
+    }
+  }
+
+  const connectedProviders = providers.filter((provider) => provider.has_api_key);
+  const modelRowsByProvider = connectedProviders.map((provider) => ({
+    provider,
+    models: settingsModels[provider.id] ?? fallbackModelOptions(provider),
+  }));
+  const queryFilteredModels = modelRowsByProvider.flatMap((entry) =>
+    filterModels(entry.models, { query: modelQuery, pricingFilter: 'all' }),
+  );
+  const modelCounts = countModelsByPricing(queryFilteredModels);
+  const filteredModelCount = modelRowsByProvider.reduce(
+    (total, entry) =>
+      total +
+      filterModels(entry.models, { query: modelQuery, pricingFilter: modelPricingFilter }).length,
+    0,
+  );
+
+  const filteredProjects = workspaces.filter((workspace) => {
+    const needle = projectQuery.trim().toLowerCase();
+    if (needle.length === 0) return true;
+    return (
+      workspace.name.toLowerCase().includes(needle) ||
+      workspace.slug.toLowerCase().includes(needle) ||
+      workspace.repo_url.toLowerCase().includes(needle)
+    );
+  });
+
+  if (!settingsOpen) return null;
+
+  const ssdPercent =
+    system && system.ssd.total_bytes > 0
+      ? Math.min(100, Math.max(0, (system.ssd.used_bytes / system.ssd.total_bytes) * 100))
+      : 0;
+
+  return (
+    <section
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-hidden"
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-sidebar px-3">
+        <button type="button" onClick={() => closeSettings()} className={buttonClass}>
+          <span>← Back to app</span>
+        </button>
+        <h1 className="truncate text-section-title font-semibold text-ink">Settings</h1>
+        <span className="flex-1" />
+        <span className="hidden font-mono text-micro text-ink-secondary sm:inline">
+          Mothership Code · Settings
+        </span>
+      </header>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-56 shrink-0 flex-col gap-3 border-e border-line bg-sidebar p-3 sm:flex">
+          <div className="relative">
+            <MagnifyingGlass
+              aria-hidden="true"
+              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+            />
+            <input
+              id={searchId}
+              type="search"
+              value={sectionQuery}
+              onChange={(event) => setSectionQuery(event.target.value)}
+              placeholder="Search settings…"
+              aria-label="Search settings"
+              className={cn(fieldClass, 'w-full ps-7 font-sans text-ui')}
+            />
+          </div>
+          <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
+            {filteredSections.map((section) => (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={activeSection === section.id ? 'page' : undefined}
+                onClick={() => setActiveSection(section.id)}
+                className={cn(
+                  'rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  activeSection === section.id
+                    ? 'bg-elevated text-ink'
+                    : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                )}
+              >
+                {section.label}
+              </button>
+            ))}
+            {filteredSections.length === 0 ? (
+              <p className="px-2 py-2 text-ui text-ink-secondary">No matching settings.</p>
+            ) : null}
+          </nav>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex flex-col gap-2 border-b border-line bg-sidebar p-3 sm:hidden">
+            <div className="relative">
+              <MagnifyingGlass
+                aria-hidden="true"
+                className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+              />
+              <input
+                type="search"
+                value={sectionQuery}
+                onChange={(event) => setSectionQuery(event.target.value)}
+                placeholder="Search settings…"
+                aria-label="Search settings"
+                className={cn(fieldClass, 'w-full ps-7 font-sans text-ui')}
+              />
+            </div>
+            <label className="sr-only" htmlFor="settings-mobile-section">
+              Settings section
+            </label>
+            <select
+              id="settings-mobile-section"
+              aria-label="Settings section"
+              value={activeSectionVisible ? activeSection : ''}
+              onChange={(event) => setActiveSection(event.target.value as SettingsSection)}
+              className={cn(fieldClass, 'w-full font-sans text-ui')}
+            >
+              {filteredSections.length === 0 ? (
+                <option value="" disabled>
+                  No matching settings
+                </option>
+              ) : !activeSectionVisible ? (
+                <option value="" disabled>
+                  Select a section
+                </option>
+              ) : null}
+              {filteredSections.map((section) => (
+                <option key={section.id} value={section.id}>
+                  {section.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+              {showSearchFallback ? (
+                <div className="flex flex-col gap-3">
+                  <SectionHeading
+                    title="Settings search"
+                    description={
+                      filteredSections.length === 0
+                        ? 'No settings sections match that search.'
+                        : 'Choose a matching section to view it.'
+                    }
+                  />
+                  {filteredSections.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {filteredSections.map((section) => (
+                        <button
+                          key={section.id}
+                          type="button"
+                          onClick={() => setActiveSection(section.id)}
+                          className="inline-flex min-h-8 items-center rounded-md border border-line bg-card px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          {section.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'preferences' ? (
+                <>
+                  <SectionHeading
+                    title="Preferences"
+                    description="These options change the app right away."
+                  />
+                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span className="text-ui text-ink">Message width</span>
+                      <div className="flex items-center gap-0.5 rounded-md border border-line bg-canvas p-0.5">
+                        {(['comfortable', 'wide'] as const).map((width) => (
+                          <button
+                            key={width}
+                            type="button"
+                            aria-pressed={preferences.timelineWidth === width}
+                            onClick={() => setPreferences({ timelineWidth: width })}
+                            className={cn(
+                              'rounded border px-2 py-1 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                              preferences.timelineWidth === width
+                                ? 'border-border bg-elevated text-ink'
+                                : 'border-transparent text-ink-secondary hover:bg-elevated hover:text-ink',
+                            )}
+                          >
+                            {width === 'comfortable' ? 'Comfortable' : 'Wide'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <PreferenceToggle
+                      label="Wrap code blocks"
+                      checked={preferences.wrapCodeBlocks}
+                      onChange={(checked) => setPreferences({ wrapCodeBlocks: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Collapse long replies"
+                      checked={preferences.collapseLongMessages}
+                      onChange={(checked) => setPreferences({ collapseLongMessages: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Expand changed files automatically"
+                      checked={preferences.expandDiffViewer}
+                      onChange={(checked) => setPreferences({ expandDiffViewer: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Show bottom status bar"
+                      checked={preferences.showStatusBar}
+                      onChange={(checked) => setPreferences({ showStatusBar: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Show welcome tour on startup"
+                      checked={preferences.showWelcomeTour}
+                      onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
+                    />
+                    <div className="grid gap-2 px-3 py-2 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                        Default message mode
+                        <select
+                          value={preferences.defaultComposerMode}
+                          onChange={(event) =>
+                            setPreferences({
+                              defaultComposerMode: event.target.value as 'build' | 'plan' | 'ask',
+                            })
+                          }
+                          className={cn(fieldClass, 'font-sans text-ui')}
+                        >
+                          <option value="build">{SESSION_MODE_LABELS.build}</option>
+                          <option value="plan">{SESSION_MODE_LABELS.plan}</option>
+                          <option value="ask">{SESSION_MODE_LABELS.ask}</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                        Default reasoning level
+                        <select
+                          value={preferences.defaultReasoningEffort}
+                          onChange={(event) =>
+                            setPreferences({
+                              defaultReasoningEffort: event.target.value as ReasoningEffort,
+                            })
+                          }
+                          className={cn(fieldClass, 'font-sans text-ui')}
+                        >
+                          {REASONING_EFFORTS.map((effort) => (
+                            <option key={effort} value={effort}>
+                              {REASONING_EFFORT_LABELS[effort]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'appearance' ? (
+                <>
+                  <SectionHeading
+                    title="Appearance"
+                    description="Dark is the default. System matches your device."
+                  />
+                  <div
+                    role="radiogroup"
+                    aria-labelledby={labelId}
+                    aria-describedby={descriptionId}
+                    className="flex flex-col gap-1.5"
+                  >
+                    <span id={labelId} className="sr-only">
+                      Appearance
+                    </span>
+                    <span id={descriptionId} className="sr-only">
+                      Choose Dark, Light or System appearance.
+                    </span>
+                    {OPTIONS.map((option, index) => {
+                      const selected = preference === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          ref={(element) => {
+                            optionRefs.current[index] = element;
+                          }}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          tabIndex={selected ? 0 : -1}
+                          onClick={() => choose(option.value)}
+                          onKeyDown={(event) => onOptionKeyDown(event, index)}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-start transition-colors duration-150',
+                            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            selected
+                              ? 'border-border bg-elevated text-ink'
+                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                          )}
+                        >
+                          <span className="flex min-w-0 flex-col">
+                            <span className="text-ui font-medium">{option.label}</span>
+                            <span className="truncate text-micro text-ink-secondary">
+                              {option.description}
+                            </span>
+                          </span>
+                          {selected ? (
+                            <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-ink" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onOpenTour ? (
+                    <div className="flex flex-col gap-2 border-t border-line pt-3">
+                      <h3 className="text-ui font-semibold text-ink">Welcome Tour</h3>
+                      <p className="text-ui text-ink-secondary">
+                        Open the five-step welcome tour again.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeSettings({ restoreFocus: false });
+                          onOpenTour?.(settingsTrigger);
+                        }}
+                        className={cn(buttonClass, 'w-fit')}
+                      >
+                        Open Welcome Tour
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'shortcuts' ? (
+                <>
+                  <SectionHeading
+                    title="Shortcuts"
+                    description="Keyboard shortcuts for the workspace."
+                  />
+                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
+                    {SHORTCUTS.map((shortcut) => (
+                      <div
+                        key={shortcut.keys}
+                        className="flex items-center justify-between gap-2 px-3 py-2"
+                      >
+                        <span className="text-ui text-ink-secondary">{shortcut.action}</span>
+                        <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-code text-ink">
+                          {shortcut.keys}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'providers' ? (
+                <>
+                  <SectionHeading
+                    title="Providers"
+                    description="Connected AI services, saved API keys, and common presets."
+                  />
+                  {providerError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {providerError}
+                    </p>
+                  ) : null}
+                  {providerNotice ? (
+                    <p role="status" className="text-ui text-emerald-text">
+                      {providerNotice}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-col gap-2">
+                    <p className="label-micro">Connected services</p>
+                    {providers.map((provider) => {
+                      const isBuiltIn =
+                        provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
+                      return (
+                        <div
+                          key={provider.id}
+                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p
+                                className="truncate text-ui font-medium text-ink"
+                                title={provider.name}
+                              >
+                                {provider.name}
+                              </p>
+                              <p className="truncate font-mono text-code text-ink-secondary">
+                                {provider.base_url}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'rounded border px-1.5 py-0.5 font-mono text-micro',
+                                  provider.has_api_key
+                                    ? 'border-emerald-border bg-emerald-bg text-emerald-text'
+                                    : 'border-line bg-canvas text-ink-secondary',
+                                )}
+                              >
+                                {provider.has_api_key ? 'key saved' : 'no key'}
+                              </span>
+                              {provider.is_default ? (
+                                <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                                  default
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={providerActionId !== null}
+                                  onClick={() => void handleSetDefaultProvider(provider.id)}
+                                  className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                                >
+                                  {providerActionId === provider.id &&
+                                  providerActionKind === 'default'
+                                    ? 'Saving…'
+                                    : 'Set default'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label
+                              htmlFor={`settings-provider-key-${provider.id}`}
+                              className="sr-only"
+                            >
+                              {provider.name} API key
+                            </label>
+                            <input
+                              id={`settings-provider-key-${provider.id}`}
+                              type="password"
+                              autoComplete="off"
+                              value={providerKeys[provider.id] ?? ''}
+                              onChange={(event) =>
+                                setProviderKeys((current) => ({
+                                  ...current,
+                                  [provider.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Paste a new API key"
+                              className={cn(fieldClass, 'min-w-0 flex-1')}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                savingProviderId === provider.id ||
+                                (providerKeys[provider.id] ?? '').trim().length === 0
+                              }
+                              onClick={() => void handleSaveProviderKey(provider.id)}
+                              className={buttonClass}
+                            >
+                              {savingProviderId === provider.id ? (
+                                <CircleNotch
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 animate-spin"
+                                />
+                              ) : (
+                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                              )}
+                              <span>Save key</span>
+                            </button>
+                            {!isBuiltIn ? (
+                              confirmRemoveProviderId === provider.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={providerActionId !== null}
+                                    onClick={() => void handleRemoveProvider(provider.id)}
+                                    className="rounded-md border border-crimson-border bg-crimson-bg px-2 py-1 text-micro text-crimson-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                                  >
+                                    {providerActionId === provider.id &&
+                                    providerActionKind === 'remove'
+                                      ? 'Removing…'
+                                      : 'Confirm remove'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveProviderId(null)}
+                                    className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-provider-remove-trigger={provider.id}
+                                  onClick={() => setConfirmRemoveProviderId(provider.id)}
+                                  className={cn(
+                                    buttonClass,
+                                    'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                                  )}
+                                >
+                                  <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-col gap-2 border-t border-line pt-3">
+                    <p className="label-micro">Popular providers</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {POPULAR_PROVIDERS.map((preset) => (
+                        <div
+                          key={preset.name}
+                          className="flex items-center justify-between gap-2 rounded-md border border-line bg-card p-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-ui text-ink">{preset.name}</p>
+                            <p className="truncate font-mono text-code text-ink-secondary">
+                              {preset.baseUrl}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => startConnect(preset)}
+                            aria-label={`Connect ${preset.name}`}
+                            className={cn(buttonClass, 'shrink-0')}
+                          >
+                            <Plus aria-hidden="true" className="h-3 w-3" />
+                            <span>+ Connect</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {connectOpen ? (
+                    <form
+                      onSubmit={(event) => void handleConnectSubmit(event)}
+                      className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                    >
+                      <p className="text-ui font-medium text-ink">Add provider</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          Name
+                          <input
+                            value={connectName}
+                            disabled={connecting}
+                            onChange={(event) => setConnectName(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          API URL
+                          <input
+                            value={connectBaseUrl}
+                            disabled={connecting}
+                            onChange={(event) => setConnectBaseUrl(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          Default model
+                          <input
+                            value={connectDefaultModel}
+                            disabled={connecting}
+                            onChange={(event) => setConnectDefaultModel(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          API key (optional)
+                          <input
+                            type="password"
+                            autoComplete="off"
+                            value={connectApiKey}
+                            disabled={connecting}
+                            onChange={(event) => setConnectApiKey(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                      </div>
+                      <label className="flex items-center gap-2 text-ui text-ink-secondary">
+                        <input
+                          type="checkbox"
+                          checked={connectIsDefault}
+                          disabled={connecting}
+                          onChange={(event) => setConnectIsDefault(event.target.checked)}
+                          className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+                        />
+                        <span>Set as default</span>
+                      </label>
+                      {connectError ? (
+                        <p role="alert" className="text-micro text-crimson-text">
+                          {connectError}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center gap-2">
+                        <button type="submit" disabled={connecting} className={primaryButtonClass}>
+                          {connecting ? (
+                            <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          <span>{connecting ? 'Adding…' : 'Add Provider'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConnectOpen(false);
+                            setConnectApiKey('');
+                            setConnectError(null);
+                          }}
+                          className={buttonClass}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'models' ? (
+                <>
+                  <SectionHeading
+                    title="Models"
+                    description="Models from your connected services."
+                  />
+                  {modelError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {modelError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="settings-models-search" className="sr-only">
+                      Search models
+                    </label>
+                    <input
+                      id="settings-models-search"
+                      type="search"
+                      value={modelQuery}
+                      onChange={(event) => setModelQuery(event.target.value)}
+                      placeholder="Search models…"
+                      className={cn(fieldClass, 'min-w-0 flex-1 font-sans text-ui')}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        modelsRefreshing ||
+                        connectedProviders.some((provider) => settingsModelLoading[provider.id])
+                      }
+                      onClick={() => void refreshAllModels()}
+                      className={buttonClass}
+                    >
+                      {modelsRefreshing ||
+                      connectedProviders.some((provider) => settingsModelLoading[provider.id]) ? (
+                        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      <span>{modelsRefreshing ? 'Refreshing…' : 'Refresh'}</span>
+                    </button>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Filter models by pricing"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {(['all', 'free', 'paid'] as const).map((filter) => {
+                      const label = filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid';
+                      return (
+                        <button
+                          key={filter}
+                          type="button"
+                          aria-pressed={modelPricingFilter === filter}
+                          onClick={() => setModelPricingFilter(filter)}
+                          className={cn(
+                            'rounded-md border px-2 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            modelPricingFilter === filter
+                              ? 'border-border bg-elevated text-ink'
+                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                          )}
+                        >
+                          {label} ({modelCounts[filter]})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {connectedProviders.length === 0 ? (
+                    <p className="text-ui text-ink-secondary">
+                      Connect a provider to browse models.
+                    </p>
+                  ) : null}
+
+                  {(() => {
+                    const failed = connectedProviders.filter(
+                      (provider) => settingsModelMeta[provider.id]?.warning,
+                    );
+                    if (failed.length === 0) return null;
+                    return (
+                      <p role="status" className="text-ui text-amber-text">
+                        {failed.length === connectedProviders.length
+                          ? 'Could not refresh models from any provider. Showing saved models.'
+                          : `Showing saved models for ${failed.length} of ${connectedProviders.length} providers: ${failed.map((provider) => provider.name).join(', ')}.`}
+                      </p>
+                    );
+                  })()}
+
+                  {modelRowsByProvider.map(({ provider, models }) => {
+                    const filtered = filterModels(models, {
+                      query: modelQuery,
+                      pricingFilter: modelPricingFilter,
+                    });
+                    const meta = settingsModelMeta[provider.id];
+                    if (filtered.length === 0 && models.length > 0) return null;
+                    return (
+                      <div key={provider.id} className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="label-micro">{provider.name}</p>
+                          {meta?.warning ? (
+                            <span role="status" className="text-micro text-amber-text">
+                              {meta.warning}
+                            </span>
+                          ) : null}
+                        </div>
+                        {filtered.map((model) => (
+                          <div
+                            key={`${provider.id}:${model.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-card px-2.5 py-1.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="flex flex-wrap items-center gap-1.5 text-ui text-ink">
+                                <span className="truncate" title={model.label}>
+                                  {model.label}
+                                </span>
+                                {model.supports_vision ? (
+                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                    Images
+                                  </span>
+                                ) : null}
+                                {model.pricing_tier === 'free' ? (
+                                  <span className="rounded border border-emerald-border bg-emerald-bg px-1 font-mono text-micro text-emerald-text">
+                                    Free
+                                  </span>
+                                ) : null}
+                                {model.pricing_tier === 'paid' ? (
+                                  <span className="rounded border border-amber-border bg-amber-bg px-1 font-mono text-micro text-amber-text">
+                                    Paid
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p
+                                className="truncate font-mono text-code text-ink-secondary"
+                                title={model.id}
+                              >
+                                {model.id}
+                                {model.context_limit
+                                  ? ` · ${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`
+                                  : ''}
+                              </p>
+                            </div>
+                            {provider.default_model === model.id && provider.is_default ? (
+                              <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                                Default
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={modelActionId !== null}
+                                onClick={() => void handleSetDefaultModel(provider.id, model.id)}
+                                className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                              >
+                                {modelActionId === `${provider.id}:${model.id}`
+                                  ? 'Saving…'
+                                  : 'Set default'}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+
+                  {connectedProviders.length > 0 && filteredModelCount === 0 ? (
+                    <p className="text-ui text-ink-secondary">
+                      {emptyModelsMessage(modelPricingFilter, modelQuery)}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'projects' ? (
+                <>
+                  <SectionHeading
+                    title="Projects"
+                    description="Cloned repositories, GitHub access tokens, and removal."
+                  />
+                  {projectError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {projectError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      value={projectQuery}
+                      onChange={(event) => setProjectQuery(event.target.value)}
+                      placeholder="Search projects…"
+                      aria-label="Search projects"
+                      className={cn(fieldClass, 'min-w-0 flex-1 font-sans text-ui')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeSettings();
+                        openCloneModal();
+                      }}
+                      className={buttonClass}
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>+ Clone Repo</span>
+                    </button>
+                  </div>
+                  {filteredProjects.length === 0 ? (
+                    <p className="text-ui text-ink-secondary">No projects match that search.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {filteredProjects.map((workspace) => (
+                        <div
+                          key={workspace.id}
+                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-1.5 text-ui font-medium text-ink">
+                                <span className="truncate">{workspace.name}</span>
+                                {workspace.has_plan_md ? (
+                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                    PLAN.md
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="truncate font-mono text-code text-ink-secondary">
+                                {workspace.local_path}
+                              </p>
+                            </div>
+                            <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                              {workspace.has_github_pat ? 'Token saved' : 'No token'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label
+                              htmlFor={`settings-project-pat-${workspace.id}`}
+                              className="sr-only"
+                            >
+                              {workspace.name} GitHub access token
+                            </label>
+                            <input
+                              id={`settings-project-pat-${workspace.id}`}
+                              type="password"
+                              autoComplete="off"
+                              value={projectPats[workspace.id] ?? ''}
+                              onChange={(event) =>
+                                setProjectPats((current) => ({
+                                  ...current,
+                                  [workspace.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Add or replace GitHub access token"
+                              className={cn(fieldClass, 'min-w-0 flex-1')}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                projectPatSavingId === workspace.id ||
+                                (projectPats[workspace.id] ?? '').trim().length === 0
+                              }
+                              onClick={() => void handleSaveProjectPat(workspace.id)}
+                              className={buttonClass}
+                            >
+                              {projectPatSavingId === workspace.id ? (
+                                <CircleNotch
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 animate-spin"
+                                />
+                              ) : (
+                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                              )}
+                              <span>Save token</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRemoveTarget(workspace);
+                                setRemoveOpen(true);
+                              }}
+                              className={cn(
+                                buttonClass,
+                                'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                              )}
+                            >
+                              <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                              <span>Remove Project</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'server' ? (
+                <>
+                  <SectionHeading
+                    title="Server & Security"
+                    description="Server health, command access, and sign-in security."
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">Server hostname</p>
+                      <p className="mt-1 truncate font-mono text-code text-ink">
+                        {system?.hostname ?? 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">Service status</p>
+                      <p
+                        className={cn(
+                          'mt-1 font-mono text-code',
+                          healthLoading
+                            ? 'text-ink-secondary'
+                            : healthy
+                              ? 'text-emerald-text'
+                              : 'text-crimson-text',
+                        )}
+                      >
+                        {healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3 sm:col-span-2">
+                      <p className="label-micro">Server storage</p>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-elevated">
+                        <div
+                          className="h-full bg-emerald-text"
+                          style={{ width: `${ssdPercent}%` }}
+                        />
+                      </div>
+                      <p className="mt-1 font-mono text-code text-ink-secondary">
+                        {system
+                          ? `${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
+                          : 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">Command access</p>
+                      <p
+                        className={cn(
+                          'mt-1 text-ui',
+                          shellCapability(system) === 'disabled' ? 'text-amber-text' : 'text-ink',
+                        )}
+                      >
+                        {shellPolicyLabel(system)}
+                      </p>
+                      <p className="mt-1 break-words text-micro text-ink-secondary">
+                        {shellPolicyHelper(system)}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">Sign-in security</p>
+                      <p className="mt-1 text-ui text-ink">Keys and tokens are encrypted</p>
+                      <p className="mt-1 text-micro text-ink-secondary">Protected session cookie</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeSettings();
+                      onSignOut?.();
+                    }}
+                    className={cn(
+                      buttonClass,
+                      'w-fit border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                    )}
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'about' ? (
+                <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
+                  <div className="flex flex-col items-center gap-3 text-center">
+                    <MothershipMark className="h-12 w-12" />
+                    <h2 className="text-page-title text-ink">Mothership Code</h2>
+                    <p className="font-mono text-code text-ink-secondary">Version 1.0.0</p>
+                    <p className="text-body text-ink-secondary">
+                      TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
+                    </p>
+                    <p className="text-ui text-ink">
+                      “Built for the Fireworks Ultra-fast Buildathon”
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
+                      <a
+                        href={`https://${domain}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {domain}
+                      </a>
+                      <a
+                        href="https://github.com/climin-ai/mother-ship-code"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        GitHub
+                      </a>
+                      <a
+                        href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        Docs
+                      </a>
+                    </div>
+                    {onOpenTour ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetWelcomeTour();
+                          setPreferences({ showWelcomeTour: true });
+                          closeSettings({ restoreFocus: false });
+                          onOpenTour?.(settingsTrigger);
+                        }}
+                        className={buttonClass}
+                      >
+                        Open Welcome Tour
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <section className="rounded-xl border border-line bg-card p-4">
+                    <div className="flex items-start gap-3">
+                      <img
+                        src="/zvirox-logo.png"
+                        alt="Zvirox"
+                        className="h-9 w-auto object-contain"
+                      />
+                      <div className="min-w-0">
+                        <h3 className="text-section-title text-ink">Maintainer &amp; Builder</h3>
+                        <p className="mt-1 text-ui font-medium text-ink">
+                          Prakashpuri Gauswami (@zvirox)
+                        </p>
+                        <p className="mt-1 text-micro text-ink-secondary">
+                          Cybersecurity Analyst &amp; SOC Practitioner · AI Builder · Gujarat, India
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-ui text-ink-secondary">
+                      Builds privacy-first Linux, web, and Android tools with AI coding agents under
+                      the Zvirox open-source project.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+                      <a
+                        href="https://zvirox.in"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        zvirox.in
+                      </a>
+                      <a
+                        href="https://github.com/zvirox"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        GitHub
+                      </a>
+                      <a
+                        href="mailto:info@zvirox.in"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        info@zvirox.in
+                      </a>
+                      <a
+                        href="mailto:zvirox@proton.me"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        zvirox@proton.me
+                      </a>
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-line bg-card p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="shrink-0 rounded-md border border-line bg-[#FFFFFF] p-1">
+                        <img
+                          src="/climin-logo.png"
+                          alt="Climin AI"
+                          className="h-8 w-8 object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-section-title text-ink">Native AI Gateway</h3>
+                        <p className="mt-1 text-ui font-medium text-ink">Climin AI Gateway</p>
+                        <p className="mt-1 font-mono text-code text-ink-secondary">
+                          climin-ai-gateway
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-ui text-ink-secondary">
+                      The AI gateway built for Mothership Code. It handles model access, billing,
+                      and model checks for developers.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+                      <a
+                        href="https://github.com/climin-ai"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        github.com/climin-ai
+                      </a>
+                    </div>
+                  </section>
+
+                  <p className="border-t border-line pt-4 text-center text-micro text-ink-secondary">
+                    Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration
+                    attribution; Mothership Code is an independent project. © 2026 Mothership Code.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <RemoveWorkspaceDialog
+        workspace={removeTarget}
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+      />
+    </section>
+  );
+}
+
+function SectionHeading({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-section-title font-semibold text-ink">{title}</h2>
+      <p className="text-ui text-ink-secondary">{description}</p>
+    </div>
+  );
+}
+
+function PreferenceToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 px-3 py-2 text-ui text-ink">
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      />
+    </label>
+  );
+}

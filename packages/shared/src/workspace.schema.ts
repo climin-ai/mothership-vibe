@@ -1,0 +1,200 @@
+import { z } from 'zod';
+
+/**
+ * A workspace slug is exactly one directory segment under WORKSPACES_DIR and is
+ * the only value that determines a repository path (PRD.md §4, docs/DATABASE.md §2.2).
+ */
+export const WORKSPACE_SLUG_PATTERN = /^[a-z0-9_-]+$/;
+
+export const workspaceSlugSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(WORKSPACE_SLUG_PATTERN, 'slug must match ^[a-z0-9_-]+$');
+
+/**
+ * VPS filesystem permission modes, ordered from narrowest to widest.
+ * Only the two workspace-scoped modes are provisioned by default; the elevated
+ * modes require explicit operator provisioning (docs/AUTH_SECURITY.md §3).
+ */
+export const PERMISSION_MODES = [
+  'workspace_jail',
+  'read_only',
+  'extended_path',
+  'full_ssd',
+] as const;
+export const permissionModeSchema = z.enum(PERMISSION_MODES);
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
+
+export const PERMISSION_MODE_LABELS: Record<PermissionMode, string> = {
+  workspace_jail: 'Workspace only',
+  read_only: 'Read only',
+  extended_path: 'Extra server path',
+  full_ssd: 'Full server access',
+};
+
+/** Modes that are provisioned and selectable in the composer. */
+export const DEFAULT_AVAILABLE_PERMISSION_MODES: readonly PermissionMode[] = [
+  'workspace_jail',
+  'read_only',
+];
+
+export const SESSION_KINDS = ['code', 'chat'] as const;
+export const sessionKindSchema = z.enum(SESSION_KINDS);
+export type SessionKind = z.infer<typeof sessionKindSchema>;
+
+export const CODE_SESSION_MODES = ['build', 'plan', 'next', 'ask'] as const;
+
+export const SESSION_MODES = ['build', 'plan', 'next', 'ask', 'chat'] as const;
+export const sessionModeSchema = z.enum(SESSION_MODES);
+export type SessionMode = z.infer<typeof sessionModeSchema>;
+
+export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
+  build: 'Build',
+  plan: 'Plan',
+  next: 'Run /next',
+  ask: 'Ask',
+  chat: 'Chat',
+};
+
+/** Git branch names are validated with Git's own rules (docs/AUTH_SECURITY.md §5). */
+export const BRANCH_NAME_PATTERN = /^(?![-/])(?!.*\.\.)(?!.*\/$)[A-Za-z0-9._/-]{1,120}$/;
+
+export const branchNameSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(BRANCH_NAME_PATTERN, 'invalid git branch name');
+
+/** GitHub HTTPS clone URL. SSH remotes are out of scope for v1. */
+export const repoUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(value), {
+    message: 'repo_url must be a GitHub HTTPS repository URL',
+  });
+
+export const workspaceCreateSchema = z
+  .object({
+    repo_url: repoUrlSchema,
+    github_pat: z.string().trim().min(1).optional(),
+    default_permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+export const workspaceUpdateSchema = z
+  .object({
+    github_pat: z.string().trim().min(1).nullable().optional(),
+    default_permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+/** Body for POST /api/v1/workspaces/:id/revert (docs/API.md §3.3). */
+export const workspaceRevertSchema = z
+  .object({
+    snapshot_id: z.string().min(1),
+    paths: z.array(z.string().trim().min(1)).min(1).max(500).optional(),
+  })
+  .strict();
+
+export type WorkspaceRevertInput = z.infer<typeof workspaceRevertSchema>;
+
+/** Body for POST /api/v1/workspaces/:id/pr (docs/API.md §3.3). */
+export const pullRequestCreateSchema = z
+  .object({
+    session_id: z.string().min(1).optional(),
+    snapshot_id: z.string().min(1),
+    branch_name: branchNameSchema,
+    commit_message: z.string().trim().min(1).max(200),
+    pr_title: z.string().trim().min(1).max(200),
+    pr_body: z.string().max(5000).optional(),
+  })
+  .strict();
+
+/** Public workspace shape. The PAT is only ever exposed as a boolean. */
+export interface WorkspaceDto {
+  id: string;
+  name: string;
+  slug: string;
+  repo_url: string;
+  default_branch: string;
+  local_path: string;
+  has_github_pat: boolean;
+  default_permission_mode: PermissionMode;
+  has_plan_md: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const sessionCreateSchema = z
+  .object({
+    workspace_id: z.string().min(1).optional().nullable(),
+    kind: sessionKindSchema.default('code'),
+    provider_id: z.string().min(1).optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    model_id: z.string().trim().min(1).optional(),
+    mode: sessionModeSchema.optional(),
+    reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
+    permission_mode: permissionModeSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.kind === 'code' && !value.workspace_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Code sessions require a workspace_id',
+      });
+    }
+    if (value.kind === 'chat' && value.workspace_id !== undefined && value.workspace_id !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Chat sessions cannot target a workspace',
+      });
+    }
+  });
+
+export const sessionUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    provider_id: z.string().min(1).optional(),
+    model_id: z.string().trim().min(1).optional(),
+    mode: sessionModeSchema.optional(),
+    reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
+    permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+export interface SessionDto {
+  id: string;
+  workspace_id: string | null;
+  kind: SessionKind;
+  provider_id: string | null;
+  title: string;
+  model_id: string;
+  mode: SessionMode;
+  reasoning_effort: string;
+  permission_mode: PermissionMode;
+  total_tokens: number;
+  /** `null` while model pricing is unavailable; a number, including a genuine 0, once priced. */
+  total_cost_usd: number | null;
+  last_activity_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One unchecked `- [ ]` task parsed out of a repository's PLAN.md. */
+export interface PlanSlice {
+  phase: string;
+  title: string;
+  verify_command?: string;
+}
+
+export interface PlanSummary {
+  has_plan_md: boolean;
+  next_slice: PlanSlice | null;
+  completed_count: number;
+  total_count: number;
+}

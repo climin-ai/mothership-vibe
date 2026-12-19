@@ -1,0 +1,612 @@
+/* UI SDK runtime styles sit in this layer, declared first so app classes win. */
+@layer ui-sdk;
+
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/**
+ * DESIGN.md §2 — the Mothership theme on the shadcn `ui-sdk-luma` foundation.
+ *
+ * PRD.md §5 owns the brand identity and outranks DESIGN.md: matte charcoal
+ * surfaces, Cherry Royal Dark Red as the primary accent and Royal Dark Blue as
+ * the restrained secondary accent for tool badges, permissions and `/next`.
+ * The preset still supplies the structure — the shadcn variable vocabulary, the
+ * radius scale and the neutral `secondary`/`muted`/`accent` surfaces — so every
+ * generated component resolves unchanged. Where a brand colour cannot meet a
+ * contrast threshold, an accessible variant is used for that role only; the
+ * brand value stays documented in DESIGN.md §2.
+ *
+ * The project keeps its own semantic aliases (`base`, `surface`, `ink`,
+ * `cherry`, `royal`, …) so existing components did not need a class rename; both
+ * vocabularies resolve to the same variables.
+ *
+ * Dark is the default theme: `.dark` on <html> selects it.
+ */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* shadcn vocabulary */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  /* E1-R1: `border-input-border` is the utility the primitives must adopt in
+     E3; without this mapping Tailwind 4 generates no class for it. */
+  --color-input-border: var(--input-border);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Project aliases used by the existing components */
+  --color-canvas: var(--background);
+  --color-surface: var(--card);
+  --color-elevated: var(--muted);
+  --color-line: var(--border);
+  /* D6-R2a/E1: the boundary token, distinct from the input fill below. */
+  --color-line-strong: var(--input-border);
+  --color-ink: var(--foreground);
+  --color-ink-secondary: var(--muted-foreground);
+  --color-ink-muted: var(--text-muted);
+  --color-cherry: var(--primary);
+  --color-cherry-hover: var(--sidebar-primary);
+  --color-cherry-surface: var(--primary-surface);
+  --color-cherry-text: var(--primary-text);
+  /* D5-R22 used this alias for the error strip's top rule; it was never mapped,
+     so the border silently rendered nothing. It resolves to the accent, matching
+     the rest of the cherry family. */
+  --color-cherry-border: var(--primary);
+  /* PRD §5: Royal Dark Blue is a dedicated semantic accent, not a neutral. */
+  --color-royal: var(--royal-surface);
+  --color-royal-border: var(--royal-border);
+  --color-royal-text: var(--royal-text);
+  --color-emerald-bg: var(--success-bg);
+  --color-emerald-border: var(--success-border);
+  --color-emerald-text: var(--success-text);
+  --color-amber-bg: var(--warning-bg);
+  --color-amber-border: var(--warning-border);
+  --color-amber-text: var(--warning-text);
+  --color-crimson-bg: var(--error-bg);
+  --color-crimson-border: var(--error-border);
+  --color-crimson-text: var(--error-text);
+  --color-focusring: var(--ring);
+  --color-backdrop: var(--backdrop);
+
+  /* Radius scale derived from --radius (DESIGN.md §4). The preset's generated
+     components use the full scale, including rounded-4xl for buttons. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Type scale (DESIGN.md §3) */
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-page-title: 1.25rem;
+  --text-page-title--line-height: 1.75rem;
+  --text-page-title--font-weight: 600;
+  --text-section-title: 0.9375rem;
+  --text-section-title--line-height: 1.375rem;
+  --text-section-title--font-weight: 600;
+  --text-body: 0.84375rem;
+  --text-body--line-height: 1.375rem;
+  --text-body--font-weight: 400;
+  --text-ui: 0.78125rem;
+  --text-ui--line-height: 1.125rem;
+  --text-ui--font-weight: 500;
+  --text-code: 0.71875rem;
+  --text-code--line-height: 1.125rem;
+  --text-code--font-weight: 400;
+  --text-micro: 0.65625rem;
+  --text-micro--line-height: 0.875rem;
+  --text-micro--font-weight: 500;
+
+  /* Floating layers only (DESIGN.md §4) */
+  --shadow-popover: var(--shadow-popover-value);
+  --shadow-drawer: var(--shadow-drawer-value);
+
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+  --animate-fade-in: fade-in 150ms ease-out;
+}
+
+/* Theme-independent motion tokens: enter/exit durations, easing, travel. */
+html {
+  --dur-micro: 120ms;
+  --dur-micro-exit: 90ms;
+  --dur-ui: 240ms;
+  --dur-ui-exit: 170ms;
+  --dur-large: 480ms;
+  --dur-large-exit: 340ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --shift-sm: 4px;
+  --shift-md: 12px;
+  --shift-lg: 24px;
+  --scale-from: 0.96;
+  --stagger: 40ms;
+  --stagger-max: 300ms;
+  /* Decorative loop lengths for the welcome tour card graphics. */
+  --dur-tour-pulse: 2400ms;
+  --dur-tour-spin: 12000ms;
+  --dur-tour-flow: 1800ms;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* G8: live agent activity indicator (orbital ring + 3-bar telemetry pulse). */
+@keyframes agent-activity-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes agent-activity-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes agent-activity-beacon {
+  0%,
+  100% {
+    transform: scale(0.85);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+/* Welcome Tour card motion graphics: solid tokens, small areas, calm loops. */
+@keyframes tour-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tour-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tour-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes tour-scan {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(42px);
+  }
+}
+
+@keyframes tour-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes tour-knob {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(28px);
+  }
+}
+
+.tour-orbit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-spin var(--dur-tour-spin) linear infinite;
+}
+
+.tour-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
+}
+
+.tour-pulse-delayed {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
+  animation-delay: 400ms;
+}
+
+.tour-flow {
+  stroke-dasharray: 4 6;
+  animation: tour-flow var(--dur-tour-flow) linear infinite;
+}
+
+.tour-scan {
+  animation: tour-scan var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
+}
+
+.tour-float {
+  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
+}
+
+.tour-float-delayed {
+  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
+  animation-delay: 400ms;
+}
+
+.tour-knob {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-knob var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
+}
+
+/* G8: Option A login-only showcase backdrop and quiet wordmark. */
+.agent-activity-orbit {
+  animation: agent-activity-orbit 1.8s linear infinite;
+}
+
+.agent-activity-bar {
+  height: 100%;
+  transform-origin: bottom;
+  animation: agent-activity-bar 0.9s ease-in-out infinite;
+}
+
+.agent-activity-beacon {
+  transform-origin: center;
+  animation: agent-activity-beacon 1.2s ease-in-out infinite;
+}
+
+.login-showcase-mesh {
+  background-color: #111215;
+  background-image:
+    radial-gradient(circle at 18% 22%, #8e132d 0%, transparent 44%),
+    radial-gradient(circle at 54% 92%, #2b1219 0%, transparent 56%);
+}
+
+.login-code-wordmark {
+  display: inline-block;
+  color: #f2f4f7;
+  padding-bottom: 0.04em;
+  border-bottom: 1px solid #23262e;
+}
+
+.login-ruler-ticks {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #23262e 0,
+    #23262e 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+/* Composer: one unified input surface; focus indication lives on the outer form. */
+.composer-surface .composer-input {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.composer-surface .composer-input:focus,
+.composer-surface .composer-input:focus-visible {
+  outline: 0;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer-surface:has(.composer-input:focus) {
+  outline-width: 2px;
+  outline-style: solid;
+  outline-color: var(--ring);
+  outline-offset: 2px;
+}
+
+/* Fallback for engines without :has(): keep a visible composer focus ring. */
+@supports not selector(:has(*)) {
+  .composer-surface:focus-within {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-color: var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* ── Light ─────────────────────────────────────────────────────────────────── */
+:root {
+  --background: #ffffff;
+  --foreground: oklch(0.148 0.004 228.8);
+  --card: #ffffff;
+  --card-foreground: oklch(0.148 0.004 228.8);
+  --popover: #ffffff;
+  --popover-foreground: oklch(0.148 0.004 228.8);
+  /* PRD brand red. White on it is 9.21:1, so the same brand value serves both
+     themes; only the hover differs from the dark theme's secondary ramp. */
+  --primary: #8e132d;
+  --primary-foreground: #fdf2f4;
+  --secondary: oklch(0.963 0.002 197.1);
+  --secondary-foreground: oklch(0.218 0.008 223.9);
+  --muted: oklch(0.963 0.002 197.1);
+  --muted-foreground: oklch(0.535 0.02 213);
+  --accent: oklch(0.963 0.002 197.1);
+  --accent-foreground: oklch(0.218 0.008 223.9);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.905 0.005 214.3);
+  /* Fill tint for the generated inputs (`bg-input/50`). Kept subtle so the
+     placeholder stays legible; the boundary role lives in --input-border. */
+  --input: oklch(0.945 0.003 214);
+  --input-border: oklch(0.55 0.01 214);
+  --ring: oklch(0.45 0.02 214);
+  --radius: 0.625rem;
+
+  --sidebar: oklch(0.985 0.002 197.1);
+  --sidebar-foreground: oklch(0.148 0.004 228.8);
+  --sidebar-primary: #a81837;
+  --sidebar-primary-foreground: #fdf2f4;
+  --sidebar-accent: oklch(0.963 0.002 197.1);
+  --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
+  --sidebar-border: oklch(0.905 0.005 214.3);
+  --sidebar-ring: oklch(0.45 0.02 214);
+
+  /* Cherry: the brand red as a surface, a text role and a border. */
+  --primary-surface: #fdf0f3;
+  --primary-text: #8e132d;
+
+  /* Royal Dark Blue: accessible light equivalents of the PRD dark values. */
+  --royal-surface: #eaf1fc;
+  --royal-border: #93b2e8;
+  --royal-text: #1c4a8c;
+
+  --text-muted: oklch(0.65 0.015 214);
+  --backdrop: #ffffff;
+
+  /* Semantic extensions: the preset defines destructive only. */
+  --success-bg: #e6f6f0;
+  --success-border: #a7e3ce;
+  --success-text: #0f6e4e;
+  --warning-bg: #fef4e5;
+  --warning-border: #f7d49c;
+  --warning-text: #9a5b06;
+  --error-bg: #fdecec;
+  --error-border: #f5b7b7;
+  --error-text: #b42318;
+
+  --shadow-popover-value: 0 8px 24px oklch(0.148 0.004 228.8 / 12%);
+  --shadow-drawer-value: 0 16px 40px oklch(0.148 0.004 228.8 / 18%);
+
+  color-scheme: light;
+}
+
+/* ── Dark (default) ───────────────────────────────────────────────────────── */
+.dark {
+  /* PRD §5: matte charcoal base, sidebar and two elevated surfaces. */
+  --background: #0a0b0d;
+  --foreground: #f2f4f7;
+  --card: #16181d;
+  --card-foreground: #f2f4f7;
+  --popover: #16181d;
+  --popover-foreground: #f2f4f7;
+  --primary: #8e132d;
+  --primary-foreground: #fdf2f4;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f2f4f7;
+  --muted: #1c1f26;
+  --muted-foreground: #a3aab4;
+  --accent: #1c1f26;
+  --accent-foreground: #f2f4f7;
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: #23262e;
+  /* Fill tint for `bg-input/50`; the boundary role is --input-border. */
+  --input: #2a2e36;
+  --input-border: oklch(0.56 0.021 213.5);
+  --ring: #8b939d;
+
+  --sidebar: #111215;
+  --sidebar-foreground: #f2f4f7;
+  --sidebar-primary: #a81837;
+  --sidebar-primary-foreground: #fdf2f4;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f2f4f7;
+  --sidebar-border: #23262e;
+  --sidebar-ring: #8b939d;
+
+  --primary-surface: #2b1219;
+  --primary-text: #e85a76;
+
+  --royal-surface: #15233d;
+  --royal-border: #254173;
+  --royal-text: #7ba7f0;
+
+  --text-muted: #6f7783;
+  --backdrop: #000000;
+
+  --success-bg: #0f2920;
+  --success-border: #1d5441;
+  --success-text: #34d399;
+  --warning-bg: #2b1e0a;
+  --warning-border: #664615;
+  --warning-text: #f59e0b;
+  --error-bg: #2d0e14;
+  --error-border: #7f1d1d;
+  --error-text: #f87171;
+
+  --shadow-popover-value: 0 8px 24px oklch(0 0 0 / 60%);
+  --shadow-drawer-value: 0 16px 40px oklch(0 0 0 / 70%);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-line;
+    /* E3: the focus outline always paints in `--ring`. Declaring the colour on
+       every element means a component that sets only width/style can never leave
+       it at `currentColor`. */
+    outline-color: var(--ring);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-body text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--primary-surface);
+    color: var(--primary-text);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--background);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--input);
+    border-radius: 9999px;
+    border: 2px solid var(--background);
+  }
+
+  /* The preset enables pointer cursors for interactive controls. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer utilities {
+  /**
+   * DESIGN.md §7 — always-visible focus ring, never removed.
+   *
+   * E3: declared in the utilities layer, as longhands, so it is not dropped by
+   * the minifier and no component utility can leave `outline-color` at its
+   * `currentColor` initial value. 2px ring, 2px offset, `--ring`.
+   */
+  :focus-visible {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-color: var(--ring);
+    outline-offset: 2px;
+  }
+
+  .label-micro {
+    @apply font-sans text-micro text-ink-secondary;
+  }
+
+  .sr-only-focusable:not(:focus):not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  :root {
+    --shift-sm: 0px;
+    --shift-md: 0px;
+    --shift-lg: 0px;
+    --scale-from: 1;
+    --stagger: 0ms;
+    --ease-spring: var(--ease-out);
+    --dur-large: 200ms;
+    --dur-large-exit: 150ms;
+  }
+
+  .agent-activity-orbit,
+  .agent-activity-bar,
+  .agent-activity-beacon,
+  .login-code-wordmark,
+  .tour-motion,
+  .tour-motion * {
+    animation: none !important;
+  }
+}

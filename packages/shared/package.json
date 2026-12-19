@@ -1,0 +1,20 @@
+{
+  "name": "@mothership/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared Zod schemas and types for the Mothership Code API, agent tools and UI.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

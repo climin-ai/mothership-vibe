@@ -1,0 +1,11 @@
+packages:
+  - 'packages/*'
+  - 'apps/web'
+  - 'apps/desktop'
+
+# pnpm 12 blocks lifecycle scripts unless explicitly allowed.
+allowBuilds:
+  esbuild: true
+  # @ui-sdk/core ships no install/postinstall script (only build/test), so this
+  # approves nothing executable — it only stops pnpm blocking the install.
+  '@ui-sdk/core': true

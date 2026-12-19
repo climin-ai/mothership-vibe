@@ -1,0 +1,13 @@
+dist
+build
+node_modules
+.data
+workspaces
+*.tsbuildinfo
+pnpm-lock.yaml
+
+# Prose documents and the static mockup are authored by hand and are
+# source-of-truth artefacts. Reformatting them would bury real changes in
+# whitespace noise, so Prettier only governs code.
+*.md
+*.html

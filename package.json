@@ -1,0 +1,31 @@
+{
+  "name": "mother-ship-vibe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mothership Vibe — Linux desktop AI coding agent (Tauri 2 + Go API + Python automation + React shadcn/ui).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @mothership/web dev",
+    "build:web": "pnpm --filter @mothership/web build",
+    "dev:desktop": "pnpm --filter @mothership/desktop dev",
+    "build:desktop": "pnpm --filter @mothership/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test:web": "pnpm --filter @mothership/web test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0"
+  }
+}

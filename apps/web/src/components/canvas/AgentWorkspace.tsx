@@ -1,0 +1,932 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type UIMessage } from 'ai';
+import { ArrowDown } from '@phosphor-icons/react';
+import type {
+  AttachmentMetadata,
+  PermissionMode,
+  ReasoningEffort,
+  SessionMode,
+} from '@mothership/shared';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
+import { readableRunError } from '@/lib/run-error';
+import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
+import { runSubmission } from '@/lib/submission';
+import { isProviderKeyMissing } from '@/lib/model-selection';
+import { shellState } from '@/lib/capabilities';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
+import { shellSubmissionError } from '@/lib/composer-menus';
+import {
+  attachmentsBlockReason,
+  readyAttachmentParts,
+  uploadErrorMessage,
+  validateDraftFile,
+  type DraftAttachment,
+} from '@/lib/attachment-drafts';
+import { useInspectorStore } from '@/store/inspector-store';
+import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toast';
+import { useSessionStore } from '@/store/session-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+import { AgentFeed } from '@/components/canvas/AgentFeed';
+import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
+import { FloatingComposer } from '@/components/composer/FloatingComposer';
+
+/**
+ * The streaming agent surface: `useChat()` owns message state, tool-call status
+ * and `stop()` (ARCHITECTURE.md §4.1). Everything else here is presentation.
+ *
+ * A7: history is fetched *before* the canvas mounts and handed to `useChat` as
+ * its initial messages. `setMessages` cannot be used for this — in AI SDK v5 it
+ * assigns the store without notifying, and the canvas is driven by
+ * `useSyncExternalStore`, so the thread stayed empty until the next chat event.
+ */
+/** A stored row as a UIMessage. Rows without parts predate A7 and are text-only. */
+function toUIMessage(row: {
+  id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  parts_json: string | null;
+}): UIMessage {
+  if (row.parts_json) {
+    try {
+      const parts = JSON.parse(row.parts_json) as UIMessage['parts'];
+      if (Array.isArray(parts) && parts.length > 0) {
+        return { id: row.id, role: row.role, parts };
+      }
+    } catch {
+      // Fall through to the text-only shape.
+    }
+  }
+
+  return { id: row.id, role: row.role, parts: [{ type: 'text', text: row.content }] };
+}
+
+export function AgentWorkspace({
+  onSendToDocument,
+}: {
+  onSendToDocument?: (markdown: string) => void;
+} = {}) {
+  const { activeSession } = useSessionStore();
+  const sessionId = activeSession?.id ?? null;
+
+  const [history, setHistory] = useState<{
+    sessionId: string;
+    messages: UIMessage[];
+    error: string | null;
+  } | null>(null);
+  const [historyReload, setHistoryReload] = useState(0);
+  /** F6: live metadata for the persistent attachment cards in the feed. */
+  const [sessionAttachments, setSessionAttachments] = useState<AttachmentMetadata[]>([]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+
+    let cancelled = false;
+    setHistory(null);
+
+    void (async () => {
+      try {
+        const detail = await api.sessions.get(sessionId);
+        if (!cancelled) {
+          setHistory({
+            sessionId,
+            messages: detail.messages.map(toUIMessage),
+            error: null,
+          });
+          setSessionAttachments(detail.attachments ?? []);
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setHistory({
+            sessionId,
+            messages: [],
+            error: caught instanceof Error ? caught.message : 'Could not load this conversation.',
+          });
+          setSessionAttachments([]);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, historyReload]);
+
+  // Wait for this session's history so the thread never flashes an empty state.
+  if (sessionId && history?.sessionId !== sessionId) {
+    return (
+      <div
+        className="flex flex-1 flex-col gap-3 p-6"
+        aria-busy="true"
+        aria-label="Loading conversation"
+      >
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-3/5" />
+      </div>
+    );
+  }
+
+  if (sessionId && history?.error) {
+    return (
+      <div className="flex flex-1 flex-col gap-3 p-6">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5 text-ui text-crimson-text"
+        >
+          <span className="min-w-0 break-words">
+            Could not load conversation history. {history.error}
+          </span>
+          <button
+            type="button"
+            onClick={() => setHistoryReload((current) => current + 1)}
+            className="shrink-0 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AgentCanvas
+      key={sessionId ?? 'no-session'}
+      initialMessages={history?.messages ?? []}
+      attachments={sessionAttachments}
+      onAttachmentsChange={setSessionAttachments}
+      onSendToDocument={onSendToDocument}
+    />
+  );
+}
+
+function AgentCanvas({
+  initialMessages,
+  attachments: sessionAttachments,
+  onAttachmentsChange: setSessionAttachments,
+  onSendToDocument,
+}: {
+  initialMessages: UIMessage[];
+  attachments: AttachmentMetadata[];
+  onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
+  onSendToDocument?: (markdown: string) => void;
+}) {
+  const { activeWorkspace, system, setDrawer } = useWorkspaceStore();
+  const {
+    activeSession,
+    selectedProvider,
+    selectedModelId,
+    reasoningEffort,
+    openProviderModal,
+    setTokensPerSecond,
+    setActiveMessages,
+    refreshSessions,
+    createSession,
+    createChatSession,
+    compactSession,
+    queuedPrompt,
+    queuedPromptSessionId,
+    setQueuedPrompt,
+    setStreaming,
+    setLiveMode,
+    setLivePermissionMode,
+  } = useSessionStore();
+  const { refreshDiff, refreshTelemetry } = useInspectorStore();
+  const preferences = usePreferences();
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
+
+  const [input, setInput] = useState('');
+  const isChatMode = activeSession?.kind === 'chat';
+  const [mode, setMode] = useState<SessionMode>(
+    isChatMode ? 'chat' : (activeSession?.mode ?? 'build'),
+  );
+  /**
+   * D1-R2: start from the session's stored permission, not the workspace default,
+   * so reopening a read-only session cannot silently widen it.
+   */
+  const initialPermission = isChatMode
+    ? 'read_only'
+    : initialPermissionMode(activeSession, activeWorkspace);
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(initialPermission);
+  const [permissionPending, setPermissionPending] = useState(false);
+
+  /**
+   * The last value the server confirmed. Requests use this, never the optimistic
+   * display value, so a message sent mid-update cannot run with an unconfirmed
+   * (and possibly wider) permission.
+   */
+  const confirmedPermissionRef = useRef<PermissionMode>(initialPermission);
+
+  // Publish the effective composer mode/permission so StatusBar/TopWorkspaceBar
+  // show the same shell capability that the composer and submission guard use.
+  useEffect(() => {
+    setLiveMode(mode);
+    setLivePermissionMode(permissionMode);
+  }, [mode, permissionMode, setLiveMode, setLivePermissionMode]);
+
+  useEffect(
+    () => () => {
+      setLiveMode(null);
+      setLivePermissionMode(null);
+    },
+    [setLiveMode, setLivePermissionMode],
+  );
+
+  const shell = useMemo(
+    () => shellState(system, mode, permissionMode),
+    [system, mode, permissionMode],
+  );
+
+  /**
+   * An intentional operator change is persisted, and a failed save reverts to the
+   * confirmed value instead of leaving the UI on an unconfirmed selection.
+   */
+  const changePermissionMode = useCallback(
+    (next: PermissionMode) => {
+      const previous = confirmedPermissionRef.current;
+      if (next === previous) return;
+
+      setPermissionMode(next);
+      setPermissionPending(true);
+
+      const persist = (): Promise<PermissionMode> => {
+        if (!activeSession) return Promise.resolve(next);
+
+        return api.sessions
+          .update(activeSession.id, { permission_mode: next })
+          .then((updated) => updated.permission_mode);
+      };
+
+      void persistPermission(previous, persist).then(({ mode, saved }) => {
+        confirmedPermissionRef.current = mode;
+        setPermissionMode(mode);
+        setPermissionPending(false);
+
+        if (!saved) {
+          toast.error('Could not save the permission change. Restored the last saved setting.');
+          return;
+        }
+
+        void refreshSessions();
+      });
+    },
+    [activeSession, refreshSessions],
+  );
+
+  const [error, setError] = useState<string | null>(null);
+  const [runFailed, setRunFailed] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+
+  /** Kept so a failed run can hand the prompt back instead of swallowing it. */
+  const lastSubmittedRef = useRef('');
+
+  /**
+   * F5: draft attachments belong to the active session. A ref mirrors the state
+   * so async upload callbacks can tell whether their session is still active.
+   */
+  const [drafts, setDrafts] = useState<DraftAttachment[]>([]);
+  const draftsRef = useRef<DraftAttachment[]>([]);
+  draftsRef.current = drafts;
+  const activeSessionIdRef = useRef<string | null>(activeSession?.id ?? null);
+  activeSessionIdRef.current = activeSession?.id ?? null;
+  const draftCounter = useRef(0);
+
+  /** F5: abort every in-flight upload and drop the drafts. */
+  const clearDrafts = useCallback(() => {
+    for (const draft of draftsRef.current) {
+      if (draft.status === 'uploading') draft.abort?.();
+    }
+    setDrafts([]);
+  }, []);
+
+  // F5: switching sessions must never carry Session A's attachments into B.
+  useEffect(() => {
+    clearDrafts();
+  }, [activeSession?.id, clearDrafts]);
+
+  const updateDraft = useCallback((localId: string, patch: Partial<DraftAttachment>) => {
+    setDrafts((current) =>
+      current.map((draft) => (draft.localId === localId ? { ...draft, ...patch } : draft)),
+    );
+  }, []);
+
+  const startUpload = useCallback(
+    (draft: DraftAttachment) => {
+      const sessionId = activeSessionIdRef.current;
+      if (!sessionId) return;
+
+      const handle = uploadAttachment({
+        sessionId,
+        file: draft.file,
+        onProgress: (progress) => {
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            progress,
+            status: progress >= 100 ? 'processing' : 'uploading',
+          });
+        },
+      });
+
+      updateDraft(draft.localId, { abort: handle.abort });
+
+      handle.promise
+        .then((metadata) => {
+          // A session switch in flight discards the late result.
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            status: 'ready',
+            id: metadata.id,
+            mediaType: metadata.media_type,
+            metadata,
+            progress: 100,
+            abort: undefined,
+          });
+          // F6: make the metadata available to the feed card immediately, so a
+          // just-sent attachment does not flash "unavailable" before the next
+          // session refresh.
+          setSessionAttachments((current) => [
+            ...current.filter((entry) => entry.id !== metadata.id),
+            metadata,
+          ]);
+        })
+        .catch((caught: unknown) => {
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            status: 'error',
+            error: uploadErrorMessage(caught),
+            abort: undefined,
+          });
+        });
+    },
+    [updateDraft],
+  );
+
+  const addFiles = useCallback(
+    (files: File[]) => {
+      if (!activeSessionIdRef.current || files.length === 0) return;
+
+      const next: DraftAttachment[] = [];
+
+      for (const file of files) {
+        const existing = [...draftsRef.current, ...next];
+        const validation = validateDraftFile(file, existing);
+
+        draftCounter.current += 1;
+        const localId = `draft-${draftCounter.current}`;
+
+        if (validation.error) {
+          next.push({
+            localId,
+            file,
+            name: validation.name,
+            size: file.size,
+            kind: validation.kind,
+            status: 'error',
+            progress: 0,
+            error: validation.error,
+          });
+          continue;
+        }
+
+        next.push({
+          localId,
+          file,
+          name: validation.name,
+          size: file.size,
+          kind: validation.kind,
+          status: 'uploading',
+          progress: 0,
+        });
+      }
+
+      setDrafts((current) => [...current, ...next]);
+
+      for (const draft of next) {
+        if (draft.status === 'uploading') startUpload(draft);
+      }
+    },
+    [startUpload],
+  );
+
+  const removeAttachment = useCallback((localId: string) => {
+    const target = draftsRef.current.find((draft) => draft.localId === localId);
+    if (!target) return;
+
+    if (target.status === 'uploading') target.abort?.();
+    if (target.id) void deleteAttachment(target.id);
+
+    setDrafts((current) => current.filter((draft) => draft.localId !== localId));
+  }, []);
+
+  const retryAttachment = useCallback(
+    (localId: string) => {
+      const target = draftsRef.current.find((draft) => draft.localId === localId);
+      if (!target) return;
+
+      const validation = validateDraftFile(
+        target.file,
+        draftsRef.current.filter((draft) => draft.localId !== localId),
+      );
+
+      if (validation.error) {
+        updateDraft(localId, { status: 'error', error: validation.error });
+        return;
+      }
+
+      updateDraft(localId, { status: 'uploading', progress: 0, error: undefined, id: undefined });
+      startUpload({ ...target, status: 'uploading', progress: 0, error: undefined, id: undefined });
+    },
+    [startUpload, updateDraft],
+  );
+
+  /**
+   * The transport is built once, so per-request context is read from a ref that
+   * always holds the latest selection.
+   */
+  const contextRef = useRef<{
+    session_id: string;
+    workspace_id: string | undefined;
+    provider_id: string | null;
+    model_id: string | null;
+    mode: SessionMode;
+    permission_mode: PermissionMode;
+    reasoning_effort: ReasoningEffort;
+  }>({
+    session_id: activeSession?.id ?? '',
+    workspace_id: isChatMode ? undefined : (activeWorkspace?.id ?? ''),
+    provider_id: selectedProvider?.id ?? null,
+    model_id: selectedModelId,
+    mode: isChatMode ? 'chat' : mode,
+    permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
+    reasoning_effort: reasoningEffort,
+  });
+
+  contextRef.current = {
+    session_id: activeSession?.id ?? '',
+    workspace_id: isChatMode ? undefined : (activeWorkspace?.id ?? ''),
+    provider_id: selectedProvider?.id ?? null,
+    model_id: selectedModelId,
+    mode: isChatMode ? 'chat' : mode,
+    permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
+    reasoning_effort: reasoningEffort,
+  };
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/v1/chat',
+        prepareSendMessagesRequest: ({ messages }) => ({
+          body: {
+            ...contextRef.current,
+            ...(contextRef.current.provider_id
+              ? { provider_id: contextRef.current.provider_id }
+              : {}),
+            ...(contextRef.current.model_id ? { model_id: contextRef.current.model_id } : {}),
+            messages,
+          },
+        }),
+      }),
+    [],
+  );
+
+  const { messages, sendMessage, status, stop } = useChat({
+    transport,
+    messages: initialMessages,
+    onError: (caught) => {
+      // A refused run (for example `/next` in Ask mode) carries the API error
+      // envelope; show the sentence, not the JSON.
+      const message = `Could not finish: ${readableRunError(caught)}`;
+
+      // The toast is the single announcement; a second role="alert" with the
+      // same text would double-announce to a screen reader.
+      setError(null);
+      setRunFailed(true);
+      toast.error(message);
+
+      // Never lose the user's prompt: restore it unless they already retyped.
+      setInput((current) => (current.trim().length > 0 ? current : lastSubmittedRef.current));
+    },
+  });
+
+  const streaming = status === 'streaming' || status === 'submitted';
+
+  useEffect(() => {
+    setActiveMessages(messages as UIMessage[]);
+  }, [messages, setActiveMessages]);
+
+  /**
+   * G8 — smart sticky auto-scroll for the chat canvas.
+   *
+   * `autoFollowRef` stays engaged while the operator is at/near the bottom;
+   * `programmaticScrollRef` marks our own scroll adjustments so `onScroll`
+   * never mistakes them for a user scroll-up. The scroll content is observed
+   * for height changes (streamed tokens, tool cards, activity indicator, image
+   * previews and final diff refresh) so follow tracks every growth source.
+   */
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollContentRef = useRef<HTMLDivElement>(null);
+  const autoFollowRef = useRef(true);
+  const programmaticScrollRef = useRef(false);
+  const smoothScrollRef = useRef(false);
+  const programmaticTargetTopRef = useRef(0);
+  const scrollFrameRef = useRef<number | null>(null);
+  const programmaticClearFrameRef = useRef<number | null>(null);
+  const previousStatusRef = useRef(status);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    programmaticScrollRef.current = true;
+    if (programmaticClearFrameRef.current !== null) {
+      cancelAnimationFrame(programmaticClearFrameRef.current);
+      programmaticClearFrameRef.current = null;
+    }
+
+    if (behavior === 'smooth') {
+      smoothScrollRef.current = true;
+      programmaticTargetTopRef.current = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      const startedAt = performance.now();
+      const waitForSmoothEnd = (): void => {
+        if (!programmaticScrollRef.current) return;
+        if (isNearBottom(el, 2) || performance.now() - startedAt > 1200) {
+          smoothScrollRef.current = false;
+          programmaticScrollRef.current = false;
+          programmaticClearFrameRef.current = null;
+          return;
+        }
+        programmaticClearFrameRef.current = requestAnimationFrame(waitForSmoothEnd);
+      };
+      programmaticClearFrameRef.current = requestAnimationFrame(waitForSmoothEnd);
+      return;
+    }
+
+    smoothScrollRef.current = false;
+    el.scrollTop = el.scrollHeight;
+    programmaticTargetTopRef.current = el.scrollTop;
+    programmaticClearFrameRef.current = requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+      programmaticClearFrameRef.current = null;
+    });
+  }, []);
+
+  const scheduleScrollToBottom = useCallback(() => {
+    if (scrollFrameRef.current !== null) return;
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      if (!autoFollowRef.current) return;
+      scrollToBottom('auto');
+    });
+  }, [scrollToBottom]);
+
+  // G8: reset sticky follow for each loaded session and land at the latest turn.
+  // AgentCanvas is keyed by sessionId and mounts once history?.sessionId === sessionId.
+  useEffect(() => {
+    autoFollowRef.current = true;
+    setShowJumpToBottom(false);
+    const frame = requestAnimationFrame(() => {
+      if (autoFollowRef.current) scrollToBottom('auto');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollToBottom]);
+
+  // G8: prompt submission always re-engages follow and jumps to the live response.
+  useEffect(() => {
+    if (status !== 'submitted') return;
+    autoFollowRef.current = true;
+    setShowJumpToBottom(false);
+    scrollToBottom('auto');
+    scheduleScrollToBottom();
+  }, [status, scrollToBottom, scheduleScrollToBottom]);
+
+  // G8: every token/tool/status update re-pins the viewport while following.
+  useEffect(() => {
+    if (autoFollowRef.current) scheduleScrollToBottom();
+  }, [messages, status, scheduleScrollToBottom]);
+
+  // G8: final stop guarantee — one post-paint frame after streaming ends so the
+  // completed message and refreshed diff summary rest at the bottom.
+  useEffect(() => {
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = status;
+    const wasActive = previous === 'streaming' || previous === 'submitted';
+    const settled = status === 'ready' || status === 'error';
+    if (!wasActive || !settled || !autoFollowRef.current) return;
+
+    const frame = requestAnimationFrame(() => {
+      if (autoFollowRef.current) scrollToBottom('auto');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [status, scrollToBottom]);
+
+  // G8: height growth from streaming text, expanded tool cards, the activity
+  // indicator, image previews and the diff card all trigger sticky follow.
+  useEffect(() => {
+    const content = scrollContentRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      if (autoFollowRef.current) {
+        scheduleScrollToBottom();
+      } else {
+        setShowJumpToBottom(hasScrollableOverflow(el));
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [scheduleScrollToBottom]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current);
+      if (programmaticClearFrameRef.current !== null) {
+        cancelAnimationFrame(programmaticClearFrameRef.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    if (programmaticScrollRef.current) {
+      if (smoothScrollRef.current) return;
+      // Auto-scroll frames land at the recorded target. If the viewport moved
+      // meaningfully above that target, the operator scrolled up mid-stream;
+      // disengage immediately instead of letting the next frame snap back.
+      const movedAboveTarget = el.scrollTop < programmaticTargetTopRef.current - 4;
+      if (movedAboveTarget && !isNearBottom(el)) {
+        programmaticScrollRef.current = false;
+        if (programmaticClearFrameRef.current !== null) {
+          cancelAnimationFrame(programmaticClearFrameRef.current);
+          programmaticClearFrameRef.current = null;
+        }
+        autoFollowRef.current = false;
+        setShowJumpToBottom(hasScrollableOverflow(el));
+        return;
+      }
+      return;
+    }
+
+    const nearBottom = isNearBottom(el);
+    autoFollowRef.current = nearBottom;
+    setShowJumpToBottom(!nearBottom && hasScrollableOverflow(el));
+  }, []);
+
+  const handleJumpToBottom = useCallback(() => {
+    autoFollowRef.current = true;
+    setShowJumpToBottom(false);
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollToBottom(reducedMotion ? 'auto' : 'smooth');
+  }, [scrollToBottom]);
+
+  useEffect(() => {
+    setStreaming(streaming);
+  }, [streaming, setStreaming]);
+
+  useEffect(() => {
+    return () => setStreaming(false);
+  }, [setStreaming]);
+
+  // Real throughput comes from SQLite once the run is recorded, not from a guess.
+  useEffect(() => {
+    if (status !== 'ready' && status !== 'error') return;
+    if (!activeSession?.id) return;
+
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const detail = await api.sessions.get(activeSession.id);
+        if (cancelled) return;
+        // F6: a finished turn may have uploaded attachments; refresh the cards.
+        setSessionAttachments(detail.attachments ?? []);
+        const latest = detail.runs[0] as { tokens_per_sec?: number } | undefined;
+        if (typeof latest?.tokens_per_sec === 'number') {
+          setTokensPerSecond(latest.tokens_per_sec);
+        }
+
+        // A finished run may have edited files, spent tokens, and named the
+        // session from its first prompt, so the sidebar, review card and
+        // telemetry drawer all need fresh data. Chat Mode has no repository diff.
+        await Promise.all([
+          ...(isChatMode ? [] : [refreshDiff()]),
+          refreshTelemetry(),
+          refreshSessions(),
+        ]);
+      } catch {
+        // Telemetry is advisory; a failed refresh must not disturb the thread.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    status,
+    activeSession?.id,
+    isChatMode,
+    setTokensPerSecond,
+    refreshDiff,
+    refreshTelemetry,
+    refreshSessions,
+  ]);
+
+  const handleCompact = useCallback(async (): Promise<void> => {
+    if (compacting || !activeSession) return;
+    setCompacting(true);
+    try {
+      await compactSession(activeSession.id);
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : 'Could not summarize this conversation.',
+      );
+    } finally {
+      setCompacting(false);
+    }
+  }, [activeSession, compacting, compactSession]);
+
+  const submit = useCallback(
+    (text: string) => {
+      /**
+       * D1: the guard lives here so the composer, the Files drawer's Execute,
+       * a queued prompt and a quick-start action are all covered. A blocked
+       * submission is reported and dropped — never replayed once the pending
+       * update settles.
+       */
+      const attachmentPending = attachmentsBlockReason(draftsRef.current);
+      const attachmentParts = readyAttachmentParts(draftsRef.current);
+      const hasContent = text.trim().length > 0 || attachmentParts.length > 0;
+
+      if (!hasContent) return;
+
+      const shellError = isChatMode ? null : shellSubmissionError(text, shell);
+      if (shellError) {
+        setError(shellError);
+        return;
+      }
+
+      const attempt = runSubmission(
+        text,
+        {
+          hasSession: Boolean(activeSession),
+          hasProvider: Boolean(selectedProvider && selectedModelId),
+          permissionPending,
+          attachmentPending,
+        },
+        (prompt) => {
+          setError(null);
+          setRunFailed(false);
+          lastSubmittedRef.current = prompt;
+
+          const textPart = prompt.length > 0 ? [{ type: 'text' as const, text: prompt }] : [];
+          const parts = [...textPart, ...attachmentParts];
+
+          setInput('');
+          // The draft list is cleared once submitted; the server owns the ids.
+          setDrafts([]);
+          // G8: sending a prompt always re-engages sticky follow immediately.
+          autoFollowRef.current = true;
+          setShowJumpToBottom(false);
+          scrollToBottom('auto');
+          scheduleScrollToBottom();
+          void sendMessage({ parts } as never);
+        },
+      );
+
+      if (!attempt.sent) {
+        setError(attempt.reason);
+        return;
+      }
+    },
+    [
+      activeSession,
+      selectedProvider,
+      selectedModelId,
+      permissionPending,
+      isChatMode,
+      sendMessage,
+      scrollToBottom,
+      scheduleScrollToBottom,
+      shell,
+    ],
+  );
+
+  /**
+   * A6: the VPS Files drawer's Execute button submits the run. It used to fill
+   * the composer and wait for a second click.
+   */
+  useEffect(() => {
+    if (!queuedPrompt) return;
+    const prompt = queuedPrompt;
+    // A queued action belongs to the session that created it; never execute it
+    // in another session after a switch.
+    if (queuedPromptSessionId !== (activeSession?.id ?? null)) {
+      setQueuedPrompt(null);
+      return;
+    }
+    setQueuedPrompt(null);
+    if (prompt.startsWith('@')) {
+      setInput((current) => {
+        if (current.trim().length === 0) return prompt;
+        return current.endsWith(' ') ? `${current}${prompt}` : `${current} ${prompt}`;
+      });
+      return;
+    }
+    submit(prompt);
+  }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
+
+  const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
+
+  return (
+    <>
+      <div className="relative flex min-h-0 min-w-0 w-full flex-1 flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="min-h-0 min-w-0 w-full flex-1 overflow-y-auto"
+        >
+          <div ref={scrollContentRef}>
+            <AgentFeed
+              messages={messages as UIMessage[]}
+              status={status}
+              onQuickStart={disabled ? undefined : submit}
+              disabled={disabled || streaming}
+              attachments={sessionAttachments}
+              shellAvailable={shell.available}
+              shellLabel={shell.label}
+              chatMode={isChatMode}
+              onSendToDocument={isChatMode ? onSendToDocument : undefined}
+            />
+
+            {!isChatMode ? (
+              <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
+                <DiffViewerCard />
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {showJumpToBottom ? (
+          <div className="flex shrink-0 justify-center px-6 pb-1 sm:px-8">
+            <button
+              type="button"
+              onClick={handleJumpToBottom}
+              aria-label="Scroll to latest response"
+              className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-ui text-ink shadow-popover transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Jump to latest</span>
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <FloatingComposer
+        value={input}
+        onChange={setInput}
+        onSubmit={submit}
+        onStop={() => {
+          stop();
+        }}
+        streaming={streaming}
+        disabled={disabled}
+        mode={mode}
+        onModeChange={setMode}
+        chatMode={isChatMode}
+        permissionMode={permissionMode}
+        onPermissionChange={changePermissionMode}
+        permissionDisabled={permissionPending}
+        reasoningEffort={reasoningEffort}
+        providerLabel={selectedProvider?.name ?? 'No AI provider'}
+        providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
+        modelLabel={selectedModelId?.split('/').pop() ?? '—'}
+        onOpenProviderModal={(trigger) => openProviderModal(trigger)}
+        workspaceId={activeWorkspace?.id ?? null}
+        runCommandEnabled={system ? system.run_command_enabled : null}
+        onOpenFilesDrawer={() => setDrawer('files')}
+        onNewSession={() => {
+          void (isChatMode ? createChatSession() : createSession());
+        }}
+        onCompact={() => void handleCompact()}
+        compacting={compacting}
+        error={error}
+        failed={runFailed}
+        drafts={drafts}
+        onAddFiles={addFiles}
+        onRemoveAttachment={removeAttachment}
+        onRetryAttachment={retryAttachment}
+      />
+    </>
+  );
+}
