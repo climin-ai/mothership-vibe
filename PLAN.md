@@ -79,11 +79,15 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `AgentWorkspace` posts to `/api/v1/chat` with token; render streaming text, tool cards, `tok/s` pill, ContextRing; provider/model selector modal works.
   - Files: `apps/web/src/components/canvas/AgentWorkspace.tsx`, `AgentFeed.tsx`, `ToolCallCard.tsx`, `apps/web/src/store/session-store.tsx`, `apps/web/src/lib/api.ts`.
   - Verify: in the Tauri window, send a prompt → text streams, tool card renders, tok/s updates; reload restores the session.
-- [ ] **P1.10 — Open Folder + sidebar wiring** · Deps: P1.4, P1.5
-  - Build: `Open Folder` button → `pick_folder` → `POST /workspaces` → workspace tab + sidebar accordion; Code/Chat switcher shell; remove VPS/domain bits.
-  - Files: `apps/web/src/components/layout/TopWorkspaceBar.tsx`, `LeftSidebar.tsx`, `WorkspacePage.tsx`.
-  - Verify: click `Open Folder`, pick a repo → tab appears, sessions listed; reopen app → workspace persists.
-- [ ] **P1.11 — Phase 1 E2E smoke** · Deps: P1.9, P1.10
+- [ ] **P1.10 — Sleek Pro design foundation: tokens + fonts + theme tests** · Deps: P1.9
+  - Build: replace the copied Mothership Code token layer with DESIGN.md §2 (dark default + light, Vibe aliases, gradient/overlay tokens) in `index.css`; swap fonts to `@fontsource-variable/inter` + `@fontsource-variable/jetbrains-mono` (drop Geist); remove old palette aliases and Mothership Code styling; rewrite `theme-tokens.test.ts` to assert every DESIGN.md §2.7 contrast pair in both themes; set the Tauri window to `decorations: false`, `minWidth: 1024`, `minHeight: 680` with window control commands.
+  - Files: `apps/web/src/index.css`, `apps/web/src/main.tsx`, `apps/web/package.json`, `apps/web/src/lib/__tests__/theme-tokens.test.ts`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/src/main.rs`.
+  - Verify: `pnpm test:web` + `pnpm typecheck`; the Tauri window opens dark-first with Inter + JetBrains Mono; every contrast assertion passes.
+- [ ] **P1.11 — Vibe Shell: titlebar, tabs, rail, inspector, command palette, Open Folder wiring** · Deps: P1.10, P1.4, P1.5, P1.9
+  - Build: build the Vibe Shell per DESIGN.md §5.6 / §6.2 — `Titlebar` (Vibe glyph, workspace switcher, `Ctrl+K` palette trigger, streaming waveform + `tok/s`, Force indicator, API dot, window controls), `SessionTabs`, `LeftRail` (workspaces, sessions + live search, Forces, Code/Chat switcher, Settings), `SessionHeader` (context ring, export, inspector toggle), `Inspector` with Context/Files tabs (Document/Force shells), `FloatingComposer` dock + `ActivityStrip`, `StatusStrip`, `CommandPalette` (`Ctrl+K`) + `QuickOpen` (`Ctrl+P`) with the §6.7 shortcut map; `Open Folder` → `pick_folder` → `POST /workspaces` → rail workspace + session tab; remove VPS/domain bits.
+  - Files: `apps/web/src/components/layout/{Titlebar,SessionTabs,LeftRail,SessionHeader,StatusStrip}.tsx`, `components/command/{CommandPalette,QuickOpen}.tsx`, `components/inspector/{Inspector,ContextPanel,FilesPanel}.tsx`, `components/composer/ActivityStrip.tsx`, `pages/WorkspacePage.tsx`, `store/{workspace-store,command-store}.tsx`, `lib/shortcuts.ts`.
+  - Verify: click `Open Folder`, pick a repo → workspace appears in the rail and a session tab opens, sessions listed; `Ctrl+K` runs commands, `Ctrl+P` opens files, `Ctrl+B` / `Ctrl+Shift+I` toggle rail/inspector; reopen app → workspace persists.
+- [ ] **P1.12 — Phase 1 E2E smoke** · Deps: P1.9, P1.11
   - Build: scripted smoke: set provider key → open folder → send prompt → expect streamed reply + tool call.
   - Files: `docs/TESTING.md` (smoke steps).
   - Verify: passes manually and via `agent-desktop` CLI in a fresh profile.
@@ -166,8 +170,8 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Files: `internal/agent/orchestrator.go`, `internal/agent/prompts.go`, `internal/httpapi/chat.routes.go`, `apps/web/src/components/canvas/ChatModeWelcome.tsx`, `AgentWorkspace.tsx`, `FloatingComposer.tsx`.
   - Verify: Chat session streams with only `web_fetch`; coding tools absent; mode/permission hidden.
 - [ ] **P3.5 — Document Canvas + export** · Deps: P3.4
-  - Build: docked `DocumentDrawer` (presets, Preview/Edit, Copy, Export `.md`, Clear), `Send to Document` from replies/code blocks, `GET /sessions/{id}/export`.
-  - Files: `apps/web/src/components/drawers/DocumentDrawer.tsx`, `apps/web/src/lib/document-draft.ts`, `apps/web/src/lib/chat-export.ts`, `internal/httpapi/sessions.routes.go`.
+  - Build: inspector `DocumentPanel` (presets, Preview/Edit, Copy, Export `.md`, Clear), `Send to Document` from replies/code blocks, `GET /sessions/{id}/export`.
+  - Files: `apps/web/src/components/inspector/DocumentPanel.tsx`, `apps/web/src/lib/document-draft.ts`, `apps/web/src/lib/chat-export.ts`, `internal/httpapi/sessions.routes.go`.
   - Verify: `Send to Document` fills the canvas; Export `.md` downloads; drafts survive reload.
 - [ ] **P3.6 — Attachments backend** · Deps: P1.5
   - Build: migration `008` `attachments`; multipart upload (magic-byte check, size/count/quota caps, UTF-8 text decode, image downscale ≤1568 px + EXIF strip), `GET /attachments/{id}/raw`, `DELETE`, session-scoped storage; boot recovery + 24 h abandoned sweep.
@@ -177,15 +181,15 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: resolve attachment refs in `POST /chat` (text parts; image parts only for vision models; vision-disabled → 422), composer chips/drag/paste, feed cards.
   - Files: `internal/agent/orchestrator.go`, `apps/web/src/components/composer/AttachmentBar.tsx`, `AttachmentCard.tsx`.
   - Verify: attach text + image to a vision model → model sees them; text-only model → clear error; attachments never in diff/PR.
-- [ ] **P3.8 — Context pruning + `/compact` + telemetry drawer** · Deps: P1.8
-  - Build: prune bulky old read-only tool outputs; `POST /sessions/{id}/compact` (continuation session); `GET /sessions/{id}/runs`; `ContextDrawer` (metrics, raw log, Export JSON, Compact).
-  - Files: `internal/agent/prune.go`, `internal/agent/compact.go`, `apps/web/src/components/drawers/ContextDrawer.tsx`.
+- [ ] **P3.8 — Context pruning + `/compact` + telemetry panel** · Deps: P1.8
+  - Build: prune bulky old read-only tool outputs; `POST /sessions/{id}/compact` (continuation session); `GET /sessions/{id}/runs`; inspector `ContextPanel` (metrics, raw log, Export JSON, Compact).
+  - Files: `internal/agent/prune.go`, `internal/agent/compact.go`, `apps/web/src/components/inspector/ContextPanel.tsx`.
   - Verify: long session prunes; compact creates continuation; telemetry matches runs.
 - [ ] **P3.9 — FTS5 session search** · Deps: P1.5
-  - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; sidebar search UI.
-  - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/LeftSidebar.tsx`.
+  - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; rail session search UI.
+  - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/LeftRail.tsx`.
   - Verify: search finds text across sessions; snippets highlight; triggers keep index in sync.
-- [ ] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.10
+- [ ] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.11
   - Build: `SettingsDialog` sections (Preferences, Appearance, Shortcuts, Providers, Models, Workspaces, Shell & Sandbox, Security, About), `WelcomeTourDialog`, theme switching, native menu/notifications/tray.
   - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `modals/WelcomeTourDialog.tsx`, `apps/desktop/src-tauri/src/notifications.rs`, `main.rs` (menu/tray).
   - Verify: settings persist; Escape/focus behavior per DESIGN.md §5.4; notification fires on run complete.
@@ -211,8 +215,8 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Files: `internal/automation/client.go`, `internal/httpapi/workspaces.routes.go`.
   - Verify: routes proxy to Python; sidecar down → 503; plan queue matches file.
 - [ ] **P4.4 — UI: `Run /next` composer mode + PLAN queue** · Deps: P4.3
-  - Build: composer mode `Run /next` (visible in Code Mode when `has_plan_md`), Files drawer `PLAN.md` queue card, refresh after completion.
-  - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `drawers/FilesDrawer.tsx`, `apps/web/src/store/session-store.tsx`.
+  - Build: composer mode `Run /next` (visible in Code Mode when `has_plan_md`), inspector Files panel `PLAN.md` queue card, refresh after completion.
+  - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `inspector/FilesPanel.tsx`, `apps/web/src/store/session-store.tsx`.
   - Verify: clicking Run `/next` starts a turn with the slice prompt and checks the box on success; queue shows next slice.
 - [ ] **P4.5 — Rust spawns Python sidecar + PyInstaller** · Deps: P4.1
   - Build: supervisor spawns both sidecars with their own port/token; PyInstaller spec + build script; `externalBin` entry.
@@ -256,12 +260,12 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Files: `internal/force/apply.go`, `internal/httpapi/force.routes.go`, tests.
   - Verify: apply 2 clean workers → main tree updated + snapshot_id; conflicting edits → 409 with paths, tree untouched.
 - [ ] **P5.7 — UI: Force launch + Force panel** · Deps: P5.5, P5.6, P3.3
-  - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, top-bar Force indicator.
-  - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `drawers/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
+  - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), inspector `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, titlebar Force indicator.
+  - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `inspector/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
   - Verify: launch from UI → panel streams roster/board; message worker; stop run; apply selected → diff card → PR flow.
 - [ ] **P5.8 — Force history + read-only view** · Deps: P5.7
-  - Build: finished runs listed in sidebar, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
-  - Files: `apps/web/src/components/layout/LeftSidebar.tsx`, `drawers/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
+  - Build: finished runs listed in the rail, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
+  - Files: `apps/web/src/components/layout/LeftRail.tsx`, `inspector/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
   - Verify: reopen a completed run → read-only badge, data intact; delete soft-hides it and cleans worktrees.
 - [ ] **P5.9 — Phase 5 E2E smoke** · Deps: P5.7
   - Build: scripted smoke: launch Force with 2 workers on a scratch repo → wait → review diffs → apply → PR.
@@ -313,7 +317,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 ```text
 P0.3 → P0.4 → P0.5 → P1.1 → P1.3 ─┐
-P0.3 → P1.2 → P1.4 → P1.5 ────────┼→ P1.7 → P1.8 → P1.9 → P1.11
+P0.3 → P1.2 → P1.4 → P1.5 ────────┼→ P1.7 → P1.8 → P1.9 → P1.10 → P1.11 → P1.12
 P1.2 → P1.6 ──────────────────────┘
 P1.8 → P2.5 → P2.6 → P2.7
 P2.9 → P3.1 → P3.2 → P3.3

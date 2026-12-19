@@ -25,7 +25,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square&labelColor=17171c" alt="License: MIT" /></a>
     <img src="https://img.shields.io/badge/platform-Linux_(Wayland_%26_X11)-f97316?style=flat-square&labelColor=17171c" alt="Platform: Linux Wayland and X11" />
     <img src="https://img.shields.io/badge/stack-Rust_%C2%B7_Tauri_2_%C2%B7_Go_%C2%B7_Python_%C2%B7_React_19-6366f1?style=flat-square&labelColor=17171c" alt="Stack: Rust, Tauri 2, Go, Python, React 19" />
-    <img src="https://img.shields.io/badge/status-M0_%E2%9C%93_%C2%B7_M1_%E2%9C%93_%C2%B7_M2%2B_in_progress-8e132d?style=flat-square&labelColor=17171c" alt="Status: M0 and M1 complete, M2+ in progress" />
+    <img src="https://img.shields.io/badge/status-M0_%E2%9C%93_%C2%B7_M1_%E2%9C%93_%C2%B7_M2%2B_in_progress-5558ea?style=flat-square&labelColor=0A0A0B" alt="Status: M0 and M1 complete, M2+ in progress" />
   </p>
 
   <table>
@@ -61,7 +61,7 @@
 <p align="center">
   <img src=".github/assets/screenshots/hero-placeholder.svg" alt="Mothership Vibe main workspace preview placeholder" width="100%" />
   <br />
-  <sub><b>Screenshot placeholder.</b> Main Agent Workspace — 5-zone shell: workspace tabs, sidebar, live agent canvas, composer and Force panel.</sub>
+  <sub><b>Screenshot placeholder.</b> Main Agent Workspace — the Vibe Shell: titlebar with the Ctrl+K command palette, session tabs, left rail, live agent canvas, right inspector and floating composer dock.</sub>
 </p>
 
 ---
@@ -127,7 +127,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
-- **DESIGN.md UI on UI SDK** — matte charcoal/cherry/royal dark + light themes, Geist fonts, shadcn-style wrappers over [UI SDK](https://ui-sdk.dev/) primitives, 5-zone layout with docked drawers.
+- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: dark-first near-black surfaces, one Iris accent, subtle spotlight/mesh gradients, Inter + JetBrains Mono, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (titlebar, session tabs, left rail, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
 
 ### How a turn flows
 
@@ -169,7 +169,7 @@ flowchart LR
 | **Desktop Shell** | Tauri 2 (Rust) | Native Linux window, lifecycle, dialogs, keyring, notifications, sidecar supervision |
 | **API / Agent Backend** | Go 1.27 + `chi` + `modernc.org/sqlite` | Agent loop, 7 locked tools, diff/PR, Force runtime, AI SDK UI Message Stream SSE |
 | **Automation** | Python 3.12+ FastAPI (PyInstaller) | `/next` PLAN.md workflows and future automations |
-| **Frontend UI** | React 19 + Vite + Tailwind CSS 4 + shadcn-style wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` | DESIGN.md UI — 5 zones, drawers, Force panel, `useChat` streaming |
+| **Frontend UI** | React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` | DESIGN.md Vibe Shell — titlebar, tabs, rail, canvas, inspector, composer dock, command palette, `useChat` streaming |
 | **Database** | SQLite (pure-Go driver, WAL + FTS5) | Embedded storage: providers, workspaces, sessions, messages, runs, tool calls, Force tables |
 | **Secrets** | OS keyring (`keyring` crate) + AES-256-GCM | Master key in the keyring; provider keys and PATs encrypted at rest |
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |
@@ -247,7 +247,7 @@ mothership-vibe/
 │   └── shared/                   # Zod contracts (tools, provider, workspace, force, attachment, chat, errors)
 └── apps/
     ├── desktop/                  # Tauri 2 shell (src-tauri/: supervisor, keyring, dialogs, bootstrap)
-    ├── web/                      # React SPA (src/: lib, store, pages, components/{ui,layout,canvas,composer,drawers,settings,modals})
+    ├── web/                      # React SPA (src/: lib, store, pages, components/{ui,layout,command,canvas,composer,inspector,settings,modals})
     ├── server-go/                # Go API + agent backend (planned — M2/M3)
     └── automation-py/            # Python FastAPI automation sidecar (planned — M5)
 ```

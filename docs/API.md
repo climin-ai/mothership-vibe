@@ -268,8 +268,8 @@ Response envelope for every list:
 * **Errors:** `404`, `409 CONFLICT` (an active Force run exists for this workspace), `401`.
 
 ### 5.6 `GET /api/v1/workspaces/{id}/files`
-* **Purpose:** Collapsible workspace file tree for the Files drawer (depth-limited, ignores `.git/`, `node_modules/`).
-* **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (Files drawer), tool `list_files` · `workspaces`.
+* **Purpose:** Collapsible workspace file tree for the inspector Files panel (depth-limited, ignores `.git/`, `node_modules/`).
+* **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (inspector Files panel), tool `list_files` · `workspaces`.
 * **Query:** `path` (relative, default root), `depth` (default 5, max 5).
 * **200 response:**
 ```json
@@ -278,7 +278,7 @@ Response envelope for every list:
 * **Errors:** `400`, `403 SANDBOX_VIOLATION`, `404`, `401`.
 
 ### 5.7 `GET /api/v1/workspaces/{id}/file`
-* **Purpose:** Read-only, line-numbered file preview for the Files drawer.
+* **Purpose:** Read-only, line-numbered file preview for the inspector Files panel.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (preview), tool `read_file` · `workspaces`.
 * **Query:** `path` (required, relative), `start_line` (optional), `end_line` (optional).
 * **200 response:**
@@ -349,7 +349,7 @@ If the push succeeds but GitHub fails to create the PR, the row is returned with
 * **Errors:** `400` (`confirm` false), `404`, `409 CONFLICT` (snapshot not from this workspace / tree has diverged), `401`, `500`.
 
 ### 5.12 `GET /api/v1/workspaces/{id}/plan`
-* **Purpose:** `PLAN.md` slice queue for the Files drawer and the `/next` composer mode.
+* **Purpose:** `PLAN.md` slice queue for the inspector Files panel and the `/next` composer mode.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 I2 · `workspaces` (`has_plan_md`; file read via automation sidecar).
 * **200 response:**
 ```json
@@ -427,7 +427,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `404`, `401`.
 
 ### 6.7 `GET /api/v1/sessions/{id}/runs`
-* **Purpose:** Telemetry drawer: recent runs with token/cost/throughput.
+* **Purpose:** inspector Context panel: recent runs with token/cost/throughput.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (Context & Telemetry) · `runs`.
 * **Query:** `limit`, `cursor`, `sort` (`created_at` default `-created_at`).
 * **200 response:**
@@ -440,7 +440,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `404`, `401`.
 
 ### 6.8 `POST /api/v1/sessions/{id}/compact`
-* **Purpose:** Summarize the session into a continuation (Telemetry drawer **Compact**).
+* **Purpose:** Summarize the session into a continuation (inspector Context panel **Compact**).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C4 · `sessions`, `messages`, `runs`.
 * **Request body:** `{ "provider_id": "prov_climin", "model_id": "climin/code-fast" }` (optional; defaults to the session's).
 * **200 response:**
@@ -578,7 +578,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `400`, `404` (unknown run/tool_call), `409 CONFLICT` (approval already decided / stream not waiting), `401`.
 
 ### 7.4 `GET /api/v1/runs/{id}`
-* **Purpose:** Run telemetry detail (Telemetry drawer / raw message log).
+* **Purpose:** Run telemetry detail (inspector Context panel / raw message log).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 · `runs`, `tool_calls`.
 * **200 response:** run object (as §6.7) + `"tool_calls": [ { "id": "tc_...", "tool_name": "run_command", "status": "success", "approval_status": "not_required", "sandbox_layer": "bwrap+landlock+seccomp", "exit_code": 0, "duration_ms": 412, "output_preview": "...", "created_at": "..." } ]`.
 * **Errors:** `404`, `401`.
@@ -839,7 +839,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | `GET /system` | §5.1 A2/E3/E5, G5 status bar & settings | `app_settings`, `providers`, `workspaces` |
 | `GET/POST /providers`, `GET/PATCH/DELETE /providers/{id}`, `GET /providers/{id}/models` | §5.1 F1 | `providers`, `sessions` |
 | `GET/POST /workspaces`, `GET/PATCH/DELETE /workspaces/{id}` | §5.1 B1–B3 | `workspaces`, `sessions` |
-| `GET /workspaces/{id}/files`, `/file` | §5.1 G1 Files drawer | `workspaces` |
+| `GET /workspaces/{id}/files`, `/file` | §5.1 G1 inspector Files panel | `workspaces` |
 | `GET /workspaces/{id}/diff`, `POST /pr`, `GET /prs` | §5.1 H1–H2 | `pull_requests`, `workspaces`, `turn_snapshots` |
 | `POST /workspaces/{id}/revert` | §5.1 C5 | `turn_snapshots`, `workspaces` |
 | `GET /workspaces/{id}/plan` | §5.1 I2 | `workspaces` |

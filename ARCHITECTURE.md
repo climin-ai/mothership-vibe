@@ -14,7 +14,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | Layer | Technology | One-line reason |
 | :--- | :--- | :--- |
 | **Desktop shell** | **Tauri 2 (Rust)** | Native Linux window, lifecycle, dialogs, keyring and sidecar supervision with ~10× less RAM than Electron, and Rust is the native language for the shell. |
-| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn-style wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The DESIGN.md UI (5 zones, drawers, composer) already exists as React/Vite code and UI SDK primitives; `useChat` gives streaming, tool cards and abort out of the box. |
+| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The **Vibe Shell** per DESIGN.md ("Sleek Pro", designed from scratch for this desktop app) is a React/Vite SPA on UI SDK primitives; `useChat` gives streaming, tool cards and abort out of the box. The current `apps/web` is the copied scaffold and is migrated to the new tokens in PLAN task P1.10 and the new shell in P1.11. |
 | **Backend / API** | **Go 1.27** (single static sidecar binary; `chi` router; `net/http` streaming) | Fast, small, dependency-light binary for the agent loop, 7 tools, Force runtime and SSE streaming — no Node runtime to ship. |
 | **Automation** | **Python 3.12+ FastAPI** sidecar (PyInstaller binary) | `/next` PLAN.md workflows and future automations are scripting-shaped; FastAPI is the simplest token-authed loopback service. |
 | **Database** | **SQLite via `modernc.org/sqlite`** (pure Go, WAL mode, FTS5) | Zero external DB, synchronous speed, no cgo for trivial cross-compilation, and the schema ports directly from Mothership Code `docs/DATABASE.md`. |
@@ -40,7 +40,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 │                                                                                        │
 │  ┌──────────────── WebKitGTK webview ────────────────┐                                 │
 │  │ React SPA (UI SDK + @ai-sdk/react useChat)        │                                 │
-│  │ DESIGN.md tokens · 5 zones · drawers · Force panel│                                 │
+│  │ DESIGN.md Vibe Shell · rail · canvas · inspector  │                                 │
 │  └──────────────┬────────────────────────────────────┘                                 │
 │                 │ loopback HTTP + bearer token (from Tauri `vibe_bootstrap`)           │
 │  ┌──────────────▼──────────────────────┐   ┌──────────────────────────────────────┐    │
@@ -206,14 +206,14 @@ mothership-vibe/
 │   │   │   └── models.py               # Pydantic request/response models
 │   │   └── tests/                      # pytest + PLAN.md fixtures
 │   │
-│   └── web/                            # React SPA (copied from Mothership Code, adapted)
+│   └── web/                            # React SPA — Vibe Shell (DESIGN.md "Sleek Pro")
 │       ├── package.json                # @mothership/web
 │       ├── index.html                  # class="dark" default
 │       ├── vite.config.ts              # dev proxy /api/v1, Tailwind 4 plugin
 │       ├── tsconfig.json / vitest.config.ts / components.json
 │       ├── public/                     # logos, csp-eval-guard.js
 │       └── src/
-│           ├── main.tsx                # React root, @fontsource geist + geist-mono
+│           ├── main.tsx                # React root, @fontsource-variable inter + jetbrains-mono
 │           ├── App.tsx                 # Bootstrap gate: vibe_bootstrap → token → app shell
 │           ├── index.css               # DESIGN.md tokens (dark + light)
 │           ├── lib/
@@ -230,25 +230,31 @@ mothership-vibe/
 │           │   ├── chat-export.ts      # .md transcript export
 │           │   ├── document-draft.ts   # Document Canvas drafts
 │           │   ├── diff-review.ts      # Snapshot-bound review state machine
+│           │   ├── shortcuts.ts        # DESIGN.md §6.7 keyboard map
 │           │   └── utils.ts            # cn(), formatters
 │           ├── store/
-│           │   ├── workspace-store.tsx # Active tabs, drawers, modals, appMode, provider/effort
+│           │   ├── workspace-store.tsx # Active tabs, inspector tab, overlays, appMode, provider/effort
 │           │   ├── session-store.tsx   # Providers, sessions, streaming, compact handoff
 │           │   ├── inspector-store.tsx # Diff, plan, file tree, telemetry fetches
-│           │   └── force-store.tsx     # Force run state, roster, board feed, budgets
+│           │   ├── force-store.tsx     # Force run state, roster, board feed, budgets
+│           │   └── command-store.tsx   # Command palette / quick open state
 │           ├── pages/
-│           │   └── WorkspacePage.tsx   # 5-zone shell + drawers + Force panel
+│           │   └── WorkspacePage.tsx   # Vibe Shell: titlebar, tabs, rail, canvas, inspector, composer dock, status strip
 │           └── components/
 │               ├── ui/                 # UI SDK wrappers (button, dialog, menu, toast, input, separator, badge)
 │               ├── layout/
-│               │   ├── TopWorkspaceBar.tsx
-│               │   ├── StatusBar.tsx
-│               │   ├── LeftSidebar.tsx
-│               │   └── WorkspaceSubHeader.tsx
+│               │   ├── Titlebar.tsx          # Vibe glyph, workspace switcher, palette trigger, window controls
+│               │   ├── SessionTabs.tsx
+│               │   ├── LeftRail.tsx
+│               │   ├── SessionHeader.tsx     # Breadcrumb, context ring, export, inspector toggle
+│               │   └── StatusStrip.tsx
+│               ├── command/
+│               │   ├── CommandPalette.tsx    # Ctrl+K commands / sessions / workspaces
+│               │   └── QuickOpen.tsx         # Ctrl+P files
 │               ├── canvas/
 │               │   ├── ChatModeWelcome.tsx
 │               │   ├── AgentFeed.tsx
-│               │   ├── AgentActivityIndicator.tsx
+│               │   ├── ActivityStrip.tsx     # Vibe waveform + Thinking…/Working…/Writing…
 │               │   ├── AgentWorkspace.tsx
 │               │   ├── MarkdownText.tsx
 │               │   ├── WorkspaceDetails.tsx
@@ -262,12 +268,12 @@ mothership-vibe/
 │               │   ├── AttachmentBar.tsx
 │               │   ├── PermissionSelector.tsx
 │               │   └── ForceLaunchRow.tsx
-│               ├── drawers/
-│               │   ├── SlideOverDrawer.tsx
-│               │   ├── ContextDrawer.tsx
-│               │   ├── DocumentDrawer.tsx
-│               │   ├── FilesDrawer.tsx
-│               │   └── ForcePanel.tsx   # Roster cards, board feed, mention graph, budgets
+│               ├── inspector/
+│               │   ├── Inspector.tsx         # Right dock with Context / Files / Document / Force tabs
+│               │   ├── ContextPanel.tsx
+│               │   ├── DocumentPanel.tsx
+│               │   ├── FilesPanel.tsx
+│               │   └── ForcePanel.tsx        # Roster cards, board feed, mention graph, budgets
 │               ├── settings/
 │               │   └── SettingsDialog.tsx
 │               └── modals/
@@ -279,6 +285,8 @@ mothership-vibe/
 │                   ├── StopForceDialog.tsx
 │                   └── ApplyWorkersDialog.tsx
 ```
+
+> **Migration note (P1.10–P1.11):** the checked-in `apps/web` currently still carries the Mothership Code scaffold (`TopWorkspaceBar`, `LeftSidebar`, `drawers/`, Geist fonts, old palette). P1.10 replaces its token layer, fonts and theme tests; P1.11 replaces its shell with the files above. Later tasks (P2.7, P3.x, P5.7) touch only the Vibe Shell structure.
 
 ---
 
@@ -362,7 +370,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 
 ### 5.1 Frontend state management
 - **Streaming chat state:** owned by `@ai-sdk/react` `useChat()` (messages, tool parts, `status`, `stop()`).
-- **UI shell state:** lightweight React Context stores — `workspace-store` (open tabs, active workspace/session, drawers, modals, `appMode`, provider/model/effort, permission mode), `session-store` (providers, sessions, streaming, compact handoff), `inspector-store` (diff, plan, file tree, telemetry fetches with per-resource request tokens), `force-store` (run, roster, board feed, budgets).
+- **UI shell state:** lightweight React Context stores — `workspace-store` (open tabs, active workspace/session, inspector tab, overlays, `appMode`, provider/model/effort, permission mode), `session-store` (providers, sessions, streaming, compact handoff), `inspector-store` (diff, plan, file tree, telemetry fetches with per-resource request tokens), `force-store` (run, roster, board feed, budgets), `command-store` (command palette / quick open).
 - **Server data:** typed `fetch` helpers in `lib/api.ts` with local React state; `collectPaginated` reads every page; latest-request tokens ensure stale responses never overwrite newer ones; offline marks capability unknown (fail closed).
 - **Persistence:** `localStorage` for preferences (`mothership.*` keys, guarded reads/writes); per-session Document Canvas drafts; theme (`dark`/`light`/`system`).
 - **No Redux, no heavy state library.**
@@ -446,7 +454,7 @@ Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-set
 - **Tool caps protect memory and context:** `read_file` 500 lines / 50 KB, `search_code` 5 s / 50 matches, `run_command` 20 KB stdout/stderr, `git_diff` 50 KB, `web_fetch` 2 MB raw / 50 KB output; old bulky tool outputs are pruned before summarization; `/compact` bounds long sessions.
 - **Context engineering:** static system prompt prefix (instructions + tool specs) separated from dynamic block (cwd, git status, date) to maximize provider prompt-cache hits; bounded `AGENTS.md` hierarchy injection with live reload.
 - **DB write path:** synchronous prepared statements in Go are fast enough; batch tool-call writes per step; use transactions for multi-row updates (message + run + tool_calls).
-- **Frontend:** Vite code-splitting for drawers/modals, virtualized feed if message counts grow (plain windowing by turn), memoized Markdown rendering, coalesced `requestAnimationFrame` + `ResizeObserver` for sticky auto-scroll, no external font/CDN requests (CSP `default-src 'self'`).
+- **Frontend:** Vite code-splitting for inspector panels, the command palette and modals, virtualized feed if message counts grow (plain windowing by turn), memoized Markdown rendering, coalesced `requestAnimationFrame` + `ResizeObserver` for sticky auto-scroll, no external font/CDN requests (CSP `default-src 'self'`).
 - **Security scales down, not up:** every request passes loopback + Host + timing-safe token checks; path-jail resolution uses `filepath.EvalSymlinks` + prefix check; `run_command` kills the whole process group on timeout/abort; env scrubbing strips `VIBE_*`, provider keys, PATs and SSH agent variables from child processes.
 
 ---

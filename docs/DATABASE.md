@@ -674,7 +674,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_session_created
 CREATE INDEX IF NOT EXISTS idx_messages_run
   ON messages(run_id) WHERE run_id IS NOT NULL;
 
--- Telemetry drawer: recent runs per session
+-- inspector Context panel: recent runs per session
 CREATE INDEX IF NOT EXISTS idx_runs_session_created
   ON runs(session_id, created_at DESC);
 
@@ -746,7 +746,7 @@ CREATE INDEX IF NOT EXISTS idx_force_tasks_claimed_by
 | Sidebar: session title search | `idx_sessions_title` |
 | Sidebar: message full-text search | `messages_fts` (FTS5) |
 | Canvas replay: messages of a session in order | `idx_messages_session_created` |
-| Telemetry drawer: recent runs | `idx_runs_session_created` |
+| inspector Context panel: recent runs | `idx_runs_session_created` |
 | Tool audit timeline for a run | `idx_tool_calls_run_created` |
 | Pending approval lookup on stream resume | `idx_tool_calls_approval_pending` |
 | PR history for a workspace | `idx_pull_requests_workspace` |

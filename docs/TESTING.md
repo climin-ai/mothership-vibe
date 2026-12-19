@@ -206,7 +206,7 @@ No test ever calls a real third-party API: the LLM is a fake SSE server, GitHub 
 | API masking | `GET /providers` | `has_api_key: true`, never the key |
 
 ### F15 — UI components & stores (`apps/web`) — P1/P2
-Existing suite (494 tests) covers stores, diff-review state machine, composer menus, attachments, theme tokens, preferences. Add when touched: ApprovalCard states, ForcePanel roster/board rendering, ApplyWorkersDialog, Settings sections, keyboard/Escape stack.
+Suite (498 tests in 41 files) covers stores, diff-review state machine, composer menus, attachments, preferences and the P1.9 api adapter. The **Sleek Pro** design system (DESIGN.md) is implemented in **P1.10**: rewrite `theme-tokens.test.ts` to assert every contrast pair in DESIGN.md §2.7 in both themes (dark + light) and add tests for the Vibe Shell — command palette filtering/selection, quick open, shortcut map (`lib/shortcuts.ts`), rail/inspector toggles, titlebar window controls. Add when touched: ApprovalCard states, ForcePanel roster/board rendering, ApplyWorkersDialog, Settings sections, keyboard/Escape stack.
 
 ---
 
@@ -280,7 +280,7 @@ Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage)
 
 **Install & first run**
 - [ ] App installs and launches from the desktop menu (single instance; second launch focuses the window)
-- [ ] Window opens with dark theme, Geist fonts, no console errors; welcome tour appears
+- [ ] Window opens in the dark Sleek Pro theme with Inter + JetBrains Mono fonts, no console errors; welcome tour appears
 - [ ] Both sidecars start (Go + Python); status bar shows `API OK`; `GET /system` shows keyring available and sandbox layers
 - [ ] Closing the app leaves no `vibe-server` / automation processes
 
@@ -313,9 +313,10 @@ Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage)
 - [ ] Reopen finished run → read-only history intact; delete soft-hides it
 
 **Polish & accessibility**
-- [ ] Keyboard-only pass: Tab order, Enter/Shift+Enter, Escape closes topmost overlay, Ctrl+K search, focus rings visible
-- [ ] Reduced motion: activity pulse/globe/slides stop
-- [ ] Light/Dark/System themes readable; contrast per DESIGN.md
+- [ ] Keyboard-only pass: Tab order, Enter/Shift+Enter, Escape closes topmost overlay, Ctrl+K command palette, Ctrl+P quick open, focus rings visible
+- [ ] Vibe Shell: titlebar drags the window and window controls minimize/maximize/close; session tabs switch and close (Ctrl+W); rail collapses (Ctrl+B); inspector toggles (Ctrl+Shift+I); Ctrl+1…9 switches workspace
+- [ ] Reduced motion: Vibe waveform, streaming caret, ring easing, palette/panel transitions and toasts stop animating
+- [ ] Light/Dark/System themes readable; contrast per DESIGN.md §2.7
 - [ ] Notifications fire on run complete / PR created / Force finished; tray menu works
 - [ ] `agent-desktop` E2E script passes (open folder, chat, approval, diff→PR, `/next`, Force, revert, restart)
 
@@ -343,6 +344,7 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 14 | F14 — Keyring & secrets | Go + Rust | In progress (P1.1) | Go `internal/secrets` (crypto round-trip, tamper, malformed, unavailable fail-closed) + Rust keyring tests (hex key, ISO timestamp) + `/system` keyring tests passing; e2e keyring verified live |
 | 15 | F15 — UI components & stores | Web | In progress (P1.9) | 498/498 passing in 41 files (`pnpm test:web`), incl. `api-adapter.test.ts` (bootstrap URL/auth headers, composite `sessions.get` with messages + runs, model list and `/system` mapping); live Tauri E2E verified: provider add + select, chat stream, tool card BLOCKED badge, tok/s pill, ContextRing, restart restores session |
 | 16 | **F6/F15 — runs telemetry (`GET /sessions/{id}/runs`)** | Go | Done (P1.9) | `TestSessionRunsEndpoint` (empty list, newest-first order, telemetry fields, cursor pagination, 404) + `TestChatStreamsToolRoundTripAndPersists` asserts `context_limit` from the provider model list — `go test ./...` all passing |
+| 17 | **Design system — Sleek Pro (DESIGN.md rewrite)** | Docs | Done (design docs) | DESIGN.md rewritten from scratch (dark + light tokens, §2.7 contrast table computed with WCAG 2.x luminance); PRD/ARCHITECTURE/README/AGENTS/TESTING synced; theme-token + Vibe Shell tests scheduled in P1.10 |
 
 ### Contract drift — reconciled in P1.2 (2026-12-19)
 
@@ -352,4 +354,5 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 - **Enums:** permission modes `folder_jail` / `read_only` / `extended_path` / `full_disk`; session kinds `code` / `chat` / `force`; session modes include `force`; labels updated; `sessionCreateSchema` enforces workspace rules per kind.
 - **Force:** new `force.schema.ts` (run/member/channel/task enums, launch/apply/message/stop bodies, DTOs).
 - **Auth removed from shared/web:** `loginSchema`, `AuthMeResponse`, `api.auth`, `LoginPage.tsx`, `auth-state.ts` deleted (Vibe has no login).
-- **Still to reconcile (P1.10, web adaptation):** the Go API now emits the Vibe workspace shape (`local_path`, `is_git_repo`, `remote_url`, `has_pat`, `has_plan_md`, `detected`), but `packages/shared` `WorkspaceDto` / `workspaceCreateSchema` and the copied web UI still carry Mothership Code's `repo_url`/clone shape until the Open Folder UI replaces it in P1.10.
+- **Still to reconcile (P1.11, web adaptation):** the Go API now emits the Vibe workspace shape (`local_path`, `is_git_repo`, `remote_url`, `has_pat`, `has_plan_md`, `detected`), but `packages/shared` `WorkspaceDto` / `workspaceCreateSchema` and the copied web UI still carry Mothership Code's `repo_url`/clone shape until the Open Folder UI replaces it in P1.11.
+- **Design system (P1.10, 2026-12-19):** DESIGN.md was rewritten from scratch as the **Sleek Pro** system (dark-first near-black surfaces, single Iris accent, Inter + JetBrains Mono, Vibe Shell). The checked-in `apps/web` still carries the copied Mothership Code tokens/fonts/shell until P1.10 replaces them; no new UI work should follow the old styles.

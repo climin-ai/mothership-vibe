@@ -5,7 +5,7 @@
 2. Shell: Tauri 2 (Rust) — window, keyring, dialogs, sidecar supervision, notifications.
 3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 locked tools, diff/PR, Force runtime.
 4. Automation: Python FastAPI sidecar (`apps/automation-py`) — `/next` PLAN.md slices and workflows.
-5. UI: React + Vite + Tailwind + shadcn-style wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`).
+5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`.
 
 ## Source of truth — read before changing anything (priority order)
 1. `PRD.md` — product scope, features, flows, decisions.
@@ -23,7 +23,7 @@
 - Handle every state: loading, empty, error and retry — in Go responses and in the UI (see `DESIGN.md` §5).
 - Validate all input at the boundary (Go structs/Zod/Pydantic); use parameterized SQL only.
 - Use `snake_case` for DB, API JSON and tool names; match `docs/API.md` field names exactly.
-- Follow `DESIGN.md` strictly: only its colors, fonts, sizes, radii and shadows; sentence-case labels.
+- Follow `DESIGN.md` strictly (the "Sleek Pro" design system): only its colors, fonts, sizes, radii, shadows and permitted gradients/translucency; micro-labels uppercase, everything else sentence case.
 - Write tests for behavior you add (Go table-driven, Vitest, pytest) and run the relevant tests before claiming done.
 - Update the matching doc in the same change when behavior, schema, API or env vars change.
 
@@ -35,7 +35,7 @@
 - Do not delete or rewrite working code, tests or docs unless the user asked for it. No drive-by refactors.
 - Do not hardcode secrets, tokens, keys or PATs anywhere (code, tests, logs, seed data, docs). Use the keyring + AES-256-GCM flow.
 - Do not weaken safety invariants: loopback-only bind, bearer token, path-jail, `.git`/`.env` write blocks, denylist, shell off by default, env scrubbing, SSRF guards.
-- Do not use raw colors, arbitrary font sizes or `backdrop-blur`/gradients/glows outside `DESIGN.md`.
+- Do not use raw colors, arbitrary font sizes, glows or gradients/`backdrop-blur` outside the cases `DESIGN.md` §2.1 permits.
 - Do not log or return `api_key_encrypted`, `github_pat_encrypted` or the master key; never put tokens in argv.
 - Do not commit `node_modules/`, build output, `target/`, `.env` files or local data.
 
