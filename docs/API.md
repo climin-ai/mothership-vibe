@@ -341,7 +341,7 @@ If the push succeeds but GitHub fails to create the PR, the row is persisted as 
 ### 5.11 `POST /api/v1/workspaces/{id}/revert`
 * **Purpose:** Revert a turn — restore the working tree + index to the pre-turn snapshot.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C5, Flow 7 · `turn_snapshots`, `workspaces`.
-* **Request body:**
+* **Request body (turn revert):**
 ```json
 { "turn_snapshot_id": "ts_01J...", "confirm": true }
 ```
@@ -349,7 +349,16 @@ If the push succeeds but GitHub fails to create the PR, the row is persisted as 
 ```json
 { "turn_snapshot_id": "ts_01J...", "reverted_at": "2026-12-19T11:25:00.000Z", "head": "a1b2c3d", "clean": true }
 ```
-* **Errors:** `400` (`confirm` false), `404`, `409 CONFLICT` (snapshot not from this workspace / tree has diverged), `401`, `500`.
+* **Request body (review-bound discard, the DiffViewerCard "Discard changes" action):**
+```json
+{ "snapshot_id": "snap_9f2c..." }
+```
+The reviewed snapshot must still be current (`409` when files changed since the review, tree untouched); tracked changes are restored to HEAD and files that appeared since HEAD (new untracked files in the review) are removed.
+* **200 response (discard):**
+```json
+{ "reverted": true, "workspace_id": "ws_...", "snapshot_id": "snap_9f2c...", "reverted_paths": ["a.txt", "new.txt"] }
+```
+* **Errors:** `400` (`confirm` false / missing id), `404`, `409 CONFLICT` (snapshot not from this workspace / tree has diverged / stale review), `401`, `500`.
 
 ### 5.12 `GET /api/v1/workspaces/{id}/plan`
 * **Purpose:** `PLAN.md` slice queue for the inspector Files panel and the `/next` composer mode.

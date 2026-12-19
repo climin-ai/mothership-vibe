@@ -179,7 +179,12 @@ export function SessionProvider({
       setActiveSessionId((active) => {
         if (active !== sessionId) return active;
         // Prefer the neighbour to the left, then the right; never delete.
-        return next[Math.min(index, next.length - 1)] ?? null;
+        const replacement = next[Math.min(index, next.length - 1)] ?? null;
+        // Closing the last tab lands on the workspace overview (PR history,
+        // PAT, workspace facts) and must not be snapped back to a session by
+        // the next background refresh.
+        if (replacement === null) overviewModeRef.current = true;
+        return replacement;
       });
       return next;
     });
@@ -338,6 +343,9 @@ export function SessionProvider({
   );
 
   useEffect(() => {
+    // The workspace overview (no active session) must not be snapped back to a
+    // session by this sync — only an explicit session selection leaves it.
+    if (overviewModeRef.current) return;
     if (appMode === 'chat') {
       if (activeSession?.kind === 'chat') return;
       overviewModeRef.current = false;

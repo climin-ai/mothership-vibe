@@ -45,6 +45,10 @@ type Config struct {
 	// SandboxMode is the kernel sandbox mode for run_command
 	// (VIBE_SANDBOX_MODE: auto | off | bwrap, default auto).
 	SandboxMode string
+	// GitHubAPIBase is the GitHub REST base URL (VIBE_GITHUB_API_BASE, default
+	// https://api.github.com). Tests and live smoke runs point it at a local
+	// fake GitHub server.
+	GitHubAPIBase string
 }
 
 const (
@@ -65,6 +69,8 @@ const (
 	MaxShellTimeoutSeconds     = 600
 	// DefaultSandboxMode wraps run_command with every available kernel layer.
 	DefaultSandboxMode = "auto"
+	// DefaultGitHubAPIBase is the public GitHub REST API.
+	DefaultGitHubAPIBase = "https://api.github.com"
 )
 
 // Load reads the configuration from the given environment lookup function
@@ -161,6 +167,16 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		default:
 			return nil, fmt.Errorf("VIBE_SANDBOX_MODE: must be one of auto, off, bwrap; got %q", v)
 		}
+	}
+
+	cfg.GitHubAPIBase = DefaultGitHubAPIBase
+	if v, ok := lookup("VIBE_GITHUB_API_BASE"); ok && strings.TrimSpace(v) != "" {
+		raw := strings.TrimSpace(v)
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return nil, fmt.Errorf("VIBE_GITHUB_API_BASE: must be an http(s) URL, got %q", v)
+		}
+		cfg.GitHubAPIBase = strings.TrimRight(raw, "/")
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

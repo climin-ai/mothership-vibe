@@ -165,6 +165,7 @@ func run() error {
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	snapshotSvc := services.NewSnapshotService(queries)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
+	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,

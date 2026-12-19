@@ -2,9 +2,11 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -379,4 +381,77 @@ func TestDiffSnapshotIDBinding(t *testing.T) {
 	if otherDiff.SnapshotID == "" || otherDiff.SnapshotID != otherAgain.SnapshotID {
 		t.Fatalf("other workspace snapshot_id unstable: %q vs %q", otherDiff.SnapshotID, otherAgain.SnapshotID)
 	}
+}
+
+func TestSnapshotDiscardRestoresHead(t *testing.T) {
+	dir := initRepo(t)
+	te := newSnapshotTestEnv(t, dir)
+	ctx := context.Background()
+
+	// Reviewable changes: modify a.txt, delete keep.txt, add an untracked file
+	// and a new directory.
+	writeFile(t, dir, "a.txt", "agent change\n")
+	if err := os.Remove(filepath.Join(dir, "keep.txt")); err != nil {
+		t.Fatalf("remove keep.txt: %v", err)
+	}
+	writeFile(t, dir, "new.txt", "new\n")
+	writeFile(t, dir, "newdir/added.txt", "added\n")
+	review, err := te.svc.Diff(ctx, te.wsID, DiffOptions{})
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+
+	res, err := te.svc.Discard(ctx, te.wsID, review.SnapshotID)
+	if err != nil {
+		t.Fatalf("Discard: %v", err)
+	}
+	if !res.Reverted || res.WorkspaceID != te.wsID || res.SnapshotID != review.SnapshotID {
+		t.Fatalf("discard result = %+v", res)
+	}
+	if got := strings.Join(sortedStrings(res.RevertedPaths), ","); got != "a.txt,keep.txt,new.txt,newdir/added.txt" {
+		t.Fatalf("reverted_paths = %v", res.RevertedPaths)
+	}
+	if got := readFile(t, dir, "a.txt"); got != "alpha\n" {
+		t.Fatalf("a.txt = %q, want HEAD content", got)
+	}
+	if got := readFile(t, dir, "keep.txt"); got != "keep\n" {
+		t.Fatalf("keep.txt = %q, want restored", got)
+	}
+	for _, gone := range []string{"new.txt", "newdir/added.txt", "newdir"} {
+		if exists(dir, gone) {
+			t.Fatalf("%s should have been removed by discard", gone)
+		}
+	}
+	if status := gitOut(t, dir, "status", "--porcelain"); status != "" {
+		t.Fatalf("git status after discard = %q, want clean", status)
+	}
+
+	// Stale snapshot: files changed after the review → 409, tree untouched.
+	writeFile(t, dir, "a.txt", "first edit\n")
+	staleDiff, derr := te.svc.Diff(ctx, te.wsID, DiffOptions{})
+	if derr != nil {
+		t.Fatalf("Diff: %v", derr)
+	}
+	stale := staleDiff.SnapshotID
+	writeFile(t, dir, "a.txt", "second edit\n")
+	if _, err := te.svc.Discard(ctx, te.wsID, stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale discard err = %v, want conflict", err)
+	}
+	if got := readFile(t, dir, "a.txt"); got != "second edit\n" {
+		t.Fatalf("stale discard touched the tree: %q", got)
+	}
+
+	// Validation / not found.
+	if _, err := te.svc.Discard(ctx, te.wsID, "  "); !errors.Is(err, ErrValidation) {
+		t.Fatalf("empty snapshot err = %v, want validation", err)
+	}
+	if _, err := te.svc.Discard(ctx, "ws_nope", "snap_x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown workspace err = %v, want not found", err)
+	}
+}
+
+func sortedStrings(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
 }

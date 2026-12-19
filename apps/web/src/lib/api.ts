@@ -502,6 +502,10 @@ export interface WorkspacePullRequest {
   title: string;
   pr_url: string | null;
   status: string;
+  /** P3.2/P3.3: branch, commit and originating session, when the server sends them. */
+  branch_name?: string;
+  commit_sha?: string;
+  session_id?: string | null;
   created_at: string;
 }
 
@@ -612,6 +616,11 @@ export const api = {
      */
     revertTurn: (id: string, input: RevertTurnInput) =>
       post<RevertTurnResult>(`/workspaces/${encodeURIComponent(id)}/revert`, input),
+    /**
+     * Review-bound discard form of POST /workspaces/{id}/revert: restores the
+     * working tree + index to HEAD for the reviewed snapshot (409 when files
+     * changed since the review). The turn revert is `revertTurn` above.
+     */
     revert: (id: string, payload: { snapshot_id: string; paths?: string[] }) =>
       post<{
         reverted: boolean;

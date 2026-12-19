@@ -102,6 +102,15 @@ export function AgentFeed({
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
+  // P3.3: a turn can span several assistant messages (tool steps + final
+  // reply) that all share one run_id. The turn diff card belongs to the last
+  // message of the run so it appears once, after the whole turn.
+  const lastMessageIndexByRun = new Map<string, number>();
+  visibleMessages.forEach((message, index) => {
+    if (message.role === 'user') return;
+    const runId = runIdOfMessage(message);
+    if (runId) lastMessageIndexByRun.set(runId, index);
+  });
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const activity = deriveAgentActivity(status, messages);
@@ -164,12 +173,14 @@ export function AgentFeed({
         timelineMaxWidth,
       )}
     >
-      {visibleMessages.map((message) => {
+      {visibleMessages.map((message, messageIndex) => {
         const isUser = message.role === 'user';
         // P2.10: the turn's pre-turn snapshot (if any) drives the turn diff card
         // and the Revert this turn button. Chat Mode has no repository.
         const turnRunId = !isUser && !chatMode && workspaceId ? runIdOfMessage(message) : null;
-        const turnInfo = turnRunId ? turnSnapshots?.[turnRunId] : undefined;
+        const isLastOfRun =
+          turnRunId !== null && lastMessageIndexByRun.get(turnRunId) === messageIndex;
+        const turnInfo = turnRunId && isLastOfRun ? turnSnapshots?.[turnRunId] : undefined;
 
         return (
           <article

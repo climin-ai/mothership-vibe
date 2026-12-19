@@ -289,3 +289,48 @@ func TestLoadSandboxMode(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadGitHubAPIBase(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	cfg, err := Load(lookupFrom(base))
+	if err != nil {
+		t.Fatalf("Load defaults: %v", err)
+	}
+	if cfg.GitHubAPIBase != DefaultGitHubAPIBase {
+		t.Fatalf("default GitHubAPIBase = %q, want %q", cfg.GitHubAPIBase, DefaultGitHubAPIBase)
+	}
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"http://127.0.0.1:47811", "http://127.0.0.1:47811"},
+		{"https://github.example/api/v3/", "https://github.example/api/v3"},
+	} {
+		cfg, err := Load(lookupFrom(with(map[string]string{"VIBE_GITHUB_API_BASE": tc.in})))
+		if err != nil {
+			t.Fatalf("VIBE_GITHUB_API_BASE=%q: %v", tc.in, err)
+		}
+		if cfg.GitHubAPIBase != tc.want {
+			t.Fatalf("VIBE_GITHUB_API_BASE=%q: got %q, want %q", tc.in, cfg.GitHubAPIBase, tc.want)
+		}
+	}
+	for _, bad := range []string{"not a url", "ftp://github.com", "https://", "/relative"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_GITHUB_API_BASE": bad}))); err == nil {
+			t.Fatalf("VIBE_GITHUB_API_BASE=%q: expected an error", bad)
+		}
+	}
+}

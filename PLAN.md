@@ -161,7 +161,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `POST /workspaces/{id}/pr` (revalidate snapshot, branch `vibe/<slug>`, commit snapshot only, push with PAT, GitHub REST PR), `GET /workspaces/{id}/prs`; `pull_requests` row with recovery fields.
   - Files: `internal/services/pr.go`, `internal/httpapi/diff.routes.go`, `internal/db/migrations.go` (`007`).
   - Verify: against a scratch repo — PR created and URL returned; stale snapshot → 409; pending PR row when GitHub fails.
-- [ ] **P3.3 — UI: DiffViewerCard + Commit & Open PR + PR history** · Deps: P3.1, P3.2
+- [x] **P3.3 — UI: DiffViewerCard + Commit & Open PR + PR history** · Deps: P3.1, P3.2
   - Build: `DiffViewerCard` (changed files, unified diff, loading/clean/truncated/error states), `Commit & Open PR` button, PR history table.
   - Files: `apps/web/src/components/canvas/DiffViewerCard.tsx`, `WorkspaceDetails.tsx`, `apps/web/src/lib/diff-review.ts`, `apps/web/src/store/inspector-store.tsx`.
   - Verify: review → ship → PR link opens; stale review disabled; history lists PR.

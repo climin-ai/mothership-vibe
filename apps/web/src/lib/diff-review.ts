@@ -1,4 +1,10 @@
-import { ApiClientError, type DiffPreview, type SessionRunRow, type TurnDiffResult } from './api';
+import {
+  ApiClientError,
+  type DiffPreview,
+  type SessionRunRow,
+  type TurnDiffResult,
+  type WorkspacePullRequest,
+} from './api';
 
 /**
  * Pure review-state rules for the diff card.
@@ -230,4 +236,91 @@ export function revertErrorMessage(caught: unknown): string {
     return `Could not revert this turn: ${caught.message.trim()}`;
   }
   return 'Could not revert this turn. Check the connection and try again.';
+}
+
+// ---------------------------------------------------------------------------
+// P3.3 — diff review card + PR history helpers
+// ---------------------------------------------------------------------------
+
+export interface ReviewSummary {
+  filesChanged: number;
+  additions: number;
+  deletions: number;
+  truncated: boolean;
+  clean: boolean;
+}
+
+/** Header counts for the Changed files card (clean = no changes to review). */
+export function summarizeReviewDiff(diff: DiffPreview | null | undefined): ReviewSummary {
+  const filesChanged = diff?.files_changed ?? 0;
+  return {
+    filesChanged,
+    additions: diff?.additions ?? 0,
+    deletions: diff?.deletions ?? 0,
+    truncated: Boolean(diff?.truncated),
+    clean: filesChanged === 0,
+  };
+}
+
+/** A PR history row is pending while it has no PR number or no safe PR URL. */
+export function isPendingPullRequest(
+  pr: Pick<WorkspacePullRequest, 'pr_number' | 'pr_url'> | null | undefined,
+): boolean {
+  return Boolean(pr && (pr.pr_number === null || !pr.pr_url));
+}
+
+export interface PullRequestHistorySummary {
+  total: number;
+  pending: number;
+  open: number;
+  merged: number;
+  closed: number;
+}
+
+/** Counts for the Pull Requests history header. */
+export function summarizePullRequestHistory(
+  prs:
+    ReadonlyArray<Pick<WorkspacePullRequest, 'pr_number' | 'pr_url' | 'status'>> | null | undefined,
+): PullRequestHistorySummary {
+  const summary: PullRequestHistorySummary = {
+    total: 0,
+    pending: 0,
+    open: 0,
+    merged: 0,
+    closed: 0,
+  };
+  for (const pr of prs ?? []) {
+    if (!pr) continue;
+    summary.total += 1;
+    if (isPendingPullRequest(pr)) {
+      summary.pending += 1;
+      continue;
+    }
+    switch (pr.status) {
+      case 'merged':
+        summary.merged += 1;
+        break;
+      case 'closed':
+        summary.closed += 1;
+        break;
+      default:
+        summary.open += 1;
+    }
+  }
+  return summary;
+}
+
+/** Compact header label: "3 PRs · 1 pending", "1 PR · open", or "" when empty. */
+export function pullRequestHistoryLabel(
+  prs:
+    ReadonlyArray<Pick<WorkspacePullRequest, 'pr_number' | 'pr_url' | 'status'>> | null | undefined,
+): string {
+  const summary = summarizePullRequestHistory(prs);
+  if (summary.total === 0) return '';
+  const parts = [`${summary.total} ${summary.total === 1 ? 'PR' : 'PRs'}`];
+  if (summary.pending > 0) parts.push(`${summary.pending} pending`);
+  if (summary.open > 0) parts.push(`${summary.open} open`);
+  if (summary.merged > 0) parts.push(`${summary.merged} merged`);
+  if (summary.closed > 0) parts.push(`${summary.closed} closed`);
+  return parts.join(' · ');
 }

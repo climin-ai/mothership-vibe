@@ -4,6 +4,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { ApiClientError, api, type WorkspacePullRequest } from '@/lib/api';
 import { formatShippedPrDate, safePullRequestUrl } from '@/lib/shipped-prs';
+import { pullRequestHistoryLabel } from '@/lib/diff-review';
 import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +30,7 @@ const SECONDARY_BUTTON =
 export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLElement) => void }) {
   const { workspaces, openWorkspaceIds, activeWorkspace, selectWorkspace, refresh } =
     useWorkspaceStore();
-  const { plan } = useInspectorStore();
+  const { plan, prsVersion } = useInspectorStore();
   const { selectedProvider, createSession } = useSessionStore();
   const openFolder = useOpenFolder();
   const preferences = usePreferences();
@@ -99,7 +100,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspaceId, prsReload]);
+  }, [activeWorkspaceId, prsReload, prsVersion]);
 
   if (!activeWorkspace) {
     const openWorkspaces = openWorkspaceIds
@@ -388,7 +389,25 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
         ) : null}
 
         <div className="rounded-lg border border-border bg-card p-3 shadow-highlight">
-          <p className="label-micro">Pull Requests</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="label-micro">
+              Pull Requests
+              {prs.length > 0 ? (
+                <span className="ms-2 font-mono normal-case tracking-normal text-muted-foreground">
+                  {pullRequestHistoryLabel(prs)}
+                </span>
+              ) : null}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={prsLoading}
+              onClick={() => setPrsReload((current) => current + 1)}
+            >
+              Refresh
+            </Button>
+          </div>
 
           {prsLoading ? (
             <p className="mt-1.5 flex items-center gap-1.5 text-ui text-muted-foreground">
@@ -429,6 +448,11 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                         {pr.title}
                       </span>
                       <span className="block text-micro text-muted-foreground">
+                        {pr.branch_name ? (
+                          <>
+                            <span className="font-mono">{pr.branch_name}</span> ·{' '}
+                          </>
+                        ) : null}
                         {pr.status} · {formatShippedPrDate(pr.created_at)}
                       </span>
                     </span>

@@ -78,6 +78,7 @@ export function DiffViewerCard() {
     refreshDiff,
     refreshFiles,
     refreshPlan,
+    bumpPrsVersion,
   } = useInspectorStore();
   const preferences = usePreferences();
 
@@ -402,6 +403,8 @@ export function DiffViewerCard() {
       setFreshReviewDetail(null);
       setFreshReviewRequestId(null);
       setError(null);
+      // P3.3: the new PR should appear in the workspace overview's history.
+      bumpPrsVersion();
       await refreshDiff();
     } catch (caught) {
       if (recoveryWorkspaceRef.current !== startedFor) return;
@@ -599,13 +602,13 @@ export function DiffViewerCard() {
   return (
     <section
       aria-label="Changed files"
-      className="@container/diff overflow-hidden rounded-lg border border-border bg-card"
+      className="@container/diff relative overflow-hidden rounded-lg border border-border bg-card"
     >
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-muted"
+        className="flex w-full items-center gap-2 px-3 py-2 pe-20 text-start transition-colors duration-150 hover:bg-muted"
       >
         <ChevronRight
           aria-hidden="true"
@@ -628,6 +631,14 @@ export function DiffViewerCard() {
         {diffLoading ? (
           <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
         ) : null}
+      </button>
+      <button
+        type="button"
+        onClick={() => void refreshDiff()}
+        aria-label="Refresh changes"
+        className="absolute end-2 top-1.5 rounded-md px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        Refresh
       </button>
 
       {expanded ? (

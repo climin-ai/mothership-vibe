@@ -373,6 +373,29 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
     expect(html).toContain('aria-label="Turn changes"');
   });
 
+  it('renders one card per run even when a turn spans several assistant messages', () => {
+    const messages = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Edit a.txt' }] },
+      assistantMessage(
+        [
+          {
+            type: 'tool-write_file',
+            toolCallId: 'c1',
+            state: 'output-available',
+            input: { path: 'a.txt' },
+            output: { ok: true, output: 'ok' },
+          },
+        ] as UIMessage['parts'],
+        { run_id: 'run_1' },
+      ),
+      assistantMessage([{ type: 'text', text: 'Edited a.txt.' }], { run_id: 'run_1' }),
+    ] as UIMessage[];
+    const html = renderToStaticMarkup(
+      createElement(AgentFeed, { messages, workspaceId: 'ws_1', turnSnapshots }),
+    );
+    expect(html.match(/aria-label="Turn changes"/g)).toHaveLength(1);
+  });
+
   it('shows no turn card without a snapshot, in Chat Mode, or without a workspace', () => {
     const messages = [
       { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },

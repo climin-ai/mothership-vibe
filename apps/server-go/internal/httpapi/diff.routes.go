@@ -72,6 +72,17 @@ func revertWorkspaceHandler(deps Deps) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
 			return
 		}
+		// Review-bound discard form: { "snapshot_id": "snap_..." } restores the
+		// working tree and index to HEAD for the reviewed changes.
+		if strings.TrimSpace(in.TurnSnapshotID) == "" && strings.TrimSpace(in.SnapshotID) != "" {
+			res, err := svc.Discard(r.Context(), chi.URLParam(r, "id"), in.SnapshotID)
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+			return
+		}
 		res, err := svc.Revert(r.Context(), chi.URLParam(r, "id"), in)
 		if err != nil {
 			writeServiceError(w, err)

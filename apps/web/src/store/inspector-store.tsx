@@ -64,6 +64,12 @@ interface InspectorStoreValue {
   /** Quick open (Ctrl+P) hands a file path to the inspector Files panel. */
   requestedFilePath: string | null;
   requestFilePreview: (path: string | null) => void;
+  /**
+   * P3.3: bumped after a PR ships so the workspace overview's PR history
+   * reloads without polling.
+   */
+  prsVersion: number;
+  bumpPrsVersion: () => void;
   refreshDiff: (options?: DiffRefreshOptions) => Promise<DiffRefreshResult>;
   refreshPlan: () => Promise<void>;
   refreshFiles: () => Promise<void>;
@@ -106,6 +112,10 @@ export function InspectorProvider({
   const [requestedFilePath, setRequestedFilePath] = useState<string | null>(null);
   const requestFilePreview = useCallback((path: string | null) => {
     setRequestedFilePath(path);
+  }, []);
+  const [prsVersion, setPrsVersion] = useState(0);
+  const bumpPrsVersion = useCallback(() => {
+    setPrsVersion((current) => current + 1);
   }, []);
 
   const diffSeqRef = useRef(0);
@@ -349,6 +359,8 @@ export function InspectorProvider({
       telemetryLoaded,
       requestedFilePath,
       requestFilePreview,
+      prsVersion,
+      bumpPrsVersion,
       refreshDiff,
       refreshPlan,
       refreshFiles,
@@ -374,6 +386,8 @@ export function InspectorProvider({
       telemetryLoaded,
       requestedFilePath,
       requestFilePreview,
+      prsVersion,
+      bumpPrsVersion,
       refreshDiff,
       refreshPlan,
       refreshFiles,

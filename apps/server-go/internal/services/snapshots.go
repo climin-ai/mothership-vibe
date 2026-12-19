@@ -38,9 +38,21 @@ type TurnSnapshotDTO struct {
 }
 
 // RevertInput is the body of POST /workspaces/{id}/revert (docs/API.md §5.11).
+// Two forms are accepted: a turn revert {turn_snapshot_id, confirm} and the
+// review-bound discard {snapshot_id} (restore the working tree to HEAD).
 type RevertInput struct {
 	TurnSnapshotID string `json:"turn_snapshot_id"`
 	Confirm        bool   `json:"confirm"`
+	SnapshotID     string `json:"snapshot_id"`
+}
+
+// DiscardResult is the 200 body of the review-bound discard form of
+// POST /workspaces/{id}/revert.
+type DiscardResult struct {
+	Reverted      bool     `json:"reverted"`
+	WorkspaceID   string   `json:"workspace_id"`
+	SnapshotID    string   `json:"snapshot_id"`
+	RevertedPaths []string `json:"reverted_paths"`
 }
 
 // RevertResult is the 200 body of POST /workspaces/{id}/revert.
@@ -361,6 +373,71 @@ func (s *SnapshotService) Capture(ctx context.Context, workspaceID, sessionID, r
 	}
 	dto := toTurnSnapshotDTO(row)
 	return &dto, nil
+}
+
+// Discard reverts the working tree and index to HEAD for a reviewed snapshot
+// (the DiffViewerCard "Discard changes" action): tracked modifications are
+// restored, deleted files come back and files that appeared since HEAD (new
+// untracked files in the review) are removed. The review must still be current
+// — a snapshot from before a later edit is rejected with 409 and the tree is
+// left untouched.
+func (s *SnapshotService) Discard(ctx context.Context, workspaceID, snapshotID string) (*DiscardResult, error) {
+	snapshotID = strings.TrimSpace(snapshotID)
+	if snapshotID == "" {
+		return nil, validationErr("snapshot_id is required")
+	}
+	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	repoRoot, err := s.repoRoot(ctx, ws.LocalPath)
+	if err != nil {
+		return nil, err
+	}
+	review, baseTree, targetTree, err := s.reviewWithTreesLocked(ctx, workspaceID, DiffOptions{})
+	if err != nil {
+		return nil, err
+	}
+	if review.SnapshotID != snapshotID {
+		return nil, serviceErrDetails(ErrConflict, map[string]any{"stage": "validate", "retryable": false},
+			"The files changed since this review. Refresh the changes and review again.")
+	}
+	if s.head(ctx, repoRoot) == "" {
+		return nil, conflictErr("The repository has no commits yet; there is nothing to discard to.")
+	}
+
+	statusOut, _, err := s.git(ctx, repoRoot, nil, "diff-tree", "-r", "--name-status", "-z", "--no-renames", baseTree, targetTree)
+	if err != nil {
+		return nil, err
+	}
+	reverted := make([]string, 0)
+	for _, entry := range parseNameStatusZ(statusOut) {
+		reverted = append(reverted, entry.path)
+		if entry.status != "A" {
+			continue
+		}
+		if err := removeRepoFile(repoRoot, entry.path); err != nil {
+			return nil, fmt.Errorf("discard could not remove %s: %w", entry.path, err)
+		}
+	}
+	// Restore tracked files and the index to HEAD.
+	if _, _, err := s.git(ctx, repoRoot, nil, "read-tree", "--reset", baseTree); err != nil {
+		return nil, fmt.Errorf("discard read-tree: %w", err)
+	}
+	if _, _, err := s.git(ctx, repoRoot, nil, "checkout-index", "-a", "-f"); err != nil {
+		return nil, fmt.Errorf("discard checkout-index: %w", err)
+	}
+	if _, _, err := s.git(ctx, repoRoot, nil, "read-tree", baseTree); err != nil {
+		return nil, fmt.Errorf("discard read-tree index: %w", err)
+	}
+	return &DiscardResult{Reverted: true, WorkspaceID: workspaceID, SnapshotID: snapshotID, RevertedPaths: reverted}, nil
 }
 
 func nowStamp() string {

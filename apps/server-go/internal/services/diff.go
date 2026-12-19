@@ -81,6 +81,13 @@ func (s *SnapshotService) Diff(ctx context.Context, workspaceID string, opts Dif
 // index tree). The PR shipper uses targetTree to commit exactly what was
 // reviewed.
 func (s *SnapshotService) reviewWithTrees(ctx context.Context, workspaceID string, opts DiffOptions) (*DiffResult, string, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reviewWithTreesLocked(ctx, workspaceID, opts)
+}
+
+// reviewWithTreesLocked is reviewWithTrees with s.mu already held.
+func (s *SnapshotService) reviewWithTreesLocked(ctx context.Context, workspaceID string, opts DiffOptions) (*DiffResult, string, string, error) {
 	ws, err := s.q.GetWorkspace(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -88,9 +95,6 @@ func (s *SnapshotService) reviewWithTrees(ctx context.Context, workspaceID strin
 		}
 		return nil, "", "", err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	repoRoot, err := s.repoRoot(ctx, ws.LocalPath)
 	if err != nil {

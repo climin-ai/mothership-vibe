@@ -505,3 +505,63 @@ func TestWorkspaceDiffReviewEndpoint(t *testing.T) {
 		t.Fatal("big diff should not be clean")
 	}
 }
+
+func TestWorkspaceRevertDiscardFormHTTP(t *testing.T) {
+	dir := initGitWorkspace(t)
+	env := newChatTestEnv(t)
+	llm := newFakeLLM(t, []string{`{"choices":[{"delta":{},"finish_reason":"stop"}]}`})
+	_, workspaceID := setupGitSession(t, env, llm.baseURL(), dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("edited\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	snapshotID := getDiffSnapshotID(t, env, workspaceID)
+
+	// Discard form: {snapshot_id} restores the working tree + index to HEAD.
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/workspaces/"+workspaceID+"/revert",
+		jsonBody(map[string]any{"snapshot_id": snapshotID})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("discard = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var res services.DiscardResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("discard JSON: %v", err)
+	}
+	if !res.Reverted || res.WorkspaceID != workspaceID || res.SnapshotID != snapshotID {
+		t.Fatalf("discard result = %+v", res)
+	}
+	if got := strings.Join(res.RevertedPaths, ","); got != "a.txt,new.txt" {
+		t.Fatalf("reverted_paths = %v", res.RevertedPaths)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(raw) != "alpha\n" {
+		t.Fatalf("a.txt = %q, want HEAD content", raw)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !os.IsNotExist(err) {
+		t.Fatalf("new.txt still exists after discard (err=%v)", err)
+	}
+	if status := runGitHTTP(t, dir, "status", "--porcelain"); status != "" {
+		t.Fatalf("git status after discard = %q, want clean", status)
+	}
+
+	// A snapshot from before a later edit → 409 CONFLICT, tree untouched.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("reviewed\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	stale := getDiffSnapshotID(t, env, workspaceID)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("changed after review\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/workspaces/"+workspaceID+"/revert",
+		jsonBody(map[string]any{"snapshot_id": stale})))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), CodeConflict) {
+		t.Fatalf("stale discard = %d (%s), want 409", rec.Code, rec.Body.String())
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(raw) != "changed after review\n" {
+		t.Fatalf("stale discard touched the tree: %q", raw)
+	}
+}
