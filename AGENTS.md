@@ -1,32 +1,48 @@
 # AGENTS.md — Mothership Vibe rulebook
 
-## Sources of truth
-- `PRD.md` — product scope and locked decisions.
-- `ARCHITECTURE.md` — process topology and module responsibilities.
-- `DESIGN.md` — UI tokens and layout rules (do not invent new colors/radii).
-- `PLAN.md` — slice-by-slice roadmap; `/next` runs the first unchecked slice.
+## Project summary
+1. Mothership Vibe is a single-user Linux desktop AI coding agent (no login, no cloud) that opens local folders as workspaces.
+2. Shell: Tauri 2 (Rust) — window, keyring, dialogs, sidecar supervision, notifications.
+3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 locked tools, diff/PR, Force runtime.
+4. Automation: Python FastAPI sidecar (`apps/automation-py`) — `/next` PLAN.md slices and workflows.
+5. UI: React + Vite + Tailwind + shadcn-style wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`).
 
-## Conventions
-- **Rust** (`apps/desktop/src-tauri`): stays thin — no business logic. Format with `cargo fmt`, lint with `cargo clippy`.
-- **Go** (`apps/server-go`): `gofmt`, `go vet`, table-driven tests. Pure-Go SQLite (`modernc.org/sqlite`) — no cgo.
-- **Python** (`apps/automation-py`): type hints, `ruff`, pytest.
-- **TypeScript** (`apps/web`, `packages/shared`): strict mode, no `any`, Prettier (2-space, single quotes, semicolons), ESLint.
-- **UI** (`apps/web`): **must use UI SDK** ([ui-sdk.dev](https://ui-sdk.dev/)) — `@ui-sdk/react/*` primitives (`@ui-sdk/core` underneath) wrapped in `src/components/ui/`, styled strictly to `DESIGN.md` tokens. Add missing behaviors via UI SDK primitives; never introduce another component/behavior library (Radix, MUI, Headless UI, …).
-- Files: `kebab-case.ts`, `snake_case.go` (exported `PascalCase`), `snake_case.py`.
-- Tool names and JSON params are locked to Mothership Code `PRD.md` §4: `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch`.
+## Source of truth — read before changing anything (priority order)
+1. `PRD.md` — product scope, features, flows, decisions.
+2. `DESIGN.md` — UI tokens, components, layouts, accessibility.
+3. `ARCHITECTURE.md` — stack, folder structure, data flows, env vars.
+4. `docs/DATABASE.md` — SQLite schema, indexes, migrations.
+5. `docs/API.md` — REST/SSE contracts, error format, versioning.
+6. `PLAN.md` — slice roadmap; `/next` runs the first unchecked slice.
 
-## Safety invariants (never regress)
-- Sidecars bind `127.0.0.1` only and require the per-launch bearer token (timing-safe compare).
-- Workspace jail by default; block path traversal; block `.git/` and `.env` writes via file and shell tools.
-- `run_command`: denylist, hard timeout, 20 KB output cap, process-group kill; shell execution default **off**.
-- `web_fetch`: SSRF blocklist + pinned DNS, manual redirect validation, 2 MB raw / 50 KB output caps, untrusted-data framing.
-- Never expose the app DB, credentials or keyring secrets to tools.
-- Secrets encrypted at rest (AES-256-GCM); master key from the system keyring.
+## DO rules
+- Follow the folder structure in `ARCHITECTURE.md` §3 exactly. Put new code in its existing package/module.
+- Reuse existing components, helpers and tokens before writing new ones. Extend `src/components/ui/` wrappers instead of adding new primitives.
+- Write small, focused functions and files with one responsibility; keep handlers thin and move logic into services.
+- Add comments only where logic is non-obvious (sandbox rules, stream protocol, budget math, recovery states).
+- Handle every state: loading, empty, error and retry — in Go responses and in the UI (see `DESIGN.md` §5).
+- Validate all input at the boundary (Go structs/Zod/Pydantic); use parameterized SQL only.
+- Use `snake_case` for DB, API JSON and tool names; match `docs/API.md` field names exactly.
+- Follow `DESIGN.md` strictly: only its colors, fonts, sizes, radii and shadows; sentence-case labels.
+- Write tests for behavior you add (Go table-driven, Vitest, pytest) and run the relevant tests before claiming done.
+- Update the matching doc in the same change when behavior, schema, API or env vars change.
 
-## Build & test
-```bash
-pnpm install && pnpm build:web      # web
-cd apps/server-go && go test ./...  # Go
-cd apps/automation-py && pytest     # Python
-pnpm dev:desktop                    # Tauri shell (dev)
-```
+## DO NOT rules
+- Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
+- Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems.
+- Do not modify the database schema without updating `docs/DATABASE.md` (tables, indexes, migration order) in the same change.
+- Do not add, rename or remove an API endpoint or SSE event without updating `docs/API.md`.
+- Do not delete or rewrite working code, tests or docs unless the user asked for it. No drive-by refactors.
+- Do not hardcode secrets, tokens, keys or PATs anywhere (code, tests, logs, seed data, docs). Use the keyring + AES-256-GCM flow.
+- Do not weaken safety invariants: loopback-only bind, bearer token, path-jail, `.git`/`.env` write blocks, denylist, shell off by default, env scrubbing, SSRF guards.
+- Do not use raw colors, arbitrary font sizes or `backdrop-blur`/gradients/glows outside `DESIGN.md`.
+- Do not log or return `api_key_encrypted`, `github_pat_encrypted` or the master key; never put tokens in argv.
+- Do not commit `node_modules/`, build output, `target/`, `.env` files or local data.
+
+## Workflow
+1. **Plan first.** Read the relevant source-of-truth sections. State the files you will touch and the approach. If the task is multi-step, list the steps.
+2. **Code.** Make the smallest change that satisfies the request, in the existing style and structure. Run tests, typecheck and lint on what you touched.
+3. **Explain.** Finish with a short summary: what changed, which files, what was verified, and anything left open.
+
+## Conflict rule
+If a request conflicts with `PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md` or `docs/API.md` — or would require violating a DO NOT rule — **stop and ask the user before proceeding**. Never silently override a source-of-truth file.
