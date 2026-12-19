@@ -63,14 +63,13 @@ func TestProviderCRUDAndSingleDefault(t *testing.T) {
 	_, q := migratedDB(t)
 	ctx := context.Background()
 
-	key := "cipher"
-	p1 := &Provider{ID: "prov_climin", Name: "Climin AI Gateway", Slug: "climin", BaseURL: "https://api.climin.ai/v1", DefaultModel: "climin/code-fast", IsDefault: true, APIKeyEncrypted: &key}
-	p2 := &Provider{ID: "prov_fireworks", Name: "Fireworks Nexus", Slug: "fireworks", BaseURL: "https://api.fireworks.ai/inference/v1", DefaultModel: "auto", SupportsVision: true}
-	if err := q.CreateProvider(ctx, p1); err != nil {
-		t.Fatalf("create p1: %v", err)
+	// Seeds: prov_climin is the default provider.
+	seeded, err := q.GetProvider(ctx, "prov_climin")
+	if err != nil {
+		t.Fatalf("seeded climin: %v", err)
 	}
-	if err := q.CreateProvider(ctx, p2); err != nil {
-		t.Fatalf("create p2: %v", err)
+	if !seeded.IsDefault || seeded.BaseURL != "https://api.climin.ai/v1" || seeded.DefaultModel != "climin/code-fast" {
+		t.Fatalf("climin seed wrong: %+v", seeded)
 	}
 
 	// At most one active default provider (partial unique index).
@@ -79,11 +78,17 @@ func TestProviderCRUDAndSingleDefault(t *testing.T) {
 		t.Fatal("second default provider must violate idx_providers_single_default")
 	}
 
+	key := "cipher"
+	seeded.APIKeyEncrypted = &key
+	seeded.DefaultModel = "climin/code-balanced"
+	if err := q.UpdateProvider(ctx, seeded); err != nil {
+		t.Fatalf("UpdateProvider: %v", err)
+	}
 	got, err := q.GetProvider(ctx, "prov_climin")
 	if err != nil {
 		t.Fatalf("GetProvider: %v", err)
 	}
-	if !got.IsDefault || got.APIKeyEncrypted == nil || *got.APIKeyEncrypted != "cipher" {
+	if got.DefaultModel != "climin/code-balanced" || got.APIKeyEncrypted == nil || *got.APIKeyEncrypted != "cipher" {
 		t.Fatalf("provider round trip mismatch: %+v", got)
 	}
 
@@ -91,20 +96,11 @@ func TestProviderCRUDAndSingleDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProviders: %v", err)
 	}
-	if len(items) != 2 || next != nil {
+	if len(items) != 3 || next != nil {
 		t.Fatalf("ListProviders = %d items, next=%v", len(items), next)
 	}
-	if items[0].Name != "Climin AI Gateway" || items[1].Name != "Fireworks Nexus" {
-		t.Fatalf("providers not sorted by name: %s, %s", items[0].Name, items[1].Name)
-	}
-
-	got.DefaultModel = "climin/code-balanced"
-	if err := q.UpdateProvider(ctx, got); err != nil {
-		t.Fatalf("UpdateProvider: %v", err)
-	}
-	got2, _ := q.GetProvider(ctx, "prov_climin")
-	if got2.DefaultModel != "climin/code-balanced" {
-		t.Fatalf("update not persisted: %q", got2.DefaultModel)
+	if items[0].Name != "Climin AI Gateway" || items[1].Name != "Custom OpenAI API" || items[2].Name != "Fireworks Nexus" {
+		t.Fatalf("providers not sorted by name: %s, %s, %s", items[0].Name, items[1].Name, items[2].Name)
 	}
 
 	if _, err := q.SoftDeleteProvider(ctx, "prov_fireworks"); err != nil {
@@ -128,19 +124,33 @@ func TestProviderPaginationCursor(t *testing.T) {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
-	page1, next, err := q.ListProviders(ctx, ListParams{Limit: 2})
-	if err != nil {
-		t.Fatalf("page1: %v", err)
+	// 3 seeds + 3 new = 6 providers; walk every page of size 2.
+	var all []string
+	cursor := ""
+	pages := 0
+	for {
+		page, next, err := q.ListProviders(ctx, ListParams{Limit: 2, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		pages++
+		for _, p := range page {
+			all = append(all, p.Name)
+		}
+		if next == nil {
+			break
+		}
+		cursor = *next
+		if pages > 10 {
+			t.Fatal("pagination did not terminate")
+		}
 	}
-	if len(page1) != 2 || next == nil {
-		t.Fatalf("page1 = %d items, next=%v", len(page1), next)
+	want := []string{"Alpha", "Bravo", "Charlie", "Climin AI Gateway", "Custom OpenAI API", "Fireworks Nexus"}
+	if strings.Join(all, ",") != strings.Join(want, ",") {
+		t.Fatalf("paged providers = %v, want %v", all, want)
 	}
-	page2, next2, err := q.ListProviders(ctx, ListParams{Limit: 2, Cursor: *next})
-	if err != nil {
-		t.Fatalf("page2: %v", err)
-	}
-	if len(page2) != 1 || next2 != nil || page2[0].Name != "Charlie" {
-		t.Fatalf("page2 = %+v next=%v", page2, next2)
+	if pages != 3 {
+		t.Fatalf("pages = %d, want 3", pages)
 	}
 	if _, _, err := q.ListProviders(ctx, ListParams{Cursor: "!!not-a-cursor"}); err != ErrInvalidCursor {
 		t.Fatalf("bad cursor err = %v, want ErrInvalidCursor", err)
@@ -185,9 +195,6 @@ func TestSessionCRUDAndFilters(t *testing.T) {
 	ctx := context.Background()
 	if err := q.CreateWorkspace(ctx, &Workspace{ID: "ws_1", Name: "app", Slug: "app", LocalPath: "/home/u/app"}); err != nil {
 		t.Fatalf("workspace: %v", err)
-	}
-	if err := q.CreateProvider(ctx, &Provider{ID: "prov_climin", Name: "Climin AI Gateway", Slug: "climin", BaseURL: "https://api.climin.ai/v1", DefaultModel: "climin/code-fast"}); err != nil {
-		t.Fatalf("provider: %v", err)
 	}
 
 	code := &Session{ID: "sess_code", WorkspaceID: strPtr("ws_1"), Kind: "code", ProviderID: strPtr("prov_climin"), Title: "Fix retry logic", ModelID: "climin/code-fast", Mode: "build", ReasoningEffort: "max", PermissionMode: "folder_jail"}

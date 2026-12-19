@@ -27,6 +27,7 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
 // stdinBootstrap is the single JSON line the Rust supervisor writes to stdin
@@ -114,6 +115,16 @@ func run() error {
 		return fmt.Errorf("migrations: %w", err)
 	}
 
+	queries := db.NewQueries(conn)
+	secretStore.SetSecretCounter(func() int {
+		n, err := queries.CountEncryptedSecrets(context.Background())
+		if err != nil {
+			return 0
+		}
+		return n
+	})
+	providerSvc := services.NewProviderService(queries, secretStore, nil)
+
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
 	// this is the single place a listener is created.
 	listener, err := net.Listen("tcp", cfg.ListenAddr())
@@ -135,6 +146,7 @@ func run() error {
 		Secrets:      secretStore,
 		DataDir:      cfg.DataDir,
 		ConfigDir:    cfg.ConfigDir,
+		Providers:    providerSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
 // Deps carries the dependencies the router needs. It grows as routes are added
@@ -26,6 +27,8 @@ type Deps struct {
 	// DataDir and ConfigDir are reported by GET /api/v1/system.
 	DataDir   string
 	ConfigDir string
+	// Providers is the provider service (nil disables the provider routes).
+	Providers *services.ProviderService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -50,6 +53,13 @@ func NewRouter(deps Deps) http.Handler {
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", healthHandler(deps))
 		api.Get("/system", systemHandler(deps))
+
+		api.Get("/providers", listProvidersHandler(deps))
+		api.Post("/providers", createProviderHandler(deps))
+		api.Get("/providers/{id}", getProviderHandler(deps))
+		api.Patch("/providers/{id}", updateProviderHandler(deps))
+		api.Delete("/providers/{id}", deleteProviderHandler(deps))
+		api.Get("/providers/{id}/models", providerModelsHandler(deps))
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

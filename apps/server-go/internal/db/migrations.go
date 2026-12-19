@@ -107,6 +107,16 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_session_created ON messages(session_id, created_at ASC);`,
 	},
+	{
+		ID: "005_seed_builtin_providers",
+		SQL: `
+-- Climin AI Gateway is the default provider (is_default = 1).
+INSERT OR IGNORE INTO providers (id, name, slug, base_url, default_model, supports_vision, is_default)
+VALUES
+  ('prov_climin', 'Climin AI Gateway', 'climin', 'https://api.climin.ai/v1', 'climin/code-fast', 0, 1),
+  ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1, 0),
+  ('prov_custom', 'Custom OpenAI API', 'custom', 'https://api.openai.com/v1', 'gpt-4o', 0, 0);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

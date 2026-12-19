@@ -51,7 +51,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: migrations `001`–`004` (`providers`, `workspaces`, `sessions`, `messages`) + indexes + prepared queries; `schema_migrations` skip logic; reconcile `packages/shared` with Vibe docs (error codes `POLICY_BLOCKED`/`UNPROCESSABLE`/`METHOD_NOT_ALLOWED`/`SERVICE_UNAVAILABLE`, cursor pagination, `folder_jail`/`full_disk`/`force` enums, `force.schema.ts`) — see docs/TESTING.md §8.
   - Files: `apps/server-go/internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/*.ts`, `packages/shared/src/__tests__/contracts.test.ts`.
   - Verify: `go test ./internal/db` — migrate twice is idempotent; `PRAGMA foreign_key_check` clean.
-- [ ] **P1.3 — Providers routes + live `/models`** · Deps: P1.1, P1.2
+- [x] **P1.3 — Providers routes + live `/models`** · Deps: P1.1, P1.2
   - Build: `GET/POST /providers`, `GET/PATCH/DELETE /providers/{id}`, `GET /providers/{id}/models` (live fetch + 5-min cache + catalog fallback); seed 3 built-in providers.
   - Files: `internal/httpapi/providers.routes.go`, `internal/services/providers.go`, `internal/db/migrations.go` (seed).
   - Verify: `go test` + `curl` create provider → `has_api_key: true`; `GET /models` returns live or fallback; key never returned.

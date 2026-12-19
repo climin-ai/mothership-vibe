@@ -81,16 +81,37 @@ func fromNullString(n sql.NullString) *string {
 	return &s
 }
 
+// dbtx is the subset of *sql.DB and *sql.Tx the queries need, so a Queries can
+// run inside a transaction via WithTx.
+type dbtx interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Queries is the data-access layer over the core tables (providers, workspaces,
 // sessions, messages). Every statement is parameterized.
 type Queries struct {
-	db *sql.DB
+	conn *sql.DB
+	db   dbtx
 }
 
-func NewQueries(conn *sql.DB) *Queries { return &Queries{db: conn} }
+func NewQueries(conn *sql.DB) *Queries { return &Queries{conn: conn, db: conn} }
 
-// DB exposes the underlying connection (for services that run their own queries).
-func (q *Queries) DB() *sql.DB { return q.db }
+// WithTx returns a Queries bound to tx; the caller commits or rolls back.
+func (q *Queries) WithTx(tx *sql.Tx) *Queries { return &Queries{conn: q.conn, db: tx} }
+
+// DB exposes the underlying connection (for services that run their own transactions).
+func (q *Queries) DB() *sql.DB { return q.conn }
+
+// ClearDefaultProvider unsets the active default flag (used before setting a
+// new default inside a transaction).
+func (q *Queries) ClearDefaultProvider(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx,
+		`UPDATE providers SET is_default = 0, updated_at = ? WHERE is_default = 1 AND deleted_at IS NULL`,
+		nowUTC())
+	return err
+}
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -204,7 +225,7 @@ func (q *Queries) UpdateProvider(ctx context.Context, p *Provider) error {
 // SoftDeleteProvider marks the provider deleted and clears active session
 // references in the same transaction (docs/DATABASE.md §1).
 func (q *Queries) SoftDeleteProvider(ctx context.Context, id string) (string, error) {
-	tx, err := q.db.BeginTx(ctx, nil)
+	tx, err := q.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
@@ -374,7 +395,7 @@ func (q *Queries) UpdateWorkspace(ctx context.Context, w *Workspace) error {
 // SoftDeleteWorkspace marks the workspace and its active sessions deleted in
 // one transaction. Files on disk are never touched.
 func (q *Queries) SoftDeleteWorkspace(ctx context.Context, id string) (string, error) {
-	tx, err := q.db.BeginTx(ctx, nil)
+	tx, err := q.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
