@@ -14,7 +14,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | Layer | Technology | One-line reason |
 | :--- | :--- | :--- |
 | **Desktop shell** | **Tauri 2 (Rust)** | Native Linux window, lifecycle, dialogs, keyring and sidecar supervision with ~10× less RAM than Electron, and Rust is the native language for the shell. |
-| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The **Vibe Shell** per DESIGN.md ("Sleek Pro", designed from scratch for this desktop app) is a React/Vite SPA on UI SDK primitives; `useChat` gives streaming, tool cards and abort out of the box. The current `apps/web` is the copied scaffold and is migrated to the new tokens in PLAN task P1.10 and the new shell in P1.11. |
+| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The **Vibe Shell** per DESIGN.md ("Sleek Pro", designed from scratch for this desktop app) is a React/Vite SPA on UI SDK primitives with **Neat Icons** (`@neaticons/react`); `useChat` gives streaming, tool cards and abort out of the box. The current `apps/web` is the copied scaffold and is migrated to the new tokens in PLAN task P1.10 and the new shell in P1.11. |
 | **Backend / API** | **Go 1.27** (single static sidecar binary; `chi` router; `net/http` streaming) | Fast, small, dependency-light binary for the agent loop, 7 tools, Force runtime and SSE streaming — no Node runtime to ship. |
 | **Automation** | **Python 3.12+ FastAPI** sidecar (PyInstaller binary) | `/next` PLAN.md workflows and future automations are scripting-shaped; FastAPI is the simplest token-authed loopback service. |
 | **Database** | **SQLite via `modernc.org/sqlite`** (pure Go, WAL mode, FTS5) | Zero external DB, synchronous speed, no cgo for trivial cross-compilation, and the schema ports directly from Mothership Code `docs/DATABASE.md`. |
@@ -241,7 +241,7 @@ mothership-vibe/
 │           ├── pages/
 │           │   └── WorkspacePage.tsx   # Vibe Shell: floating rail + main panels (header, tabs, canvas, inspector, composer dock, status strip)
 │           └── components/
-│               ├── ui/                 # UI SDK wrappers (button, dialog, menu, toast, input, separator, badge)
+│               ├── ui/                 # UI SDK wrappers (button, dialog, menu, toast, input, separator, badge) + Neat Icons
 │               ├── layout/
 │               │   ├── RailPanel.tsx         # Brand row, workspace switcher, palette trigger, nav, workspace tree, usage + provider cards
 │               │   ├── MainHeader.tsx        # Breadcrumb, tok/s waveform, Force, context ring, window controls
@@ -407,7 +407,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | **API JSON** | `snake_case` fields around SDK messages; camelCase only inside TypeScript types (mapped at the boundary). |
 | **Env vars** | `VIBE_` prefix, `UPPER_SNAKE_CASE`. |
 | **Force identifiers** | Run branch `vibe/force-<run>/<worker>`; tables `force_runs`, `force_members`, `force_board`, `force_tasks`. |
-| **UI** | All interactive components use UI SDK primitives wrapped in `src/components/ui/`; DESIGN.md tokens only. |
+| **UI** | All interactive components use UI SDK primitives wrapped in `src/components/ui/`; DESIGN.md tokens only; icons only from Neat Icons (`@neaticons/react`). |
 
 ### 6.2 Environment variables
 

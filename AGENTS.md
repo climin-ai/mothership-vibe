@@ -5,7 +5,7 @@
 2. Shell: Tauri 2 (Rust) — window, keyring, dialogs, sidecar supervision, notifications.
 3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 locked tools, diff/PR, Force runtime.
 4. Automation: Python FastAPI sidecar (`apps/automation-py`) — `/next` PLAN.md slices and workflows.
-5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`.
+5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`, with icons only from **Neat Icons** (`@neaticons/react`).
 
 ## Source of truth — read before changing anything (priority order)
 1. `PRD.md` — product scope, features, flows, decisions.
@@ -18,6 +18,7 @@
 ## DO rules
 - Follow the folder structure in `ARCHITECTURE.md` §3 exactly. Put new code in its existing package/module.
 - Reuse existing components, helpers and tokens before writing new ones. Extend `src/components/ui/` wrappers instead of adding new primitives.
+- Use Neat Icons (`@neaticons/react`, Rounded Line) for every icon; icon-only buttons carry `aria-label`.
 - Write small, focused functions and files with one responsibility; keep handlers thin and move logic into services.
 - Add comments only where logic is non-obvious (sandbox rules, stream protocol, budget math, recovery states).
 - Handle every state: loading, empty, error and retry — in Go responses and in the UI (see `DESIGN.md` §5).
@@ -29,7 +30,7 @@
 
 ## DO NOT rules
 - Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
-- Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems.
+- Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems. No other icon library or emoji icons — Neat Icons is the locked icon set.
 - Do not modify the database schema without updating `docs/DATABASE.md` (tables, indexes, migration order) in the same change.
 - Do not add, rename or remove an API endpoint or SSE event without updating `docs/API.md`.
 - Do not delete or rewrite working code, tests or docs unless the user asked for it. No drive-by refactors.
