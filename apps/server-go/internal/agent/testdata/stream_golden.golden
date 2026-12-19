@@ -1,0 +1,46 @@
+data: {"type":"start"}
+
+data: {"data":{"run_id":"run_1","status":"running"},"type":"data-run"}
+
+data: {"type":"start-step"}
+
+data: {"id":"rsn_1","type":"reasoning-start"}
+
+data: {"delta":"think ","id":"rsn_1","type":"reasoning-delta"}
+
+data: {"id":"rsn_1","type":"reasoning-end"}
+
+data: {"id":"txt_2","type":"text-start"}
+
+data: {"delta":"Hello ","id":"txt_2","type":"text-delta"}
+
+data: {"delta":"world","id":"txt_2","type":"text-delta"}
+
+data: {"id":"txt_2","type":"text-end"}
+
+data: {"toolCallId":"call_1","toolName":"read_file","type":"tool-input-start"}
+
+data: {"inputTextDelta":"{\"path\":","toolCallId":"call_1","type":"tool-input-delta"}
+
+data: {"inputTextDelta":"\"a.txt\"}","toolCallId":"call_1","type":"tool-input-delta"}
+
+data: {"input":{"path":"a.txt"},"toolCallId":"call_1","toolName":"read_file","type":"tool-input-available"}
+
+data: {"output":{"ok":true,"output":"1\thello world"},"toolCallId":"call_1","type":"tool-output-available"}
+
+data: {"toolCallId":"call_2","toolName":"run_command","type":"tool-input-start"}
+
+data: {"input":{"command":"ls"},"toolCallId":"call_2","toolName":"run_command","type":"tool-input-available"}
+
+data: {"errorText":"blocked (policy_blocked): shell disabled","toolCallId":"call_2","type":"tool-output-error"}
+
+data: {"type":"finish-step"}
+
+data: {"data":{"context_tokens":17,"input_tokens":12,"output_tokens":5,"tokens_per_sec":10},"type":"data-telemetry"}
+
+data: {"data":{"error_code":null,"run_id":"run_1","status":"completed"},"type":"data-run"}
+
+data: {"finishReason":"stop","type":"finish"}
+
+data: [DONE]
+

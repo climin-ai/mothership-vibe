@@ -313,3 +313,50 @@ func TestCountEncryptedSecrets(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestRunsToolCallsAndMessageRunID(t *testing.T) {
+	_, q := migratedDB(t)
+	ctx := context.Background()
+	if err := q.CreateSession(ctx, &Session{ID: "sess_r", Kind: "chat", ModelID: "m", Mode: "chat"}); err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	run := &RunRecord{ID: "run_1", SessionID: "sess_r", ModelID: "m"}
+	if err := q.CreateRun(ctx, run); err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	run.Status = "completed"
+	run.InputTokens, run.OutputTokens, run.CacheReadTokens = 10, 5, 2
+	run.DurationMS = 500
+	run.TokensPerSec = 10.0
+	ct := 15
+	run.ContextTokens = &ct
+	if err := q.FinishRun(ctx, run); err != nil {
+		t.Fatalf("FinishRun: %v", err)
+	}
+	got, err := q.GetRun(ctx, "run_1")
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if got.Status != "completed" || got.InputTokens != 10 || got.OutputTokens != 5 || got.ContextTokens == nil || *got.ContextTokens != 15 {
+		t.Fatalf("run = %+v", got)
+	}
+
+	preview := "hello"
+	tc := &ToolCallRecord{ID: "tc_1", RunID: "run_1", ToolName: "read_file", ArgsJSON: `{"path":"a.txt"}`, Status: "success", OutputPreview: &preview, DurationMS: 3}
+	if err := q.CreateToolCall(ctx, tc); err != nil {
+		t.Fatalf("CreateToolCall: %v", err)
+	}
+	tcs, err := q.ListToolCalls(ctx, "run_1")
+	if err != nil || len(tcs) != 1 || tcs[0].ToolName != "read_file" || tcs[0].Status != "success" {
+		t.Fatalf("ListToolCalls = %+v, %v", tcs, err)
+	}
+
+	msg := &Message{ID: "msg_r", SessionID: "sess_r", RunID: strPtr("run_1"), Role: "assistant", Content: "hi"}
+	if err := q.InsertMessage(ctx, msg); err != nil {
+		t.Fatalf("InsertMessage with run_id: %v", err)
+	}
+	msgs, _, err := q.ListMessages(ctx, "sess_r", ListParams{})
+	if err != nil || len(msgs) != 1 || msgs[0].RunID == nil || *msgs[0].RunID != "run_1" {
+		t.Fatalf("messages = %+v, %v", msgs, err)
+	}
+}

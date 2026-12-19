@@ -33,6 +33,8 @@ type Deps struct {
 	Workspaces *services.WorkspaceService
 	// Sessions is the session service (nil disables the session routes).
 	Sessions *services.SessionService
+	// Chat is the POST /api/v1/chat streaming handler.
+	Chat *ChatHandler
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -77,6 +79,14 @@ func NewRouter(deps Deps) http.Handler {
 		api.Patch("/sessions/{id}", updateSessionHandler(deps))
 		api.Delete("/sessions/{id}", deleteSessionHandler(deps))
 		api.Get("/sessions/{id}/messages", listSessionMessagesHandler(deps))
+
+		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {
+			if deps.Chat == nil {
+				writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Chat service unavailable", nil)
+				return
+			}
+			deps.Chat.ServeHTTP(w, r)
+		})
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

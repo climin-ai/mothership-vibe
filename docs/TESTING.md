@@ -332,7 +332,7 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 3 | F3 — Sandbox path-jail + read-only tools | Go | Done (P1.6) | `internal/tools/*_test.go` passing: protected segments, traversal, symlink escape, read/list caps, search exclusions/cap/cancel |
 | 4 | F4 — `run_command` + sandbox layers | Go | Blocked on P2.2 | — |
 | 5 | F5 — Permission modes, ruleset, approvals | Go | Blocked on P2.5 | — |
-| 6 | F6 — Agent loop + UI Message Stream | Go | In progress (P1.7) | `internal/agent` tests passing: SSE parse/usage/tool-call deltas, retries, prompt split, AGENTS.md bound, orchestrator tool round-trip/max steps/blocked results. UI Message Stream emitter pending P1.8 |
+| 6 | F6 — Agent loop + UI Message Stream | Go | Done (P1.7 + P1.8) | `internal/agent` (SSE client, retries, prompt split, orchestrator) + golden stream test (`testdata/stream_golden.golden`) + `POST /chat` route tests (tool round-trip, persistence, history rebuild, 409 concurrency, 401/404/400/422) passing |
 | 7 | F7 — Snapshots & revert | Go | Blocked on P2.9 | — |
 | 8 | F8 — Diff review + PR shipper | Go | Blocked on P3.1/P3.2 | — |
 | 9 | F9 — Chat Mode, Document Canvas, export | Go + Web | Blocked on P3.4/P3.5 | — |

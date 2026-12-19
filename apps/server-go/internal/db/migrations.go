@@ -117,6 +117,59 @@ VALUES
   ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1, 0),
   ('prov_custom', 'Custom OpenAI API', 'custom', 'https://api.openai.com/v1', 'gpt-4o', 0, 0);`,
 	},
+	{
+		ID: "006_create_runs",
+		SQL: `
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  model_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'aborted', 'failed')),
+  input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  context_tokens INTEGER DEFAULT NULL CHECK (context_tokens >= 0),
+  context_limit INTEGER DEFAULT NULL CHECK (context_limit > 0),
+  tokens_per_sec REAL NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  error_code TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_at DESC);`,
+	},
+	{
+		ID: "007_create_tool_calls",
+		SQL: `
+CREATE TABLE IF NOT EXISTS tool_calls (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL CHECK (tool_name IN (
+    'list_files','read_file','write_file','search_code','run_command','git_diff','web_fetch',
+    'board_post','board_read','force_wait','task_claim','task_complete')),
+  args_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'error', 'blocked')),
+  approval_status TEXT NOT NULL DEFAULT 'not_required'
+    CHECK (approval_status IN ('not_required', 'pending', 'approved', 'denied')),
+  sandbox_layer TEXT DEFAULT NULL
+    CHECK (sandbox_layer IS NULL OR sandbox_layer IN ('none','bwrap','landlock','seccomp',
+      'bwrap+landlock','bwrap+seccomp','bwrap+landlock+seccomp')),
+  exit_code INTEGER DEFAULT NULL,
+  output_preview TEXT DEFAULT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created ON tool_calls(run_id, created_at ASC);`,
+	},
+	{
+		ID: "008_add_messages_run_id",
+		SQL: `
+ALTER TABLE messages ADD COLUMN run_id TEXT REFERENCES runs(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_run ON messages(run_id) WHERE run_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

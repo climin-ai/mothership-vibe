@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
@@ -14,7 +15,7 @@ const DefaultMaxSteps = 20
 
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
-	Type       string // step | text | reasoning | tool_call_start | tool_result
+	Type       string // step | text | reasoning | tool_call_start | tool_call_delta | tool_result
 	Step       int
 	Text       string
 	ToolCallID string
@@ -24,6 +25,7 @@ type Event struct {
 	OK         *bool
 	Blocked    string
 	Truncated  bool
+	DurationMS int
 }
 
 // RunRequest is one agent turn.
@@ -49,6 +51,9 @@ type RunResult struct {
 	Usage        Usage
 	Steps        int
 	FinishReason string
+	// ContextTokens is the last model call's input + output tokens (the
+	// context window occupancy reported to the UI); 0 when no call completed.
+	ContextTokens int
 }
 
 // Orchestrator runs the model <-> tools loop.
@@ -108,11 +113,15 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 					seenToolCalls[se.Index] = true
 					emit(Event{Type: "tool_call_start", ToolCallID: se.ID, ToolName: se.Name, Step: step})
 				}
+				emit(Event{Type: "tool_call_delta", ToolCallID: se.ID, ToolName: se.Name, Arguments: se.ArgumentsDelta, Step: step})
 			}
 		})
 		res.Usage.InputTokens += chatRes.Usage.InputTokens
 		res.Usage.OutputTokens += chatRes.Usage.OutputTokens
 		res.Usage.CacheReadTokens += chatRes.Usage.CacheReadTokens
+		if chatRes.Usage.InputTokens+chatRes.Usage.OutputTokens > 0 {
+			res.ContextTokens = chatRes.Usage.InputTokens + chatRes.Usage.OutputTokens
+		}
 		if err != nil {
 			return res, err
 		}
@@ -132,12 +141,14 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 
 		for _, tc := range chatRes.ToolCalls {
 			var tr tools.ToolResult
+			started := time.Now()
 			if o.registry == nil {
 				tr = tools.ToolResult{OK: false, Output: "tool registry unavailable"}
 			} else {
 				args := json.RawMessage(tc.Function.Arguments)
 				tr = o.registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
 			}
+			durationMS := int(time.Since(started).Milliseconds())
 			ok := tr.OK
 			emit(Event{
 				Type:       "tool_result",
@@ -148,6 +159,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 				OK:         &ok,
 				Blocked:    tr.Blocked,
 				Truncated:  tr.Truncated,
+				DurationMS: durationMS,
 				Step:       step,
 			})
 			toolMsg := Message{

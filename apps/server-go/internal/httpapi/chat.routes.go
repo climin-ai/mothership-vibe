@@ -1,0 +1,587 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
+)
+
+// ChatDeps are the dependencies of the POST /api/v1/chat handler.
+type ChatDeps struct {
+	Queries      *db.Queries
+	Secrets      *secrets.Store
+	Providers    *services.ProviderService
+	Orchestrator *agent.Orchestrator
+	Registry     *tools.Registry
+}
+
+// ChatHandler serves POST /api/v1/chat: one streaming agent turn.
+type ChatHandler struct {
+	deps ChatDeps
+	mu   sync.Mutex
+	// active guards one running turn per session (409 CONFLICT otherwise).
+	active map[string]bool
+}
+
+func NewChatHandler(deps ChatDeps) *ChatHandler {
+	return &ChatHandler{deps: deps, active: make(map[string]bool)}
+}
+
+type uiPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type uiMessage struct {
+	ID    string   `json:"id"`
+	Role  string   `json:"role"`
+	Parts []uiPart `json:"parts"`
+}
+
+type chatRequestBody struct {
+	SessionID       string      `json:"session_id"`
+	WorkspaceID     *string     `json:"workspace_id"`
+	ProviderID      *string     `json:"provider_id"`
+	ModelID         *string     `json:"model_id"`
+	Mode            *string     `json:"mode"`
+	ReasoningEffort *string     `json:"reasoning_effort"`
+	PermissionMode  *string     `json:"permission_mode"`
+	Messages        []uiMessage `json:"messages"`
+}
+
+// assistantParts is stored in messages.parts_json for assistant messages so
+// history can be rebuilt with tool calls and their results.
+type assistantParts struct {
+	ToolCalls   []agent.ToolCall `json:"tool_calls,omitempty"`
+	ToolResults []toolResultPart `json:"tool_results,omitempty"`
+}
+
+type toolResultPart struct {
+	ToolCallID string `json:"tool_call_id"`
+	Content    string `json:"content"`
+}
+
+var (
+	validEfforts = map[string]bool{"default": true, "minimal": true, "low": true, "medium": true, "high": true, "max": true}
+	validModes   = map[string]bool{"build": true, "plan": true, "next": true, "ask": true}
+	validPerms   = map[string]bool{"folder_jail": true, "read_only": true, "extended_path": true, "full_disk": true}
+)
+
+func newMessageID(prefix string) string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	}
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+// lastUserText extracts the text of the last user message in the request.
+func lastUserText(messages []uiMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		var b strings.Builder
+		for _, p := range messages[i].Parts {
+			if p.Type == "text" && p.Text != "" {
+				if b.Len() > 0 {
+					b.WriteByte('\n')
+				}
+				b.WriteString(p.Text)
+			}
+		}
+		return strings.TrimSpace(b.String())
+	}
+	return ""
+}
+
+// historyFromDB rebuilds the conversation history from stored messages.
+func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string) ([]agent.Message, error) {
+	stored, _, err := h.deps.Queries.ListMessages(ctx, sessionID, db.ListParams{Limit: 200})
+	if err != nil {
+		return nil, err
+	}
+	history := make([]agent.Message, 0, len(stored)*2)
+	for _, m := range stored {
+		switch m.Role {
+		case "user":
+			history = append(history, agent.Message{Role: "user", Content: m.Content})
+		case "assistant":
+			var parts assistantParts
+			if m.PartsJSON != nil && strings.TrimSpace(*m.PartsJSON) != "" {
+				_ = json.Unmarshal([]byte(*m.PartsJSON), &parts)
+			}
+			if len(parts.ToolCalls) > 0 {
+				history = append(history, agent.Message{Role: "assistant", Content: m.Content, ToolCalls: parts.ToolCalls})
+				for _, tr := range parts.ToolResults {
+					history = append(history, agent.Message{Role: "tool", ToolCallID: tr.ToolCallID, Content: tr.Content})
+				}
+			} else {
+				history = append(history, agent.Message{Role: "assistant", Content: m.Content})
+			}
+		}
+	}
+	return history, nil
+}
+
+// ServeHTTP handles POST /api/v1/chat.
+func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "Method not allowed", nil)
+		return
+	}
+	ctx := r.Context()
+
+	var body chatRequestBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+		return
+	}
+	if strings.TrimSpace(body.SessionID) == "" {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "session_id is required", nil)
+		return
+	}
+	promptText := lastUserText(body.Messages)
+	if promptText == "" {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "A user message with text is required", nil)
+		return
+	}
+
+	session, err := h.deps.Queries.GetSession(ctx, body.SessionID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(w, http.StatusNotFound, CodeNotFound, "Session not found", nil)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+		return
+	}
+
+	// --- Resolve workspace / mode / permission / effort -----------------------
+	var workspace *db.Workspace
+	mode := session.Mode
+	if body.Mode != nil && strings.TrimSpace(*body.Mode) != "" {
+		mode = strings.TrimSpace(*body.Mode)
+	}
+	switch session.Kind {
+	case "chat":
+		if body.WorkspaceID != nil && strings.TrimSpace(*body.WorkspaceID) != "" {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Chat sessions cannot target a workspace", nil)
+			return
+		}
+		if mode != "chat" {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Chat sessions only support mode chat", nil)
+			return
+		}
+	case "code":
+		if session.WorkspaceID == nil {
+			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, "Session has no workspace", nil)
+			return
+		}
+		if body.WorkspaceID != nil && strings.TrimSpace(*body.WorkspaceID) != "" && strings.TrimSpace(*body.WorkspaceID) != *session.WorkspaceID {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "workspace_id does not match the session", nil)
+			return
+		}
+		if mode == "chat" || mode == "force" {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Code sessions use mode build, plan, next or ask", nil)
+			return
+		}
+		if !validModes[mode] {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "mode must be build, plan, next or ask", nil)
+			return
+		}
+		ws, werr := h.deps.Queries.GetWorkspace(ctx, *session.WorkspaceID)
+		if werr != nil {
+			if errors.Is(werr, db.ErrNotFound) {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Workspace not found", nil)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+			return
+		}
+		workspace = ws
+	case "force":
+		writeError(w, http.StatusConflict, CodeConflict, "Force sessions run through the Force runtime", nil)
+		return
+	default:
+		writeError(w, http.StatusBadRequest, CodeValidationError, "Unsupported session kind", nil)
+		return
+	}
+
+	permission := session.PermissionMode
+	if body.PermissionMode != nil && strings.TrimSpace(*body.PermissionMode) != "" {
+		permission = strings.TrimSpace(*body.PermissionMode)
+	}
+	if !validPerms[permission] {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "permission_mode must be folder_jail, read_only, extended_path or full_disk", nil)
+		return
+	}
+	effort := session.ReasoningEffort
+	if body.ReasoningEffort != nil && strings.TrimSpace(*body.ReasoningEffort) != "" {
+		effort = strings.TrimSpace(*body.ReasoningEffort)
+	}
+	if !validEfforts[effort] {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "reasoning_effort must be default, minimal, low, medium, high or max", nil)
+		return
+	}
+
+	// --- Resolve provider + key + model --------------------------------------
+	providerID := ""
+	if session.ProviderID != nil {
+		providerID = *session.ProviderID
+	}
+	if body.ProviderID != nil && strings.TrimSpace(*body.ProviderID) != "" {
+		providerID = strings.TrimSpace(*body.ProviderID)
+	}
+	var provider *db.Provider
+	if providerID != "" {
+		p, perr := h.deps.Queries.GetProvider(ctx, providerID)
+		if perr != nil {
+			if errors.Is(perr, db.ErrNotFound) {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Provider not found", nil)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+			return
+		}
+		provider = p
+	} else {
+		items, _, lerr := h.deps.Queries.ListProviders(ctx, db.ListParams{Limit: 200})
+		if lerr != nil || len(items) == 0 {
+			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, "No provider is configured; add a provider first", nil)
+			return
+		}
+		provider = &items[0]
+		for i := range items {
+			if items[i].IsDefault {
+				provider = &items[i]
+				break
+			}
+		}
+	}
+	if provider.APIKeyEncrypted == nil || *provider.APIKeyEncrypted == "" {
+		writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, "Provider has no API key configured", nil)
+		return
+	}
+	if h.deps.Secrets == nil || !h.deps.Secrets.Available() {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Keyring unavailable — API key cannot be read", nil)
+		return
+	}
+	apiKey, derr := h.deps.Secrets.Decrypt(*provider.APIKeyEncrypted)
+	if derr != nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Stored API key could not be decrypted", nil)
+		return
+	}
+	modelID := session.ModelID
+	if session.ProviderID == nil || *session.ProviderID != provider.ID {
+		modelID = provider.DefaultModel
+	}
+	if body.ModelID != nil && strings.TrimSpace(*body.ModelID) != "" {
+		modelID = strings.TrimSpace(*body.ModelID)
+	}
+
+	// --- One active run per session ------------------------------------------
+	h.mu.Lock()
+	if h.active[session.ID] {
+		h.mu.Unlock()
+		writeError(w, http.StatusConflict, CodeConflict, "A run is already active for this session", nil)
+		return
+	}
+	h.active[session.ID] = true
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.active, session.ID)
+		h.mu.Unlock()
+	}()
+
+	// --- Build history + prompt ----------------------------------------------
+	history, herr := h.historyFromDB(ctx, session.ID)
+	if herr != nil {
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+		return
+	}
+	history = append(history, agent.Message{Role: "user", Content: promptText})
+
+	workspaceRoot := ""
+	workspaceName := ""
+	branch := ""
+	isGit := false
+	toolNames := h.deps.Registry.Names()
+	agentsMD := ""
+	if workspace != nil {
+		workspaceRoot = workspace.LocalPath
+		workspaceName = workspace.Name
+		branch = workspace.DefaultBranch
+		isGit = workspace.IsGitRepo
+		agentsMD = agent.LoadAgentsMD(workspaceRoot, 0)
+	}
+	if session.Kind == "chat" {
+		toolNames = []string{"web_fetch"}
+	}
+	staticPrompt, dynamicPrompt := agent.BuildSystemPrompt(agent.PromptOptions{
+		WorkspacePath:  workspaceRoot,
+		WorkspaceName:  workspaceName,
+		IsGitRepo:      isGit,
+		Branch:         branch,
+		Mode:           mode,
+		PermissionMode: permission,
+		ToolNames:      toolNames,
+		AgentsMD:       agentsMD,
+		Now:            time.Now(),
+	})
+	systemPrompt := agent.CombinedSystemPrompt(staticPrompt, dynamicPrompt)
+
+	var toolSpecs []agent.ToolSpec
+	if session.Kind == "code" {
+		toolSpecs = agent.DefaultToolSpecs(h.deps.Registry.Names())
+	}
+
+	// --- Persist the user message + create the run ----------------------------
+	// Timestamps are assigned 1 ms apart so chronological replay (created_at
+	// ASC, id ASC) is deterministic even when several rows are written in the
+	// same millisecond.
+	msgBase := time.Now().UTC().Truncate(time.Millisecond)
+	msgSeq := 0
+	nextStamp := func() string {
+		t := msgBase.Add(time.Duration(msgSeq) * time.Millisecond)
+		msgSeq++
+		return t.Format("2006-01-02T15:04:05.000Z")
+	}
+	userPartsJSON, _ := json.Marshal(body.Messages[len(body.Messages)-1].Parts)
+	userMsg := &db.Message{
+		ID:        newMessageID("msg"),
+		SessionID: session.ID,
+		Role:      "user",
+		Content:   promptText,
+		PartsJSON: ptr(string(userPartsJSON)),
+		CreatedAt: nextStamp(),
+	}
+	if err := h.deps.Queries.InsertMessage(ctx, userMsg); err != nil {
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+		return
+	}
+
+	run := &db.RunRecord{
+		ID:         newMessageID("run"),
+		SessionID:  session.ID,
+		ProviderID: ptr(provider.ID),
+		ModelID:    modelID,
+		Status:     "running",
+	}
+	if err := h.deps.Queries.CreateRun(ctx, run); err != nil {
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+		return
+	}
+	// Assistant messages are linked to the run.
+	runID := run.ID
+
+	// --- Stream the turn -------------------------------------------------------
+	emitter := agent.NewEmitter(w)
+	emitter.Start()
+	emitter.DataRun(map[string]any{"run_id": run.ID, "status": "running"})
+
+	started := time.Now()
+	// stepResults collects each tool call result so the assistant message's
+	// parts_json can rebuild the tool round-trip for history.
+	type pendingTool struct {
+		id, name, args string
+		result         string
+	}
+	pending := map[string]*pendingTool{}
+	order := []string{}
+
+	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
+		ProviderBaseURL: provider.BaseURL,
+		APIKey:          apiKey,
+		Model:           modelID,
+		ReasoningEffort: effort,
+		SystemPrompt:    systemPrompt,
+		Messages:        history,
+		WorkspaceRoot:   workspaceRoot,
+		Tools:           toolSpecs,
+		OnEvent: func(ev agent.Event) {
+			switch ev.Type {
+			case "step":
+				emitter.StartStep()
+			case "text":
+				emitter.TextDelta(ev.Text)
+			case "reasoning":
+				emitter.ReasoningDelta(ev.Text)
+			case "tool_call_start":
+				emitter.ToolInputStart(ev.ToolCallID, ev.ToolName)
+				if _, ok := pending[ev.ToolCallID]; !ok {
+					pending[ev.ToolCallID] = &pendingTool{id: ev.ToolCallID, name: ev.ToolName}
+					order = append(order, ev.ToolCallID)
+				}
+			case "tool_call_delta":
+				emitter.ToolInputDelta(ev.ToolCallID, ev.Arguments)
+			case "tool_result":
+				emitter.ToolInputAvailable(ev.ToolCallID, ev.ToolName, ev.Arguments)
+				ok := ev.OK != nil && *ev.OK
+				status := "success"
+				var errText string
+				if ev.Blocked != "" {
+					status = "blocked"
+					errText = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
+				} else if !ok {
+					status = "error"
+					errText = "error: " + ev.Output
+				}
+				if status == "success" {
+					emitter.ToolOutputAvailable(ev.ToolCallID, tools.ToolResult{
+						OK: true, Output: ev.Output, Truncated: ev.Truncated,
+					})
+				} else {
+					emitter.ToolOutputError(ev.ToolCallID, errText)
+				}
+				content := ev.Output
+				if ev.Blocked != "" {
+					content = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
+				} else if !ok {
+					content = "error: " + ev.Output
+				} else if ev.Truncated {
+					content += "\n[truncated]"
+				}
+				if pt, exists := pending[ev.ToolCallID]; exists {
+					pt.args = ev.Arguments
+					pt.result = content
+				}
+				preview := ev.Output
+				if len(preview) > 4096 {
+					preview = preview[:4096]
+				}
+				_ = h.deps.Queries.CreateToolCall(ctx, &db.ToolCallRecord{
+					ID:            newMessageID("tc"),
+					RunID:         runID,
+					ToolName:      ev.ToolName,
+					ArgsJSON:      ev.Arguments,
+					Status:        status,
+					OutputPreview: ptr(preview),
+					DurationMS:    ev.DurationMS,
+				})
+			}
+		},
+	})
+
+	durationMS := int(time.Since(started).Milliseconds())
+	tokensPerSec := 0.0
+	if durationMS > 0 && res.Usage.OutputTokens > 0 {
+		tokensPerSec = float64(res.Usage.OutputTokens) / (float64(durationMS) / 1000.0)
+	}
+
+	// --- Persist assistant messages -------------------------------------------
+	for i := 0; i < len(res.NewMessages); {
+		m := res.NewMessages[i]
+		if m.Role != "assistant" {
+			i++
+			continue
+		}
+		parts := assistantParts{ToolCalls: m.ToolCalls}
+		next := i + 1
+		for k := 0; k < len(m.ToolCalls) && next < len(res.NewMessages); k++ {
+			toolMsg := res.NewMessages[next]
+			if toolMsg.Role != "tool" {
+				break
+			}
+			parts.ToolResults = append(parts.ToolResults, toolResultPart{ToolCallID: toolMsg.ToolCallID, Content: toolMsg.Content})
+			next++
+		}
+		var partsJSON *string
+		if len(parts.ToolCalls) > 0 {
+			b, _ := json.Marshal(parts)
+			partsJSON = ptr(string(b))
+		}
+		_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+			ID:        newMessageID("msg"),
+			SessionID: session.ID,
+			RunID:     &runID,
+			Role:      "assistant",
+			Content:   m.Content,
+			PartsJSON: partsJSON,
+			CreatedAt: nextStamp(),
+		})
+		i = next
+	}
+
+	// --- Finalize run + session ------------------------------------------------
+	run.InputTokens = res.Usage.InputTokens
+	run.OutputTokens = res.Usage.OutputTokens
+	run.CacheReadTokens = res.Usage.CacheReadTokens
+	if res.ContextTokens > 0 {
+		ct := res.ContextTokens
+		run.ContextTokens = &ct
+	}
+	run.TokensPerSec = tokensPerSec
+	run.DurationMS = durationMS
+	status := "completed"
+	errorCode := ""
+	errorMessage := ""
+	if runErr != nil {
+		if errors.Is(runErr, context.Canceled) || ctx.Err() != nil {
+			status = "aborted"
+			errorCode = "aborted"
+			errorMessage = "Run aborted"
+		} else {
+			status = "failed"
+			errorCode = CodeInternalError
+			errorMessage = runErr.Error()
+			if strings.Contains(strings.ToLower(runErr.Error()), "provider") {
+				errorCode = CodeServiceUnavailable
+			}
+		}
+	} else if res.FinishReason == "max_steps" {
+		status = "completed"
+	}
+	run.Status = status
+	if errorCode != "" {
+		run.ErrorCode = &errorCode
+	}
+	_ = h.deps.Queries.FinishRun(context.Background(), run)
+
+	// Session totals + activity timestamp.
+	session.TotalTokens += res.Usage.InputTokens + res.Usage.OutputTokens
+	session.LastActivityAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	_ = h.deps.Queries.UpdateSession(context.Background(), session)
+
+	// --- Close the stream --------------------------------------------------------
+	// Close the last step (text/reasoning end + finish-step) before telemetry.
+	emitter.EndStep()
+	telemetry := map[string]any{
+		"tokens_per_sec": tokensPerSec,
+		"input_tokens":   res.Usage.InputTokens,
+		"output_tokens":  res.Usage.OutputTokens,
+		"context_tokens": res.ContextTokens,
+	}
+	emitter.DataTelemetry(telemetry)
+	if runErr != nil {
+		emitter.Error(errorCode, errorMessage)
+		emitter.Finish("error")
+		emitter.DataRun(map[string]any{"run_id": run.ID, "status": status, "error_code": errorCode})
+		emitter.Done()
+		return
+	}
+	finishReason := res.FinishReason
+	if finishReason == "" {
+		finishReason = "stop"
+	}
+	emitter.DataRun(map[string]any{"run_id": run.ID, "status": status, "error_code": nil})
+	emitter.Finish(finishReason)
+	emitter.Done()
+}
+
+func ptr[T any](v T) *T { return &v }

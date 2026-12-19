@@ -1,0 +1,218 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync"
+)
+
+// Emitter writes the Vercel AI SDK UI Message Stream (SSE) that
+// @ai-sdk/react's useChat consumes (docs/API.md §7.1). Every chunk is one
+// `data: <json>\n\n` frame, flushed immediately; the stream ends with
+// `data: [DONE]`. All methods are safe for concurrent use.
+type Emitter struct {
+	mu            sync.Mutex
+	w             http.ResponseWriter
+	flusher       http.Flusher
+	closed        bool
+	stepOpen      bool
+	textOpen      bool
+	reasoningOpen bool
+	textID        string
+	reasoningID   string
+	partSeq       int
+}
+
+// NewEmitter sets SSE headers and returns an emitter bound to w.
+func NewEmitter(w http.ResponseWriter) *Emitter {
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Connection", "keep-alive")
+	h.Set("X-Accel-Buffering", "no")
+	flusher, _ := w.(http.Flusher)
+	return &Emitter{w: w, flusher: flusher}
+}
+
+func (e *Emitter) write(payload any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(e.w, "data: %s\n\n", b)
+	if e.flusher != nil {
+		e.flusher.Flush()
+	}
+}
+
+// Start opens the UI message stream.
+func (e *Emitter) Start() {
+	e.write(map[string]any{"type": "start"})
+}
+
+// StartStep opens a new step (one model call + its tool executions).
+func (e *Emitter) StartStep() {
+	e.mu.Lock()
+	e.closePartsLocked()
+	e.stepOpen = true
+	e.mu.Unlock()
+	e.write(map[string]any{"type": "start-step"})
+}
+
+// EndStep closes the open text/reasoning part and the step.
+func (e *Emitter) EndStep() {
+	e.mu.Lock()
+	e.closePartsLocked()
+	open := e.stepOpen
+	e.stepOpen = false
+	e.mu.Unlock()
+	if open {
+		e.write(map[string]any{"type": "finish-step"})
+	}
+}
+
+func (e *Emitter) closePartsLocked() {
+	if e.textOpen {
+		e.textOpen = false
+		id := e.textID
+		e.writeLocked(map[string]any{"type": "text-end", "id": id})
+	}
+	if e.reasoningOpen {
+		e.reasoningOpen = false
+		id := e.reasoningID
+		e.writeLocked(map[string]any{"type": "reasoning-end", "id": id})
+	}
+}
+
+// writeLocked writes a chunk while the caller already holds e.mu.
+func (e *Emitter) writeLocked(payload any) {
+	if e.closed {
+		return
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(e.w, "data: %s\n\n", b)
+	if e.flusher != nil {
+		e.flusher.Flush()
+	}
+}
+
+// TextDelta appends assistant text; opens a text part on first use.
+func (e *Emitter) TextDelta(delta string) {
+	e.mu.Lock()
+	if e.reasoningOpen {
+		e.closePartsLocked()
+	}
+	if !e.textOpen {
+		e.partSeq++
+		e.textID = fmt.Sprintf("txt_%d", e.partSeq)
+		e.textOpen = true
+		e.writeLocked(map[string]any{"type": "text-start", "id": e.textID})
+	}
+	id := e.textID
+	e.writeLocked(map[string]any{"type": "text-delta", "id": id, "delta": delta})
+	e.mu.Unlock()
+}
+
+// ReasoningDelta appends model reasoning; opens a reasoning part on first use.
+func (e *Emitter) ReasoningDelta(delta string) {
+	e.mu.Lock()
+	if e.textOpen {
+		e.closePartsLocked()
+	}
+	if !e.reasoningOpen {
+		e.partSeq++
+		e.reasoningID = fmt.Sprintf("rsn_%d", e.partSeq)
+		e.reasoningOpen = true
+		e.writeLocked(map[string]any{"type": "reasoning-start", "id": e.reasoningID})
+	}
+	id := e.reasoningID
+	e.writeLocked(map[string]any{"type": "reasoning-delta", "id": id, "delta": delta})
+	e.mu.Unlock()
+}
+
+// ToolInputStart announces a tool call whose arguments are streaming in.
+func (e *Emitter) ToolInputStart(toolCallID, toolName string) {
+	e.mu.Lock()
+	e.closePartsLocked()
+	e.mu.Unlock()
+	e.write(map[string]any{"type": "tool-input-start", "toolCallId": toolCallID, "toolName": toolName})
+}
+
+// ToolInputDelta streams a fragment of the tool arguments JSON.
+func (e *Emitter) ToolInputDelta(toolCallID, delta string) {
+	e.write(map[string]any{"type": "tool-input-delta", "toolCallId": toolCallID, "inputTextDelta": delta})
+}
+
+// ToolInputAvailable emits the completed tool input as a JSON object.
+func (e *Emitter) ToolInputAvailable(toolCallID, toolName, argsJSON string) {
+	input := json.RawMessage(argsJSON)
+	if !json.Valid(input) {
+		input = json.RawMessage("{}")
+	}
+	e.write(map[string]any{
+		"type":       "tool-input-available",
+		"toolCallId": toolCallID,
+		"toolName":   toolName,
+		"input":      input,
+	})
+}
+
+// ToolOutputAvailable emits a successful tool result.
+func (e *Emitter) ToolOutputAvailable(toolCallID string, output any) {
+	e.write(map[string]any{"type": "tool-output-available", "toolCallId": toolCallID, "output": output})
+}
+
+// ToolOutputError emits a failed or blocked tool result.
+func (e *Emitter) ToolOutputError(toolCallID, errorText string) {
+	e.write(map[string]any{"type": "tool-output-error", "toolCallId": toolCallID, "errorText": errorText})
+}
+
+// DataRun emits a run status chunk.
+func (e *Emitter) DataRun(data any) {
+	e.write(map[string]any{"type": "data-run", "data": data})
+}
+
+// DataTelemetry emits token/throughput telemetry.
+func (e *Emitter) DataTelemetry(data any) {
+	e.write(map[string]any{"type": "data-telemetry", "data": data})
+}
+
+// Error emits an error chunk (kept compatible with both the AI SDK errorText
+// shape and the API's code/message fields).
+func (e *Emitter) Error(code, message string) {
+	e.write(map[string]any{
+		"type":      "error",
+		"errorText": code + ": " + message,
+		"code":      code,
+		"message":   message,
+	})
+}
+
+// Finish closes the open step and emits the terminal finish chunk.
+func (e *Emitter) Finish(finishReason string) {
+	e.EndStep()
+	e.write(map[string]any{"type": "finish", "finishReason": finishReason})
+}
+
+// Done terminates the SSE stream with [DONE].
+func (e *Emitter) Done() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	e.closed = true
+	fmt.Fprint(e.w, "data: [DONE]\n\n")
+	if e.flusher != nil {
+		e.flusher.Flush()
+	}
+}

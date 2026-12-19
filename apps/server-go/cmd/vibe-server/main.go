@@ -23,11 +23,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/config"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
 // stdinBootstrap is the single JSON line the Rust supervisor writes to stdin
@@ -126,6 +128,15 @@ func run() error {
 	providerSvc := services.NewProviderService(queries, secretStore, nil)
 	workspaceSvc := services.NewWorkspaceService(queries, secretStore)
 	sessionSvc := services.NewSessionService(queries)
+	registry := tools.NewRegistry()
+	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
+	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
+		Queries:      queries,
+		Secrets:      secretStore,
+		Providers:    providerSvc,
+		Orchestrator: orchestrator,
+		Registry:     registry,
+	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
 	// this is the single place a listener is created.
@@ -151,6 +162,7 @@ func run() error {
 		Providers:    providerSvc,
 		Workspaces:   workspaceSvc,
 		Sessions:     sessionSvc,
+		Chat:         chatHandler,
 	})
 	server := &http.Server{
 		Handler:           router,

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -594,6 +595,7 @@ func (q *Queries) SoftDeleteSession(ctx context.Context, id string) (string, err
 type Message struct {
 	ID        string
 	SessionID string
+	RunID     *string
 	Role      string
 	Content   string
 	PartsJSON *string
@@ -601,17 +603,18 @@ type Message struct {
 	UpdatedAt string
 }
 
-const messageCols = `id, session_id, role, content, parts_json, created_at, updated_at`
+const messageCols = `id, session_id, run_id, role, content, parts_json, created_at, updated_at`
 
 func scanMessage(row interface{ Scan(...any) error }) (*Message, error) {
 	var m Message
-	var parts sql.NullString
-	if err := row.Scan(&m.ID, &m.SessionID, &m.Role, &m.Content, &parts, &m.CreatedAt, &m.UpdatedAt); err != nil {
+	var parts, runID sql.NullString
+	if err := row.Scan(&m.ID, &m.SessionID, &runID, &m.Role, &m.Content, &parts, &m.CreatedAt, &m.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
+	m.RunID = fromNullString(runID)
 	m.PartsJSON = fromNullString(parts)
 	return &m, nil
 }
@@ -625,9 +628,9 @@ func (q *Queries) InsertMessage(ctx context.Context, m *Message) error {
 		m.UpdatedAt = now
 	}
 	_, err := q.db.ExecContext(ctx, `
-		INSERT INTO messages (id, session_id, role, content, parts_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.SessionID, m.Role, m.Content, nullString(m.PartsJSON), m.CreatedAt, m.UpdatedAt)
+		INSERT INTO messages (id, session_id, run_id, role, content, parts_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.SessionID, nullString(m.RunID), m.Role, m.Content, nullString(m.PartsJSON), m.CreatedAt, m.UpdatedAt)
 	return err
 }
 
@@ -699,4 +702,177 @@ func collectPage[T any](
 func likePattern(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + r.Replace(s) + "%"
+}
+
+// ---------------------------------------------------------------------------
+// Runs and tool calls
+// ---------------------------------------------------------------------------
+
+type RunRecord struct {
+	ID              string
+	SessionID       string
+	ProviderID      *string
+	ModelID         string
+	Status          string
+	InputTokens     int
+	OutputTokens    int
+	CacheReadTokens int
+	ContextTokens   *int
+	ContextLimit    *int
+	TokensPerSec    float64
+	CostUSD         float64
+	DurationMS      int
+	ErrorCode       *string
+	CreatedAt       string
+	UpdatedAt       string
+}
+
+func (q *Queries) CreateRun(ctx context.Context, r *RunRecord) error {
+	now := nowUTC()
+	if r.CreatedAt == "" {
+		r.CreatedAt = now
+	}
+	if r.UpdatedAt == "" {
+		r.UpdatedAt = now
+	}
+	if r.Status == "" {
+		r.Status = "running"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO runs (id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
+			cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
+			error_code, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.SessionID, nullString(r.ProviderID), r.ModelID, r.Status, r.InputTokens, r.OutputTokens,
+		r.CacheReadTokens, r.ContextTokens, r.ContextLimit, r.TokensPerSec, r.CostUSD, r.DurationMS,
+		nullString(r.ErrorCode), r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+// FinishRun writes the terminal state and telemetry for a run.
+func (q *Queries) FinishRun(ctx context.Context, r *RunRecord) error {
+	r.UpdatedAt = nowUTC()
+	_, err := q.db.ExecContext(ctx, `
+		UPDATE runs SET status = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
+			context_tokens = ?, context_limit = ?, tokens_per_sec = ?, cost_usd = ?, duration_ms = ?,
+			error_code = ?, updated_at = ?
+		WHERE id = ?`,
+		r.Status, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.ContextTokens, r.ContextLimit,
+		r.TokensPerSec, r.CostUSD, r.DurationMS, nullString(r.ErrorCode), r.UpdatedAt, r.ID)
+	return err
+}
+
+const runCols = `id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
+	cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
+	error_code, created_at, updated_at`
+
+func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
+	var r RunRecord
+	var prov, ctxTokens, ctxLimit, errCode sql.NullString
+	if err := row.Scan(&r.ID, &r.SessionID, &prov, &r.ModelID, &r.Status, &r.InputTokens, &r.OutputTokens,
+		&r.CacheReadTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD, &r.DurationMS,
+		&errCode, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	r.ProviderID = fromNullString(prov)
+	r.ErrorCode = fromNullString(errCode)
+	if ctxTokens.Valid {
+		var n int
+		_, _ = fmt.Sscanf(ctxTokens.String, "%d", &n)
+		r.ContextTokens = &n
+	}
+	if ctxLimit.Valid {
+		var n int
+		_, _ = fmt.Sscanf(ctxLimit.String, "%d", &n)
+		r.ContextLimit = &n
+	}
+	return &r, nil
+}
+
+func (q *Queries) GetRun(ctx context.Context, id string) (*RunRecord, error) {
+	row := q.db.QueryRowContext(ctx, `SELECT `+runCols+` FROM runs WHERE id = ?`, id)
+	return scanRun(row)
+}
+
+// ToolCallRecord is one audited tool invocation.
+type ToolCallRecord struct {
+	ID             string
+	RunID          string
+	ToolName       string
+	ArgsJSON       string
+	Status         string
+	ApprovalStatus string
+	SandboxLayer   *string
+	ExitCode       *int
+	OutputPreview  *string
+	DurationMS     int
+	CreatedAt      string
+	UpdatedAt      string
+}
+
+func (q *Queries) CreateToolCall(ctx context.Context, t *ToolCallRecord) error {
+	now := nowUTC()
+	if t.CreatedAt == "" {
+		t.CreatedAt = now
+	}
+	if t.UpdatedAt == "" {
+		t.UpdatedAt = now
+	}
+	if t.Status == "" {
+		t.Status = "running"
+	}
+	if t.ApprovalStatus == "" {
+		t.ApprovalStatus = "not_required"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO tool_calls (id, run_id, tool_name, args_json, status, approval_status, sandbox_layer,
+			exit_code, output_preview, duration_ms, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.RunID, t.ToolName, t.ArgsJSON, t.Status, t.ApprovalStatus, nullString(t.SandboxLayer),
+		t.ExitCode, nullString(t.OutputPreview), t.DurationMS, t.CreatedAt, t.UpdatedAt)
+	return err
+}
+
+func (q *Queries) FinishToolCall(ctx context.Context, t *ToolCallRecord) error {
+	t.UpdatedAt = nowUTC()
+	_, err := q.db.ExecContext(ctx, `
+		UPDATE tool_calls SET status = ?, approval_status = ?, sandbox_layer = ?, exit_code = ?,
+			output_preview = ?, duration_ms = ?, updated_at = ?
+		WHERE id = ?`,
+		t.Status, t.ApprovalStatus, nullString(t.SandboxLayer), t.ExitCode, nullString(t.OutputPreview),
+		t.DurationMS, t.UpdatedAt, t.ID)
+	return err
+}
+
+// ListToolCalls returns a run's tool calls in chronological order.
+func (q *Queries) ListToolCalls(ctx context.Context, runID string) ([]ToolCallRecord, error) {
+	rows, err := q.db.QueryContext(ctx, `
+		SELECT id, run_id, tool_name, args_json, status, approval_status, sandbox_layer, exit_code,
+			output_preview, duration_ms, created_at, updated_at
+		FROM tool_calls WHERE run_id = ? ORDER BY created_at ASC, id ASC`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ToolCallRecord
+	for rows.Next() {
+		var t ToolCallRecord
+		var layer, preview sql.NullString
+		var exitCode sql.NullInt64
+		if err := rows.Scan(&t.ID, &t.RunID, &t.ToolName, &t.ArgsJSON, &t.Status, &t.ApprovalStatus,
+			&layer, &exitCode, &preview, &t.DurationMS, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		t.SandboxLayer = fromNullString(layer)
+		t.OutputPreview = fromNullString(preview)
+		if exitCode.Valid {
+			v := int(exitCode.Int64)
+			t.ExitCode = &v
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }

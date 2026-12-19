@@ -71,7 +71,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: streaming chat-completions client (SSE parse, tool-call deltas, usage), orchestrator loop with step limits, static/dynamic system prompt builder, bounded `AGENTS.md` injection.
   - Files: `internal/agent/llm.go`, `internal/agent/orchestrator.go`, `internal/agent/prompts.go`.
   - Verify: `go test` against a fake SSE server — text + tool-call round-trip completes; prompt split asserted.
-- [ ] **P1.8 — AI SDK UI Message Stream emitter** · Deps: P1.7
+- [x] **P1.8 — AI SDK UI Message Stream emitter** · Deps: P1.7
   - Build: Go SSE emitter for `text-*`, `reasoning-*`, `tool-input-*`, `tool-output-*`, `data-run`, `data-telemetry`, `finish`, `error` chunks; golden-file tests; persist messages/runs/tool_calls.
   - Files: `internal/agent/stream.go`, `internal/httpapi/chat.routes.go`, `internal/agent/__tests__/stream_golden_test.go`.
   - Verify: golden tests pass; `curl -N POST /api/v1/chat` streams valid chunks and rows appear in SQLite.
