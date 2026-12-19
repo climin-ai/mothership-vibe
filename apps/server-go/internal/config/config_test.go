@@ -151,3 +151,41 @@ func TestLoadExpandsTilde(t *testing.T) {
 	_ = os.RemoveAll(cfg.DataDir)
 	_ = os.RemoveAll(cfg.ConfigDir)
 }
+
+func TestLoadDefaultProviderIsClimin(t *testing.T) {
+	tmp := t.TempDir()
+	cfg, err := Load(lookupFrom(map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DefaultProviderURL != "https://api.climin.ai/v1" {
+		t.Fatalf("default provider url = %q, want Climin AI Gateway", cfg.DefaultProviderURL)
+	}
+	if cfg.DefaultModel != "climin/code-fast" {
+		t.Fatalf("default model = %q, want climin/code-fast", cfg.DefaultModel)
+	}
+}
+
+func TestLoadValidatesDefaultProvider(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	base["VIBE_DEFAULT_PROVIDER_URL"] = "not a url"
+	if _, err := Load(lookupFrom(base)); err == nil {
+		t.Fatal("expected error for invalid provider URL")
+	}
+	base["VIBE_DEFAULT_PROVIDER_URL"] = "https://api.fireworks.ai/inference/v1"
+	base["VIBE_DEFAULT_MODEL"] = "auto"
+	cfg, err := Load(lookupFrom(base))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DefaultProviderURL != "https://api.fireworks.ai/inference/v1" || cfg.DefaultModel != "auto" {
+		t.Fatalf("override not applied: %q %q", cfg.DefaultProviderURL, cfg.DefaultModel)
+	}
+}

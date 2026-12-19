@@ -124,7 +124,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **Dual-mode workspace** — **Code Mode** (workspace + 7 tools + diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, `.md` export).
 - **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded).
 - **Multi-agent Force** — Coordinator + Workers (1–8) in isolated `git worktree`s (`vibe/force-<run>/<worker>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, per-worker diffs, explicit "apply selected workers".
-- **BYO OpenAI-compatible providers** — Fireworks Nexus, Climin AI Gateway or any custom base URL/key; live `/models` fetch; reasoning effort; vision gating per model.
+- **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
 - **DESIGN.md UI on UI SDK** — matte charcoal/cherry/royal dark + light themes, Geist fonts, shadcn-style wrappers over [UI SDK](https://ui-sdk.dev/) primitives, 5-zone layout with docked drawers.
@@ -226,8 +226,8 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 | `VIBE_FORCE_DEFAULT_WORKERS` | Default worker count in the composer | `3` |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Force run wall-clock timeout | `1800` |
 | `VIBE_FORCE_TOKEN_CEILING` | Per-run token ceiling (soft-warn 80% → hard-stop) | `2000000` |
-| `VIBE_DEFAULT_PROVIDER_URL` | First-boot default provider base URL | `https://api.fireworks.ai/inference/v1` |
-| `VIBE_DEFAULT_MODEL` | First-boot default model id | `auto` |
+| `VIBE_DEFAULT_PROVIDER_URL` | First-boot default provider base URL (Climin AI Gateway) | `https://api.climin.ai/v1` |
+| `VIBE_DEFAULT_MODEL` | First-boot default model id (Climin Code Fast) | `climin/code-fast` |
 | `VIBE_LOG_LEVEL` | Log verbosity: `debug`, `info`, `warn`, `error` | `info` |
 | `VIBE_KEYRING_SERVICE` | Keyring service name | `ai.climin.mothership-vibe` |
 | `VIBE_DEV` | `1` = dev paths (run sidecars from source, load Vite dev server) | `1` |
@@ -284,7 +284,7 @@ No. It is a single-user desktop app — the OS user is the auth boundary. Sideca
 No. That is Mothership Code (the self-hosted web sibling). Mothership Vibe runs entirely on your Linux desktop.
 
 **Which model providers work?**
-Any OpenAI-compatible API — presets for Fireworks Nexus and Climin AI Gateway, plus custom base URL and key. Keys are encrypted at rest with a keyring-backed master key.
+**Climin AI Gateway is the default provider** (`https://api.climin.ai/v1`, key `clm_live_…`, profiles `climin/code-fast` / `climin/code-balanced` / `climin/code-reasoning`). Any OpenAI-compatible API also works — Fireworks Nexus and Custom presets, or your own base URL and key. Keys are encrypted at rest with a keyring-backed master key.
 
 **Is shell execution on by default?**
 No. `run_command` is off by default (`VIBE_SHELL_ENABLED=false`); when enabled it runs inside the folder with denylist, timeout, output caps, env scrubbing and optional `bwrap` + Landlock + seccomp layers.

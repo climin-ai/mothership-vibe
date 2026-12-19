@@ -70,6 +70,11 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; description: strin
 
 const POPULAR_PROVIDERS = [
   {
+    name: 'Climin AI Gateway',
+    baseUrl: 'https://api.climin.ai/v1',
+    defaultModel: 'climin/code-fast',
+  },
+  {
     name: 'Fireworks Nexus',
     baseUrl: 'https://api.fireworks.ai/inference/v1',
     defaultModel: 'auto',
@@ -89,11 +94,6 @@ const POPULAR_PROVIDERS = [
     name: 'Together AI',
     baseUrl: 'https://api.together.xyz/v1',
     defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-  },
-  {
-    name: 'Climin AI Gateway',
-    baseUrl: 'https://api.climin.ai/v1',
-    defaultModel: 'climin/auto-fast',
   },
   {
     name: 'Custom OpenAI API',

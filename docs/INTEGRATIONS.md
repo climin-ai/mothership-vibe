@@ -31,15 +31,20 @@ If the product later needs payments, storage or email, they get added here first
 
 ## 2. Active integrations (v1)
 
-### 2.1 AI — OpenAI-compatible LLM API (Fireworks Nexus · Climin AI Gateway · custom)
+### 2.1 AI — Climin AI Gateway (default) + OpenAI-compatible providers (Fireworks Nexus · custom)
 
-**Why we use it.** Every agent turn, Force worker turn and `/compact` summary is a streaming chat-completions call. One OpenAI-compatible adapter covers the Fireworks Nexus default, the Climin AI Gateway preset and any custom `base_url` + key (PRD §5.1 F1).
+**Why we use it.** Every agent turn, Force worker turn and `/compact` summary is a streaming chat-completions call. **Climin AI Gateway is Mothership Vibe's default AI provider**: one `clm_live_…` key routes across curated coding profiles behind an OpenAI-compatible API (`https://api.climin.ai/v1`, `/v1/chat/completions` + `/v1/models`; the gateway also speaks the Anthropic protocol, which v1 does not use), with zero-retention routing and a usage ledger instead of raw provider bills. The same adapter covers the Fireworks Nexus and Custom presets and any custom `base_url` + key (PRD §5.1 F1).
+
+**Climin AI Gateway specifics**
+- Base URL: `https://api.climin.ai/v1` · auth: `Authorization: Bearer clm_live_…` · `GET /v1/models` returns the profiles and models the key's plan allows.
+- Routing profiles (model IDs): `climin/code-fast` (**default** — fast routine agent edits), `climin/code-balanced` (large-context coding; plan-tiered 256K/512K/1M), `climin/code-reasoning` (hard debugging / frontier models, strict privacy routing). `climin/code-long-context` is deferred post-MVP upstream.
+- Seeded on first boot as `prov_climin` with `is_default = 1`; keys are stored encrypted like every other provider.
 
 **Env variables**
 | Name | Set by | Purpose |
 | :--- | :--- | :--- |
-| `VIBE_DEFAULT_PROVIDER_URL` | Rust shell | First-boot default base URL (`https://api.fireworks.ai/inference/v1`) |
-| `VIBE_DEFAULT_MODEL` | Rust shell | First-boot default model id (`auto`) |
+| `VIBE_DEFAULT_PROVIDER_URL` | Rust shell | First-boot default base URL (`https://api.climin.ai/v1` — Climin AI Gateway) |
+| `VIBE_DEFAULT_MODEL` | Rust shell | First-boot default model id (`climin/code-fast`) |
 
 Per-provider API keys are **not** env vars: they are entered in Settings → Providers, encrypted with AES-256-GCM (master key from the keyring) and stored in `providers.api_key_encrypted`. The API never returns them.
 
@@ -47,9 +52,9 @@ Per-provider API keys are **not** env vars: they are entered in Settings → Pro
 
 **Setup (user steps)**
 1. Open Settings → **Providers** (or the **Set up provider** modal on first run).
-2. Pick a preset — **Fireworks Nexus** (`https://api.fireworks.ai/inference/v1`), **Climin AI Gateway**, or **Custom** — and paste the API key.
+2. **Climin AI Gateway is preselected** (`https://api.climin.ai/v1`) — paste your `clm_live_…` key. Other presets (Fireworks Nexus `https://api.fireworks.ai/inference/v1`, Custom) work the same way.
 3. Click **Test & Save**: the Go layer calls `GET {base_url}/models` with the key and caches the model list for 5 minutes (falls back to the static catalog on failure).
-4. Pick a model and reasoning effort in the composer.
+4. Pick a model/profile in the composer — `climin/code-fast` is the default; `climin/code-balanced` and `climin/code-reasoning` are the other Climin profiles — plus reasoning effort.
 
 **Backend files that wrap it**
 | File | Responsibility |
@@ -68,9 +73,9 @@ Per-provider API keys are **not** env vars: they are entered in Settings → Pro
 
 **Cost & rate limits.** Usage (`input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`) is recorded per run in `runs`; `cost_usd` stays `0.0` until a pricing table exists. Rate limits are provider-side; the local limiter caps `POST /api/v1/chat` at 30/min and one active run per session. Force runs carry their own `token_ceiling` (soft-warn 80% → hard-stop). Prompt-cache-friendly static/dynamic system prompt split lowers cost.
 
-**Fallback if down.** Add or switch to another provider in Settings (all providers share the same `LLMClient`); the static catalog keeps the model picker usable offline; the UI reports `API DOWN` in the status bar and the run is retryable.
+**Fallback if down.** Add or switch to another provider in Settings — Fireworks Nexus or any custom OpenAI-compatible endpoint share the same `LLMClient`; the static catalog keeps the model picker usable offline; the UI reports `API DOWN` in the status bar and the run is retryable.
 
-**Sandbox / test mode.** `llm.go` is tested against a fake SSE server (`httptest`) that emits scripted text + tool-call deltas — no real API key needed. For a live check, use a provider test key and a `GET /providers/{id}/models` call.
+**Sandbox / test mode.** `llm.go` is tested against a fake SSE server (`httptest`) that emits scripted text + tool-call deltas — no real API key needed. For a live Climin check, use a test key and `curl -H "Authorization: Bearer clm_live_…" https://api.climin.ai/v1/models`, or the app's **Test & Save** (`GET /api/v1/providers/{id}/models`).
 
 ---
 

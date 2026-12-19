@@ -130,15 +130,18 @@ Response envelope for every list:
 ## 4. Endpoints — Providers
 
 ### 4.1 `GET /api/v1/providers`
-* **Purpose:** List configured providers (presets + custom) for the Provider & Model selector and Settings.
+* **Purpose:** List configured providers (presets + custom) for the Provider & Model selector and Settings. **Climin AI Gateway (`prov_climin`) is seeded as the default provider** (`is_default: true`, base URL `https://api.climin.ai/v1`, default model `climin/code-fast`).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 F1 · `providers`.
 * **Query:** `limit`, `cursor`, `sort` (`name` default `name`), `q` (name/slug substring).
 * **200 response:**
 ```json
 {
   "items": [
+    { "id": "prov_climin", "name": "Climin AI Gateway", "slug": "climin", "base_url": "https://api.climin.ai/v1",
+      "default_model": "climin/code-fast", "supports_vision": false, "is_default": true, "has_api_key": true,
+      "created_at": "2026-12-19T09:50:00.000Z", "updated_at": "2026-12-19T09:50:00.000Z" },
     { "id": "prov_fireworks", "name": "Fireworks Nexus", "slug": "fireworks", "base_url": "https://api.fireworks.ai/inference/v1",
-      "default_model": "auto", "supports_vision": true, "is_default": true, "has_api_key": true,
+      "default_model": "auto", "supports_vision": true, "is_default": false, "has_api_key": false,
       "created_at": "2026-12-19T09:50:00.000Z", "updated_at": "2026-12-19T09:50:00.000Z" }
   ],
   "next_cursor": null, "has_more": false
@@ -194,11 +197,13 @@ Response envelope for every list:
 * **200 response:**
 ```json
 {
-  "provider_id": "prov_fireworks",
+  "provider_id": "prov_climin",
   "source": "live",
   "fetched_at": "2026-12-19T11:01:00.000Z",
   "models": [
-    { "id": "auto", "name": "Nexus Auto", "context_length": 1000000, "supports_vision": true, "pricing": null }
+    { "id": "climin/code-fast", "name": "Code Fast", "context_length": 262144, "supports_vision": false, "pricing": null },
+    { "id": "climin/code-balanced", "name": "Code Balanced", "context_length": 1048576, "supports_vision": false, "pricing": null },
+    { "id": "climin/code-reasoning", "name": "Code Reasoning", "context_length": 524288, "supports_vision": false, "pricing": null }
   ]
 }
 ```
@@ -366,7 +371,7 @@ If the push succeeds but GitHub fails to create the PR, the row is returned with
 * **200 response:**
 ```json
 { "items": [ { "id": "sess_01J...", "workspace_id": "ws_...", "kind": "code", "title": "Fix retry logic",
-  "provider_id": "prov_fireworks", "model_id": "auto", "mode": "build", "reasoning_effort": "max",
+  "provider_id": "prov_climin", "model_id": "climin/code-fast", "mode": "build", "reasoning_effort": "max",
   "permission_mode": "folder_jail", "total_tokens": 18420, "total_cost_usd": 0.0,
   "last_activity_at": "2026-12-19T11:30:00.000Z", "created_at": "2026-12-19T11:00:00.000Z", "updated_at": "2026-12-19T11:30:00.000Z" } ],
   "next_cursor": null, "has_more": false }
@@ -378,7 +383,7 @@ If the push succeeds but GitHub fails to create the PR, the row is returned with
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1/G2 · `sessions`.
 * **Request body:**
 ```json
-{ "workspace_id": "ws_...", "kind": "code", "provider_id": "prov_fireworks", "model_id": "auto",
+{ "workspace_id": "ws_...", "kind": "code", "provider_id": "prov_climin", "model_id": "climin/code-fast",
   "title": "Fix retry logic", "mode": "build", "reasoning_effort": "max", "permission_mode": "folder_jail" }
 ```
 Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the provider's `default_model`; `mode` defaults to `build` (`chat` for Chat Mode).
@@ -396,7 +401,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1/G3 · `sessions`.
 * **Request body (partial):**
 ```json
-{ "title": "Retry helper", "model_id": "accounts/fireworks/models/...", "mode": "plan", "permission_mode": "read_only" }
+{ "title": "Retry helper", "model_id": "climin/code-balanced", "mode": "plan", "permission_mode": "read_only" }
 ```
 * **200 response:** updated session object.
 * **Errors:** `400` (invalid mode/permission for kind, e.g., `force`/`chat` mode on a Code session), `404`, `401`.
@@ -427,7 +432,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Query:** `limit`, `cursor`, `sort` (`created_at` default `-created_at`).
 * **200 response:**
 ```json
-{ "items": [ { "id": "run_...", "model_id": "auto", "status": "completed", "input_tokens": 4200, "output_tokens": 880,
+{ "items": [ { "id": "run_...", "model_id": "climin/code-fast", "status": "completed", "input_tokens": 4200, "output_tokens": 880,
   "cache_read_tokens": 3000, "context_tokens": 5080, "context_limit": 1000000, "tokens_per_sec": 142.5,
   "cost_usd": 0.0, "duration_ms": 6175, "error_code": null, "created_at": "2026-12-19T11:05:00.000Z" } ],
   "next_cursor": null, "has_more": false }
@@ -437,7 +442,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 ### 6.8 `POST /api/v1/sessions/{id}/compact`
 * **Purpose:** Summarize the session into a continuation (Telemetry drawer **Compact**).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C4 · `sessions`, `messages`, `runs`.
-* **Request body:** `{ "provider_id": "prov_fireworks", "model_id": "auto" }` (optional; defaults to the session's).
+* **Request body:** `{ "provider_id": "prov_climin", "model_id": "climin/code-fast" }` (optional; defaults to the session's).
 * **200 response:**
 ```json
 { "session_id": "sess_...", "continuation_session_id": "sess_...", "summary_message_id": "msg_...", "tokens_used": 1240 }
@@ -522,8 +527,8 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 {
   "session_id": "sess_...",
   "workspace_id": "ws_...",
-  "provider_id": "prov_fireworks",
-  "model_id": "auto",
+  "provider_id": "prov_climin",
+  "model_id": "climin/code-fast",
   "mode": "build",
   "reasoning_effort": "max",
   "permission_mode": "folder_jail",
@@ -630,8 +635,8 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   "max_turns_per_worker": 20,
   "wall_clock_seconds": 1800,
   "token_ceiling": 2000000,
-  "provider_id": "prov_fireworks",
-  "model_id": "auto"
+  "provider_id": "prov_climin",
+  "model_id": "climin/code-fast"
 }
 ```
 `worker_count` 1–8 (default 3); budgets default from `app_settings`/env.
@@ -763,7 +768,7 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 ```json
 { "shell_enabled": false, "shell_timeout_seconds": 60, "sandbox_mode": "auto",
   "force_max_workers": 8, "force_default_workers": 3, "force_wall_clock_seconds": 1800,
-  "force_token_ceiling": 2000000, "default_provider_id": "prov_fireworks" }
+  "force_token_ceiling": 2000000, "default_provider_id": "prov_climin" }
 ```
 * **Errors:** `401`, `500`.
 

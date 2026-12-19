@@ -29,7 +29,12 @@ export interface ModelCatalogEntry {
   reasoningLevels?: ReasoningEffort[];
 }
 
-export const PROVIDER_SLUGS = ['fireworks', 'climin', 'custom'] as const;
+export const PROVIDER_SLUGS = ['climin', 'fireworks', 'custom'] as const;
+
+/** Default provider shipped on first boot: Climin AI Gateway. */
+export const DEFAULT_PROVIDER_SLUG = 'climin' as const;
+/** Default routing profile on the Climin AI Gateway. */
+export const DEFAULT_PROVIDER_MODEL = 'climin/code-fast';
 export type ProviderSlug = (typeof PROVIDER_SLUGS)[number];
 
 export const providerSlugSchema = z.enum(PROVIDER_SLUGS);
@@ -48,9 +53,29 @@ export const MODEL_CATALOGS: Record<ProviderSlug, ModelCatalogEntry[]> = {
       supportedInputs: ['text', 'image', 'tools'],
     },
   ],
+  // Climin AI Gateway routing profiles (https://api.climin.ai/v1). Plan tiers
+  // cap context (Lite/Dev 256K, Pro 512K, Max 1M on Balanced/Reasoning); the
+  // catalog reports the profile's verified capacity, and /v1/models is the
+  // live source of truth for what the caller's key is allowed to use.
   climin: [
-    { id: 'climin/auto-fast', label: 'Climin Auto Fast', contextLimit: 131_072 },
-    { id: 'climin/auto-smart', label: 'Climin Auto Smart', contextLimit: 131_072 },
+    {
+      id: 'climin/code-fast',
+      label: 'Climin Code Fast',
+      contextLimit: 262_144,
+      supportedInputs: ['text', 'tools'],
+    },
+    {
+      id: 'climin/code-balanced',
+      label: 'Climin Code Balanced',
+      contextLimit: 1_048_576,
+      supportedInputs: ['text', 'tools'],
+    },
+    {
+      id: 'climin/code-reasoning',
+      label: 'Climin Code Reasoning',
+      contextLimit: 262_144,
+      supportedInputs: ['text', 'tools'],
+    },
   ],
   // Custom endpoints are BYOK: the catalog is intentionally empty.
   custom: [],

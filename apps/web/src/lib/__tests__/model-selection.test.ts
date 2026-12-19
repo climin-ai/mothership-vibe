@@ -60,7 +60,7 @@ describe('key-gated model selection', () => {
       id: 'prov_climin',
       slug: 'climin',
       name: 'Climin AI Gateway',
-      default_model: 'climin/auto-fast',
+      default_model: 'climin/code-fast',
     });
 
     // The catalog now only has verified `auto`; a fetched model is valid only
@@ -74,8 +74,10 @@ describe('key-gated model selection', () => {
         'accounts/fireworks/models/live-model',
       ]),
     ).toBe('accounts/fireworks/models/live-model');
-    expect(defaultDraftModelForProvider(climin, 'auto')).toBe('climin/auto-fast');
-    expect(defaultDraftModelForProvider(climin, 'climin/auto-smart')).toBe('climin/auto-smart');
+    expect(defaultDraftModelForProvider(climin, 'auto')).toBe('climin/code-fast');
+    expect(defaultDraftModelForProvider(climin, 'climin/code-balanced')).toBe(
+      'climin/code-balanced',
+    );
     expect(
       defaultDraftModelForProvider(
         provider({ id: 'prov_custom', slug: 'custom', default_model: 'local-model' }),

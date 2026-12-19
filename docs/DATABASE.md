@@ -802,14 +802,15 @@ Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, appli
 
 ### Sample seed data (first boot)
 
-Provider seeds are inserted idempotently so **Fireworks Nexus**, **Climin AI Gateway** and **Custom OpenAI API** are available immediately. API keys are added later via Settings → Providers (encrypted with the keyring master key).
+Provider seeds are inserted idempotently so **Climin AI Gateway (the default provider)**, **Fireworks Nexus** and **Custom OpenAI API** are available immediately. API keys are added later via Settings → Providers (encrypted with the keyring master key); Climin keys use the `clm_live_…` format.
 
 ```sql
 -- 1. Built-in providers (migration 015, INSERT OR IGNORE)
+--    Climin AI Gateway is the default provider (is_default = 1).
 INSERT OR IGNORE INTO providers (id, name, slug, base_url, default_model, supports_vision, is_default)
 VALUES
-  ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1, 1),
-  ('prov_climin', 'Climin AI Gateway', 'climin', 'https://api.climin.ai/v1', 'climin/auto-fast', 0, 0),
+  ('prov_climin', 'Climin AI Gateway', 'climin', 'https://api.climin.ai/v1', 'climin/code-fast', 0, 1),
+  ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1, 0),
   ('prov_custom', 'Custom OpenAI API', 'custom', 'https://api.openai.com/v1', 'gpt-4o', 0, 0);
 
 -- 2. Default app settings (migration 014, INSERT OR IGNORE)
@@ -821,8 +822,10 @@ INSERT OR IGNORE INTO app_settings (key, value_json) VALUES
   ('force_default_workers', '3'),
   ('force_wall_clock_seconds', '1800'),
   ('force_token_ceiling', '2000000'),
-  ('default_provider_id', '"prov_fireworks"');
+  ('default_provider_id', '"prov_climin"');
 ```
+
+Climin AI Gateway routing profiles (the model IDs accepted as `default_model` / `model_id`): `climin/code-fast` (default), `climin/code-balanced`, `climin/code-reasoning` — the live `GET https://api.climin.ai/v1/models` call is the source of truth for which profiles a caller's key and plan allow.
 
 Optional development seed (only when a demo checkout exists — never created automatically for users; local folders are opened by the user):
 

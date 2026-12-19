@@ -9,6 +9,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +32,10 @@ type Config struct {
 	ConfigDir string
 	// LogLevel is one of debug, info, warn, error.
 	LogLevel string
+	// DefaultProviderURL and DefaultModel seed the built-in provider on first
+	// boot. Climin AI Gateway is the default provider.
+	DefaultProviderURL string
+	DefaultModel       string
 }
 
 const (
@@ -41,15 +46,21 @@ const (
 	// MinTokenLength is the shortest bearer token the sidecar accepts when one
 	// is configured.
 	MinTokenLength = 16
+	// DefaultProviderURL and DefaultModel point at the Climin AI Gateway
+	// (the default AI provider) unless overridden by the environment.
+	DefaultProviderURL = "https://api.climin.ai/v1"
+	DefaultModel       = "climin/code-fast"
 )
 
 // Load reads the configuration from the given environment lookup function
 // (usually os.LookupEnv). It returns an error for any invalid value.
 func Load(lookup func(string) (string, bool)) (*Config, error) {
 	cfg := &Config{
-		Host:     DefaultHost,
-		Port:     0,
-		LogLevel: DefaultLogLevel,
+		Host:               DefaultHost,
+		Port:               0,
+		LogLevel:           DefaultLogLevel,
+		DefaultProviderURL: DefaultProviderURL,
+		DefaultModel:       DefaultModel,
 	}
 
 	if v, ok := lookup("VIBE_API_HOST"); ok && strings.TrimSpace(v) != "" {
@@ -89,6 +100,19 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, fmt.Errorf("VIBE_LOG_LEVEL: must be one of debug, info, warn, error; got %q", cfg.LogLevel)
+	}
+
+	if v, ok := lookup("VIBE_DEFAULT_PROVIDER_URL"); ok && strings.TrimSpace(v) != "" {
+		cfg.DefaultProviderURL = strings.TrimSpace(v)
+	}
+	if u, err := url.Parse(cfg.DefaultProviderURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, fmt.Errorf("VIBE_DEFAULT_PROVIDER_URL: must be an http(s) URL, got %q", cfg.DefaultProviderURL)
+	}
+	if v, ok := lookup("VIBE_DEFAULT_MODEL"); ok && strings.TrimSpace(v) != "" {
+		cfg.DefaultModel = strings.TrimSpace(v)
+	}
+	if cfg.DefaultModel == "" {
+		return nil, fmt.Errorf("VIBE_DEFAULT_MODEL: must not be empty")
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

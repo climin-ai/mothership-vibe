@@ -18,7 +18,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | **Backend / API** | **Go 1.27** (single static sidecar binary; `chi` router; `net/http` streaming) | Fast, small, dependency-light binary for the agent loop, 7 tools, Force runtime and SSE streaming — no Node runtime to ship. |
 | **Automation** | **Python 3.12+ FastAPI** sidecar (PyInstaller binary) | `/next` PLAN.md workflows and future automations are scripting-shaped; FastAPI is the simplest token-authed loopback service. |
 | **Database** | **SQLite via `modernc.org/sqlite`** (pure Go, WAL mode, FTS5) | Zero external DB, synchronous speed, no cgo for trivial cross-compilation, and the schema ports directly from Mothership Code `docs/DATABASE.md`. |
-| **LLM client** | **OpenAI-compatible HTTP + SSE** (Go `net/http`) | One adapter covers Fireworks Nexus, Climin AI Gateway and any custom OpenAI-compatible endpoint. |
+| **LLM client** | **OpenAI-compatible HTTP + SSE** (Go `net/http`) | One adapter covers **Climin AI Gateway (the default provider)** — `https://api.climin.ai/v1`, profiles `climin/code-fast` / `climin/code-balanced` / `climin/code-reasoning` — plus Fireworks Nexus and any custom OpenAI-compatible endpoint. |
 | **Streaming protocol** | **Vercel AI SDK UI Message Stream** (SSE) emitted by Go | Lets `@ai-sdk/react`'s `useChat` consume Go streams unchanged. |
 | **Validation & contracts** | **Zod schemas in `packages/shared`** (TS) + Go structs mirroring them | Single contract reference for tool args, API payloads and enums; no drift between web and Go. |
 | **Secrets & crypto** | **OS keyring (Rust `keyring` crate) + AES-256-GCM in Go** | Master key never touches disk; provider keys and PATs encrypted at rest. |
@@ -348,7 +348,7 @@ mothership-vibe/
 ### 4.8 Third-party services
 | Service | Direction | Data |
 | :--- | :--- | :--- |
-| OpenAI-compatible LLM API (Fireworks Nexus / Climin Gateway / custom) | outbound HTTPS | chat completions, streamed tokens, tool calls, usage |
+| OpenAI-compatible LLM API (**Climin AI Gateway — default** · Fireworks Nexus · custom) | outbound HTTPS | chat completions, streamed tokens, tool calls, usage |
 | GitHub REST API | outbound HTTPS | PR creation (`POST /repos/{owner}/{repo}/pulls`), PR history |
 | `git remote` (push) | outbound (user's git config/credentials) | branch push with keyring PAT |
 | `web_fetch` targets | outbound HTTPS (SSRF-guarded) | read-only URL content, framed as untrusted data |
@@ -421,13 +421,15 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_FORCE_DEFAULT_WORKERS` | Rust | `3` | Default worker count in the composer |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Rust | `1800` | Force run wall-clock timeout |
 | `VIBE_FORCE_TOKEN_CEILING` | Rust | `2000000` | Per-run token ceiling (soft-warn 80% → hard-stop) |
-| `VIBE_DEFAULT_PROVIDER_URL` | Rust | `https://api.fireworks.ai/inference/v1` | First-boot default provider base URL |
-| `VIBE_DEFAULT_MODEL` | Rust | `auto` | First-boot default model id |
+| `VIBE_DEFAULT_PROVIDER_URL` | Rust | `https://api.climin.ai/v1` | First-boot default provider base URL (Climin AI Gateway) |
+| `VIBE_DEFAULT_MODEL` | Rust | `climin/code-fast` | First-boot default model id (Climin Code Fast profile) |
 | `VIBE_LOG_LEVEL` | Rust | `info` | `debug` \| `info` \| `warn` \| `error` |
 | `VIBE_KEYRING_SERVICE` | Rust | `ai.climin.mothership-vibe` | Keyring service name |
 | `VIBE_DEV` | Developer | unset | `1` = dev paths (run Go/Python from source, load Vite dev server) |
 | `VIBE_WEB_DIST` | Developer | built `apps/web/dist` | SPA assets directory |
 | `VIBE_API_BIN` / `VIBE_AUTOMATION_BIN` | Developer | bundled resources | Sidecar binary paths |
+
+**Default AI provider — Climin AI Gateway.** First boot seeds `prov_climin` as the default provider (`is_default = 1`): base URL `https://api.climin.ai/v1`, default model `climin/code-fast`, API key format `clm_live_…` (stored encrypted, never returned). Climin exposes OpenAI-compatible `/v1/chat/completions` and `/v1/models` (plus an Anthropic protocol, unused by v1) behind one key; its three curated coding profiles are `climin/code-fast`, `climin/code-balanced` and `climin/code-reasoning`. Fireworks Nexus (`https://api.fireworks.ai/inference/v1`, model `auto`) and Custom remain available presets.
 
 Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-settings`, Rust `std::env`); invalid values fail closed with a clear message. Secrets (`VIBE_API_TOKEN`, `VIBE_AUTOMATION_TOKEN`, `VIBE_MASTER_KEY`) are never logged or written to files. Only the first boot uses provider defaults; existing provider settings survive restarts.
 

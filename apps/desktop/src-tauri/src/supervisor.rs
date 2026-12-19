@@ -31,7 +31,13 @@ pub struct SidecarConfig {
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
     pub log_level: String,
+    /// First-boot provider defaults. Climin AI Gateway is the default provider.
+    pub default_provider_url: String,
+    pub default_model: String,
 }
+
+pub const DEFAULT_PROVIDER_URL: &str = "https://api.climin.ai/v1";
+pub const DEFAULT_MODEL: &str = "climin/code-fast";
 
 impl SidecarConfig {
     /// Resolve paths from the environment and XDG defaults.
@@ -55,11 +61,23 @@ impl SidecarConfig {
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| "info".to_string());
 
+        let default_provider_url = std::env::var("VIBE_DEFAULT_PROVIDER_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_PROVIDER_URL.to_string());
+
+        let default_model = std::env::var("VIBE_DEFAULT_MODEL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+
         Self {
             binary: resolve_binary(resource_dir),
             data_dir,
             config_dir,
             log_level,
+            default_provider_url,
+            default_model,
         }
     }
 }
@@ -223,6 +241,8 @@ impl Supervisor {
             .env("VIBE_DATA_DIR", &self.cfg.data_dir)
             .env("VIBE_CONFIG_DIR", &self.cfg.config_dir)
             .env("VIBE_LOG_LEVEL", &self.cfg.log_level)
+            .env("VIBE_DEFAULT_PROVIDER_URL", &self.cfg.default_provider_url)
+            .env("VIBE_DEFAULT_MODEL", &self.cfg.default_model)
             .env("VIBE_STDIN_LIVENESS", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -422,6 +442,8 @@ mod tests {
             data_dir: PathBuf::from("/tmp"),
             config_dir: PathBuf::from("/tmp"),
             log_level: "info".into(),
+            default_provider_url: DEFAULT_PROVIDER_URL.into(),
+            default_model: DEFAULT_MODEL.into(),
         });
         assert!(sup.allow_restart());
         assert!(sup.allow_restart());

@@ -32,7 +32,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Persona 1 — Maya, the solo indie developer on Arch/CachyOS
 - 27, full-stack, runs a rolling-release Linux desktop, lives in the terminal and VS Code.
 - Wants an agent that opens her project folder directly, edits with visible diffs, and opens a PR on GitHub without leaving the desktop.
-- Cares about: speed, small install footprint, no account/login, BYO API key (Fireworks/OpenRouter/any OpenAI-compatible), keyboard-first UI, clean dark theme.
+- Cares about: speed, small install footprint, no account/login, BYO API key (**Climin AI Gateway by default**, or Fireworks/OpenRouter/any OpenAI-compatible), keyboard-first UI, clean dark theme.
 - Pain: terminal agents are hard to audit; cloud IDEs want her code on someone else's machine.
 
 ### Persona 2 — Arun, the privacy-conscious senior backend engineer
@@ -105,7 +105,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - B3. Remove workspace from the app (does not delete files).
 
 #### C. Agent core (single agent)
-- C1. Streaming agent loop against any OpenAI-compatible provider (Fireworks Nexus, Climin AI Gateway, custom base URL + key), with live text, reasoning, tool-call cards, `tok/s` pill and context ring.
+- C1. Streaming agent loop against any OpenAI-compatible provider — **Climin AI Gateway is the default** (`https://api.climin.ai/v1`, routing profiles `climin/code-fast`, `climin/code-balanced`, `climin/code-reasoning`), plus Fireworks Nexus and custom base URL + key — with live text, reasoning, tool-call cards, `tok/s` pill and context ring.
 - C2. The **7 locked tools** with Mothership Code safety contracts:
   - `list_files` (depth-limited, ignores `.git/`, `node_modules/`)
   - `read_file` (path-jail, 500 lines / 50 KB cap)
@@ -138,7 +138,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - E5. Secrets: provider keys and GitHub PAT encrypted at rest (AES-256-GCM); master key in the OS keyring, created on first boot; never exposed to tools.
 
 #### F. Providers & models
-- F1. Provider manager: presets for Fireworks Nexus and Climin AI Gateway + custom OpenAI-compatible base URL/key; live `/models` fetch with safe fallback.
+- F1. Provider manager: **Climin AI Gateway ships as the default provider** (preset `https://api.climin.ai/v1`, key format `clm_live_…`, profiles `climin/code-fast` default / `climin/code-balanced` / `climin/code-reasoning`) plus Fireworks Nexus and custom OpenAI-compatible base URL/key presets; live `/models` fetch with safe fallback.
 - F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
 
 #### G. Dual-mode UI (parity with Mothership Code)
@@ -232,7 +232,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### Settings & secrets
 - As Arun, I want my provider keys and GitHub PAT encrypted at rest with the master key in my OS keyring, so that a leaked DB file does not leak credentials.
-- As Maya, I want to add a provider with a base URL and key and pick from its live model list, so that I can use Fireworks Nexus, Climin Gateway or any compatible API.
+- As Maya, I want Climin AI Gateway to work as the default provider out of the box, and to add another provider with a base URL and key and pick from its live model list, so that I can use Climin AI Gateway (default), Fireworks Nexus or any compatible API.
 
 ---
 
@@ -242,7 +242,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 1. User launches Mothership Vibe (single-instance lock; Rust captures login-shell env; spawns Go + Python sidecars on random loopback ports with tokens via env/stdin; health-checks both).
 2. Window loads SPA; bootstrap command returns `{apiBaseUrl, token}`; SPA authenticates its loopback calls.
 3. Welcome tour (desktop copy) appears; user clicks **Set up provider**.
-4. User picks a preset (Fireworks Nexus / Climin AI Gateway) or Custom, enters base URL + API key; key is encrypted with the keyring-backed master key; `/models` is fetched live; user picks model + reasoning effort.
+4. **Climin AI Gateway is preselected as the default preset** (`https://api.climin.ai/v1`); the user pastes a `clm_live_…` API key (or picks another preset / Custom with base URL + key); the key is encrypted with the keyring-backed master key; `/models` is fetched live (showing the profiles their plan allows); user picks a profile (`climin/code-fast` default) + reasoning effort.
 5. User clicks **Open Folder**, picks a project directory; workspace tab appears; `AGENTS.md`/`PLAN.md` detected.
 6. User types a prompt and sends; agent streams text/tool cards; `tok/s` and context ring update live; turn completes; sidebar shows the session.
 
@@ -344,7 +344,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 4. **Skills (`#skills`):** placeholder in MVP composer or fully hidden until V2?
 5. **License/name conflict:** confirm `mothership-vibe` branding vs `Mothership Code` in docs and app IDs.
 6. **Telemetry:** confirm zero analytics in MVP (only local logs) — any opt-in crash reports needed for the beta?
-7. **Provider presets:** which default provider ships first-run (Fireworks Nexus as in Mothership Code, or none until user adds one)?
+7. **Default provider (resolved):** **Climin AI Gateway** ships as the default provider on first run — base URL `https://api.climin.ai/v1`, default model `climin/code-fast`, seeded provider `prov_climin` (`is_default = 1`). Fireworks Nexus and Custom remain presets; `VIBE_DEFAULT_PROVIDER_URL` / `VIBE_DEFAULT_MODEL` can override for development.
 8. **Beta channel:** AppImage-first or distro packages (.deb/.rpm/PKGBUILD) for the first release?
 
 ---
