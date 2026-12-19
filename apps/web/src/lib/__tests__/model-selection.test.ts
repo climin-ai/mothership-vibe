@@ -33,7 +33,7 @@ function session(overrides: Partial<SessionDto> = {}): SessionDto {
     model_id: 'auto',
     mode: 'build',
     reasoning_effort: 'max',
-    permission_mode: 'workspace_jail',
+    permission_mode: 'folder_jail',
     total_tokens: 0,
     total_cost_usd: null,
     last_activity_at: '2026-12-16T00:00:00.000Z',

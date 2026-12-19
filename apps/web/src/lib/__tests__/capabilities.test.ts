@@ -30,14 +30,14 @@ describe('shellPolicy copy truth table', () => {
     expect(shellPolicyHelper(enabled)).toBe(
       'Commands run in a separate sandbox, limited by the current session permissions.',
     );
-    expect(shellState(enabled, 'build', 'workspace_jail').available).toBe(true);
+    expect(shellState(enabled, 'build', 'folder_jail').available).toBe(true);
   });
 
   it('describes disabled policy truthfully', () => {
     const disabled = { run_command_enabled: false };
     expect(shellPolicyLabel(disabled)).toBe('Commands off');
     expect(shellPolicyHelper(disabled)).toBe('Commands are turned off for this server.');
-    expect(shellState(disabled, 'build', 'workspace_jail')).toMatchObject({
+    expect(shellState(disabled, 'build', 'folder_jail')).toMatchObject({
       available: false,
       reason: 'deployment',
     });
@@ -50,7 +50,7 @@ describe('shellPolicy copy truth table', () => {
     for (const system of [null, undefined, {}, malformed]) {
       expect(shellPolicyLabel(system)).toBe('Commands unavailable');
       expect(shellPolicyHelper(system)).toBe('Could not check whether commands are allowed.');
-      expect(shellState(system, 'build', 'workspace_jail')).toMatchObject({
+      expect(shellState(system, 'build', 'folder_jail')).toMatchObject({
         capability: 'unknown',
         available: false,
         reason: 'unknown',
@@ -60,12 +60,12 @@ describe('shellPolicy copy truth table', () => {
 
   it('keeps deployment capability separate from effective session restrictions', () => {
     const enabled = { run_command_enabled: true };
-    expect(shellState(enabled, 'plan', 'workspace_jail')).toMatchObject({
+    expect(shellState(enabled, 'plan', 'folder_jail')).toMatchObject({
       available: false,
       reason: 'mode',
       label: 'Commands off in Plan',
     });
-    expect(shellState(enabled, 'ask', 'workspace_jail')).toMatchObject({
+    expect(shellState(enabled, 'ask', 'folder_jail')).toMatchObject({
       available: false,
       reason: 'mode',
       label: 'Commands off in Ask',
@@ -75,7 +75,7 @@ describe('shellPolicy copy truth table', () => {
       reason: 'permission',
       label: 'Commands read-only',
     });
-    expect(shellState({ run_command_enabled: false }, 'build', 'workspace_jail')).toMatchObject({
+    expect(shellState({ run_command_enabled: false }, 'build', 'folder_jail')).toMatchObject({
       available: false,
       reason: 'deployment',
     });

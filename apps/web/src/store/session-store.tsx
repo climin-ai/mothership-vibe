@@ -188,7 +188,7 @@ export function SessionProvider({
   const refreshProviders = useCallback(async (): Promise<void> => {
     setProvidersLoading(true);
     try {
-      const list = await collectPaginated((offset) => api.providers.list({ limit: 100, offset }));
+      const list = await collectPaginated((cursor) => api.providers.list({ limit: 100, cursor }));
       setProviders(list);
 
       setSelectedProviderId((current) => {
@@ -210,7 +210,7 @@ export function SessionProvider({
     try {
       // Fetched unscoped so the sidebar can nest sessions under every project,
       // not only the active tab.
-      const list = await collectPaginated((offset) => api.sessions.list({ limit: 100, offset }));
+      const list = await collectPaginated((cursor) => api.sessions.list({ limit: 100, cursor }));
       setSessions(list);
       setActiveSessionId((current) => {
         if (overviewModeRef.current) return null;
@@ -487,7 +487,7 @@ export function SessionProvider({
         created,
         ...current.filter((session) => session.id !== created.id),
       ]);
-      setAppMode(created.kind);
+      setAppMode(created.kind === 'chat' ? 'chat' : 'code');
       setActiveSessionId(created.id);
       await refreshSessions();
       return created;

@@ -1,0 +1,681 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// ErrNotFound is returned when a row does not exist or is soft-deleted.
+var ErrNotFound = errors.New("db: not found")
+
+// ErrInvalidCursor is returned for a malformed or empty pagination cursor.
+var ErrInvalidCursor = errors.New("db: invalid cursor")
+
+// ListParams are the shared cursor pagination inputs (docs/API.md §2).
+type ListParams struct {
+	Limit  int
+	Cursor string
+}
+
+func (p ListParams) limit() int {
+	if p.Limit <= 0 {
+		return 50
+	}
+	if p.Limit > 200 {
+		return 200
+	}
+	return p.Limit
+}
+
+type cursorPayload struct {
+	K string `json:"k"`
+	I string `json:"i"`
+}
+
+func encodeCursor(key, id string) string {
+	raw, _ := json.Marshal(cursorPayload{K: key, I: id})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeCursor(cursor string) (key, id string, err error) {
+	if strings.TrimSpace(cursor) == "" {
+		return "", "", ErrInvalidCursor
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return "", "", ErrInvalidCursor
+	}
+	var p cursorPayload
+	if err := json.Unmarshal(raw, &p); err != nil || p.I == "" {
+		return "", "", ErrInvalidCursor
+	}
+	return p.K, p.I, nil
+}
+
+func nowUTC() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func nullString(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
+}
+
+func fromNullString(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	s := n.String
+	return &s
+}
+
+// Queries is the data-access layer over the core tables (providers, workspaces,
+// sessions, messages). Every statement is parameterized.
+type Queries struct {
+	db *sql.DB
+}
+
+func NewQueries(conn *sql.DB) *Queries { return &Queries{db: conn} }
+
+// DB exposes the underlying connection (for services that run their own queries).
+func (q *Queries) DB() *sql.DB { return q.db }
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+type Provider struct {
+	ID              string
+	Name            string
+	Slug            string
+	BaseURL         string
+	APIKeyEncrypted *string
+	DefaultModel    string
+	SupportsVision  bool
+	IsDefault       bool
+	CreatedAt       string
+	UpdatedAt       string
+	DeletedAt       *string
+}
+
+func (q *Queries) CreateProvider(ctx context.Context, p *Provider) error {
+	now := nowUTC()
+	if p.CreatedAt == "" {
+		p.CreatedAt = now
+	}
+	if p.UpdatedAt == "" {
+		p.UpdatedAt = now
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO providers (id, name, slug, base_url, api_key_encrypted, default_model,
+			supports_vision, is_default, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Slug, p.BaseURL, nullString(p.APIKeyEncrypted), p.DefaultModel,
+		boolToInt(p.SupportsVision), boolToInt(p.IsDefault), p.CreatedAt, p.UpdatedAt)
+	return err
+}
+
+func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
+	var p Provider
+	var key sql.NullString
+	var vision, isDefault int
+	var deleted sql.NullString
+	if err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.BaseURL, &key, &p.DefaultModel,
+		&vision, &isDefault, &p.CreatedAt, &p.UpdatedAt, &deleted); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	p.APIKeyEncrypted = fromNullString(key)
+	p.SupportsVision = vision == 1
+	p.IsDefault = isDefault == 1
+	p.DeletedAt = fromNullString(deleted)
+	return &p, nil
+}
+
+const providerCols = `id, name, slug, base_url, api_key_encrypted, default_model,
+	supports_vision, is_default, created_at, updated_at, deleted_at`
+
+func (q *Queries) GetProvider(ctx context.Context, id string) (*Provider, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+providerCols+` FROM providers WHERE id = ? AND deleted_at IS NULL`, id)
+	return scanProvider(row)
+}
+
+// ListProviders returns active providers ordered by name, with cursor paging.
+func (q *Queries) ListProviders(ctx context.Context, params ListParams) ([]Provider, *string, error) {
+	limit := params.limit()
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if params.Cursor == "" {
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+providerCols+` FROM providers WHERE deleted_at IS NULL
+			 ORDER BY name ASC, id ASC LIMIT ?`, limit+1)
+	} else {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+providerCols+` FROM providers
+			 WHERE deleted_at IS NULL AND (name > ? OR (name = ? AND id > ?))
+			 ORDER BY name ASC, id ASC LIMIT ?`, key, key, id, limit+1)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanProvider, limit, func(p *Provider) string { return p.Name }, func(p *Provider) string { return p.ID })
+}
+
+// UpdateProvider writes every mutable column for an existing active provider.
+func (q *Queries) UpdateProvider(ctx context.Context, p *Provider) error {
+	p.UpdatedAt = nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE providers SET name = ?, slug = ?, base_url = ?, api_key_encrypted = ?,
+			default_model = ?, supports_vision = ?, is_default = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		p.Name, p.Slug, p.BaseURL, nullString(p.APIKeyEncrypted), p.DefaultModel,
+		boolToInt(p.SupportsVision), boolToInt(p.IsDefault), p.UpdatedAt, p.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SoftDeleteProvider marks the provider deleted and clears active session
+// references in the same transaction (docs/DATABASE.md §1).
+func (q *Queries) SoftDeleteProvider(ctx context.Context, id string) (string, error) {
+	tx, err := q.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := nowUTC()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE providers SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		now, now, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET provider_id = NULL, updated_at = ? WHERE provider_id = ?`, now, id); err != nil {
+		return "", err
+	}
+	return now, tx.Commit()
+}
+
+// CountEncryptedSecrets counts provider API keys and workspace PATs stored
+// encrypted (reported by GET /api/v1/system).
+func (q *Queries) CountEncryptedSecrets(ctx context.Context) (int, error) {
+	var n int
+	err := q.db.QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM providers WHERE api_key_encrypted IS NOT NULL AND deleted_at IS NULL) +
+			(SELECT COUNT(*) FROM workspaces WHERE github_pat_encrypted IS NOT NULL AND deleted_at IS NULL)`,
+	).Scan(&n)
+	return n, err
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces
+// ---------------------------------------------------------------------------
+
+type Workspace struct {
+	ID                    string
+	Name                  string
+	Slug                  string
+	LocalPath             string
+	DefaultBranch         string
+	RemoteURL             *string
+	IsGitRepo             bool
+	GithubPATEncrypted    *string
+	DefaultPermissionMode string
+	HasPlanMD             bool
+	CreatedAt             string
+	UpdatedAt             string
+	DeletedAt             *string
+}
+
+const workspaceCols = `id, name, slug, local_path, default_branch, remote_url, is_git_repo,
+	github_pat_encrypted, default_permission_mode, has_plan_md, created_at, updated_at, deleted_at`
+
+func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
+	var w Workspace
+	var remote, pat, deleted sql.NullString
+	var gitRepo, hasPlan int
+	if err := row.Scan(&w.ID, &w.Name, &w.Slug, &w.LocalPath, &w.DefaultBranch, &remote,
+		&gitRepo, &pat, &w.DefaultPermissionMode, &hasPlan, &w.CreatedAt, &w.UpdatedAt, &deleted); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	w.RemoteURL = fromNullString(remote)
+	w.GithubPATEncrypted = fromNullString(pat)
+	w.IsGitRepo = gitRepo == 1
+	w.HasPlanMD = hasPlan == 1
+	w.DeletedAt = fromNullString(deleted)
+	return &w, nil
+}
+
+func (q *Queries) CreateWorkspace(ctx context.Context, w *Workspace) error {
+	now := nowUTC()
+	if w.CreatedAt == "" {
+		w.CreatedAt = now
+	}
+	if w.UpdatedAt == "" {
+		w.UpdatedAt = now
+	}
+	if w.DefaultBranch == "" {
+		w.DefaultBranch = "main"
+	}
+	if w.DefaultPermissionMode == "" {
+		w.DefaultPermissionMode = "folder_jail"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO workspaces (id, name, slug, local_path, default_branch, remote_url, is_git_repo,
+			github_pat_encrypted, default_permission_mode, has_plan_md, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		w.ID, w.Name, w.Slug, w.LocalPath, w.DefaultBranch, nullString(w.RemoteURL),
+		boolToInt(w.IsGitRepo), nullString(w.GithubPATEncrypted), w.DefaultPermissionMode,
+		boolToInt(w.HasPlanMD), w.CreatedAt, w.UpdatedAt)
+	return err
+}
+
+func (q *Queries) GetWorkspace(ctx context.Context, id string) (*Workspace, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+workspaceCols+` FROM workspaces WHERE id = ? AND deleted_at IS NULL`, id)
+	return scanWorkspace(row)
+}
+
+// ListWorkspaces returns active workspaces ordered by updated_at DESC, with
+// cursor paging. q filters by name substring.
+func (q *Queries) ListWorkspaces(ctx context.Context, params ListParams, search string) ([]Workspace, *string, error) {
+	limit := params.limit()
+	search = strings.TrimSpace(search)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	switch {
+	case params.Cursor == "" && search == "":
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+workspaceCols+` FROM workspaces WHERE deleted_at IS NULL
+			 ORDER BY updated_at DESC, id DESC LIMIT ?`, limit+1)
+	case params.Cursor == "":
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+workspaceCols+` FROM workspaces WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\'
+			 ORDER BY updated_at DESC, id DESC LIMIT ?`, likePattern(search), limit+1)
+	default:
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		if search == "" {
+			rows, err = q.db.QueryContext(ctx,
+				`SELECT `+workspaceCols+` FROM workspaces
+				 WHERE deleted_at IS NULL AND (updated_at < ? OR (updated_at = ? AND id < ?))
+				 ORDER BY updated_at DESC, id DESC LIMIT ?`, key, key, id, limit+1)
+		} else {
+			rows, err = q.db.QueryContext(ctx,
+				`SELECT `+workspaceCols+` FROM workspaces
+				 WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\'
+				   AND (updated_at < ? OR (updated_at = ? AND id < ?))
+				 ORDER BY updated_at DESC, id DESC LIMIT ?`, likePattern(search), key, key, id, limit+1)
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanWorkspace, limit, func(w *Workspace) string { return w.UpdatedAt }, func(w *Workspace) string { return w.ID })
+}
+
+func (q *Queries) UpdateWorkspace(ctx context.Context, w *Workspace) error {
+	w.UpdatedAt = nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE workspaces SET name = ?, slug = ?, local_path = ?, default_branch = ?, remote_url = ?,
+			is_git_repo = ?, github_pat_encrypted = ?, default_permission_mode = ?, has_plan_md = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		w.Name, w.Slug, w.LocalPath, w.DefaultBranch, nullString(w.RemoteURL), boolToInt(w.IsGitRepo),
+		nullString(w.GithubPATEncrypted), w.DefaultPermissionMode, boolToInt(w.HasPlanMD), w.UpdatedAt, w.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SoftDeleteWorkspace marks the workspace and its active sessions deleted in
+// one transaction. Files on disk are never touched.
+func (q *Queries) SoftDeleteWorkspace(ctx context.Context, id string) (string, error) {
+	tx, err := q.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := nowUTC()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE workspaces SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		now, now, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET deleted_at = COALESCE(deleted_at, ?), updated_at = ? WHERE workspace_id = ?`,
+		now, now, id); err != nil {
+		return "", err
+	}
+	return now, tx.Commit()
+}
+
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
+
+type Session struct {
+	ID              string
+	WorkspaceID     *string
+	Kind            string
+	ProviderID      *string
+	Title           string
+	ModelID         string
+	Mode            string
+	ReasoningEffort string
+	PermissionMode  string
+	TotalTokens     int
+	TotalCostUSD    float64
+	LastActivityAt  string
+	CreatedAt       string
+	UpdatedAt       string
+	DeletedAt       *string
+}
+
+const sessionCols = `id, workspace_id, kind, provider_id, title, model_id, mode, reasoning_effort,
+	permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at`
+
+func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
+	var s Session
+	var ws, prov, deleted sql.NullString
+	if err := row.Scan(&s.ID, &ws, &s.Kind, &prov, &s.Title, &s.ModelID, &s.Mode,
+		&s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens, &s.TotalCostUSD,
+		&s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	s.WorkspaceID = fromNullString(ws)
+	s.ProviderID = fromNullString(prov)
+	s.DeletedAt = fromNullString(deleted)
+	return &s, nil
+}
+
+func (q *Queries) CreateSession(ctx context.Context, s *Session) error {
+	now := nowUTC()
+	if s.CreatedAt == "" {
+		s.CreatedAt = now
+	}
+	if s.UpdatedAt == "" {
+		s.UpdatedAt = now
+	}
+	if s.LastActivityAt == "" {
+		s.LastActivityAt = now
+	}
+	if s.Kind == "" {
+		s.Kind = "code"
+	}
+	if s.Title == "" {
+		s.Title = "New session"
+	}
+	if s.Mode == "" {
+		s.Mode = "build"
+	}
+	if s.ReasoningEffort == "" {
+		s.ReasoningEffort = "max"
+	}
+	if s.PermissionMode == "" {
+		s.PermissionMode = "folder_jail"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO sessions (id, workspace_id, kind, provider_id, title, model_id, mode,
+			reasoning_effort, permission_mode, total_tokens, total_cost_usd,
+			last_activity_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
+		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
+		s.LastActivityAt, s.CreatedAt, s.UpdatedAt)
+	return err
+}
+
+func (q *Queries) GetSession(ctx context.Context, id string) (*Session, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+sessionCols+` FROM sessions WHERE id = ? AND deleted_at IS NULL`, id)
+	return scanSession(row)
+}
+
+// SessionFilter narrows ListSessions.
+type SessionFilter struct {
+	WorkspaceID string
+	Kind        string
+	Search      string
+}
+
+// ListSessions returns active sessions ordered by last_activity_at DESC with
+// cursor paging, filtered by workspace, kind and title substring.
+func (q *Queries) ListSessions(ctx context.Context, params ListParams, filter SessionFilter) ([]Session, *string, error) {
+	limit := params.limit()
+	var where []string
+	var args []any
+	where = append(where, "deleted_at IS NULL")
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Kind != "" {
+		where = append(where, "kind = ?")
+		args = append(args, filter.Kind)
+	}
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		where = append(where, "title LIKE ? ESCAPE '\\'")
+		args = append(args, likePattern(s))
+	}
+	if params.Cursor != "" {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		where = append(where, "(last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
+		args = append(args, key, key, id)
+	}
+	query := `SELECT ` + sessionCols + ` FROM sessions WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY last_activity_at DESC, id DESC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanSession, limit, func(s *Session) string { return s.LastActivityAt }, func(s *Session) string { return s.ID })
+}
+
+func (q *Queries) UpdateSession(ctx context.Context, s *Session) error {
+	now := nowUTC()
+	s.UpdatedAt = now
+	if s.LastActivityAt == "" {
+		s.LastActivityAt = now
+	}
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE sessions SET workspace_id = ?, kind = ?, provider_id = ?, title = ?, model_id = ?,
+			mode = ?, reasoning_effort = ?, permission_mode = ?, total_tokens = ?, total_cost_usd = ?,
+			last_activity_at = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
+		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
+		s.LastActivityAt, s.UpdatedAt, s.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SoftDeleteSession marks one session deleted.
+func (q *Queries) SoftDeleteSession(ctx context.Context, id string) (string, error) {
+	now := nowUTC()
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE sessions SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		now, now, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	return now, nil
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+
+type Message struct {
+	ID        string
+	SessionID string
+	Role      string
+	Content   string
+	PartsJSON *string
+	CreatedAt string
+	UpdatedAt string
+}
+
+const messageCols = `id, session_id, role, content, parts_json, created_at, updated_at`
+
+func scanMessage(row interface{ Scan(...any) error }) (*Message, error) {
+	var m Message
+	var parts sql.NullString
+	if err := row.Scan(&m.ID, &m.SessionID, &m.Role, &m.Content, &parts, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	m.PartsJSON = fromNullString(parts)
+	return &m, nil
+}
+
+func (q *Queries) InsertMessage(ctx context.Context, m *Message) error {
+	now := nowUTC()
+	if m.CreatedAt == "" {
+		m.CreatedAt = now
+	}
+	if m.UpdatedAt == "" {
+		m.UpdatedAt = now
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO messages (id, session_id, role, content, parts_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.SessionID, m.Role, m.Content, nullString(m.PartsJSON), m.CreatedAt, m.UpdatedAt)
+	return err
+}
+
+// ListMessages returns a session's messages in chronological order with cursor
+// paging (ascending by created_at).
+func (q *Queries) ListMessages(ctx context.Context, sessionID string, params ListParams) ([]Message, *string, error) {
+	limit := params.limit()
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if params.Cursor == "" {
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+messageCols+` FROM messages WHERE session_id = ?
+			 ORDER BY created_at ASC, id ASC LIMIT ?`, sessionID, limit+1)
+	} else {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+messageCols+` FROM messages
+			 WHERE session_id = ? AND (created_at > ? OR (created_at = ? AND id > ?))
+			 ORDER BY created_at ASC, id ASC LIMIT ?`, sessionID, key, key, id, limit+1)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanMessage, limit, func(m *Message) string { return m.CreatedAt }, func(m *Message) string { return m.ID })
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+// collectPage turns limit+1 scanned rows into a page plus the next cursor.
+func collectPage[T any](
+	rows *sql.Rows,
+	scan func(interface{ Scan(...any) error }) (*T, error),
+	limit int,
+	keyOf func(*T) string,
+	idOf func(*T) string,
+) ([]T, *string, error) {
+	items := make([]T, 0, limit)
+	var next *string
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(items) == limit {
+			// Extra row: there is another page; the cursor points at the last
+			// item already collected.
+			last := items[limit-1]
+			c := encodeCursor(keyOf(&last), idOf(&last))
+			next = &c
+			break
+		}
+		items = append(items, *item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return items, next, nil
+}
+
+// likePattern escapes %, _ and \ for a LIKE ... ESCAPE '\' substring match.
+func likePattern(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + r.Replace(s) + "%"
+}

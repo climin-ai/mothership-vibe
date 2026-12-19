@@ -4,14 +4,14 @@ import type { PermissionMode, SessionDto, WorkspaceDto } from '@mothership/share
  * D1-R2: the permission mode a reopened session must start with.
  *
  * The session's own stored value wins. Falling back to the workspace default
- * silently widened a `read_only` session back to `workspace_jail` on reload,
+ * silently widened a `read_only` session back to `folder_jail` on reload,
  * because the composer only ever read the workspace.
  */
 export function initialPermissionMode(
   session: Pick<SessionDto, 'permission_mode'> | null | undefined,
   workspace: Pick<WorkspaceDto, 'default_permission_mode'> | null | undefined,
 ): PermissionMode {
-  return session?.permission_mode ?? workspace?.default_permission_mode ?? 'workspace_jail';
+  return session?.permission_mode ?? workspace?.default_permission_mode ?? 'folder_jail';
 }
 
 /**

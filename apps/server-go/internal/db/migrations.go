@@ -16,9 +16,98 @@ type Migration struct {
 }
 
 // Migrations is the ordered list applied on boot. Schema migrations from
-// docs/DATABASE.md are added here in later tasks (P1.2, P3.6, P5.1, ...).
+// docs/DATABASE.md §7 are added here in later tasks (runs/tool_calls in P1.8,
+// attachments in P3.6, force tables in P5.1, ...).
 // Keep IDs zero-padded and strictly increasing: 001_..., 002_..., ...
-var Migrations = []Migration{}
+var Migrations = []Migration{
+	{
+		ID: "001_create_providers",
+		SQL: `
+CREATE TABLE IF NOT EXISTS providers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  slug TEXT NOT NULL UNIQUE,
+  base_url TEXT NOT NULL,
+  api_key_encrypted TEXT DEFAULT NULL,
+  default_model TEXT NOT NULL,
+  supports_vision INTEGER NOT NULL DEFAULT 0 CHECK (supports_vision IN (0, 1)),
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_providers_single_default
+  ON providers(is_default) WHERE is_default = 1 AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_providers_active ON providers(deleted_at, name);`,
+	},
+	{
+		ID: "002_create_workspaces",
+		SQL: `
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  local_path TEXT NOT NULL,
+  default_branch TEXT NOT NULL DEFAULT 'main',
+  remote_url TEXT DEFAULT NULL,
+  is_git_repo INTEGER NOT NULL DEFAULT 0 CHECK (is_git_repo IN (0, 1)),
+  github_pat_encrypted TEXT DEFAULT NULL,
+  default_permission_mode TEXT NOT NULL DEFAULT 'folder_jail'
+    CHECK (default_permission_mode IN ('folder_jail', 'read_only', 'extended_path', 'full_disk')),
+  has_plan_md INTEGER NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workspaces_active ON workspaces(deleted_at, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_slug
+  ON workspaces(slug) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_path
+  ON workspaces(local_path) WHERE deleted_at IS NULL;`,
+	},
+	{
+		ID: "003_create_sessions",
+		SQL: `
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat', 'force')),
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'New session',
+  model_id TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat', 'force')),
+  reasoning_effort TEXT NOT NULL DEFAULT 'max'
+    CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+  permission_mode TEXT NOT NULL DEFAULT 'folder_jail'
+    CHECK (permission_mode IN ('folder_jail', 'read_only', 'extended_path', 'full_disk')),
+  total_tokens INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+  total_cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+  last_activity_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL,
+  CHECK (kind <> 'force' OR workspace_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+  ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title) WHERE deleted_at IS NULL;`,
+	},
+	{
+		ID: "004_create_messages",
+		SQL: `
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant')),
+  content TEXT NOT NULL,
+  parts_json TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_messages_session_created ON messages(session_id, created_at ASC);`,
+	},
+}
 
 // Run applies every pending migration inside a transaction and records it in
 // schema_migrations. Running it again is a no-op for already-applied IDs.

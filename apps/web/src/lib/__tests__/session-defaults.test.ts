@@ -9,26 +9,26 @@ describe('initialPermissionMode', () => {
     expect(
       initialPermissionMode(
         { permission_mode: 'read_only' },
-        { default_permission_mode: 'workspace_jail' },
+        { default_permission_mode: 'folder_jail' },
       ),
     ).toBe('read_only');
   });
 
   it('uses the workspace default for a new session', () => {
-    expect(initialPermissionMode(null, { default_permission_mode: 'workspace_jail' })).toBe(
-      'workspace_jail',
+    expect(initialPermissionMode(null, { default_permission_mode: 'folder_jail' })).toBe(
+      'folder_jail',
     );
   });
 
   it('falls back to the safest workspace mode when neither is available', () => {
-    expect(initialPermissionMode(undefined, undefined)).toBe('workspace_jail');
+    expect(initialPermissionMode(undefined, undefined)).toBe('folder_jail');
   });
 
   it('keeps an elevated session value intact', () => {
     expect(
       initialPermissionMode(
         { permission_mode: 'extended_path' },
-        { default_permission_mode: 'workspace_jail' },
+        { default_permission_mode: 'folder_jail' },
       ),
     ).toBe('extended_path');
   });
@@ -36,7 +36,7 @@ describe('initialPermissionMode', () => {
 
 describe('persistPermission', () => {
   it('applies the value the server confirmed', async () => {
-    const result = await persistPermission('workspace_jail', async () => 'read_only');
+    const result = await persistPermission('folder_jail', async () => 'read_only');
 
     expect(result).toEqual({ mode: 'read_only', saved: true });
   });
@@ -62,11 +62,11 @@ describe('persistPermission', () => {
 
 describe('session switching', () => {
   it('follows each session, not the workspace, when the active session changes', () => {
-    const workspace = { default_permission_mode: 'workspace_jail' } as const;
+    const workspace = { default_permission_mode: 'folder_jail' } as const;
 
     expect(initialPermissionMode({ permission_mode: 'read_only' }, workspace)).toBe('read_only');
-    expect(initialPermissionMode({ permission_mode: 'workspace_jail' }, workspace)).toBe(
-      'workspace_jail',
+    expect(initialPermissionMode({ permission_mode: 'folder_jail' }, workspace)).toBe(
+      'folder_jail',
     );
   });
 });

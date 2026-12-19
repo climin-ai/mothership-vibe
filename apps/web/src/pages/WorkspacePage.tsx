@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
-import { api } from '@/lib/api';
 import { findUsableFocusTarget } from '@/lib/focus';
 import { InspectorProvider } from '@/store/inspector-store';
 import { Toaster } from '@/components/ui/toast';
@@ -174,14 +173,10 @@ export function WorkspacePage({ domain, onSignedOut }: WorkspacePageProps) {
   async function handleSignOut(): Promise<void> {
     if (signingOut) return;
     setSigningOut(true);
-    try {
-      await api.auth.logout();
-    } catch {
-      // A failed logout still drops the local session; the cookie expires on its own.
-    } finally {
-      setSigningOut(false);
-      onSignedOut();
-    }
+    // Mothership Vibe has no login session to clear; the shell decides what
+    // the sign-out affordance does.
+    setSigningOut(false);
+    onSignedOut();
   }
 
   return (

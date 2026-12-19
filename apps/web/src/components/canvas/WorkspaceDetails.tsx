@@ -70,16 +70,15 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
     void (async () => {
       try {
         const result = await api.workspaces.prs(activeWorkspaceId);
-        if (!cancelled) setPrs(result.data);
-        let all = result.data;
-        let pagination = result.pagination;
-        let offset = result.pagination.offset + result.data.length;
-        while (!cancelled && pagination.has_more) {
-          const page = await api.workspaces.prs(activeWorkspaceId, { limit: 100, offset });
-          if (page.data.length === 0) break;
-          all = [...all, ...page.data];
-          pagination = page.pagination;
-          offset = page.pagination.offset + page.data.length;
+        if (!cancelled) setPrs(result.items);
+        let all = result.items;
+        let cursor = result.next_cursor;
+        while (!cancelled && result.has_more && cursor) {
+          const page = await api.workspaces.prs(activeWorkspaceId, { limit: 100, cursor });
+          if (page.items.length === 0) break;
+          all = [...all, ...page.items];
+          cursor = page.next_cursor;
+          if (!page.has_more) break;
         }
         if (!cancelled) setPrs(all);
       } catch (caught) {

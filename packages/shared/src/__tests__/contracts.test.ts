@@ -13,12 +13,41 @@ import {
   ERROR_CODES,
   ERROR_STATUS,
   ApiError,
+  LIST_DEFAULT_LIMIT,
+  LIST_MAX_LIMIT,
   apiErrorBodySchema,
   errorCodeSchema,
   formatZodIssuePath,
   listQuerySchema,
-  paginationSchema,
+  listResponseSchema,
 } from '../errors.schema';
+import {
+  FORCE_CHANNELS,
+  FORCE_DEFAULT_WORKERS,
+  FORCE_MAX_WORKERS,
+  FORCE_MEMBER_ROLES,
+  FORCE_MEMBER_STATUSES,
+  FORCE_MIN_WORKERS,
+  FORCE_RUN_STATUSES,
+  FORCE_TASK_STATUSES,
+  forceApplySchema,
+  forceChannelSchema,
+  forceLaunchSchema,
+  forceMemberRoleSchema,
+  forceMessageSchema,
+  forceRunStatusSchema,
+  forceStopSchema,
+  forceTaskStatusSchema,
+} from '../force.schema';
+import {
+  CODE_SESSION_MODES,
+  PERMISSION_MODES,
+  PERMISSION_MODE_LABELS,
+  SESSION_KINDS,
+  SESSION_MODES,
+  sessionCreateSchema,
+} from '../workspace.schema';
+import { z } from 'zod';
 
 describe('locked tool contract (PRD §5.1 C2)', () => {
   it('exposes exactly the seven locked tools in order', () => {
@@ -183,12 +212,7 @@ describe('protected path rules', () => {
 });
 
 describe('standard error envelope (docs/API.md §1.3)', () => {
-  it('lists codes and maps every code to a canonical status', () => {
-    expect(ERROR_CODES).toContain('VALIDATION_ERROR');
-    expect(ERROR_CODES).toContain('UNAUTHORIZED');
-    expect(ERROR_CODES).toContain('SANDBOX_VIOLATION');
-    expect(ERROR_CODES).toContain('CONFLICT');
-    expect(ERROR_CODES).toContain('RATE_LIMITED');
+  it('lists the Vibe API codes and maps every code to its canonical status', () => {
     for (const code of ERROR_CODES) {
       expect(errorCodeSchema.parse(code)).toBe(code);
       expect(ERROR_STATUS[code]).toBeGreaterThanOrEqual(400);
@@ -197,11 +221,18 @@ describe('standard error envelope (docs/API.md §1.3)', () => {
     expect(ERROR_STATUS.VALIDATION_ERROR).toBe(400);
     expect(ERROR_STATUS.UNAUTHORIZED).toBe(401);
     expect(ERROR_STATUS.SANDBOX_VIOLATION).toBe(403);
+    expect(ERROR_STATUS.POLICY_BLOCKED).toBe(403);
     expect(ERROR_STATUS.NOT_FOUND).toBe(404);
+    expect(ERROR_STATUS.METHOD_NOT_ALLOWED).toBe(405);
     expect(ERROR_STATUS.CONFLICT).toBe(409);
     expect(ERROR_STATUS.PAYLOAD_TOO_LARGE).toBe(413);
+    expect(ERROR_STATUS.UNSUPPORTED_MEDIA_TYPE).toBe(415);
+    expect(ERROR_STATUS.UNPROCESSABLE).toBe(422);
     expect(ERROR_STATUS.RATE_LIMITED).toBe(429);
     expect(ERROR_STATUS.INTERNAL_ERROR).toBe(500);
+    expect(ERROR_STATUS.SERVICE_UNAVAILABLE).toBe(503);
+    // Legacy Mothership Code code must be gone.
+    expect(ERROR_CODES as readonly string[]).not.toContain('UPSTREAM_ERROR');
     expect(() => errorCodeSchema.parse('NOPE')).toThrow();
   });
 
@@ -250,39 +281,127 @@ describe('standard error envelope (docs/API.md §1.3)', () => {
   });
 });
 
-describe('pagination and list query contracts', () => {
-  it('validates the pagination block', () => {
+describe('cursor pagination contracts (docs/API.md §2)', () => {
+  it('validates the list response envelope', () => {
+    const item = z.object({ id: z.string() });
+    const schema = listResponseSchema(item);
     expect(
-      paginationSchema.safeParse({ total: 0, limit: 20, offset: 0, has_more: false }).success,
+      schema.safeParse({ items: [{ id: 'a' }], next_cursor: 'abc', has_more: true }).success,
     ).toBe(true);
-    expect(
-      paginationSchema.safeParse({ total: -1, limit: 20, offset: 0, has_more: false }).success,
-    ).toBe(false);
-    expect(
-      paginationSchema.safeParse({ total: 1, limit: 0, offset: 0, has_more: false }).success,
-    ).toBe(false);
+    expect(schema.safeParse({ items: [], next_cursor: null, has_more: false }).success).toBe(true);
+    expect(schema.safeParse({ items: [], has_more: false }).success).toBe(false);
+    expect(schema.safeParse({ data: [], pagination: {} }).success).toBe(false);
   });
 
   it('coerces list query defaults and enforces bounds', () => {
+    expect(LIST_DEFAULT_LIMIT).toBe(50);
+    expect(LIST_MAX_LIMIT).toBe(200);
     expect(listQuerySchema.parse({})).toEqual({
-      limit: 20,
-      offset: 0,
+      limit: 50,
+      cursor: undefined,
       q: undefined,
       sort: undefined,
-      order: 'desc',
     });
-    expect(listQuerySchema.parse({ limit: '50', offset: '10', order: 'asc', q: '  hi  ' })).toEqual(
-      {
-        limit: 50,
-        offset: 10,
-        q: 'hi',
-        sort: undefined,
-        order: 'asc',
-      },
-    );
-    expect(listQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+    expect(
+      listQuerySchema.parse({ limit: '20', cursor: ' c1 ', sort: '-created_at', q: '  hi  ' }),
+    ).toEqual({ limit: 20, cursor: 'c1', q: 'hi', sort: '-created_at' });
+    expect(listQuerySchema.safeParse({ limit: '201' }).success).toBe(false);
     expect(listQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
-    expect(listQuerySchema.safeParse({ offset: '-1' }).success).toBe(false);
-    expect(listQuerySchema.safeParse({ order: 'sideways' }).success).toBe(false);
+    expect(listQuerySchema.safeParse({ cursor: '' }).success).toBe(false);
+  });
+});
+
+describe('Vibe workspace/session enums (PRD §5.1 E1/G3)', () => {
+  it('uses folder_jail / read_only / extended_path / full_disk', () => {
+    expect(PERMISSION_MODES).toEqual(['folder_jail', 'read_only', 'extended_path', 'full_disk']);
+    expect(PERMISSION_MODE_LABELS.folder_jail).toBe('Folder only');
+    expect(PERMISSION_MODE_LABELS.full_disk).toBe('Full disk access');
+  });
+
+  it('includes the force kind and mode', () => {
+    expect(SESSION_KINDS).toEqual(['code', 'chat', 'force']);
+    expect(SESSION_MODES).toContain('force');
+    expect(CODE_SESSION_MODES).toContain('force');
+  });
+
+  it('validates sessionCreateSchema per kind', () => {
+    expect(sessionCreateSchema.safeParse({ kind: 'code', workspace_id: 'ws_1' }).success).toBe(
+      true,
+    );
+    expect(sessionCreateSchema.safeParse({ kind: 'code' }).success).toBe(false);
+    expect(sessionCreateSchema.safeParse({ kind: 'chat', workspace_id: null }).success).toBe(true);
+    expect(sessionCreateSchema.safeParse({ kind: 'chat', workspace_id: 'ws_1' }).success).toBe(
+      false,
+    );
+    expect(sessionCreateSchema.safeParse({ kind: 'force', workspace_id: 'ws_1' }).success).toBe(
+      true,
+    );
+    expect(sessionCreateSchema.safeParse({ kind: 'force' }).success).toBe(false);
+    expect(
+      sessionCreateSchema.safeParse({
+        kind: 'code',
+        workspace_id: 'ws_1',
+        permission_mode: 'full_disk',
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionCreateSchema.safeParse({
+        kind: 'code',
+        workspace_id: 'ws_1',
+        permission_mode: 'workspace_jail',
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('Force contracts (PRD §5.1 D)', () => {
+  it('enumerates run, member, channel and task states', () => {
+    expect(FORCE_RUN_STATUSES).toEqual(['planning', 'running', 'completed', 'stopped', 'failed']);
+    expect(FORCE_MEMBER_ROLES).toEqual(['coordinator', 'worker']);
+    expect(FORCE_MEMBER_STATUSES).toEqual([
+      'idle',
+      'working',
+      'waiting',
+      'done',
+      'failed',
+      'stopped',
+    ]);
+    expect(FORCE_CHANNELS).toEqual(['ALL', 'DEFAULT', 'TOPIC']);
+    expect(FORCE_TASK_STATUSES).toEqual(['open', 'claimed', 'done', 'failed']);
+    expect(forceRunStatusSchema.parse('running')).toBe('running');
+    expect(forceMemberRoleSchema.parse('worker')).toBe('worker');
+    expect(forceChannelSchema.parse('DEFAULT')).toBe('DEFAULT');
+    expect(forceTaskStatusSchema.parse('claimed')).toBe('claimed');
+    expect(() => forceChannelSchema.parse('RANDOM')).toThrow();
+  });
+
+  it('forceLaunchSchema bounds the worker count and defaults it to 3', () => {
+    expect(FORCE_MIN_WORKERS).toBe(1);
+    expect(FORCE_MAX_WORKERS).toBe(8);
+    expect(FORCE_DEFAULT_WORKERS).toBe(3);
+    const parsed = forceLaunchSchema.parse({ workspace_id: 'ws_1', goal: 'Refactor the client' });
+    expect(parsed.worker_count).toBe(3);
+    expect(
+      forceLaunchSchema.safeParse({ workspace_id: 'ws_1', goal: 'x', worker_count: 0 }).success,
+    ).toBe(false);
+    expect(
+      forceLaunchSchema.safeParse({ workspace_id: 'ws_1', goal: 'x', worker_count: 9 }).success,
+    ).toBe(false);
+    expect(
+      forceLaunchSchema.safeParse({ workspace_id: 'ws_1', goal: 'x', worker_count: 8 }).success,
+    ).toBe(true);
+    expect(forceLaunchSchema.safeParse({ workspace_id: 'ws_1', goal: '' }).success).toBe(false);
+  });
+
+  it('apply / message / stop bodies are strict', () => {
+    expect(forceApplySchema.safeParse({ worker_ids: ['fm_1'] }).success).toBe(true);
+    expect(forceApplySchema.safeParse({ worker_ids: [] }).success).toBe(false);
+    expect(forceApplySchema.safeParse({ worker_ids: ['fm_1'], extra: true }).success).toBe(false);
+    expect(forceMessageSchema.safeParse({ to: 'worker-1', text: 'Focus on retries' }).success).toBe(
+      true,
+    );
+    expect(forceMessageSchema.safeParse({ text: '' }).success).toBe(false);
+    expect(forceStopSchema.safeParse({}).success).toBe(true);
+    expect(forceStopSchema.safeParse({ member_id: 'fm_1' }).success).toBe(true);
   });
 });

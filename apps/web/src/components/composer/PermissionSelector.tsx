@@ -19,7 +19,7 @@ import {
  * VPS SSD permission selector (DESIGN.md §6.2).
  *
  * Only the two workspace-scoped modes are provisioned, so `extended_path` and
- * `full_ssd` are rendered disabled with the reason stated. The server refuses
+ * `full_disk` are rendered disabled with the reason stated. The server refuses
  * them independently — this is a UI affordance, never the control.
  */
 export function PermissionSelector({

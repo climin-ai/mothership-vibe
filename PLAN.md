@@ -47,7 +47,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: Rust `keyring` command creating/reading the 32-byte master key (service `ai.climin.mothership-vibe`) and passing it to Go over stdin; Go AES-256-GCM encrypt/decrypt helpers.
   - Files: `apps/desktop/src-tauri/src/keyring.rs`, `apps/server-go/internal/secrets/crypto.go`, `internal/secrets/keyring.go`.
   - Verify: unit tests round-trip encrypt/decrypt; key never appears in env/argv/logs; `GET /api/v1/system` reports `keyring.available: true`.
-- [ ] **P1.2 — Core migrations + queries + shared contract sync** · Deps: P0.3
+- [x] **P1.2 — Core migrations + queries + shared contract sync** · Deps: P0.3
   - Build: migrations `001`–`004` (`providers`, `workspaces`, `sessions`, `messages`) + indexes + prepared queries; `schema_migrations` skip logic; reconcile `packages/shared` with Vibe docs (error codes `POLICY_BLOCKED`/`UNPROCESSABLE`/`METHOD_NOT_ALLOWED`/`SERVICE_UNAVAILABLE`, cursor pagination, `folder_jail`/`full_disk`/`force` enums, `force.schema.ts`) — see docs/TESTING.md §8.
   - Files: `apps/server-go/internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/*.ts`, `packages/shared/src/__tests__/contracts.test.ts`.
   - Verify: `go test ./internal/db` — migrate twice is idempotent; `PRAGMA foreign_key_check` clean.

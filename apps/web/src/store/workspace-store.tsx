@@ -202,7 +202,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     setHealthLoading(true);
 
     const [listResult, infoResult, healthResult] = await Promise.allSettled([
-      collectPaginated((offset) => api.workspaces.list({ limit: 100, offset })),
+      collectPaginated((cursor) => api.workspaces.list({ limit: 100, cursor })),
       api.system.info(),
       api.system.health(),
     ]);

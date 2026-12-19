@@ -13,39 +13,34 @@ export const workspaceSlugSchema = z
   .regex(WORKSPACE_SLUG_PATTERN, 'slug must match ^[a-z0-9_-]+$');
 
 /**
- * VPS filesystem permission modes, ordered from narrowest to widest.
- * Only the two workspace-scoped modes are provisioned by default; the elevated
- * modes require explicit operator provisioning (docs/AUTH_SECURITY.md §3).
+ * Filesystem permission modes, ordered from narrowest to widest (PRD §5.1 E1,
+ * docs/DATABASE.md §2.3). `folder_jail` restricts every tool to the opened
+ * workspace folder; `full_disk` requires approval for every call.
  */
-export const PERMISSION_MODES = [
-  'workspace_jail',
-  'read_only',
-  'extended_path',
-  'full_ssd',
-] as const;
+export const PERMISSION_MODES = ['folder_jail', 'read_only', 'extended_path', 'full_disk'] as const;
 export const permissionModeSchema = z.enum(PERMISSION_MODES);
 export type PermissionMode = z.infer<typeof permissionModeSchema>;
 
 export const PERMISSION_MODE_LABELS: Record<PermissionMode, string> = {
-  workspace_jail: 'Workspace only',
+  folder_jail: 'Folder only',
   read_only: 'Read only',
-  extended_path: 'Extra server path',
-  full_ssd: 'Full server access',
+  extended_path: 'Extra folder path',
+  full_disk: 'Full disk access',
 };
 
-/** Modes that are provisioned and selectable in the composer. */
+/** Modes that are provisioned and selectable in the composer by default. */
 export const DEFAULT_AVAILABLE_PERMISSION_MODES: readonly PermissionMode[] = [
-  'workspace_jail',
+  'folder_jail',
   'read_only',
 ];
 
-export const SESSION_KINDS = ['code', 'chat'] as const;
+export const SESSION_KINDS = ['code', 'chat', 'force'] as const;
 export const sessionKindSchema = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof sessionKindSchema>;
 
-export const CODE_SESSION_MODES = ['build', 'plan', 'next', 'ask'] as const;
+export const CODE_SESSION_MODES = ['build', 'plan', 'next', 'ask', 'force'] as const;
 
-export const SESSION_MODES = ['build', 'plan', 'next', 'ask', 'chat'] as const;
+export const SESSION_MODES = ['build', 'plan', 'next', 'ask', 'chat', 'force'] as const;
 export const sessionModeSchema = z.enum(SESSION_MODES);
 export type SessionMode = z.infer<typeof sessionModeSchema>;
 
@@ -55,6 +50,7 @@ export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
   next: 'Run /next',
   ask: 'Ask',
   chat: 'Chat',
+  force: 'Force',
 };
 
 /** Git branch names are validated with Git's own rules (docs/AUTH_SECURITY.md §5). */
@@ -154,6 +150,13 @@ export const sessionCreateSchema = z
         message: 'Chat sessions cannot target a workspace',
       });
     }
+    if (value.kind === 'force' && !value.workspace_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Force sessions require a workspace_id',
+      });
+    }
   });
 
 export const sessionUpdateSchema = z
@@ -183,6 +186,11 @@ export interface SessionDto {
   last_activity_at: string;
   created_at: string;
   updated_at: string;
+  /** Force membership (present on Force sessions; null/undefined otherwise). */
+  force_run_id?: string | null;
+  force_role?: 'coordinator' | 'worker' | null;
+  branch_name?: string | null;
+  worktree_path?: string | null;
 }
 
 /** One unchecked `- [ ]` task parsed out of a repository's PLAN.md. */

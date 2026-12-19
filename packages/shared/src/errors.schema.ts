@@ -1,35 +1,43 @@
 import { z } from 'zod';
 
 /**
- * The single standardized error envelope used by every non-2xx Hono response
- * (docs/API.md §1.3).
+ * The single standardized error envelope used by every non-2xx response of the
+ * Go API sidecar (docs/API.md §1.3).
  */
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNAUTHORIZED',
   'SANDBOX_VIOLATION',
+  'POLICY_BLOCKED',
   'NOT_FOUND',
+  'METHOD_NOT_ALLOWED',
   'CONFLICT',
   'PAYLOAD_TOO_LARGE',
+  'UNSUPPORTED_MEDIA_TYPE',
+  'UNPROCESSABLE',
   'RATE_LIMITED',
   'INTERNAL_ERROR',
-  'UPSTREAM_ERROR',
+  'SERVICE_UNAVAILABLE',
 ] as const;
 
 export const errorCodeSchema = z.enum(ERROR_CODES);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
-/** Canonical HTTP status for each error code. */
+/** Canonical HTTP status for each error code (docs/API.md §1.3). */
 export const ERROR_STATUS: Record<ErrorCode, number> = {
   VALIDATION_ERROR: 400,
   UNAUTHORIZED: 401,
   SANDBOX_VIOLATION: 403,
+  POLICY_BLOCKED: 403,
   NOT_FOUND: 404,
+  METHOD_NOT_ALLOWED: 405,
   CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
+  UNPROCESSABLE: 422,
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
-  UPSTREAM_ERROR: 502,
+  SERVICE_UNAVAILABLE: 503,
 };
 
 export const apiErrorBodySchema = z
@@ -55,7 +63,7 @@ export function formatZodIssuePath(path: readonly PropertyKey[]): string {
     .join('.');
 }
 
-/** Thrown anywhere in the server and converted to the envelope by `onError`. */
+/** Thrown anywhere in the server and converted to the envelope by the error handler. */
 export class ApiError extends Error {
   readonly code: ErrorCode;
   readonly status: number;
@@ -80,39 +88,38 @@ export class ApiError extends Error {
   }
 }
 
-export const paginationSchema = z.object({
-  total: z.number().int().nonnegative(),
-  limit: z.number().int().positive(),
-  offset: z.number().int().nonnegative(),
-  has_more: z.boolean(),
-});
+// ---------------------------------------------------------------------------
+// Cursor pagination (docs/API.md §2)
+// ---------------------------------------------------------------------------
 
-export type Pagination = z.infer<typeof paginationSchema>;
+export const LIST_DEFAULT_LIMIT = 50;
+export const LIST_MAX_LIMIT = 200;
 
-export interface Paginated<T> {
-  data: T[];
-  pagination: Pagination;
-}
-
-/** Shared list query contract: ?limit=&offset=&q=&sort=&order= (docs/API.md §1.4). */
+/**
+ * Shared list query contract: `?limit=&cursor=&sort=&q=`.
+ * `sort` is a comma-separated list of fields; prefix `-` for descending.
+ */
 export const listQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  offset: z.coerce.number().int().min(0).default(0),
-  q: z.string().trim().optional(),
+  limit: z.coerce.number().int().min(1).max(LIST_MAX_LIMIT).default(LIST_DEFAULT_LIMIT),
+  cursor: z.string().trim().min(1).optional(),
   sort: z.string().trim().optional(),
-  order: z.enum(['asc', 'desc']).default('desc'),
+  q: z.string().trim().optional(),
 });
 
 export type ListQuery = z.infer<typeof listQuerySchema>;
 
-export const loginSchema = z
-  .object({
-    password: z.string().min(1).max(512),
-  })
-  .strict();
+/** Every list endpoint returns this envelope. */
+export interface ListResponse<T> {
+  items: T[];
+  /** Opaque cursor for the next page, or null on the last page. */
+  next_cursor: string | null;
+  has_more: boolean;
+}
 
-export interface AuthMeResponse {
-  authenticated: true;
-  role: 'admin';
-  domain: string;
+export function listResponseSchema<T extends z.ZodTypeAny>(item: T) {
+  return z.object({
+    items: z.array(item),
+    next_cursor: z.string().nullable(),
+    has_more: z.boolean(),
+  });
 }

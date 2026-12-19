@@ -78,7 +78,7 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
     expect(api).toContain('pr_number: number | null');
     expect(api).toContain('title: string');
     expect(api).toContain('pr_url: string | null');
-    expect(api).toContain('get<Paginated<WorkspacePullRequest>>');
+    expect(api).toContain('get<ListResponse<WorkspacePullRequest>>');
     // ShippedPullRequest remains the createPr response type.
     expect(api).toContain('export interface ShippedPullRequest');
     expect(api).toContain('branch_name: string');
@@ -87,7 +87,7 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
     const details = source('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('api.workspaces.prs(activeWorkspaceId)');
     expect(details).toContain('let cancelled = false;');
-    expect(details).toContain('if (!cancelled) setPrs(result.data)');
+    expect(details).toContain('if (!cancelled) setPrs(result.items)');
     expect(details).toContain('return () => {');
     expect(details).toContain('cancelled = true;');
     expect(details).toContain('safePullRequestUrl(pr.pr_url)');

@@ -572,7 +572,7 @@ describe('R31 system information request ordering', () => {
     };
     expect(await runPair(olderSuccess, newerFailure, 'first-last')).toEqual([null]);
     expect(await runPair(olderSuccess, newerFailure, 'last-first')).toEqual([null]);
-    expect(shellState(null, 'build', 'workspace_jail')).toMatchObject({
+    expect(shellState(null, 'build', 'folder_jail')).toMatchObject({
       capability: 'unknown',
       available: false,
     });

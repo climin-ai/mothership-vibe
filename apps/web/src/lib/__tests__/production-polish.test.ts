@@ -82,29 +82,20 @@ describe('workspace tab transitions', () => {
   });
 });
 
-describe('paginated API collection', () => {
-  it('collects every page until has_more is false', async () => {
+describe('cursor-paginated API collection', () => {
+  it('follows next_cursor until has_more is false', async () => {
     const pages = [
-      {
-        data: [{ id: 1 }, { id: 2 }],
-        pagination: { limit: 2, offset: 0, total: 5, has_more: true },
-      },
-      {
-        data: [{ id: 3 }, { id: 4 }],
-        pagination: { limit: 2, offset: 2, total: 5, has_more: true },
-      },
-      {
-        data: [{ id: 5 }],
-        pagination: { limit: 2, offset: 4, total: 5, has_more: false },
-      },
+      { items: [{ id: 1 }, { id: 2 }], next_cursor: 'c2', has_more: true },
+      { items: [{ id: 3 }, { id: 4 }], next_cursor: 'c3', has_more: true },
+      { items: [{ id: 5 }], next_cursor: null, has_more: false },
     ];
-    const offsets: number[] = [];
-    const result = await collectPaginated(async (offset) => {
-      offsets.push(offset);
-      return pages[offsets.length - 1]!;
-    }, 2);
+    const cursors: Array<string | undefined> = [];
+    const result = await collectPaginated(async (cursor) => {
+      cursors.push(cursor);
+      return pages[cursors.length - 1]!;
+    });
 
-    expect(offsets).toEqual([0, 2, 4]);
+    expect(cursors).toEqual([undefined, 'c2', 'c3']);
     expect(result.map((entry) => entry.id)).toEqual([1, 2, 3, 4, 5]);
   });
 
@@ -112,12 +103,19 @@ describe('paginated API collection', () => {
     let calls = 0;
     const result = await collectPaginated(async () => {
       calls += 1;
-      return {
-        data: [],
-        pagination: { limit: 100, offset: 0, total: 10, has_more: true },
-      };
+      return { items: [], next_cursor: 'c2', has_more: true };
     });
     expect(result).toEqual([]);
+    expect(calls).toBe(1);
+  });
+
+  it('stops when has_more is true but next_cursor is missing', async () => {
+    let calls = 0;
+    const result = await collectPaginated(async () => {
+      calls += 1;
+      return { items: [{ id: 1 }], next_cursor: null, has_more: true };
+    });
+    expect(result).toEqual([{ id: 1 }]);
     expect(calls).toBe(1);
   });
 });
@@ -134,12 +132,12 @@ describe('shell capability truth table', () => {
     const enabled = { run_command_enabled: true };
     const disabled = { run_command_enabled: false };
 
-    expect(shellAvailableForSession(enabled, 'build', 'workspace_jail')).toBe(true);
-    expect(shellAvailableForSession(enabled, 'plan', 'workspace_jail')).toBe(false);
-    expect(shellAvailableForSession(enabled, 'ask', 'workspace_jail')).toBe(false);
+    expect(shellAvailableForSession(enabled, 'build', 'folder_jail')).toBe(true);
+    expect(shellAvailableForSession(enabled, 'plan', 'folder_jail')).toBe(false);
+    expect(shellAvailableForSession(enabled, 'ask', 'folder_jail')).toBe(false);
     expect(shellAvailableForSession(enabled, 'build', 'read_only')).toBe(false);
-    expect(shellAvailableForSession(disabled, 'build', 'workspace_jail')).toBe(false);
-    expect(shellAvailableForSession(null, 'build', 'workspace_jail')).toBe(false);
+    expect(shellAvailableForSession(disabled, 'build', 'folder_jail')).toBe(false);
+    expect(shellAvailableForSession(null, 'build', 'folder_jail')).toBe(false);
   });
 });
 

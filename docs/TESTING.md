@@ -257,7 +257,7 @@ Rules: no real API keys or network in CI; every test uses `t.TempDir()` / `os.Te
 ### Commands (run from repo root)
 ```bash
 # Everything that exists today
-pnpm test            # runs all workspace tests (shared 32 + web 494)
+pnpm test            # runs all workspace tests (shared 38 + web 493)
 pnpm test:shared     # @mothership/shared contracts only
 pnpm test:web        # apps/web Vitest suite
 pnpm typecheck       # tsc across workspace
@@ -343,11 +343,12 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 14 | F14 — Keyring & secrets | Go + Rust | In progress (P1.1) | Go `internal/secrets` (crypto round-trip, tamper, malformed, unavailable fail-closed) + Rust keyring tests (hex key, ISO timestamp) + `/system` keyring tests passing; e2e keyring verified live |
 | 15 | F15 — UI components & stores | Web | Existing 494 tests; extend when touched | 494/494 passing (`pnpm test:web`) |
 
-### Known contract drift found while writing F1 tests (fix in P0.3/P1.2)
-`packages/shared` was copied from Mothership Code and still differs from Vibe's `docs/API.md` / `docs/DATABASE.md`:
-- **Error codes:** `docs/API.md` §1.3 adds `POLICY_BLOCKED`, `UNPROCESSABLE`, `METHOD_NOT_ALLOWED`, `SERVICE_UNAVAILABLE`; `errors.schema.ts` has `UPSTREAM_ERROR` instead.
-- **Pagination:** `docs/API.md` uses cursor pagination (`limit`/`cursor` → `next_cursor`, `has_more`); `errors.schema.ts` still has `offset`-based `listQuerySchema`/`paginationSchema`.
-- **Enums:** `sessions.kind`/`mode` and permission modes in `workspace.schema.ts` still use Mothership Code's names (`workspace_jail`, `full_ssd`, no `force`) instead of Vibe's `folder_jail`, `full_disk`, `force`.
-- **Missing:** `force.schema.ts` (Force runs/members/board/tasks) and `tool_calls` Force tool names.
+### Contract drift — reconciled in P1.2 (2026-12-19)
 
-These are tracked in PLAN.md P1.2/P5.1; F1 tests pin the current shared contract so changes to it are deliberate.
+`packages/shared` was copied from Mothership Code and reconciled with Vibe's `docs/API.md` / `docs/DATABASE.md` in P1.2:
+- **Error codes:** now the 13 Vibe codes (`VALIDATION_ERROR`, `UNAUTHORIZED`, `SANDBOX_VIOLATION`, `POLICY_BLOCKED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `UNPROCESSABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`, `SERVICE_UNAVAILABLE`) with their canonical HTTP statuses; legacy `UPSTREAM_ERROR` removed.
+- **Pagination:** cursor-based `listQuerySchema` (`limit` 1–200 default 50, `cursor`, `sort`, `q`) + `ListResponse<T>` (`items`, `next_cursor`, `has_more`); the offset-based `paginationSchema`/`Paginated` removed and the web `collectPaginated` + list calls migrated.
+- **Enums:** permission modes `folder_jail` / `read_only` / `extended_path` / `full_disk`; session kinds `code` / `chat` / `force`; session modes include `force`; labels updated; `sessionCreateSchema` enforces workspace rules per kind.
+- **Force:** new `force.schema.ts` (run/member/channel/task enums, launch/apply/message/stop bodies, DTOs).
+- **Auth removed from shared/web:** `loginSchema`, `AuthMeResponse`, `api.auth`, `LoginPage.tsx`, `auth-state.ts` deleted (Vibe has no login).
+- **Still to reconcile (P1.4):** `WorkspaceDto` / `workspaceCreateSchema` still carry Mothership Code's `repo_url`/clone shape — Vibe registers local folders (`local_path`, `is_git_repo`, `remote_url`).

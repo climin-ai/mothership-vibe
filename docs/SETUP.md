@@ -132,13 +132,13 @@ pnpm dev:desktop
 From the repo root:
 
 ```bash
-pnpm test:web        # Vitest (apps/web) — 39 files, 494 tests, all passing
+pnpm test:web        # Vitest (apps/web) — 40 files, 493 tests, all passing
 pnpm typecheck       # tsc across workspace packages
 pnpm lint            # ESLint
 pnpm format:check    # Prettier check (pnpm format to fix)
 ```
 
-Verified results: `pnpm build:web` ✓, `pnpm test:web` 39/39 files · 494/494 tests ✓, `pnpm lint` ✓, `pnpm typecheck` ✓, `pnpm format:check` ✓.
+Verified results: `pnpm build:web` ✓, `pnpm test:web` 40/40 files · 493/493 tests ✓, `pnpm test:shared` 38/38 ✓, `pnpm lint` ✓, `pnpm typecheck` ✓, `pnpm format:check` ✓.
 
 **Once the sidecars land:**
 
