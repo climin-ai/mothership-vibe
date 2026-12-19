@@ -242,6 +242,7 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 mothership-vibe/
 ├── PRD.md / DESIGN.md / ARCHITECTURE.md / AGENTS.md / PLAN.md   # Source-of-truth docs
 ├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md · INTEGRATIONS.md · TESTING.md
+├── .claude/skills/hey-hi-hello/  # Project-native skill: offline skill router (SKILL.md + vendored dist/ CLI)
 ├── packages/
 │   └── shared/                   # Zod contracts (tools, provider, workspace, force, attachment, chat, errors)
 └── apps/

@@ -40,6 +40,7 @@
 - Do not commit `node_modules/`, build output, `target/`, `.env` files or local data.
 
 ## Workflow
+0. **Route the task through the project-native skill.** Before planning, run `.claude/skills/hey-hi-hello/SKILL.md` (bundled offline at `.claude/skills/hey-hi-hello/dist/cli.js`): rank the task with `--stdin --json --top 3 --cwd .` and read any `selected` skill files. If nothing is selected, continue normally.
 1. **Plan first.** Read the relevant source-of-truth sections. State the files you will touch and the approach. If the task is multi-step, list the steps.
 2. **Code.** Make the smallest change that satisfies the request, in the existing style and structure. Run tests, typecheck and lint on what you touched.
 3. **Explain.** Finish with a short summary: what changed, which files, what was verified, and anything left open.

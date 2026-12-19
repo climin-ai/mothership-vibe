@@ -330,7 +330,7 @@ P3.10 → P6.2 ; P4.5 + P5.7 → P6.3 → P6.4/P6.5 → P6.6 → P6.7
 ## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
 - [ ] Force V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
 - [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
-- [ ] MCP client + skills (`SKILL.md` progressive disclosure)
+- [ ] MCP client + skills (`SKILL.md` progressive disclosure) — repo already ships `hey-hi-hello` as a project-native skill at `.claude/skills/hey-hi-hello/` (reference implementation)
 - [ ] Local network proxy with domain allowlist + credential brokering
 - [ ] Guardian-style auto-approval reviewer
 - [ ] `models.dev` catalog; LSP client tool; scheduled automations; auto-update

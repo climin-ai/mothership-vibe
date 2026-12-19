@@ -165,7 +165,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### 5.2 V2 — Should-have
 
 - V2.1 **Force upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per force.
-- V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`).
+- V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`). Note: the repo already ships one project-native skill — `hey-hi-hello` at `.claude/skills/hey-hi-hello/` (offline vendored CLI) — which serves as the reference shape for in-app skills.
 - V2.3 **Subagent tool** for the single-agent mode (spawn child session with `inherit | branch | share` workspace, `send_message`, wait) — distinct from force.
 - V2.4 **Local network proxy** with domain allowlist + credential brokering for sandboxed `run_command`.
 - V2.5 **Guardian-style auto-approval reviewer** (deterministic vetting + LLM judge) to reduce approval fatigue.

@@ -49,3 +49,7 @@ __pycache__/
 
 # Go build output
 apps/server-go/bin/
+
+# Project-native skill vendored build (required offline)
+!.claude/skills/hey-hi-hello/dist/
+!.claude/skills/hey-hi-hello/dist/**

@@ -77,6 +77,14 @@ mothership-vibe/
 ├── tsconfig.base.json                  # Shared strict TS options
 ├── eslint.config.js / .prettierrc / .prettierignore / .gitignore
 │
+├── .claude/
+│   └── skills/
+│       └── hey-hi-hello/               # Project-native skill (offline skill router)
+│           ├── SKILL.md                # Instructions: run dist/cli.js rank --stdin --json
+│           ├── package.json            # name/version 1.2.0 (source: github.com/zvirox/hey-hi-hello)
+│           ├── LICENSE                 # MIT (upstream)
+│           └── dist/                   # Vendored self-contained bundle (cli.js + hybrid-worker.js)
+│
 ├── docs/
 │   ├── ADOPTION.md                     # Lessons adopted from the five-agent landscape analysis
 │   ├── API.md                          # REST + SSE endpoint contracts (/api/v1/*)

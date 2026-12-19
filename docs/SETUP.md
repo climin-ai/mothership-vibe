@@ -174,7 +174,19 @@ cd apps/automation-py && python3 -m venv .venv && . .venv/bin/activate && pip in
 
 ---
 
-## 8. Quick reference
+## 8. Project-native skill (no install needed)
+
+The repo ships the **hey-hi-hello** skill router at `.claude/skills/hey-hi-hello/` with a vendored, self-contained CLI (Node 20+, offline, no `npx`). Agents working in this repo run it at the start of each task; you can run it too:
+
+```bash
+node .claude/skills/hey-hi-hello/dist/cli.js rank --stdin --json --top 3 --cwd . <<'HEYHIHELLO_TASK'
+Implement the Go sidecar skeleton with SQLite migrations and health endpoint
+HEYHIHELLO_TASK
+```
+
+`--version` prints `1.2.0`. Nothing to install — `pnpm install` is not required for the skill. See `.claude/skills/hey-hi-hello/SKILL.md` for the agent instructions.
+
+## 9. Quick reference
 
 ```bash
 # one-time
