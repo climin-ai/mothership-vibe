@@ -159,6 +159,22 @@ impl Supervisor {
         }
     }
 
+    /// Base URL and bearer token of the running sidecar, if it is up.
+    pub fn endpoint(&self) -> Option<(String, String)> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match (&inner.port, &inner.token) {
+            (Some(port), Some(token)) if inner.child.is_some() => {
+                Some((format!("http://127.0.0.1:{port}"), token.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The data directory handed to the sidecar.
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.cfg.data_dir
+    }
+
     /// Stop the sidecar and prevent any further restarts. Idempotent.
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);

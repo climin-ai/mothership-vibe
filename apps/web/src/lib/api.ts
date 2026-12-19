@@ -1,3 +1,4 @@
+import { getBootstrap } from '@/lib/bootstrap';
 import type {
   ApiErrorBody,
   AttachmentMetadata,
@@ -71,12 +72,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
+  // Desktop bootstrap (P0.5): the Tauri shell provides the loopback API base
+  // URL and the per-launch bearer token. Without it (plain browser dev) the
+  // request is same-origin and relies on the Vite proxy.
+  const boot = getBootstrap();
+  const base = boot?.apiBaseUrl ?? '';
+  if (boot?.token) {
+    headers.set('Authorization', `Bearer ${boot.token}`);
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${BASE_PATH}${path}`, {
+    response = await fetch(`${base}${BASE_PATH}${path}`, {
       ...init,
       headers,
-      credentials: 'include',
+      credentials: base ? 'omit' : 'include',
     });
   } catch {
     throw new ApiClientError(0, null, 'Could not reach the server.');

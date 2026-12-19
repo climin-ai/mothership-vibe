@@ -43,7 +43,7 @@ func run() error {
 
 	logger := newLogger(cfg.LogLevel)
 	if cfg.Token == "" {
-		logger.Warn("VIBE_API_TOKEN is empty — auth middleware is not enabled yet (P0.6)")
+		logger.Warn("VIBE_API_TOKEN is empty — bearer auth disabled (direct dev run only)")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -79,7 +79,7 @@ func run() error {
 	addr := listener.Addr().String()
 	logger.Info("vibe-server listening", "addr", addr, "db", cfg.DBPath(), "version", version)
 
-	router := httpapi.NewRouter(httpapi.Deps{Version: version, StartedAt: time.Now()})
+	router := httpapi.NewRouter(httpapi.Deps{Version: version, StartedAt: time.Now(), Token: cfg.Token})
 	server := &http.Server{
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,

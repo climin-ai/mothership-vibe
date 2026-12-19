@@ -1,10 +1,12 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bootstrap;
 mod supervisor;
 
 use std::sync::Arc;
 
+use bootstrap::BootstrapInfo;
 use supervisor::{SidecarConfig, SidecarInfo, Supervisor};
 use tauri::Manager;
 
@@ -13,6 +15,12 @@ use tauri::Manager;
 #[tauri::command]
 fn vibe_sidecar_info(supervisor: tauri::State<'_, Arc<Supervisor>>) -> SidecarInfo {
     supervisor.info()
+}
+
+/// Hands the SPA its loopback API base URL + per-launch bearer token.
+#[tauri::command]
+fn vibe_bootstrap(supervisor: tauri::State<'_, Arc<Supervisor>>) -> Result<BootstrapInfo, String> {
+    bootstrap::bootstrap_info(supervisor)
 }
 
 fn main() {
@@ -31,7 +39,7 @@ fn main() {
             app.manage(supervisor);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![vibe_sidecar_info])
+        .invoke_handler(tauri::generate_handler![vibe_sidecar_info, vibe_bootstrap])
         .build(tauri::generate_context!())
         .expect("error while building Mothership Vibe")
         .run(|app_handle, event| {

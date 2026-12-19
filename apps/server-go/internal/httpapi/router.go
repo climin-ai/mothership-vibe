@@ -14,11 +14,14 @@ type Deps struct {
 	Version string
 	// StartedAt is when the process started; used for uptime_seconds.
 	StartedAt time.Time
+	// Token is the per-launch bearer token. Empty disables the check (dev).
+	Token string
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
-// Authentication middleware (loopback peer + Host + bearer token) is added in
-// P0.6; until then only the public health probe is exposed.
+// Middleware: panic recovery, standard headers, CORS for webview origins and
+// the bearer-token check (public: GET /api/v1/health). Loopback-peer and Host
+// header checks are added in P0.6.
 func NewRouter(deps Deps) http.Handler {
 	if deps.StartedAt.IsZero() {
 		deps.StartedAt = time.Now()
@@ -30,6 +33,8 @@ func NewRouter(deps Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(recoverer)
 	r.Use(standardHeaders)
+	r.Use(corsMiddleware)
+	r.Use(bearerAuthMiddleware(deps.Token))
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", healthHandler(deps))

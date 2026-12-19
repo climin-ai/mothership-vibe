@@ -26,7 +26,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: spawn Go binary on a random port with `VIBE_API_TOKEN` via env + stdin, stdin liveness pipe, health-poll `/health`, kill on exit, bounded restarts (3/60s), single-instance lock.
   - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `main.rs`, `tauri.conf.json` (`externalBin`).
   - Verify: launching the app spawns the sidecar (`pgrep vibe-server`), killing it restarts ≤3 times; closing the app kills it (no orphan).
-- [ ] **P0.5 — Token bootstrap into the SPA** · Deps: P0.4
+- [x] **P0.5 — Token bootstrap into the SPA** · Deps: P0.4
   - Build: `vibe_bootstrap` Tauri command returning `{ apiBaseUrl, token, dataDir }`; SPA `lib/bootstrap.ts` + `lib/api.ts` sending `Authorization: Bearer`; CSP `connect-src http://127.0.0.1:*`.
   - Files: `apps/desktop/src-tauri/src/bootstrap.rs`, `capabilities/default.json`, `apps/web/src/lib/bootstrap.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/App.tsx`, `apps/desktop/src-tauri/tauri.conf.json`.
   - Verify: SPA loads in the Tauri window and `GET /api/v1/health` from the SPA returns 200; a request without the token returns 401.
