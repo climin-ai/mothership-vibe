@@ -574,6 +574,40 @@ export const api = {
         throw caught;
       }
     },
+    /**
+     * P3.7: fetch the raw bytes of an attachment with the bearer token (image
+     * previews and downloads need auth, so they go through fetch + blob URLs
+     * instead of a bare <img src>). 404 → ApiClientError(404).
+     */
+    raw: async (id: string): Promise<Blob> => {
+      const headers = new Headers();
+      const boot = getBootstrap();
+      const base = boot?.apiBaseUrl ?? '';
+      if (boot?.token) headers.set('Authorization', `Bearer ${boot.token}`);
+      let response: Response;
+      try {
+        response = await fetch(apiUrl(`/attachments/${encodeURIComponent(id)}/raw`), {
+          headers,
+          credentials: base ? 'omit' : 'include',
+        });
+      } catch {
+        throw new ApiClientError(0, null, 'Could not reach the server.');
+      }
+      if (!response.ok) {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(await response.text());
+        } catch {
+          body = null;
+        }
+        throw new ApiClientError(
+          response.status,
+          body as ApiErrorBody | null,
+          `Request failed with status ${response.status}`,
+        );
+      }
+      return response.blob();
+    },
   },
 
   system: {
@@ -759,7 +793,7 @@ export const api = {
     get: async (id: string): Promise<SessionDetail> => {
       const encoded = encodeURIComponent(id);
       const session = await get<SessionDto>(`/sessions/${encoded}`);
-      const [messages, runs] = await Promise.all([
+      const [messages, runs, attachments] = await Promise.all([
         collectPaginated((cursor) => {
           const params = new URLSearchParams();
           params.set('limit', '200');
@@ -769,12 +803,20 @@ export const api = {
           );
         }),
         get<ListResponse<SessionRunRow>>(`/sessions/${encoded}/runs?limit=50`),
+        collectPaginated((cursor) => {
+          const params = new URLSearchParams();
+          params.set('limit', '200');
+          if (cursor) params.set('cursor', cursor);
+          return get<ListResponse<AttachmentMetadata>>(
+            `/sessions/${encoded}/attachments?${params.toString()}`,
+          );
+        }),
       ]);
       return {
         session: { ...session, cache_read_tokens: 0 },
         messages,
         runs: runs.items,
-        attachments: [],
+        attachments,
       };
     },
     update: (

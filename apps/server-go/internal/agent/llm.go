@@ -18,11 +18,14 @@ import (
 )
 
 // Message is one chat-completions message (OpenAI wire format).
+// Images holds inline image attachments for vision models; it is serialized
+// as content parts by MarshalJSON (see multimodal.go) and never persisted.
 type Message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content,omitempty"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Role       string      `json:"role"`
+	Content    string      `json:"content,omitempty"`
+	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
+	ToolCallID string      `json:"tool_call_id,omitempty"`
+	Images     []ImagePart `json:"-"`
 }
 
 // ToolCall is an assistant tool invocation.

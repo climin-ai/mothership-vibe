@@ -177,7 +177,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: migration `008` `attachments`; multipart upload (magic-byte check, size/count/quota caps, UTF-8 text decode, image downscale ≤1568 px + EXIF strip), `GET /attachments/{id}/raw`, `DELETE`, session-scoped storage; boot recovery + 24 h abandoned sweep.
   - Files: `internal/services/attachments.go`, `internal/httpapi/attachments.routes.go`, `internal/db/migrations.go`.
   - Verify: valid text/image → `ready`; binary-as-text → 400; oversized → 413; wrong type → 415; raw bytes match.
-- [ ] **P3.7 — Attachments in chat + UI** · Deps: P3.6, P1.9
+- [x] **P3.7 — Attachments in chat + UI** · Deps: P3.6, P1.9
   - Build: resolve attachment refs in `POST /chat` (text parts; image parts only for vision models; vision-disabled → 422), composer chips/drag/paste, feed cards.
   - Files: `internal/agent/orchestrator.go`, `apps/web/src/components/composer/AttachmentBar.tsx`, `AttachmentCard.tsx`.
   - Verify: attach text + image to a vision model → model sees them; text-only model → clear error; attachments never in diff/PR.

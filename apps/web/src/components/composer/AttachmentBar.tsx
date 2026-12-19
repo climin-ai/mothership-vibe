@@ -1,6 +1,7 @@
 import { Image, Attachment, Close } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { attachmentPreviewUrl } from '@/lib/attachments';
+import { useAttachmentBlobUrl } from '@/lib/attachment-blob';
 import { formatAttachmentSize, type DraftAttachment } from '@/lib/attachment-drafts';
 import { cn } from '@/lib/utils';
 
@@ -19,6 +20,18 @@ interface AttachmentBarProps {
   onRetry: (localId: string) => void;
   /** Streaming or otherwise disabled: readable, non-interactive. */
   disabled?: boolean;
+}
+
+/** Authenticated image thumbnail for a ready draft (blob URL, same-origin fallback). */
+function DraftThumb({ id }: { id: string }) {
+  const { blobUrl } = useAttachmentBlobUrl(id);
+  return (
+    <img
+      src={blobUrl ?? attachmentPreviewUrl(id)}
+      alt=""
+      className="h-10 w-10 shrink-0 rounded border border-border bg-card object-contain"
+    />
+  );
 }
 
 function RemoveButton({
@@ -114,11 +127,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               )}
             >
               {isImage && draft.id ? (
-                <img
-                  src={attachmentPreviewUrl(draft.id)}
-                  alt=""
-                  className="h-10 w-10 shrink-0 rounded border border-border bg-card object-contain"
-                />
+                <DraftThumb id={draft.id} />
               ) : isImage ? (
                 <span
                   aria-hidden="true"

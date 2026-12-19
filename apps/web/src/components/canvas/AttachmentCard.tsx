@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, FileText, Image } from '@neaticons/react';
 import { attachmentPreviewUrl } from '@/lib/attachments';
+import { useAttachmentBlobUrl } from '@/lib/attachment-blob';
 import {
   attachmentTypeLabel,
   resolveAttachmentCard,
@@ -25,7 +26,7 @@ interface AttachmentCardProps {
 }
 
 export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: AttachmentCardProps) {
-  const [previewFailed, setPreviewFailed] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   const card: ResolvedAttachmentCard = resolveAttachmentCard({
     id,
@@ -33,7 +34,13 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
     fallbackKind,
     metadata,
   });
+  const ready = card.state === 'ready';
+  // P3.7: raw bytes need the bearer token, so previews/downloads use an
+  // authenticated fetch turned into a blob URL (attachmentPreviewUrl stays as
+  // the same-origin fallback while loading / outside Tauri).
+  const { blobUrl, failed } = useAttachmentBlobUrl(id, ready);
 
+  const previewFailed = failed || imgFailed;
   const unavailable = card.state !== 'ready' || (card.kind === 'image' && previewFailed);
   const typeLabel = attachmentTypeLabel(card.mediaType, card.kind);
 
@@ -69,7 +76,7 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
 
         {!unavailable ? (
           <a
-            href={attachmentPreviewUrl(card.id)}
+            href={blobUrl ?? attachmentPreviewUrl(card.id)}
             download={card.name}
             className="shrink-0 rounded px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
@@ -81,9 +88,9 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
 
       {!unavailable && card.kind === 'image' ? (
         <img
-          src={attachmentPreviewUrl(card.id)}
+          src={blobUrl ?? attachmentPreviewUrl(card.id)}
           alt={`Preview of ${card.name}`}
-          onError={() => setPreviewFailed(true)}
+          onError={() => setImgFailed(true)}
           className="max-h-48 max-w-full rounded border border-border bg-background object-contain"
         />
       ) : null}

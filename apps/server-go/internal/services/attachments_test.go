@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -608,5 +609,116 @@ func TestAttachmentsRecoveryAndAbandonedSweep(t *testing.T) {
 	// Failed rows are not served by raw.
 	if _, err := e.svc.Raw(ctx, "att_stuck"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("raw of failed attachment err = %v, want not found", err)
+	}
+}
+
+// P3.7: POST /chat resolves data-attachment references through ResolveForChat.
+func TestAttachmentsResolveForChat(t *testing.T) {
+	e := newAttachmentTestEnv(t)
+	ctx := context.Background()
+
+	notes, err := e.svc.Upload(ctx, e.sessionID, "notes.md", "text/markdown", []byte("# Notes\n"))
+	if err != nil {
+		t.Fatalf("Upload notes: %v", err)
+	}
+	shot, err := e.svc.Upload(ctx, e.sessionID, "shot.png", "image/png", encodePNG(t, solidImage(64, 48)))
+	if err != nil {
+		t.Fatalf("Upload shot: %v", err)
+	}
+
+	// Duplicates collapse in first-seen order; blank ids are ignored.
+	items, err := e.svc.ResolveForChat(ctx, e.sessionID, []string{notes.ID, shot.ID, notes.ID, " "})
+	if err != nil {
+		t.Fatalf("ResolveForChat: %v", err)
+	}
+	if len(items) != 2 || items[0].Record.ID != notes.ID || items[1].Record.ID != shot.ID {
+		t.Fatalf("items = %+v", items)
+	}
+	if text, truncated := items[0].ModelText(); text != "# Notes\n" || truncated {
+		t.Fatalf("notes ModelText = %q, %v", text, truncated)
+	}
+	if text, truncated := items[1].ModelText(); text != "" || truncated {
+		t.Fatalf("image ModelText = %q, %v", text, truncated)
+	}
+
+	// Unknown id and another session's id are both 404 (indistinguishable).
+	if _, err := e.svc.ResolveForChat(ctx, e.sessionID, []string{"att_missing"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown id err = %v, want not found", err)
+	}
+	prov := "prov_climin"
+	other, err := NewSessionService(e.q).Create(ctx, CreateSessionInput{Kind: "chat", ProviderID: &prov})
+	if err != nil {
+		t.Fatalf("second session: %v", err)
+	}
+	if _, err := e.svc.ResolveForChat(ctx, other.ID, []string{notes.ID}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-session err = %v, want not found", err)
+	}
+
+	// A row that is not ready yet is 422.
+	if err := e.q.CreateAttachment(ctx, &db.AttachmentRecord{
+		ID: "att_proc", SessionID: e.sessionID, OriginalName: "slow.txt", MediaType: "text/plain",
+		SizeBytes: 5, Kind: "text", StorageKey: e.sessionID + "/att_proc", Status: "processing",
+	}); err != nil {
+		t.Fatalf("seed processing row: %v", err)
+	}
+	if _, err := e.svc.ResolveForChat(ctx, e.sessionID, []string{"att_proc"}); !errors.Is(err, ErrUnprocessable) {
+		t.Fatalf("not-ready err = %v, want unprocessable", err)
+	}
+
+	// More than 3 images in one message is 422.
+	imageIDs := []string{shot.ID}
+	for i := 0; i < 3; i++ {
+		dto, err := e.svc.Upload(ctx, e.sessionID, fmt.Sprintf("extra%d.png", i), "image/png", encodePNG(t, solidImage(8, 8)))
+		if err != nil {
+			t.Fatalf("Upload extra image %d: %v", i, err)
+		}
+		imageIDs = append(imageIDs, dto.ID)
+	}
+	if _, err := e.svc.ResolveForChat(ctx, e.sessionID, imageIDs); !errors.Is(err, ErrUnprocessable) {
+		t.Fatalf("4 images err = %v, want unprocessable", err)
+	}
+
+	// More than 10 files in one message is 409.
+	fileIDs := make([]string, 0, ChatMaxAttachmentsPerMessage+1)
+	for i := 0; i < ChatMaxAttachmentsPerMessage+1; i++ {
+		dto, err := e.svc.Upload(ctx, e.sessionID, fmt.Sprintf("f%d.txt", i), "", []byte("x"))
+		if err != nil {
+			t.Fatalf("Upload file %d: %v", i, err)
+		}
+		fileIDs = append(fileIDs, dto.ID)
+	}
+	if _, err := e.svc.ResolveForChat(ctx, e.sessionID, fileIDs); !errors.Is(err, ErrConflict) {
+		t.Fatalf("11 files err = %v, want conflict", err)
+	}
+
+	// More than 25 MB in one message is 409 (checked before any raw read).
+	if err := e.q.CreateAttachment(ctx, &db.AttachmentRecord{
+		ID: "att_huge", SessionID: e.sessionID, OriginalName: "huge.txt", MediaType: "text/plain",
+		SizeBytes: ChatMaxMessageAttachmentBytes + 1, Kind: "text", StorageKey: e.sessionID + "/att_huge", Status: "ready",
+	}); err != nil {
+		t.Fatalf("seed huge row: %v", err)
+	}
+	if _, err := e.svc.ResolveForChat(ctx, e.sessionID, []string{notes.ID, "att_huge"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("25 MB err = %v, want conflict", err)
+	}
+}
+
+// P3.7: text attachments reach the model without a BOM and bounded to 100k runes.
+func TestChatAttachmentModelText(t *testing.T) {
+	bom := ChatAttachment{Record: &db.AttachmentRecord{Kind: "text"}, Data: []byte("\ufeffhello")}
+	if text, truncated := bom.ModelText(); text != "hello" || truncated {
+		t.Fatalf("BOM ModelText = %q, %v", text, truncated)
+	}
+	long := ChatAttachment{
+		Record: &db.AttachmentRecord{Kind: "text"},
+		Data:   []byte(strings.Repeat("é", AttachmentMaxExtractedTextChars+10)),
+	}
+	text, truncated := long.ModelText()
+	if !truncated || len([]rune(text)) != AttachmentMaxExtractedTextChars {
+		t.Fatalf("long ModelText truncated=%v runes=%d", truncated, len([]rune(text)))
+	}
+	img := ChatAttachment{Record: &db.AttachmentRecord{Kind: "image"}, Data: []byte("png")}
+	if text, truncated := img.ModelText(); text != "" || truncated {
+		t.Fatalf("image ModelText = %q, %v", text, truncated)
 	}
 }

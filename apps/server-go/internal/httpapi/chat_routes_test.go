@@ -132,10 +132,13 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 	providerSvc := services.NewProviderService(q, store, nil)
 	workspaceSvc := services.NewWorkspaceService(q, store)
 	sessionSvc := services.NewSessionService(q)
+	dataDir := t.TempDir()
+	attachmentSvc := services.NewAttachmentsService(q, dataDir)
 	chatDeps := ChatDeps{
 		Queries: q, Secrets: store, Providers: providerSvc, Orchestrator: orch, Registry: registry,
-		Policy:    policy.Config{ShellEnabled: true},
-		Snapshots: services.NewSnapshotService(q),
+		Policy:      policy.Config{ShellEnabled: true},
+		Snapshots:   services.NewSnapshotService(q),
+		Attachments: attachmentSvc,
 	}
 	if mutate != nil {
 		mutate(&chatDeps)
@@ -146,8 +149,6 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		snapshotSvc = services.NewSnapshotService(q)
 	}
 	prSvc := services.NewPRService(q, store, snapshotSvc)
-	dataDir := t.TempDir()
-	attachmentSvc := services.NewAttachmentsService(q, dataDir)
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),

@@ -375,6 +375,35 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 	return res, nil
 }
 
+// TextAttachment is one resolved text attachment for a user message.
+type TextAttachment struct {
+	Name      string
+	MediaType string
+	Text      string
+	Truncated bool
+}
+
+// UserContentWithAttachments appends each text attachment to the prompt in a
+// clearly delimited block so the model can attribute content to its file.
+func UserContentWithAttachments(prompt string, attachments []TextAttachment) string {
+	if len(attachments) == 0 {
+		return prompt
+	}
+	var b strings.Builder
+	b.WriteString(prompt)
+	for _, a := range attachments {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "--- Attachment: %s (%s) ---\n%s", a.Name, a.MediaType, a.Text)
+		if a.Truncated {
+			b.WriteString("\n[attachment truncated at 100000 characters]")
+		}
+		fmt.Fprintf(&b, "\n--- End attachment: %s ---", a.Name)
+	}
+	return b.String()
+}
+
 // rawArgsObject returns tool arguments as a JSON object for hook input,
 // substituting {} for empty, invalid or non-object arguments.
 func rawArgsObject(args string) json.RawMessage {

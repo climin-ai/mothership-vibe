@@ -321,7 +321,7 @@ describe('F6 persistent attachment cards contract', () => {
     expect(card).toContain('data-state');
     // Authorized preview + download from the same-origin raw endpoint.
     expect(card).toContain('attachmentPreviewUrl');
-    expect(card).toContain('onError={() => setPreviewFailed(true)}');
+    expect(card).toContain('onError={() => setImgFailed(true)}');
     expect(card).toContain('Download');
     expect(card).toContain('max-h-48');
     expect(card).toContain('Shortened for the model');

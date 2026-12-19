@@ -132,6 +132,26 @@ describe('api adapter (P1.9)', () => {
           has_more: false,
         },
       },
+      {
+        body: {
+          items: [
+            {
+              id: 'att_1',
+              session_id: 'sess_1',
+              original_name: 'notes.md',
+              media_type: 'text/markdown',
+              size_bytes: 12,
+              kind: 'text',
+              status: 'ready',
+              derived: { truncated: false, characters: 12, originalCharacters: 12 },
+              created_at: '2026-12-19T10:00:06.000Z',
+              updated_at: '2026-12-19T10:00:06.000Z',
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        },
+      },
     ]);
 
     const detail = await api.sessions.get('sess_1');
@@ -139,6 +159,7 @@ describe('api adapter (P1.9)', () => {
       'http://127.0.0.1:47613/api/v1/sessions/sess_1',
       'http://127.0.0.1:47613/api/v1/sessions/sess_1/messages?limit=200',
       'http://127.0.0.1:47613/api/v1/sessions/sess_1/runs?limit=50',
+      'http://127.0.0.1:47613/api/v1/sessions/sess_1/attachments?limit=200',
     ]);
     expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
     expect(detail.session.id).toBe('sess_1');
@@ -151,7 +172,36 @@ describe('api adapter (P1.9)', () => {
     expect(detail.runs[0]!.context_limit).toBe(262144);
     expect(detail.runs[0]!.turn_snapshot_id).toBe('ts_1');
     expect(detail.runs[0]!.turn_reverted_at).toBeNull();
-    expect(detail.attachments).toEqual([]);
+    expect(detail.attachments).toHaveLength(1);
+    expect(detail.attachments[0]!.id).toBe('att_1');
+    expect(detail.attachments[0]!.original_name).toBe('notes.md');
+    expect(detail.attachments[0]!.derived?.characters).toBe(12);
+  });
+
+  it('attachments.raw fetches the raw bytes with the bearer token as a blob', async () => {
+    await useTauriBootstrap();
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), headers: new Headers(init?.headers) });
+        if (String(input).includes('att_missing')) {
+          return new Response(
+            JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Attachment not found' } }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }),
+    );
+    const blob = await api.attachments.raw('att_1');
+    expect(calls[0]!.url).toBe('http://127.0.0.1:47613/api/v1/attachments/att_1/raw');
+    expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
+    expect(blob.size).toBe(4);
+    await expect(api.attachments.raw('att_missing')).rejects.toThrow('Attachment not found');
   });
 
   it('sessions.export downloads the transcript with the Content-Disposition filename', async () => {

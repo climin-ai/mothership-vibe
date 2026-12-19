@@ -414,6 +414,99 @@ func safeComponent(value string) bool {
 }
 
 // ---------------------------------------------------------------------------
+// Chat resolution (P3.7)
+// ---------------------------------------------------------------------------
+
+// Chat attachment limits (shared ATTACHMENT_LIMITS).
+const (
+	ChatMaxAttachmentsPerMessage  = 10
+	ChatMaxImagesPerTurn          = 3
+	ChatMaxMessageAttachmentBytes = 25 * 1024 * 1024
+)
+
+// ChatAttachment is one resolved attachment for a chat turn: the row plus its
+// stored bytes (the normalized image preview or the original text).
+type ChatAttachment struct {
+	Record *db.AttachmentRecord
+	Data   []byte
+}
+
+// ResolveForChat validates the attachment ids referenced by one user message
+// for a session: at most 10 files and 25 MB per message (409), at most 3
+// images (422), each attachment must exist and belong to the session (404) and
+// be ready (422). Duplicate ids count once, in first-seen order.
+func (s *AttachmentsService) ResolveForChat(ctx context.Context, sessionID string, ids []string) ([]ChatAttachment, error) {
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) > ChatMaxAttachmentsPerMessage {
+		return nil, conflictErr("You can attach up to %d files to one message", ChatMaxAttachmentsPerMessage)
+	}
+	rows := make([]*db.AttachmentRecord, 0, len(unique))
+	totalBytes := 0
+	images := 0
+	for _, id := range unique {
+		row, err := s.q.GetAttachment(ctx, id)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return nil, notFoundErr("Attachment not found")
+			}
+			return nil, err
+		}
+		// Attachments are session-scoped: a reference from another session is
+		// indistinguishable from a missing one.
+		if row.SessionID != sessionID {
+			return nil, notFoundErr("Attachment not found")
+		}
+		if row.Status != "ready" {
+			return nil, unprocessableErr("Attachment %q is not ready", row.OriginalName)
+		}
+		if row.Kind == "image" {
+			images++
+			if images > ChatMaxImagesPerTurn {
+				return nil, unprocessableErr("You can send up to %d images in one message", ChatMaxImagesPerTurn)
+			}
+		}
+		totalBytes += row.SizeBytes
+		if totalBytes > ChatMaxMessageAttachmentBytes {
+			return nil, conflictErr("Attachments must total 25 MB or less")
+		}
+		rows = append(rows, row)
+	}
+	out := make([]ChatAttachment, 0, len(rows))
+	for _, row := range rows {
+		raw, rerr := s.Raw(ctx, row.ID)
+		if rerr != nil {
+			return nil, rerr
+		}
+		out = append(out, ChatAttachment{Record: row, Data: raw.Data})
+	}
+	return out, nil
+}
+
+// ModelText returns the text a text attachment contributes to the model
+// prompt, bounded to AttachmentMaxExtractedTextChars runes; truncated reports
+// whether it was cut. Images return ("", false).
+func (c ChatAttachment) ModelText() (text string, truncated bool) {
+	if c.Record.Kind != "text" {
+		return "", false
+	}
+	text = strings.TrimPrefix(string(c.Data), "\ufeff")
+	runes := []rune(text)
+	if len(runes) > AttachmentMaxExtractedTextChars {
+		return string(runes[:AttachmentMaxExtractedTextChars]), true
+	}
+	return text, false
+}
+
+// ---------------------------------------------------------------------------
 // Name, extension, MIME and content validation
 // ---------------------------------------------------------------------------
 

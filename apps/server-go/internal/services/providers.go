@@ -536,9 +536,10 @@ func catalogFor(slug string) []ModelOption {
 
 type liveModelsResponse struct {
 	Data []struct {
-		ID            string `json:"id"`
-		Name          string `json:"name"`
-		ContextLength int    `json:"context_length"`
+		ID             string `json:"id"`
+		Name           string `json:"name"`
+		ContextLength  int    `json:"context_length"`
+		SupportsVision bool   `json:"supports_vision"`
 	} `json:"data"`
 }
 
@@ -574,9 +575,10 @@ func (s *ProviderService) fetchLiveModels(ctx context.Context, baseURL, apiKey s
 			continue
 		}
 		out = append(out, ModelOption{
-			ID:            m.ID,
-			Name:          m.Name,
-			ContextLength: m.ContextLength,
+			ID:             m.ID,
+			Name:           m.Name,
+			ContextLength:  m.ContextLength,
+			SupportsVision: m.SupportsVision,
 		})
 	}
 	return out, nil

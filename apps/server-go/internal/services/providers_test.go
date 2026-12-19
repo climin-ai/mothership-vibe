@@ -228,7 +228,7 @@ func TestModelsLiveCacheAndFallback(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
-				{"id": "climin/code-fast", "name": "Code Fast", "context_length": 262144},
+				{"id": "climin/code-fast", "name": "Code Fast", "context_length": 262144, "supports_vision": true},
 				{"id": "climin/code-balanced"},
 			},
 		})
@@ -263,6 +263,11 @@ func TestModelsLiveCacheAndFallback(t *testing.T) {
 	}
 	if res.Source != "live" || len(res.Models) != 2 || res.Models[0].ContextLength != 262144 {
 		t.Fatalf("live models = %+v", res)
+	}
+	// P3.7: a provider's live model list can advertise vision support, which
+	// gates image attachments in POST /chat.
+	if !res.Models[0].SupportsVision || res.Models[1].SupportsVision {
+		t.Fatalf("live model vision flags = %+v", res.Models)
 	}
 	if gotAuth.Load() != "Bearer good-key" {
 		t.Fatalf("auth header = %v", gotAuth.Load())

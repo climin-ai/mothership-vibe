@@ -7,6 +7,7 @@ import { copyTextToClipboard } from '@/lib/clipboard';
 import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
 import { buildWorkspaceTree, type WorkspaceTreeNode } from '@/lib/file-tree';
 import { attachmentPreviewUrl } from '@/lib/attachments';
+import { useAttachmentBlobUrl } from '@/lib/attachment-blob';
 import { formatAttachmentSize } from '@/lib/attachment-drafts';
 import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -14,6 +15,46 @@ import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+
+/** One session attachment row: authenticated blob preview + download (P3.7). */
+function AttachmentRow({ attachment }: { attachment: AttachmentMetadata }) {
+  const ready = attachment.status === 'ready';
+  const { blobUrl } = useAttachmentBlobUrl(attachment.id, ready);
+  return (
+    <li
+      data-drawer-attachment={attachment.id}
+      className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5"
+    >
+      {ready && attachment.kind === 'image' ? (
+        <img
+          src={blobUrl ?? attachmentPreviewUrl(attachment.id)}
+          alt=""
+          className="h-8 w-8 shrink-0 rounded border border-border bg-background object-contain"
+        />
+      ) : null}
+      <span className="min-w-0 flex-1 text-start">
+        <span className="block truncate text-ui text-foreground">{attachment.original_name}</span>
+        <span className="block text-micro text-muted-foreground">
+          {ready
+            ? formatAttachmentSize(attachment.size_bytes)
+            : attachment.status === 'failed'
+              ? 'Unavailable'
+              : 'Processing…'}
+        </span>
+      </span>
+      {ready ? (
+        <a
+          href={blobUrl ?? attachmentPreviewUrl(attachment.id)}
+          download={attachment.original_name}
+          aria-label={`Download ${attachment.original_name}`}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Download aria-hidden="true" className="h-3.5 w-3.5" />
+        </a>
+      ) : null}
+    </li>
+  );
+}
 
 /**
  * Inspector Files tab (DESIGN.md §5.6 / §5.10 / §5.8): collapsible workspace
@@ -131,12 +172,12 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
 
   const previewReady = Boolean(
     preview &&
-      !previewLoading &&
-      !previewError &&
-      selectedPath &&
-      preview.path === selectedPath &&
-      activeWorkspace &&
-      preview.workspace_id === activeWorkspace.id,
+    !previewLoading &&
+    !previewError &&
+    selectedPath &&
+    preview.path === selectedPath &&
+    activeWorkspace &&
+    preview.workspace_id === activeWorkspace.id,
   );
   const canInsertMention = Boolean(previewReady && selectedPath && activeSession);
 
@@ -355,7 +396,10 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
         ) : null}
       </section>
 
-      <section aria-label="Changed files" className="flex flex-col gap-2 border-t border-border pt-3">
+      <section
+        aria-label="Changed files"
+        className="flex flex-col gap-2 border-t border-border pt-3"
+      >
         <div className="flex items-center justify-between">
           <p className="label-micro">Changed files</p>
           <button
@@ -483,46 +527,9 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
           <p className="text-ui text-muted-foreground">No attachments in this session</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
-            {attachments.map((attachment) => {
-              const ready = attachment.status === 'ready';
-              return (
-                <li
-                  key={attachment.id}
-                  data-drawer-attachment={attachment.id}
-                  className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5"
-                >
-                  {ready && attachment.kind === 'image' ? (
-                    <img
-                      src={attachmentPreviewUrl(attachment.id)}
-                      alt=""
-                      className="h-8 w-8 shrink-0 rounded border border-border bg-background object-contain"
-                    />
-                  ) : null}
-                  <span className="min-w-0 flex-1 text-start">
-                    <span className="block truncate text-ui text-foreground">
-                      {attachment.original_name}
-                    </span>
-                    <span className="block text-micro text-muted-foreground">
-                      {ready
-                        ? formatAttachmentSize(attachment.size_bytes)
-                        : attachment.status === 'failed'
-                          ? 'Unavailable'
-                          : 'Processing…'}
-                    </span>
-                  </span>
-                  {ready ? (
-                    <a
-                      href={attachmentPreviewUrl(attachment.id)}
-                      download={attachment.original_name}
-                      aria-label={`Download ${attachment.original_name}`}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                    </a>
-                  ) : null}
-                </li>
-              );
-            })}
+            {attachments.map((attachment) => (
+              <AttachmentRow key={attachment.id} attachment={attachment} />
+            ))}
           </ul>
         )}
       </section>

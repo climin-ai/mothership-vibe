@@ -7,6 +7,22 @@ import {
   renamedFile,
   uploadAttachment,
 } from '../attachments';
+import { loadBootstrap, resetBootstrapForTests } from '../bootstrap';
+
+const g = globalThis as unknown as { window?: Record<string, unknown> };
+
+async function useTauriBootstrap(): Promise<void> {
+  g.window = {
+    __TAURI_INTERNALS__: {
+      invoke: vi.fn().mockResolvedValue({
+        apiBaseUrl: 'http://127.0.0.1:47613',
+        token: 'tok-123',
+        dataDir: '/home/u/.local/share/mothership-vibe',
+      }),
+    },
+  };
+  await loadBootstrap();
+}
 
 /**
  * F5 — the XHR upload transport. A fake `XMLHttpRequest` drives the success,
@@ -22,6 +38,7 @@ class FakeXhr {
   method = '';
   url = '';
   withCredentials = false;
+  headers: Record<string, string> = {};
   responseType = '';
   body: FormData | null = null;
   aborted = false;
@@ -45,6 +62,10 @@ class FakeXhr {
   open(method: string, url: string): void {
     this.method = method;
     this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
   }
 
   send(body: FormData): void {
@@ -71,6 +92,8 @@ afterEach(() => {
   FakeXhr.autoRespond = true;
   FakeXhr.status = 201;
   FakeXhr.responseText = '';
+  resetBootstrapForTests();
+  delete g.window;
   vi.restoreAllMocks();
 });
 
@@ -146,6 +169,19 @@ describe('F5 uploadAttachment', () => {
     expect(FakeXhr.last?.aborted).toBe(true);
     await expect(handle.promise).rejects.toMatchObject({ status: 0 });
   });
+
+  it('P3.7 uploads to the loopback sidecar with the bearer token inside Tauri', async () => {
+    await useTauriBootstrap();
+    installFakeXhr();
+    FakeXhr.status = 201;
+    FakeXhr.responseText = JSON.stringify({ id: 'att-2', status: 'ready' });
+
+    await uploadAttachment({ sessionId: 'sess 1', file: new File(['x'], 'notes.md') }).promise;
+
+    expect(FakeXhr.last?.url).toBe('http://127.0.0.1:47613/api/v1/sessions/sess%201/attachments');
+    expect(FakeXhr.last?.withCredentials).toBe(false);
+    expect(FakeXhr.last?.headers).toEqual({ Authorization: 'Bearer tok-123' });
+  });
 });
 
 describe('F5 attachment helpers', () => {
@@ -185,6 +221,19 @@ describe('F5 attachment helpers', () => {
     expect(fetchSpy).toHaveBeenCalledWith('/api/v1/attachments/att-1', {
       method: 'DELETE',
       credentials: 'include',
+    });
+  });
+
+  it('P3.7 deletes against the loopback sidecar with the bearer token inside Tauri', async () => {
+    await useTauriBootstrap();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(deleteAttachment('att 1')).resolves.toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:47613/api/v1/attachments/att%201', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer tok-123' },
+      credentials: 'omit',
     });
   });
 });

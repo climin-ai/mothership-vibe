@@ -3,7 +3,8 @@ import {
   ATTACHMENT_TEXT_EXTENSIONS,
   type AttachmentMetadata,
 } from '@mothership/shared';
-import { ApiClientError } from './api';
+import { ApiClientError, apiUrl, authHeaders } from './api';
+import { getBootstrap } from './bootstrap';
 
 /**
  * F5 — attachment transport for the composer.
@@ -20,6 +21,11 @@ export const ATTACHMENT_ACCEPT = [
 ].join(',');
 
 const BASE_PATH = '/api/v1';
+
+/** True inside the Tauri shell, where requests target the loopback sidecar with a bearer token. */
+function desktopTransport(): boolean {
+  return Boolean(getBootstrap()?.apiBaseUrl);
+}
 
 export interface UploadAttachmentInput {
   sessionId: string;
@@ -59,8 +65,17 @@ export function uploadAttachment(input: UploadAttachmentInput): UploadHandle {
   const xhr = new XMLHttpRequest();
 
   const promise = new Promise<AttachmentMetadata>((resolve, reject) => {
-    xhr.open('POST', `${BASE_PATH}/sessions/${encodeURIComponent(input.sessionId)}/attachments`);
-    xhr.withCredentials = true;
+    // Desktop bootstrap (P3.7): inside Tauri the API lives on the loopback
+    // sidecar and requires the per-launch bearer token; outside it the request
+    // is same-origin through the Vite proxy with the session cookie.
+    xhr.open('POST', apiUrl(`/sessions/${encodeURIComponent(input.sessionId)}/attachments`));
+    const desktop = desktopTransport();
+    xhr.withCredentials = !desktop;
+    if (desktop) {
+      for (const [header, value] of Object.entries(authHeaders())) {
+        xhr.setRequestHeader(header, value);
+      }
+    }
     xhr.responseType = 'text';
 
     xhr.upload.onprogress = (event) => {
@@ -98,9 +113,12 @@ export function uploadAttachment(input: UploadAttachmentInput): UploadHandle {
 
 /** Best-effort delete of an uploaded attachment that was removed before sending. */
 export async function deleteAttachment(id: string): Promise<void> {
-  const response = await fetch(`${BASE_PATH}/attachments/${encodeURIComponent(id)}`, {
+  const desktop = desktopTransport();
+  const response = await fetch(apiUrl(`/attachments/${encodeURIComponent(id)}`), {
     method: 'DELETE',
-    credentials: 'include',
+    ...(desktop
+      ? { headers: authHeaders(), credentials: 'omit' as const }
+      : { credentials: 'include' as const }),
   }).catch(() => null);
 
   // Cleanup is best effort: a failed delete must not disturb the composer.

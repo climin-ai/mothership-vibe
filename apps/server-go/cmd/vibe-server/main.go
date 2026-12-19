@@ -200,6 +200,7 @@ func run() error {
 		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
 		Settings:     settingsSvc,
 		Snapshots:    snapshotSvc,
+		Attachments:  attachmentSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;

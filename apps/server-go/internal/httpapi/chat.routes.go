@@ -43,6 +43,9 @@ type ChatDeps struct {
 	// Snapshots, when set, captures a per-turn git snapshot before each code
 	// turn so the turn can be reverted (POST /workspaces/{id}/revert).
 	Snapshots *services.SnapshotService
+	// Attachments resolves data-attachment references in chat messages (text
+	// inlined into the prompt, images for vision models).
+	Attachments *services.AttachmentsService
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -65,8 +68,9 @@ func NewChatHandler(deps ChatDeps) *ChatHandler {
 }
 
 type uiPart struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type string          `json:"type"`
+	Text string          `json:"text"`
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 type uiMessage struct {
@@ -155,8 +159,85 @@ func lastUserText(messages []uiMessage) string {
 	return ""
 }
 
-// historyFromDB rebuilds the conversation history from stored messages.
-func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string) ([]agent.Message, error) {
+// attachmentResolver resolves attachment ids into model-facing text and image
+// parts (text attachments are inlined, images only for vision models).
+type attachmentResolver func(ctx context.Context, ids []string) ([]agent.TextAttachment, []agent.ImagePart)
+
+// attachmentRefsFromParts extracts the attachment ids referenced by a user
+// message's data-attachment parts, in order.
+func attachmentRefsFromParts(parts []uiPart) ([]string, error) {
+	var ids []string
+	for _, p := range parts {
+		if p.Type != "data-attachment" {
+			continue
+		}
+		var data struct {
+			ID string `json:"id"`
+		}
+		if len(p.Data) == 0 || json.Unmarshal(p.Data, &data) != nil || strings.TrimSpace(data.ID) == "" {
+			return nil, fmt.Errorf("malformed data-attachment part: an attachment id is required")
+		}
+		ids = append(ids, strings.TrimSpace(data.ID))
+	}
+	return ids, nil
+}
+
+// lastUserAttachmentRefs returns the attachment ids referenced by the last
+// user message.
+func lastUserAttachmentRefs(messages []uiMessage) ([]string, error) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
+		}
+		return attachmentRefsFromParts(messages[i].Parts)
+	}
+	return nil, nil
+}
+
+// buildModelAttachments splits resolved attachments into prompt text blocks
+// and (for vision models only) inline image parts.
+func buildModelAttachments(items []services.ChatAttachment, vision bool) ([]agent.TextAttachment, []agent.ImagePart) {
+	var texts []agent.TextAttachment
+	var images []agent.ImagePart
+	for _, item := range items {
+		if item.Record.Kind == "image" {
+			if vision {
+				images = append(images, agent.ImagePart{MediaType: item.Record.MediaType, Data: item.Data})
+			}
+			continue
+		}
+		text, truncated := item.ModelText()
+		texts = append(texts, agent.TextAttachment{
+			Name:      item.Record.OriginalName,
+			MediaType: item.Record.MediaType,
+			Text:      text,
+			Truncated: truncated,
+		})
+	}
+	return texts, images
+}
+
+// supportsVision reports whether the selected model accepts image input: the
+// provider's model list wins when it knows the model, otherwise the provider's
+// supports_vision flag.
+func (h *ChatHandler) supportsVision(ctx context.Context, provider *db.Provider, modelID string) bool {
+	if h.deps.Providers != nil && provider.ID != "" {
+		mctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if res, err := h.deps.Providers.Models(mctx, provider.ID, false); err == nil {
+			for _, m := range res.Models {
+				if m.ID == modelID {
+					return m.SupportsVision
+				}
+			}
+		}
+	}
+	return provider.SupportsVision
+}
+
+// historyFromDB rebuilds the conversation history from stored messages. User
+// messages that reference attachments are re-enriched (resolve may be nil).
+func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string, resolve attachmentResolver) ([]agent.Message, error) {
 	stored, _, err := h.deps.Queries.ListMessages(ctx, sessionID, db.ListParams{Limit: 200})
 	if err != nil {
 		return nil, err
@@ -165,7 +246,19 @@ func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string) ([]ag
 	for _, m := range stored {
 		switch m.Role {
 		case "user":
-			history = append(history, agent.Message{Role: "user", Content: m.Content})
+			content := m.Content
+			var images []agent.ImagePart
+			if resolve != nil && m.PartsJSON != nil && strings.TrimSpace(*m.PartsJSON) != "" {
+				var parts []uiPart
+				if json.Unmarshal([]byte(*m.PartsJSON), &parts) == nil {
+					if ids, aerr := attachmentRefsFromParts(parts); aerr == nil && len(ids) > 0 {
+						texts, imgs := resolve(ctx, ids)
+						content = agent.UserContentWithAttachments(content, texts)
+						images = imgs
+					}
+				}
+			}
+			history = append(history, agent.Message{Role: "user", Content: content, Images: images})
 		case "assistant":
 			var parts []storedPart
 			if m.PartsJSON != nil && strings.TrimSpace(*m.PartsJSON) != "" {
@@ -219,8 +312,13 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	promptText := lastUserText(body.Messages)
-	if promptText == "" {
-		writeError(w, http.StatusBadRequest, CodeValidationError, "A user message with text is required", nil)
+	attachmentIDs, attachErr := lastUserAttachmentRefs(body.Messages)
+	if attachErr != nil {
+		writeError(w, http.StatusBadRequest, CodeValidationError, attachErr.Error(), nil)
+		return
+	}
+	if promptText == "" && len(attachmentIDs) == 0 {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "A user message with text or an attachment is required", nil)
 		return
 	}
 
@@ -232,6 +330,20 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
 		return
+	}
+
+	// --- Resolve attachments (session-scoped, ready, caps) --------------------
+	var resolvedAttachments []services.ChatAttachment
+	if len(attachmentIDs) > 0 {
+		if h.deps.Attachments == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Attachment service unavailable", nil)
+			return
+		}
+		resolvedAttachments, attachErr = h.deps.Attachments.ResolveForChat(ctx, session.ID, attachmentIDs)
+		if attachErr != nil {
+			writeServiceError(w, attachErr)
+			return
+		}
 	}
 
 	// --- Resolve workspace / mode / permission / effort -----------------------
@@ -363,6 +475,16 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		modelID = strings.TrimSpace(*body.ModelID)
 	}
 
+	// --- Vision gate: images need a vision-capable model ----------------------
+	vision := h.supportsVision(ctx, provider, modelID)
+	for _, item := range resolvedAttachments {
+		if item.Record.Kind == "image" && !vision {
+			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable,
+				fmt.Sprintf("%s does not support image attachments — remove the images or switch to a vision model", modelID), nil)
+			return
+		}
+	}
+
 	// --- One active run per session ------------------------------------------
 	h.mu.Lock()
 	if h.active[session.ID] {
@@ -379,12 +501,33 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// --- Build history + prompt ----------------------------------------------
-	history, herr := h.historyFromDB(ctx, session.ID)
+	// History attachments are best-effort (deleted/unavailable ones are
+	// skipped); the current turn's attachments were validated strictly above.
+	resolveForHistory := func(callCtx context.Context, ids []string) ([]agent.TextAttachment, []agent.ImagePart) {
+		if h.deps.Attachments == nil {
+			return nil, nil
+		}
+		items, rerr := h.deps.Attachments.ResolveForChat(callCtx, session.ID, ids)
+		if rerr != nil {
+			return nil, nil
+		}
+		return buildModelAttachments(items, vision)
+	}
+	history, herr := h.historyFromDB(ctx, session.ID, resolveForHistory)
 	if herr != nil {
 		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
 		return
 	}
-	history = append(history, agent.Message{Role: "user", Content: promptText})
+	// The model-facing user message carries the text attachments inline and,
+	// for vision models, the normalized images as content parts. The stored
+	// message keeps the plain prompt text; its parts_json keeps the references
+	// so later turns re-resolve the same attachments.
+	currentTexts, currentImages := buildModelAttachments(resolvedAttachments, vision)
+	history = append(history, agent.Message{
+		Role:    "user",
+		Content: agent.UserContentWithAttachments(promptText, currentTexts),
+		Images:  currentImages,
+	})
 	// SessionStart fires only on the first invocation of a session (no stored
 	// messages yet).
 	sessionStart := len(history) == 1
