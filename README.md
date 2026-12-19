@@ -25,7 +25,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square&labelColor=17171c" alt="License: MIT" /></a>
     <img src="https://img.shields.io/badge/platform-Linux_(Wayland_%26_X11)-f97316?style=flat-square&labelColor=17171c" alt="Platform: Linux Wayland and X11" />
     <img src="https://img.shields.io/badge/stack-Rust_%C2%B7_Tauri_2_%C2%B7_Go_%C2%B7_Python_%C2%B7_React_19-6366f1?style=flat-square&labelColor=17171c" alt="Stack: Rust, Tauri 2, Go, Python, React 19" />
-    <img src="https://img.shields.io/badge/status-M0_%E2%9C%93_%C2%B7_M1_%E2%9C%93_%C2%B7_M2%2B_in_progress-5558ea?style=flat-square&labelColor=0A0A0B" alt="Status: M0 and M1 complete, M2+ in progress" />
+    <img src="https://img.shields.io/badge/status-M0_%E2%9C%93_%C2%B7_M1_%E2%9C%93_%C2%B7_M2%2B_in_progress-c8407a?style=flat-square&labelColor=120A14" alt="Status: M0 and M1 complete, M2+ in progress" />
   </p>
 
   <table>
@@ -127,7 +127,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
-- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: dark-first near-black surfaces, one Iris accent, subtle spotlight/mesh gradients, Inter + JetBrains Mono, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (floating rail panel with badge-rich nav, main header, session tabs, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
+- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: Velvet (dark) and Glacier (light) palettes — layered plum surfaces with a berry primary, ice-blue surfaces with an ocean-blue primary — subtle spotlight/mesh gradients, Inter + JetBrains Mono, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (floating rail panel with badge-rich nav, main header, session tabs, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
 
 ### How a turn flows
 

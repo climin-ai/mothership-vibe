@@ -12,15 +12,15 @@
 ## 1. Brand Feel & Design Principles
 
 ### Brand Feel
-**Mothership Vibe** is a **sleek, dark-first desktop command surface**: near-black layered surfaces (`#0A0A0B` → `#121214` → `#1A1A1D`), translucent hairline borders, one crisp **Iris** accent, restrained spotlight and mesh gradients as ambient light, high-contrast Inter typography, and JetBrains Mono for code and telemetry. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
+**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Velvet** plum surfaces (`#120A14` → `#1E1222` → `#2A1B2F`), translucent hairline borders, one crisp berry primary accent (`#C8407A`) with a blush companion, restrained spotlight and mesh gradients as ambient light, high-contrast Inter typography, and JetBrains Mono for code and telemetry. Light mode is its **Glacier** twin — ice-blue surfaces, ocean-blue primary (`#1E6FA8`) and a coral companion accent. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
 
-The signature motif is the **Vibe line**: a small Iris waveform that appears in the brand glyph, in the streaming activity strip and as the composer's live indicator.
+The signature motif is the **Vibe line**: a small primary-accent waveform that appears in the brand glyph, in the streaming activity strip and as the composer's live indicator.
 
 The window itself is **two floating rounded panels** — a rail panel and a main panel — separated by a hairline `8px` gutter, so the shell reads as a native desktop object rather than a web page. The rail is dense and badge-rich: brand and workspace switcher on top, count-badged nav rows, collapsible workspace trees, a usage card and a provider card at the bottom.
 
 ### 5 Core Design Principles
 1. **Dark first, light respected.** Dark is the default first paint. Light is a first-class twin with every token defined and every contrast pair passing — never an afterthought.
-2. **One accent, zero decoration.** Iris (`--primary`) is the only brand colour. It marks the primary action, focus, the active tab, the streaming state and selection — once or twice per screen. Semantic colour (green / amber / red) appears only where it carries meaning. Everything else is the neutral ramp.
+2. **One primary accent, zero decoration.** The primary accent (`--primary`: Velvet berry in dark, Glacier ocean in light) is the only action colour. It marks the primary action, the active tab, the streaming state and selection — once or twice per screen. The companion accent (blush / coral) only lights the focus ring, the ambient gradient and the heatmap's hot end. Semantic colour (green / amber / red) appears only where it carries meaning. Everything else is the theme's surface ramp.
 3. **Keyboard-first command surface.** `Ctrl+K` opens the command palette, `Ctrl+P` quick-opens files, and every primary action has a shortcut and a visible `kbd` hint. The mouse is never required.
 4. **Calm depth.** Depth comes from layered near-black surfaces, translucent hairlines and ambient spotlight/mesh gradients — never from neon glows, coloured shadows or busy chrome. Gradients are atmosphere behind content; they never sit behind text blocks or inside controls.
 5. **Explicit state & safety.** The agent runs real commands on your machine and the Force runs several agents at once. Every destructive action, permission level, sandbox layer, worker state (idle, working, waiting, done, failed, stopped) and tool state (running, passed, failed, blocked, truncated, aborted) must be unmistakable through colour-coded badges, plain-text labels, and clear keyboard-accessible controls. Nothing merges or deletes without an explicit user action.
@@ -29,88 +29,98 @@ The window itself is **two floating rounded panels** — a rail panel and a main
 
 ## 2. Color Palette
 
-The palette is **Sleek Pro**: a near-black neutral ramp (`#0A0A0B` base, `#121214` panels, `#1A1A1D` elevated) carries the chrome, **Iris** is the single crisp accent, and three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
+The palette is **Sleek Pro**, anchored on two palettes: **Velvet** for dark mode and **Glacier** for light mode.
 
-### 2.1 Rules: one accent, light as atmosphere, translucency only when floating
+| Palette | Background | Surface | Primary | Accent | Text |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Velvet** (dark) | `#120A14` | `#1E1222` | `#C8407A` | `#E7B7D4` | `#F6EAF1` |
+| **Glacier** (light) | `#E8F0F6` | `#F8FBFD` | `#1E6FA8` | `#E2554F` | `#0F1E2B` |
 
-* **Chrome stays neutral.** Backgrounds, surfaces, borders and text are the near-black / grey ramp. A screen whose *surfaces* read Iris, green or red has gone too far.
-* **Iris is the only brand accent.** It marks the primary action (`Send`, `Stop`, `Open Folder`, `Commit & Open PR`, `Apply selected`), the focus ring, the active session tab, the streaming state and selected rows. It is never a card background or a general decoration colour.
+Velvet is a deep plum ramp with a berry primary and a blush companion accent; Glacier is an ice-blue ramp with an ocean-blue primary and a coral companion accent. Three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
+
+### 2.1 Rules: one primary accent, light as atmosphere, translucency only when floating
+
+* **Chrome stays on the theme's surface ramp.** Backgrounds, surfaces, borders and text use the Velvet plum ramp (dark) or the Glacier ice-blue ramp (light). A screen whose *surfaces* read berry, blue, green or red has gone too far.
+* **The primary accent is the only action colour.** `--primary` (Velvet berry `#C8407A` / Glacier ocean `#1E6FA8`) marks the primary action (`Send`, `Stop`, `Open Folder`, `Commit & Open PR`, `Apply selected`), the active session tab, the streaming state and selected markers. It is never a card background or a general decoration colour.
+* **The companion accent lights, never fills.** `--brand-accent` (Velvet blush `#E7B7D4` / Glacier coral `#E2554F`) is the second brand colour. It powers the focus ring (`--ring`; light mode uses a deeper coral `#D9483F` to hold 3:1), the ambient gradient's second light and the heatmap's hot end. It never fills a button, a badge or a surface.
 * **Semantic colour carries meaning only:** green for success / done / passing check, amber for warning / waiting / truncation, red for failure / error / blocked. Never decoration.
-* **Identity tiles are the only colour outside meaning.** Small `20px`/`24px` rounded-square tiles (workspace initial, provider glyph, agent avatar) may use the Iris, success, warning or error wash + text pair (§2.4) as their fill and glyph — never a new hue, and never outside a tile.
+* **Identity tiles are the only colour outside meaning.** Small `20px`/`24px` rounded-square tiles (workspace initial, provider glyph, agent avatar) may use the primary, success, warning or error wash + text pair (§2.4) as their fill and glyph — never a new hue, and never outside a tile.
 * **Icons take a text role** (`--muted-foreground`), never the accent, unless the colour carries meaning (a diff line, a passing check, a failed command, a running tool). An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
-* **Gradients are atmosphere, never paint.** Only two gradient tokens exist — `--gradient-spotlight` and `--gradient-mesh` — both low-alpha Iris/cool radial washes. They may appear **only** on the window backdrop, the welcome/onboarding surface and empty-canvas states, always behind content. Never on buttons, cards, inputs, headers or text backgrounds.
+* **Gradients are atmosphere, never paint.** Only two gradient tokens exist — `--gradient-spotlight` and `--gradient-mesh` — both low-alpha washes of the theme's primary and companion accents. They may appear **only** on the window backdrop, the welcome/onboarding surface and empty-canvas states, always behind content. Never on buttons, cards, inputs, headers or text backgrounds.
 * **Translucency only when floating.** Translucent surfaces are reserved for floating layers: the command palette, popovers, menus and toasts (`--overlay-surface` + `backdrop-blur-xl`), plus the translucent `--border` hairlines and `--primary-surface` washes anywhere. In-flow surfaces — cards, panels, the rail, the inspector, the composer — are opaque. `backdrop-blur` never appears on an in-flow surface.
 * **No glows on controls; no coloured shadows.** Shadows are neutral black alpha (§4). A `1px` inner top highlight (`--highlight`) gives raised surfaces their sheen.
 * **Syntax tinting** reuses the approved tokens only — keywords `text-primary-text`, strings `text-success-text`, numbers `text-warning-text`, comments `text-muted-foreground`, plain code `text-foreground`. No new HEX is introduced.
 
-### 2.2 Dark Mode (default)
+### 2.2 Dark Mode — Velvet (default)
 
 | Role | Token | Value | Measured | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| Background (base) | `--background` | `#0A0A0B` | — | Window canvas, terminal output, diff base |
-| Chrome | `--sidebar` | `#0D0D0F` | — | Rail panel, inspector frame, dialog footer, status strip |
-| Panel / card | `--card` | `#121214` | — | Composer, tool cards, panels, inputs surface, modals body |
-| Elevated | `--muted` / `--secondary` / `--accent` | `#1A1A1D` | — | Hover rows, secondary buttons, active tabs, skeletons |
-| Input fill | `--input` | `#161618` | — | Fill behind text inputs and the palette trigger |
-| Popover / dialog | `--popover` | `#17171A` | — | Dialogs, full menus, model browser |
-| Floating overlay | `--overlay-surface` | `rgba(23, 23, 26, 0.86)` + `backdrop-blur-xl` | — | Command palette, popovers, menus, toasts |
-| Hairline border | `--border` | `rgba(255, 255, 255, 0.08)` | `#252527` on card | Dividers and resting card borders |
-| Interactive boundary | `--border-strong` | `rgba(255, 255, 255, 0.38)` | `3.57:1` on card | Input boundaries and focused controls at rest |
-| Text primary | `--foreground` | `#F4F4F5` | `17.02:1` on card | Headings, active labels, body copy |
-| Text secondary | `--muted-foreground` | `#A1A1AA` | `7.30:1` on card | Labels, metadata, descriptions, placeholders |
-| Text muted | `--text-muted` | `#6B6B73` | `3.54:1` on card | **Decorative only** — never meaningful text |
-| Primary fill | `--primary` | `#5558EA` | white `5.29:1` | Primary buttons, Send/Stop, active indicators |
-| Primary hover | `--primary-hover` | `#5B5BF0` | white `5.00:1` | Primary button hover |
-| Primary text | `--primary-text` | `#A5A6FF` | `8.46:1` on card | Iris text, icons, links, selected markers |
-| Primary wash | `--primary-surface` | `rgba(124, 124, 255, 0.16)` | `#23233A` on card | Active chips, Iris badges, diff hunk headers, selection wash |
-| Primary border | `--primary-border` | `rgba(124, 124, 255, 0.35)` | — | Iris badge and selected-card edge |
-| Focus ring | `--ring` | `#9C9DFF` | `7.73:1` on card | Focus rings, context ring |
-| Destructive text | `--destructive` | `#FF8585` | `7.97:1` on card | Validation errors, `text-destructive` |
+| Background (base) | `--background` | `#120A14` | — | Window canvas, terminal output, diff base |
+| Chrome | `--sidebar` | `#160C19` | — | Rail panel, inspector frame, dialog footer, status strip |
+| Panel / card | `--card` | `#1E1222` | — | Composer, tool cards, panels, modals body |
+| Elevated | `--muted` / `--secondary` / `--accent` | `#2A1B2F` | — | Hover rows, secondary buttons, active tabs, skeletons |
+| Input fill | `--input` | `#26182C` | — | Fill behind text inputs and the palette trigger |
+| Popover / dialog | `--popover` | `#241729` | — | Dialogs, full menus, model browser |
+| Floating overlay | `--overlay-surface` | `rgba(36, 23, 41, 0.88)` + `backdrop-blur-xl` | — | Command palette, popovers, menus, toasts |
+| Hairline border | `--border` | `rgba(255, 255, 255, 0.08)` | `#302534` on card | Dividers and resting card borders |
+| Interactive boundary | `--border-strong` | `rgba(255, 255, 255, 0.38)` | `3.56:1` on card | Input boundaries and focused controls at rest |
+| Text primary | `--foreground` | `#F6EAF1` | `15.42:1` on card | Headings, active labels, body copy |
+| Text secondary | `--muted-foreground` | `#B8A5BA` | `7.84:1` on card | Labels, metadata, descriptions, placeholders |
+| Text muted | `--text-muted` | `#7E6C82` | `3.74:1` on card | **Decorative only** — never meaningful text |
+| Primary fill | `--primary` | `#C8407A` | white `4.70:1` | Primary buttons, Send/Stop, active indicators |
+| Primary hover | `--primary-hover` | `#BD3A74` | white `5.22:1` | Primary button hover |
+| Primary text | `--primary-text` | `#F08FBE` | `8.05:1` on card | Primary accent text, icons, links, selected markers |
+| Primary wash | `--primary-surface` | `rgba(200, 64, 122, 0.20)` | `#401B34` on card | Active chips, primary badges, diff hunk headers, selection wash |
+| Primary border | `--primary-border` | `rgba(200, 64, 122, 0.45)` | — | Primary badge and selected-card edge |
+| Companion accent | `--brand-accent` | `#E7B7D4` | `10.41:1` on card | Gradient second light, heatmap hot end, waveform peak |
+| Focus ring | `--ring` | `#E7B7D4` | `10.41:1` on card | Focus rings |
+| Destructive text | `--destructive` | `#FF8585` | `7.68:1` on card | Validation errors, `text-destructive` |
 | Destructive fill | `--destructive-fill` | `#C93A3F` | white `5.05:1` | Solid destructive hover / confirm state |
 | Destructive hover | `--destructive-fill-hover` | `#DC2626` | white `4.83:1` | Solid destructive hover |
-| Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.05)` | — | Top sheen on raised cards, dialogs, palette |
-| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(124, 124, 255, 0.16), transparent 70%)` | — | Ambient light on the canvas / welcome surface |
-| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(124, 124, 255, 0.14), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(56, 189, 248, 0.08), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(124, 124, 255, 0.06), transparent 70%)` | — | Welcome / onboarding and empty states only |
-| Backdrop | `--backdrop` | `rgba(0, 0, 0, 0.60)` | — | Modal, palette and inspector overlay scrim backdrop |
+| Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.06)` | — | Top sheen on raised cards, dialogs, palette |
+| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(200, 64, 122, 0.20), transparent 70%)` | — | Ambient light on the canvas / welcome surface |
+| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(200, 64, 122, 0.20), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(231, 183, 212, 0.10), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(200, 64, 122, 0.07), transparent 70%)` | — | Welcome / onboarding and empty states only |
+| Backdrop | `--backdrop` | `rgba(0, 0, 0, 0.62)` | — | Modal, palette and inspector overlay scrim backdrop |
 
-### 2.3 Light Mode (explicit choice)
+### 2.3 Light Mode — Glacier (explicit choice)
 
-The same Sleek Pro identity on a light foundation. Iris deepens so white text and accent text stay accessible; every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
+The same Sleek Pro identity on the Glacier ice-blue foundation: ocean-blue primary with white text, coral companion accent, deep navy text. Every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
 
 | Role | Token | Value | Measured |
 | :--- | :--- | :--- | :--- |
-| Background | `--background` | `#FAFAFB` | — |
-| Chrome | `--sidebar` | `#F4F4F5` | — |
-| Card | `--card` | `#FFFFFF` | `19.90:1` foreground |
-| Elevated | `--muted` / `--secondary` / `--accent` | `#F0F0F2` | neutral |
-| Input fill | `--input` | `#F4F4F5` | — |
-| Popover / dialog | `--popover` | `#FFFFFF` | `19.90:1` foreground |
-| Floating overlay | `--overlay-surface` | `rgba(255, 255, 255, 0.88)` + `backdrop-blur-xl` | — |
-| Hairline border | `--border` | `rgba(9, 9, 11, 0.10)` | `#E6E6E7` on card |
-| Interactive boundary | `--border-strong` | `rgba(9, 9, 11, 0.48)` | `3.49:1` on card |
-| Foreground | `--foreground` | `#09090B` | `19.90:1` on card |
-| Muted foreground | `--muted-foreground` | `#52525B` | `7.73:1` on card |
-| Text muted | `--text-muted` | `#8A8A93` | `3.42:1` on card — **decorative only** |
-| Primary fill | `--primary` | `#5457E5` | white `5.42:1` |
-| Primary hover | `--primary-hover` | `#4649D4` | white `6.64:1` |
-| Primary text | `--primary-text` | `#4B4EE0` | `6.06:1` on card |
-| Primary wash | `--primary-surface` | `rgba(84, 87, 229, 0.10)` | `#EEEEFC` on card; text `5.27:1` |
-| Primary border | `--primary-border` | `rgba(84, 87, 229, 0.35)` | — |
-| Focus ring | `--ring` | `#5457E5` | `5.42:1` on card |
-| Destructive text | `--destructive` | `#B42318` | `6.57:1` on card |
+| Background | `--background` | `#E8F0F6` | — |
+| Chrome | `--sidebar` | `#F1F6FA` | — |
+| Card | `--card` | `#F8FBFD` | `16.29:1` foreground |
+| Elevated | `--muted` / `--secondary` / `--accent` | `#DDE8F0` | neutral |
+| Input fill | `--input` | `#EDF3F8` | — |
+| Popover / dialog | `--popover` | `#FFFFFF` | `16.92:1` foreground |
+| Floating overlay | `--overlay-surface` | `rgba(248, 251, 253, 0.90)` + `backdrop-blur-xl` | — |
+| Hairline border | `--border` | `rgba(15, 30, 43, 0.12)` | `#DCE0E4` on card |
+| Interactive boundary | `--border-strong` | `rgba(15, 30, 43, 0.50)` | `3.28:1` on card |
+| Foreground | `--foreground` | `#0F1E2B` | `16.29:1` on card |
+| Muted foreground | `--muted-foreground` | `#4E6274` | `6.08:1` on card |
+| Text muted | `--text-muted` | `#7A8E9F` | `3.26:1` on card — **decorative only** |
+| Primary fill | `--primary` | `#1E6FA8` | white `5.39:1` |
+| Primary hover | `--primary-hover` | `#175D8F` | white `7.00:1` |
+| Primary text | `--primary-text` | `#1A5F92` | `6.53:1` on card |
+| Primary wash | `--primary-surface` | `rgba(30, 111, 168, 0.12)` | `#DEEAF3` on card; text `5.55:1` |
+| Primary border | `--primary-border` | `rgba(30, 111, 168, 0.40)` | — |
+| Companion accent | `--brand-accent` | `#E2554F` | `3.58:1` on card — graphic use only |
+| Focus ring | `--ring` | `#D9483F` | `4.08:1` on card, `3.41:1` on muted |
+| Destructive text | `--destructive` | `#B42318` | `6.33:1` on card |
 | Destructive fill | `--destructive-fill` | `#C93A3F` | white `5.05:1` |
 | Destructive hover | `--destructive-fill-hover` | `#DC2626` | white `4.83:1` |
 | Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.90)` | — |
-| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(84, 87, 229, 0.10), transparent 70%)` | — |
-| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(84, 87, 229, 0.10), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(56, 189, 248, 0.07), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(84, 87, 229, 0.05), transparent 70%)` | — |
-| Backdrop | `--backdrop` | `rgba(9, 9, 11, 0.32)` | — |
+| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(30, 111, 168, 0.12), transparent 70%)` | — |
+| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(30, 111, 168, 0.12), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(226, 85, 79, 0.08), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(30, 111, 168, 0.05), transparent 70%)` | — |
+| Backdrop | `--backdrop` | `rgba(15, 30, 43, 0.32)` | — |
 
 ### 2.3.1 Input fill vs interactive boundary
 
 `--input` and `--border-strong` are deliberately two tokens:
 
-* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `7.05:1` dark, `7.03:1` light).
-* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.57:1` dark, `3.49:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
+* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `7.31:1` dark, `5.65:1` light).
+* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.56:1` dark, `3.28:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
 
 ### 2.4 Semantic extensions
 
@@ -118,15 +128,15 @@ Three semantic families are defined so status is never conveyed by the accent al
 
 | Family | Dark `bg` / `border` / `text` | Light `bg` / `border` / `text` |
 | :--- | :--- | :--- |
-| Success | `#0E2A1F` / `#1E5A40` / `#5EE6A8` | `#E7F7EF` / `#A6E3CA` / `#0E6B46` |
-| Warning | `#2A1E08` / `#6E4F14` / `#F5B544` | `#FEF4E4` / `#F3D29A` / `#8A5206` |
-| Error | `#2C1113` / `#7E262B` / `#FF8585` | `#FDECEC` / `#F4B8B8` / `#B42318` |
+| Success | `#0E2A20` / `#1E5A42` / `#5EE6A8` | `#E3F5EC` / `#A7DFC7` / `#0D6B45` |
+| Warning | `#2E1F0A` / `#6E4F14` / `#F5B544` | `#FDF2E0` / `#F2D096` / `#8A5206` |
+| Error | `#2E1218` / `#7E262B` / `#FF8585` | `#FCE9E8` / `#F3B4B1` / `#B42318` |
 
 Diff line colours, driven by semantic tokens:
 
 | Role | Dark | Light |
 | :--- | :--- | :--- |
-| Addition | bg `rgba(61, 214, 140, 0.12)` · text `#7EE7B4` | bg `rgba(16, 124, 82, 0.10)` · text `#0E6B46` |
+| Addition | bg `rgba(61, 214, 140, 0.12)` · text `#7EE7B4` | bg `rgba(13, 107, 69, 0.10)` · text `#0D6B45` |
 | Deletion | bg `rgba(255, 107, 107, 0.12)` · text `#FF9E9E` | bg `rgba(180, 35, 24, 0.08)` · text `#B42318` |
 | Hunk header | `--primary-surface` · `--primary-text` | `--primary-surface` · `--primary-text` |
 
@@ -140,14 +150,15 @@ shadcn's variable names are canonical, so generated UI SDK primitives resolve un
 | :--- | :--- |
 | `--surface-1`, `--surface-2`, `--surface-3` | `--card`, `--muted`, `--popover` |
 | `--hairline`, `--hairline-strong` | `--border`, `--border-strong` |
-| `--accent-iris`, `--accent-iris-hover`, `--accent-iris-text`, `--accent-iris-surface`, `--accent-iris-border` | `--primary`, `--primary-hover`, `--primary-text`, `--primary-surface`, `--primary-border` |
+| `--brand`, `--brand-hover`, `--brand-text`, `--brand-surface`, `--brand-border` | `--primary`, `--primary-hover`, `--primary-text`, `--primary-surface`, `--primary-border` |
+| `--brand-accent` | the companion accent (Velvet blush / Glacier coral) |
 | `--success-bg` / `--success-border` / `--success-text` | success family |
 | `--warning-bg` / `--warning-border` / `--warning-text` | warning family |
 | `--error-bg` / `--error-border` / `--error-text` | error family |
 | `--diff-add-bg` / `--diff-add-text`, `--diff-del-bg` / `--diff-del-text`, `--diff-hunk-bg` / `--diff-hunk-text` | diff roles above |
 | `--status-idle` / `--status-working` / `--status-waiting` / `--status-done` / `--status-failed` / `--status-stopped` | muted-foreground / primary-text / warning-text / success-text / error-text / text-muted |
 | `--sidebar-foreground`, `--sidebar-primary`, `--sidebar-primary-foreground`, `--sidebar-accent`, `--sidebar-border`, `--sidebar-ring` | shadcn sidebar set (`--sidebar-primary` = `--primary`, ring = `--ring`) |
-| `--heat-0` … `--heat-4` | heatmap intensity steps: `--heat-0` = `--muted`; dark `--heat-1` `rgba(124, 124, 255, 0.26)`, `--heat-2` `rgba(124, 124, 255, 0.48)`, `--heat-3` `rgba(124, 124, 255, 0.72)`, `--heat-4` = `--primary-text`; light `--heat-1` `rgba(84, 87, 229, 0.22)`, `--heat-2` `rgba(84, 87, 229, 0.42)`, `--heat-3` `rgba(84, 87, 229, 0.66)`, `--heat-4` = `--primary` |
+| `--heat-0` … `--heat-4` | heatmap intensity steps: `--heat-0` = `--muted`; dark `--heat-1` `rgba(200, 64, 122, 0.30)`, `--heat-2` `rgba(200, 64, 122, 0.55)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent`; light `--heat-1` `rgba(30, 111, 168, 0.20)`, `--heat-2` `rgba(30, 111, 168, 0.45)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent` |
 
 No other aliases exist. In particular, no legacy names from any other product's palette are carried forward.
 
@@ -165,33 +176,34 @@ Rules:
 3. **Both themes define every token.** A missing declaration is a bug, not a fallback. `--radius` is declared once on `:root`.
 4. **One component tree.** Appearance is expressed only through CSS custom properties.
 5. **Gradients and translucency follow §2.1 in both themes.** No appearance introduces blur on in-flow surfaces, coloured shadows or glows.
-6. **The accent moves only for contrast.** Both themes use Iris; the light theme deepens it to keep every text pair above threshold.
+6. **The accents follow the theme.** Velvet pairs berry `#C8407A` with blush `#E7B7D4`; Glacier pairs ocean `#1E6FA8` with coral `#E2554F` (focus ring `#D9483F`). Where a brand value cannot meet a contrast threshold, an accessible variant is used for that role only.
 
 ### 2.7 Measured contrast outcomes
 
 Measured from the resolved sRGB values with WCAG 2.x relative luminance; alpha composited in gamma-encoded sRGB (as browsers do). Asserted by the theme-token tests in `apps/web/src/lib/__tests__/theme-tokens.test.ts` (written in P1.10).
 
-| Pair | Dark | Light |
+| Pair | Velvet (dark) | Glacier (light) |
 | :--- | ---: | ---: |
-| Body text / card | `17.02:1` | `19.90:1` |
-| Body text / background | `18.00:1` | `19.07:1` |
-| Secondary text / card | `7.30:1` | `7.73:1` |
-| Secondary text / background | `7.72:1` | `7.41:1` |
-| Secondary text / input fill | `7.05:1` | `7.03:1` |
-| Primary text / card | `8.46:1` | `6.06:1` |
-| Primary text / primary wash over card | `6.92:1` | `5.27:1` |
-| White on primary fill | `5.29:1` | `5.42:1` |
-| White on primary hover | `5.00:1` | `6.64:1` |
-| Focus ring / card | `7.73:1` | `5.42:1` |
-| Interactive boundary / card | `3.57:1` | `3.49:1` |
-| Interactive boundary / background | `3.50:1` | `3.48:1` |
-| Success text / success bg | `9.75:1` | `5.90:1` |
-| Warning text / warning bg | `8.99:1` | `5.86:1` |
-| Error text / error bg | `7.48:1` | `5.76:1` |
-| Diff addition text / addition bg over card | `10.05:1` | `5.71:1` |
-| Diff deletion text / deletion bg over card | `8.12:1` | `5.75:1` |
+| Body text / card | `15.42:1` | `16.29:1` |
+| Body text / background | `16.64:1` | `14.69:1` |
+| Secondary text / card | `7.84:1` | `6.08:1` |
+| Secondary text / background | `8.46:1` | `5.48:1` |
+| Secondary text / input fill | `7.31:1` | `5.65:1` |
+| Primary text / card | `8.05:1` | `6.53:1` |
+| Primary text / primary wash over card | `6.58:1` | `5.55:1` |
+| White on primary fill | `4.70:1` | `5.39:1` |
+| White on primary hover | `5.22:1` | `7.00:1` |
+| Focus ring / card | `10.41:1` | `4.08:1` |
+| Focus ring / muted | `9.35:1` | `3.41:1` |
+| Interactive boundary / card | `3.56:1` | `3.28:1` |
+| Interactive boundary / background | `3.52:1` | `3.18:1` |
+| Success text / success bg | `9.75:1` | `5.78:1` |
+| Warning text / warning bg | `8.79:1` | `5.76:1` |
+| Error text / error bg | `7.36:1` | `5.62:1` |
+| Diff addition text / addition bg over card | `9.70:1` | `5.46:1` |
+| Diff deletion text / deletion bg over card | `7.68:1` | `5.57:1` |
 | White on destructive fill / hover | `5.05:1` / `4.83:1` | `5.05:1` / `4.83:1` |
-| Text muted / card *(decorative only)* | `3.54:1` | `3.42:1` |
+| Text muted / card *(decorative only)* | `3.74:1` | `3.26:1` |
 
 The token set passes every required pair in both themes (body and secondary text on background/card/muted/sidebar/popover, placeholder on input, primary and hover button text, primary text on washes, success/warning/error families, diff additions/deletions/hunk headers, focus rings, interactive boundaries).
 
@@ -274,7 +286,7 @@ Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: wind
 ### Motion (snappy)
 * **Durations:** `90ms` hover / press; `140ms` popover, palette, tab indicator and menu enter; `200ms` inspector and rail slide.
 * **Easing:** `cubic-bezier(0.16, 1, 0.3, 1)` (snappy out) for enters; `ease-out` at `90ms` for exits.
-* **Micro-animations:** palette and popovers fade + rise `4px` and scale `0.98 → 1`; the active-tab Iris bar slides between tabs; the Vibe waveform bars oscillate while a run streams; the streaming caret blinks; the context ring eases its arc over `200ms`.
+* **Micro-animations:** palette and popovers fade + rise `4px` and scale `0.98 → 1`; the active-tab primary bar slides between tabs; the Vibe waveform bars oscillate while a run streams; the streaming caret blinks; the context ring eases its arc over `200ms`.
 * **Reduced motion:** under `prefers-reduced-motion: reduce` every duration collapses to `0ms` and the waveform, caret, ring and heatmap pulse become static.
 * **Reduced transparency:** under `prefers-reduced-transparency: reduce`, `--overlay-surface` resolves to solid `--popover` and `backdrop-blur` drops to none.
 
@@ -285,7 +297,7 @@ Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: wind
 Every component implements all states it can reach: **Default, Hover, Focus, Disabled, Loading, Error**, plus **Selected / Active**, **Empty** and **Pressed** where applicable. Where a component omits a state, it inherits the treatment in §5.0. All components are built on **UI SDK** primitives (`@ui-sdk/react/*`) wrapped in `apps/web/src/components/ui/`.
 
 ### 5.0 State inheritance
-Default uses the component surface. Hover uses `--muted` on interactive children (never the only affordance). Focus uses §7 (`ring-2 ring-ring` + `2px` offset). Active/pressed uses a distinct pressed tone (`--accent`) or `aria-pressed="true"`. Selected/current uses `--muted` plus a non-colour marker (weight, Iris bar, check). Disabled keeps readable secondary text and suppresses interaction (`cursor: not-allowed`). Loading uses an inline spinner or a solid `--muted` skeleton at final size; repeat submits are blocked. Error uses the error surface with an explicit message and a recovery action. Static containers inherit hover and focus through their interactive children.
+Default uses the component surface. Hover uses `--muted` on interactive children (never the only affordance). Focus uses §7 (`ring-2 ring-ring` + `2px` offset). Active/pressed uses a distinct pressed tone (`--accent`) or `aria-pressed="true"`. Selected/current uses `--muted` plus a non-colour marker (weight, primary bar, check). Disabled keeps readable secondary text and suppresses interaction (`cursor: not-allowed`). Loading uses an inline spinner or a solid `--muted` skeleton at final size; repeat submits are blocked. Error uses the error surface with an explicit message and a recovery action. Static containers inherit hover and focus through their interactive children.
 
 ### 5.1 Buttons
 
@@ -299,7 +311,7 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 | **Segmented / toggle** (`aria-pressed`, e.g. Code/Chat, Preview/Edit, Dark/Light/System) | `text-muted-foreground rounded-md` | `bg-muted text-foreground` | ring | — | — | — |
 | **Selected / pressed** | `bg-muted text-foreground font-medium` + non-colour marker (check or `border-s-2 border-primary`) | — | ring | — | — | — |
 
-Sizes: `sm` (`h-7 px-2.5 text-ui`), `md` (`h-8 px-3 text-ui`), `icon-sm` (`h-7 w-7`), `icon-md` (`h-8 w-8`). While a run streams, the primary submit button becomes a solid square **Stop** icon button (same Iris fill). Every icon-only button carries an `aria-label`. Shortcut-bearing buttons render a trailing `kbd` chip (§5.7).
+Sizes: `sm` (`h-7 px-2.5 text-ui`), `md` (`h-8 px-3 text-ui`), `icon-sm` (`h-7 w-7`), `icon-md` (`h-8 w-8`). While a run streams, the primary submit button becomes a solid square **Stop** icon button (same primary fill). Every icon-only button carries an `aria-label`. Shortcut-bearing buttons render a trailing `kbd` chip (§5.7).
 
 ### 5.2 Inputs
 
@@ -323,7 +335,7 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **Overlay:** fixed inset-0 `bg-backdrop` (no blur on the backdrop); the palette sits at top `88px`, centered, `max-w-[640px]`, `bg-overlay-surface backdrop-blur-xl border border-border rounded-xl shadow-palette shadow-highlight`.
 * **Search row (`h-12 px-4`):** search glyph (`text-muted-foreground`), borderless input `text-body`, trailing `kbd` `Esc` chip.
 * **Scope chips (`px-3 py-2 border-b border-border`):** `All` · `Commands` · `Sessions` · `Files` (`h-7 rounded-full px-2.5 text-ui`; selected `bg-primary-surface text-primary-text border border-primary-border`).
-* **Results (`max-h-[380px] overflow-y-auto p-1.5`):** sections with uppercase `text-micro text-muted-foreground` headers (`Commands`, `Sessions`, `Workspaces`, `Files`, `Models`). Items are `h-9 rounded-md px-2.5 text-ui` rows: leading glyph, label, optional description (`text-micro text-muted-foreground`), trailing `kbd` hint. Hover `bg-muted`. Selected item `bg-muted text-foreground` with a `2px` Iris leading bar and `aria-selected="true"`. Disabled items `text-text-muted`.
+* **Results (`max-h-[380px] overflow-y-auto p-1.5`):** sections with uppercase `text-micro text-muted-foreground` headers (`Commands`, `Sessions`, `Workspaces`, `Files`, `Models`). Items are `h-9 rounded-md px-2.5 text-ui` rows: leading glyph, label, optional description (`text-micro text-muted-foreground`), trailing `kbd` hint. Hover `bg-muted`. Selected item `bg-muted text-foreground` with a `2px` primary leading bar and `aria-selected="true"`. Disabled items `text-text-muted`.
 * **Footer (`h-8 px-4 border-t border-border font-mono text-micro text-muted-foreground`):** `↑↓ navigate · ↵ select · esc close`.
 * **States:** Default (open, focus trapped, selection on first item); Loading (sessions/files still loading — inline spinner + `Loading…`); Empty (`No commands match "<query>"`, with a quiet `Clear search` action); Error (inline error family row + `Retry`); Disabled (items whose precondition is unmet — e.g. `Run /next` without `PLAN.md` — show the reason in the description).
 * **Behaviour:** opens with `Ctrl+K` (commands, sessions, workspaces) or `Ctrl+P` (files in the active workspace); typing filters all sections; `↑`/`↓`/`Home`/`End` move; `Enter` runs; `Esc` closes and returns focus to the previously focused control. Commands: `New session`, `New chat`, `Open folder`, `Toggle sidebar`, `Toggle inspector`, `Switch theme`, `Run /next`, `Launch Force`, `Compact session`, `Export .md`, `Open settings`, plus the open workspaces and recent sessions. Quick open with no workspace shows `Open a folder to search files`.
@@ -344,7 +356,7 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **Default:** `bg-card border border-border rounded-lg shadow-highlight overflow-hidden` (compact card padding `16px`).
 * **Hover:** `bg-muted` on interactive rows.
 * **Focus:** `ring-2 ring-ring` on the trigger.
-* **Loading:** a `--muted` badge with a static `RUNNING` label and a pulsing Iris dot.
+* **Loading:** a `--muted` badge with a static `RUNNING` label and a pulsing primary dot.
 * **Error:** header border `--error-border`; badge switches to the error surface.
 * **Read-only tool rows:** compact `Read File` / `Search Code` / `List Files` / `Web Fetch` calls render as quiet flat inline rows — a small `text-primary-text` icon (`Globe` for `Web Fetch`), a neutral mono verb (`text-muted-foreground`) and a truncated mono target (`text-foreground`). Blocked or failed `Web Fetch` calls remain expandable with the `BLOCKED` / `ERROR` badge visible. Mutating `Edit File`, `Git Diff`, `Shell` cards and their `RUNNING` / `BLOCKED` / `EXIT` / `TRUNCATED` states stay unchanged.
 * **Grouped exploration:** two or more consecutive completed, clean read-only calls collapse into a hairline `<details className="rounded-lg border border-border bg-card">` (collapsed by default, `CaretRight` summary with muted label + count + preview); expanding renders each `ToolCallCard` in a `border-t border-border` row. Running, failed, blocked, truncated, mutating and non-tool parts remain individual in order.
@@ -352,14 +364,14 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **Approval card** (tool call awaiting the user): `bg-card border --warning-border rounded-lg shadow-highlight`, header with the tool verb + `NEEDS APPROVAL` warning badge, body showing command / path / cwd / mode / reason in mono `text-code`, footer buttons `Deny` (secondary) and `Approve` (primary) plus a `Remember for session` checkbox. States: default, focus ring per button, disabled while submitting, loading spinner on the chosen button, error inline `role="alert"` if the decision fails. Denied calls render as a `BLOCKED` card (error family badge) with the reason.
 * **Revert-turn affordance:** a quiet text button on the turn card (`Revert this turn`) that opens the confirm dialog (§6.6); loading shows a spinner; success shows a success toast.
 * **Telemetry cards** (inspector Context panel): `bg-card border border-border rounded-lg p-3 shadow-highlight`, label `text-micro uppercase text-muted-foreground`, value `font-mono text-body tabular-nums text-foreground`. Missing values render `—`, never `0`.
-* **Force roster card** (inspector Force panel): `bg-card border border-border rounded-lg p-3 shadow-highlight`; header row = status dot (§5.7) + agent name (`text-ui font-medium text-foreground`) + role badge (`Coordinator` = Iris badge, `Worker` = neutral badge); body = current tool (mono `text-code text-muted-foreground`), tokens used (`font-mono text-micro tabular-nums`), and a 1-line diff summary (`N files +a −d`, additions `--success-text`, deletions `--error-text`); footer = quiet actions `Message` and `Stop`. Selected row: `border-primary-border bg-primary-surface` (Iris selected state). States: idle/working/waiting/done/failed/stopped per §2.4; loading skeleton rows at final size; error = error-family border + `Retry` quiet action.
+* **Force roster card** (inspector Force panel): `bg-card border border-border rounded-lg p-3 shadow-highlight`; header row = status dot (§5.7) + agent name (`text-ui font-medium text-foreground`) + role badge (`Coordinator` = primary badge, `Worker` = neutral badge); body = current tool (mono `text-code text-muted-foreground`), tokens used (`font-mono text-micro tabular-nums`), and a 1-line diff summary (`N files +a −d`, additions `--success-text`, deletions `--error-text`); footer = quiet actions `Message` and `Stop`. Selected row: `border-primary-border bg-primary-surface` (primary selected state). States: idle/working/waiting/done/failed/stopped per §2.4; loading skeleton rows at final size; error = error-family border + `Retry` quiet action.
 
 ### 5.6 Navigation — Rail panel, Main header, Session tabs, Inspector, Status strip
 
 The shell is two floating rounded panels separated by an `8px` gutter (§6.2): the **rail panel** on the start side and the **main panel** holding the main header, session tabs, canvas, inspector and status strip.
 
 * **Rail panel (`w-64` expanded / `w-14` collapsed, `bg-sidebar border border-border rounded-xl shadow-highlight`, inset `8px`, resizable `200–360px` via a trailing-edge `role="separator"` — pointer drag, keyboard arrows `±16px`, `Home`/`End`, double-click resets to `256px`, persisted; toggle `Ctrl+B`):**
-  * **Brand row (`h-12 px-3`):** the **Vibe glyph** (24px Iris rounded-[6px] tile with a white 3-stroke waveform, §1) + the **workspace switcher** (`min-w-0 flex-1 text-start`: workspace name `text-ui font-medium text-foreground truncate` + chevron; opens the workspace menu; in Chat Mode it reads `Chat Mode`), then two icon buttons: **Search** (opens the command palette, `Ctrl+K`) and **Collapse rail** (`Ctrl+B`).
+  * **Brand row (`h-12 px-3`):** the **Vibe glyph** (24px primary rounded-[6px] tile with a white 3-stroke waveform, §1) + the **workspace switcher** (`min-w-0 flex-1 text-start`: workspace name `text-ui font-medium text-foreground truncate` + chevron; opens the workspace menu; in Chat Mode it reads `Chat Mode`), then two icon buttons: **Search** (opens the command palette, `Ctrl+K`) and **Collapse rail** (`Ctrl+B`).
   * **Palette trigger (`mx-2 h-8 rounded-lg bg-muted border border-border px-2 text-ui text-muted-foreground`):** search glyph + `Search or run a command…` + trailing `Ctrl K` `kbd` chips; hover `bg-accent text-foreground`; focus ring; click opens the palette (§5.3).
   * **Primary nav rows (`h-8 rounded-lg px-2.5 text-ui`):** `Sessions`, `Chat`, `Forces`, `Automations` — leading glyph (`text-muted-foreground`), label, right-aligned **count badge** (§5.7). Hover `bg-muted`; selected `bg-muted text-foreground font-medium` with the leading glyph in `--primary-text` (weight + glyph tint are the non-colour markers; no bar). `Sessions` is selected in Code Mode, `Chat` in Chat Mode.
   * **Workspaces section** (uppercase `text-micro text-muted-foreground` section header with a trailing `+` icon button, `Open folder`): workspace rows (`h-8 rounded-lg px-2 text-ui`) with a 20px **identity tile** (first letter, §5.7), name, and a trailing **status text** — mono micro `--success-text` `/main` branch for a git repo, `--muted-foreground` `no git`, or `N changed` — plus a chevron on the active workspace's collapsible session tree. Active workspace `bg-muted text-foreground`. Each workspace expands into nested session rows (tree guide line `border-s border-border ms-3 ps-2`), with title, relative time, model micro badge, and a sibling `Trash` delete button (`aria-label="Delete <title>"`, hover/focus reveal on desktop, always visible below `lg`) opening the `Delete session?` confirm dialog; the active session is `bg-muted text-foreground font-medium` with the glyph in `--primary-text`. Empty copy: `No sessions yet. Start one below.` / `No chats match that search.` A live search field (`Search sessions…`, `Ctrl+F` focuses it) filters the tree.
@@ -368,10 +380,10 @@ The shell is two floating rounded panels separated by an `8px` gutter (§6.2): t
   * Collapsed rail (`56px`): glyph-only brand mark, Search, `Sessions`, `Chat`, `Forces`, workspace identity tiles, Settings and the provider tile; each with `aria-label` and a tooltip.
 * **Main header (`h-11 px-3`, `bg-background`, Tauri `decorations: false` + `data-tauri-drag-region`):**
   * Left: breadcrumb `Workspace / Session` (`text-ui`, muted parent, foreground current) and the `…` session actions menu.
-  * Right: the streaming **Vibe waveform** + `tok/s` readout while a run streams (plain mono text, `--primary-text`), the **Force indicator** when a Force run is active (Iris badge `Force · 2 working` + status dot, toggles the inspector Force tab), the **Context Usage Ring** (Iris arc on a `--border` track, `--primary-text` percentage, opens the inspector Context tab), `Export .md`, the **API health dot** (`● API OK` / `● API checking…` / `● API DOWN`), the **inspector toggle** (`Ctrl+Shift+I`), and the **window controls** (`minimize`, `maximize/restore`, `close`, each `40×40`; close hover `bg-destructive-fill text-white`).
+  * Right: the streaming **Vibe waveform** + `tok/s` readout while a run streams (plain mono text, `--primary-text`), the **Force indicator** when a Force run is active (primary badge `Force · 2 working` + status dot, toggles the inspector Force tab), the **Context Usage Ring** (primary arc on a `--border` track, `--primary-text` percentage, opens the inspector Context tab), `Export .md`, the **API health dot** (`● API OK` / `● API checking…` / `● API DOWN`), the **inspector toggle** (`Ctrl+Shift+I`), and the **window controls** (`minimize`, `maximize/restore`, `close`, each `40×40`; close hover `bg-destructive-fill text-white`).
   * When the Tauri native menu is shown, it renders as the GTK menubar above the shell.
-* **Session tabs (`h-9`, `border-b border-border px-1.5`):** horizontally scrollable pills `h-7 rounded-md px-2.5 text-ui` with a kind glyph (Code = `Code`, Chat = `ChatsCircle`, Force = `Broadcast`), truncated title (`max-w-[160px]`), close `×` on hover/active. Default `text-muted-foreground`; hover `bg-muted text-foreground`; active `bg-muted text-foreground font-medium` with a `2px` Iris bottom bar. Trailing `+` button (`New session`, `Ctrl+N`) and a `…` overflow for closed tabs. Tabs are non-destructive: closing a tab removes it from the strip while the workspace stays in the rail and reopens on selection. The active tab scrolls into view. With every tab closed, the canvas distinguishes **No open workspace** from **No workspaces yet**.
-* **Inspector (right, docked inside the main panel, `w-[360px]` default, `w-[440px]` on Document, `bg-sidebar border-s border-border`, resizable `300–560px`, toggle `Ctrl+Shift+I`; docked in-flow at `xl`, overlay below `xl`):** tab bar (`h-9 border-b border-border px-2`, tabs `h-7 rounded-md px-2.5 text-ui`, active `bg-muted text-foreground font-medium` with `2px` Iris bottom bar): **Context** (telemetry, activity heatmap, sparkline rows, raw message log, `Export JSON`, **Compact**), **Files** (collapsible file tree + read-only line-numbered preview, `Changed files`, `Attachments`, `/next` PLAN queue), **Document** (Chat Mode only), **Force** (when a Force run is active or selected). Switching to Chat Mode closes the Files tab; switching to Code Mode closes the Document tab.
+* **Session tabs (`h-9`, `border-b border-border px-1.5`):** horizontally scrollable pills `h-7 rounded-md px-2.5 text-ui` with a kind glyph (Code = `Code`, Chat = `ChatsCircle`, Force = `Broadcast`), truncated title (`max-w-[160px]`), close `×` on hover/active. Default `text-muted-foreground`; hover `bg-muted text-foreground`; active `bg-muted text-foreground font-medium` with a `2px` primary bottom bar. Trailing `+` button (`New session`, `Ctrl+N`) and a `…` overflow for closed tabs. Tabs are non-destructive: closing a tab removes it from the strip while the workspace stays in the rail and reopens on selection. The active tab scrolls into view. With every tab closed, the canvas distinguishes **No open workspace** from **No workspaces yet**.
+* **Inspector (right, docked inside the main panel, `w-[360px]` default, `w-[440px]` on Document, `bg-sidebar border-s border-border`, resizable `300–560px`, toggle `Ctrl+Shift+I`; docked in-flow at `xl`, overlay below `xl`):** tab bar (`h-9 border-b border-border px-2`, tabs `h-7 rounded-md px-2.5 text-ui`, active `bg-muted text-foreground font-medium` with `2px` primary bottom bar): **Context** (telemetry, activity heatmap, sparkline rows, raw message log, `Export JSON`, **Compact**), **Files** (collapsible file tree + read-only line-numbered preview, `Changed files`, `Attachments`, `/next` PLAN queue), **Document** (Chat Mode only), **Force** (when a Force run is active or selected). Switching to Chat Mode closes the Files tab; switching to Code Mode closes the Document tab.
 * **Status strip (`h-6`, `border-t border-border px-2.5 font-mono text-micro text-muted-foreground`):** left: `● live` (`--primary-text`) or `● ready`, `workspace@branch` (truncated), and a `N changed` quiet button that opens the inspector Files tab. Right: shell status from the effective composer mode + confirmed permission (`Shell disabled`, `Shell unavailable`, `Shell off in Plan`, `Shell read-only`, `Shell sandboxed: bwrap+landlock`), the active permission label, the Force status (`Force: 2 working · 1 done`) when active, `tok/s`, `API OK` / `API checking…` / `API DOWN`, and a quiet `Settings / About` trigger. In **Chat Mode** it shows `● ready` / `● live`, `Chat Mode (no repo)`, `tok/s`, `API OK` and `Settings / About`. All controls are real buttons with the §7 focus ring; status is text plus a `6px` dot, never a filled chip.
 
 ### 5.7 Status indicators, badges & chips
@@ -379,14 +391,14 @@ The shell is two floating rounded panels separated by an `8px` gutter (§6.2): t
 * **Status dot:** `6px` (`h-1.5 w-1.5 rounded-full`) plus neutral text (`text-muted-foreground`) — never a filled chip. The dot carries the semantic colour (`--status-done`, `--status-waiting`, `--status-failed`, `--status-working`, `--status-idle`, `--status-stopped`).
 * **Badge:** `rounded-full border px-2 py-0.5 text-micro font-medium`:
   * **Neutral:** `border-border bg-muted text-muted-foreground`.
-  * **Iris** (tool, permission, `/next`, plan, `Coordinator`, `ACTIVE`): `border-primary-border bg-primary-surface text-primary-text`.
+  * **Primary** (tool, permission, `/next`, plan, `Coordinator`, `ACTIVE`): `border-primary-border bg-primary-surface text-primary-text`.
   * **Semantic:** success / warning / error families (`RUNNING` neutral; `BLOCKED` / `ERROR` / `EXIT n` error; `TRUNCATED` warning; `DONE` success; `NEEDS APPROVAL` warning).
 * **Count badge:** `min-w-5 h-5 rounded-full bg-muted px-1.5 text-center font-mono text-micro tabular-nums text-muted-foreground` (inline, no border) — right-aligned in nav rows and section rows; selected/attention state `bg-primary-surface text-primary-text`.
-* **Identity tile:** `h-5 w-5` (20px) or `h-6 w-6` (24px) `rounded-md` tile with a centred letter or glyph (`text-[10px] font-semibold`); fill + text come from one token family — neutral (`bg-muted text-muted-foreground`), Iris (`bg-primary-surface text-primary-text`), or the success / warning / error washes (§2.4). Used only for workspace initials, provider glyphs and agent avatars — never as a surface.
+* **Identity tile:** `h-5 w-5` (20px) or `h-6 w-6` (24px) `rounded-md` tile with a centred letter or glyph (`text-[10px] font-semibold`); fill + text come from one token family — neutral (`bg-muted text-muted-foreground`), primary (`bg-primary-surface text-primary-text`), or the success / warning / error washes (§2.4). Used only for workspace initials, provider glyphs and agent avatars — never as a surface.
 * **Status text:** mono `text-micro` trailing value on a row — `/main` (`--success-text`) for a git branch, `no git` (`--muted-foreground`), `N changed`, `/LIVE` (`--success-text`) while streaming. Literal values, not badges.
 * **Section header:** uppercase `text-micro text-muted-foreground` label (`h-7 px-2.5`) with an optional trailing quiet icon button (`+`) or collapse chevron.
 * **`kbd` chip:** `rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-muted-foreground` (`Ctrl K`, `Esc`, `↵`).
-* **Vibe waveform:** five `2px`-wide Iris bars (`rounded-full bg-primary-text`, heights `6/10/14/10/6px`) animating with a staggered scaleY loop while streaming; static under reduced motion. Paired with the text `Thinking…` / `Working…` / `Writing…`.
+* **Vibe waveform:** five `2px`-wide primary bars (`rounded-full bg-primary-text`, heights `6/10/14/10/6px`) animating with a staggered scaleY loop while streaming; static under reduced motion. Paired with the text `Thinking…` / `Working…` / `Writing…`.
 * A command (like `/next` or `/force`) is plain mono text. Telemetry readouts are plain mono text, not bordered pills.
 
 ### 5.8 Attachments
@@ -403,7 +415,7 @@ Attachment UI uses the existing tokens only — no new colour, and logical prope
 * **Error:** chip switches to `bg-error-bg border-error-border text-error-text` with a `Retry` button and a `role="alert"` message naming the reason (too large, unsupported type, unreadable file).
 * **Disabled / loading:** disabled keeps readable `text-muted-foreground`; loading shows the inline spinner, never a skeleton over the chip.
 
-**Persistent attachment cards in `AgentFeed`:** `bg-card border border-border rounded-lg px-3 py-2` — filename (`text-ui text-foreground truncate`), size (`text-micro text-muted-foreground`), type badge (`border-border bg-muted text-muted-foreground`, sentence case). Image cards render an authorized preview at `max-h-48` with `object-contain` on `bg-background`. Download is a quiet text button. **Unavailable attachment** stays in place with `text-muted-foreground` `Attachment unavailable` and no preview — history is never rewritten to hide it. Attachment cards are inert in the feed: they never use Iris.
+**Persistent attachment cards in `AgentFeed`:** `bg-card border border-border rounded-lg px-3 py-2` — filename (`text-ui text-foreground truncate`), size (`text-micro text-muted-foreground`), type badge (`border-border bg-muted text-muted-foreground`, sentence case). Image cards render an authorized preview at `max-h-48` with `object-contain` on `bg-background`. Download is a quiet text button. **Unavailable attachment** stays in place with `text-muted-foreground` `Attachment unavailable` and no preview — history is never rewritten to hide it. Attachment cards are inert in the feed: they never use the primary accent.
 
 **`Attachments` group in the inspector Files tab:** section header (uppercase `text-micro`) above `bg-card border border-border rounded-md` rows with filename, size and an authorized preview/download action. Empty state: `No attachments in this session`. This group lists session attachments; it is not part of the workspace changed-files list.
 
@@ -425,7 +437,7 @@ Tables are used for PR history, model browser rows, the Force roster summary and
 * **Header row:** `bg-sidebar border-b border-border`, cells `px-3 py-2 text-micro uppercase text-muted-foreground`.
 * **Body row:** `border-t border-border` (first row none), cells `px-3 py-2 text-ui text-foreground`; numeric cells `font-mono text-code tabular-nums text-end`; primary cell may be `font-medium`.
 * **Row states:** Default (surface) · Hover (`bg-muted`) · Focus (`ring-2 ring-ring` inset on the row action) · Selected (`bg-muted` + `border-s-2 border-primary` non-colour marker) · Disabled (`text-muted-foreground`, no pointer) · Loading (3 skeleton rows at final height) · Empty (single full-width cell with the empty-state copy + next action, e.g. `No pull requests yet.` / `Open a PR from a diff card`) · Error (single full-width cell, error family, `Retry` quiet button).
-* **PR history table:** columns `PR`, `Branch`, `Status`, `Created`. PR link is `text-primary-text`; status badge uses semantic families (open = success, merged = Iris, closed = error), created = relative time `text-micro text-muted-foreground`.
+* **PR history table:** columns `PR`, `Branch`, `Status`, `Created`. PR link is `text-primary-text`; status badge uses semantic families (open = success, merged = primary, closed = error), created = relative time `text-micro text-muted-foreground`.
 * **Force roster summary table** (inside the inspector Force panel, when > 4 workers): columns `Agent`, `Role`, `Status`, `Tokens`, `Files`. Status cell = dot + label per §5.7.
 * **Model browser table:** columns `Model`, `Context`, `Price`, `Vision`. `Free`/`Paid` and `Vision` badges use neutral `border-border bg-muted text-muted-foreground`; the selected model row uses `bg-muted` + check marker.
 
@@ -472,7 +484,7 @@ Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two float
      * **Activity strip:** while streaming, the Vibe waveform + `Thinking…` / `Working…` / `Writing…` + live `tok/s` sits above the composer; it vanishes when the run completes.
      * **Sticky auto-scroll:** pinned during streaming, disengages when the user scrolls more than `80px` from the bottom; a centred floating pill (`rounded-full border border-border bg-overlay-surface backdrop-blur-xl px-3 py-1.5 text-ui text-foreground shadow-popover`, `ArrowDown`, `aria-label="Scroll to latest response"`) jumps back.
    * **Right inspector (`360px`, closed by default, toggle `Ctrl+Shift+I`):** tabs Context · Files · Document (Chat) · Force (§5.6).
-   * **Composer dock (floating, `max-w-[860px]` / `max-w-[1080px]` centred, `px-6 sm:px-8`, `@container/composer`):** removable context chips, auto-growing textarea with keyboard-navigable `@file` and `/` command palettes (`bg-overlay-surface backdrop-blur-xl border border-border rounded-xl` above the composer), `#` skills placeholder, honest `! shell (disabled)` hint, bottom toolbar with mode selector (`Build`, `Plan`, `Run /next`, `Ask`, `Force`), Provider/Model/Reasoning Effort trigger, bordered Permission selector pill, Attach files, and the Iris Send/Stop button.
+   * **Composer dock (floating, `max-w-[860px]` / `max-w-[1080px]` centred, `px-6 sm:px-8`, `@container/composer`):** removable context chips, auto-growing textarea with keyboard-navigable `@file` and `/` command palettes (`bg-overlay-surface backdrop-blur-xl border border-border rounded-xl` above the composer), `#` skills placeholder, honest `! shell (disabled)` hint, bottom toolbar with mode selector (`Build`, `Plan`, `Run /next`, `Ask`, `Force`), Provider/Model/Reasoning Effort trigger, bordered Permission selector pill, Attach files, and the primary Send/Stop button.
    * **Status strip (`24px`, toggleable):** per §5.6.
 3. **Command palette / quick open overlay** (`Ctrl+K` / `Ctrl+P`): §5.3.
 4. **Full-pane Settings & About:** §6.5.
@@ -487,7 +499,7 @@ Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two float
 
 ### 6.4 Force mode — multi-agent force (PRD §5.1 D, Flow 5)
 1. **Launch:** user picks **Force** in the composer mode selector (or types `/force <goal>`). The composer shows an inline Force config row: worker count stepper `1–8` (default `3`), max turns per worker, and the active budgets readout (`wall-clock`, `token ceiling`). Primary button becomes `Launch force` (loading → `Launching…`, disabled if the workspace is not a git repo or the tree is dirty, with the reason shown inline).
-2. **Force panel** (inspector **Force** tab, auto-opened on launch, `@container/force`): header `Force · <run title>` + status dot + `Stop force` destructive button; roster cards (§5.5) or roster table (§5.11) when > 4 workers; board feed (§5.12) with channel filter tabs (`ALL` / `DEFAULT` / `TOPIC`) and the mention graph line; budgets readout (`tokens used / ceiling`, `elapsed / timeout`) as mono text; `Message` / `Stop` per agent. The main-header Force indicator (`Force · 2 working` Iris badge) toggles the panel.
+2. **Force panel** (inspector **Force** tab, auto-opened on launch, `@container/force`): header `Force · <run title>` + status dot + `Stop force` destructive button; roster cards (§5.5) or roster table (§5.11) when > 4 workers; board feed (§5.12) with channel filter tabs (`ALL` / `DEFAULT` / `TOPIC`) and the mention graph line; budgets readout (`tokens used / ceiling`, `elapsed / timeout`) as mono text; `Message` / `Stop` per agent. The main-header Force indicator (`Force · 2 working` primary badge) toggles the panel.
 3. **Coordinator and worker sessions** appear in the rail under the workspace as indented sessions with a small `Coordinator` / `Worker n` badge; opening one shows its own streaming canvas with the standard feed (tool cards, diffs) scoped to its worktree.
 4. **Completion & apply:** when the coordinator consolidates, the canvas shows a `Force complete` summary card with per-worker diff summaries and a primary `Review & apply` action opening the Apply selected workers dialog (§5.12). Applying produces a single snapshot in the main workspace; the normal diff card then offers `Commit & Open PR`. Nothing merges automatically.
 5. **Read-only history:** a finished Force run re-opens from the rail with a `Read-only · finished <relative time>` mono badge; the panel shows roster, board and per-worker diffs with no action buttons.

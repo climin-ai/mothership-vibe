@@ -53,7 +53,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - **G1 — Local-folder-first:** open any directory on the machine as a workspace in ≤ 2 clicks; no clone-into-app flow required.
 - **G2 — Trustworthy agent:** 7 locked tools with the same safety contracts as Mothership Code, plus desktop-grade containment (permission ruleset, kernel sandbox for shell, env scrubbing, per-turn snapshot + revert).
 - **G3 — Multi-agent force:** one user prompt can launch a coordinator + N workers executing in parallel in isolated git worktrees with a shared append-only board; the human sees live progress and can message/stop any agent.
-- **G4 — Original desktop design system:** the **Vibe Shell** per DESIGN.md ("Sleek Pro" — dark-first, one Iris accent, keyboard-first command palette, light + system themes) designed from scratch for this desktop app and rendered natively via Tauri/WebKitGTK on **UI SDK** (`@ui-sdk/react`) components. No Mothership Code visual design is reused.
+- **G4 — Original desktop design system:** the **Vibe Shell** per DESIGN.md ("Sleek Pro" — Velvet dark and Glacier light palettes, one primary accent, keyboard-first command palette) designed from scratch for this desktop app and rendered natively via Tauri/WebKitGTK on **UI SDK** (`@ui-sdk/react`) components. No Mothership Code visual design is reused.
 - **G5 — One-click shipping:** review a snapshot-bound diff, commit to a branch, push, open a GitHub PR.
 - **G6 — Automation:** `/next` executes the next unchecked `PLAN.md` slice via the Python automation sidecar.
 - **G7 — No accounts, no telemetry:** single-user desktop app; secrets encrypted at rest, master key in the OS keyring; no data leaves the machine except model API calls and explicit `web_fetch`/git push.
@@ -145,7 +145,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - G1. **Vibe Shell** per DESIGN.md: two floating rounded panels — the rail panel (Vibe glyph, workspace switcher, search/palette trigger, count-badged nav for Sessions/Chat/Forces/Automations, workspaces with collapsible session trees and live search, usage card, Settings, provider card) and the main panel (main header with breadcrumb, streaming `tok/s` waveform, Force indicator, context ring, API health dot, window controls; session tab strip; full-width agent canvas with activity strip; unified right inspector with tabs Context, Files, Document, Force; floating composer dock; bottom status strip) — plus the `Ctrl+K` command palette overlay.
 - G2. **Code Mode** (workspace, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export).
 - G3. Composer modes: Build, Plan, Run /next, Ask, **Force**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
-- G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": dark-first with light + system themes, Inter + JetBrains Mono, one Iris accent).
+- G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": Velvet dark + Glacier light palettes, Inter + JetBrains Mono, one primary accent).
 - G5. Welcome tour (desktop copy) + Settings (provider, shell toggle, timeout, extended paths, keyring status).
 - G6. Keyboard-first command surface: `Ctrl+K` command palette (commands, sessions, workspaces), `Ctrl+P` quick open (files), plus the DESIGN.md §6.7 shortcut map.
 
