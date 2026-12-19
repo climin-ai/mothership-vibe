@@ -31,6 +31,8 @@ type Deps struct {
 	Providers *services.ProviderService
 	// Workspaces is the workspace service (nil disables the workspace routes).
 	Workspaces *services.WorkspaceService
+	// Sessions is the session service (nil disables the session routes).
+	Sessions *services.SessionService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -68,6 +70,13 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/workspaces/{id}", getWorkspaceHandler(deps))
 		api.Patch("/workspaces/{id}", updateWorkspaceHandler(deps))
 		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
+
+		api.Get("/sessions", listSessionsHandler(deps))
+		api.Post("/sessions", createSessionHandler(deps))
+		api.Get("/sessions/{id}", getSessionHandler(deps))
+		api.Patch("/sessions/{id}", updateSessionHandler(deps))
+		api.Delete("/sessions/{id}", deleteSessionHandler(deps))
+		api.Get("/sessions/{id}/messages", listSessionMessagesHandler(deps))
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

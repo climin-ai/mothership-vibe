@@ -125,6 +125,7 @@ func run() error {
 	})
 	providerSvc := services.NewProviderService(queries, secretStore, nil)
 	workspaceSvc := services.NewWorkspaceService(queries, secretStore)
+	sessionSvc := services.NewSessionService(queries)
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
 	// this is the single place a listener is created.
@@ -149,6 +150,7 @@ func run() error {
 		ConfigDir:    cfg.ConfigDir,
 		Providers:    providerSvc,
 		Workspaces:   workspaceSvc,
+		Sessions:     sessionSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

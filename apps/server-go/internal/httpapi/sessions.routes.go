@@ -1,0 +1,139 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+)
+
+func sessionServiceOr503(w http.ResponseWriter, deps Deps) (*services.SessionService, bool) {
+	if deps.Sessions == nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Session service unavailable", nil)
+		return nil, false
+	}
+	return deps.Sessions, true
+}
+
+// GET /api/v1/sessions
+func listSessionsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		q := r.URL.Query()
+		items, next, err := svc.List(r.Context(), params, services.SessionFilter{
+			WorkspaceID: q.Get("workspace_id"),
+			Kind:        q.Get("kind"),
+			Search:      q.Get("q"),
+		})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}
+
+// POST /api/v1/sessions
+func createSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		var in services.CreateSessionInput
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		dto, err := svc.Create(r.Context(), in)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, dto)
+	}
+}
+
+// GET /api/v1/sessions/{id}
+func getSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		dto, err := svc.Get(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	}
+}
+
+// PATCH /api/v1/sessions/{id}
+func updateSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		var in services.UpdateSessionInput
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		dto, err := svc.Update(r.Context(), chi.URLParam(r, "id"), in)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	}
+}
+
+// DELETE /api/v1/sessions/{id}
+func deleteSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		id := chi.URLParam(r, "id")
+		deletedAt, err := svc.Delete(r.Context(), id)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "deleted_at": deletedAt})
+	}
+}
+
+// GET /api/v1/sessions/{id}/messages
+func listSessionMessagesHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		items, next, err := svc.Messages(r.Context(), chi.URLParam(r, "id"), params)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}

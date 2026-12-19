@@ -1,0 +1,407 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+)
+
+// SessionDTO is the public session shape (docs/API.md §6.1).
+type SessionDTO struct {
+	ID              string  `json:"id"`
+	WorkspaceID     *string `json:"workspace_id"`
+	Kind            string  `json:"kind"`
+	ProviderID      *string `json:"provider_id"`
+	Title           string  `json:"title"`
+	ModelID         string  `json:"model_id"`
+	Mode            string  `json:"mode"`
+	ReasoningEffort string  `json:"reasoning_effort"`
+	PermissionMode  string  `json:"permission_mode"`
+	TotalTokens     int     `json:"total_tokens"`
+	TotalCostUSD    float64 `json:"total_cost_usd"`
+	LastActivityAt  string  `json:"last_activity_at"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
+}
+
+// MessageDTO is one message returned by GET /sessions/{id}/messages.
+type MessageDTO struct {
+	ID        string  `json:"id"`
+	Role      string  `json:"role"`
+	Content   string  `json:"content"`
+	PartsJSON *string `json:"parts_json"`
+	CreatedAt string  `json:"created_at"`
+}
+
+// CreateSessionInput is the body of POST /sessions (docs/API.md §6.2).
+type CreateSessionInput struct {
+	WorkspaceID     *string `json:"workspace_id"`
+	Kind            string  `json:"kind"`
+	ProviderID      *string `json:"provider_id"`
+	Title           *string `json:"title"`
+	ModelID         *string `json:"model_id"`
+	Mode            *string `json:"mode"`
+	ReasoningEffort *string `json:"reasoning_effort"`
+	PermissionMode  *string `json:"permission_mode"`
+}
+
+// UpdateSessionInput is the body of PATCH /sessions/{id}; nil fields are unchanged.
+type UpdateSessionInput struct {
+	Title           *string `json:"title"`
+	ProviderID      *string `json:"provider_id"`
+	ModelID         *string `json:"model_id"`
+	Mode            *string `json:"mode"`
+	ReasoningEffort *string `json:"reasoning_effort"`
+	PermissionMode  *string `json:"permission_mode"`
+}
+
+// SessionFilter narrows GET /sessions.
+type SessionFilter struct {
+	WorkspaceID string
+	Kind        string
+	Search      string
+}
+
+var reasoningEfforts = map[string]bool{
+	"default": true, "minimal": true, "low": true, "medium": true, "high": true, "max": true,
+}
+
+var codeModes = map[string]bool{"build": true, "plan": true, "next": true, "ask": true}
+
+// SessionService manages Code/Chat sessions.
+type SessionService struct {
+	q *db.Queries
+}
+
+func NewSessionService(q *db.Queries) *SessionService { return &SessionService{q: q} }
+
+func toSessionDTO(s *db.Session) SessionDTO {
+	return SessionDTO{
+		ID:              s.ID,
+		WorkspaceID:     s.WorkspaceID,
+		Kind:            s.Kind,
+		ProviderID:      s.ProviderID,
+		Title:           s.Title,
+		ModelID:         s.ModelID,
+		Mode:            s.Mode,
+		ReasoningEffort: s.ReasoningEffort,
+		PermissionMode:  s.PermissionMode,
+		TotalTokens:     s.TotalTokens,
+		TotalCostUSD:    s.TotalCostUSD,
+		LastActivityAt:  s.LastActivityAt,
+		CreatedAt:       s.CreatedAt,
+		UpdatedAt:       s.UpdatedAt,
+	}
+}
+
+// defaultProvider returns the active default provider, or the first active one.
+func (s *SessionService) defaultProvider(ctx context.Context) (*db.Provider, error) {
+	items, _, err := s.q.ListProviders(ctx, db.ListParams{Limit: 200})
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if items[i].IsDefault {
+			return &items[i], nil
+		}
+	}
+	if len(items) > 0 {
+		return &items[0], nil
+	}
+	return nil, nil
+}
+
+func (s *SessionService) resolveProvider(ctx context.Context, providerID *string) (*db.Provider, error) {
+	if providerID != nil && strings.TrimSpace(*providerID) != "" {
+		p, err := s.q.GetProvider(ctx, strings.TrimSpace(*providerID))
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return nil, notFoundErr("Provider not found")
+			}
+			return nil, err
+		}
+		return p, nil
+	}
+	p, err := s.defaultProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, validationErr("No provider is configured; add a provider first")
+	}
+	return p, nil
+}
+
+func (s *SessionService) resolveWorkspace(ctx context.Context, workspaceID *string) (*db.Workspace, error) {
+	if workspaceID == nil || strings.TrimSpace(*workspaceID) == "" {
+		return nil, nil
+	}
+	w, err := s.q.GetWorkspace(ctx, strings.TrimSpace(*workspaceID))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+	return w, nil
+}
+
+// Create validates and creates a Code or Chat session. Force sessions are
+// created only by the Force runtime.
+func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*SessionDTO, error) {
+	kind := strings.TrimSpace(in.Kind)
+	if kind == "" {
+		kind = "code"
+	}
+	if kind == "force" {
+		return nil, validationErr("Force sessions are created by the Force runtime, not POST /sessions")
+	}
+	if kind != "code" && kind != "chat" {
+		return nil, validationErr("kind must be code or chat")
+	}
+
+	ws, err := s.resolveWorkspace(ctx, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "code" && ws == nil {
+		return nil, validationErr("Code sessions require a workspace_id")
+	}
+	if kind == "chat" && ws != nil {
+		return nil, validationErr("Chat sessions cannot target a workspace")
+	}
+
+	provider, err := s.resolveProvider(ctx, in.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+
+	modelID := provider.DefaultModel
+	if in.ModelID != nil {
+		if m := strings.TrimSpace(*in.ModelID); m != "" {
+			modelID = m
+		}
+	}
+
+	mode := "build"
+	if kind == "chat" {
+		mode = "chat"
+	}
+	if in.Mode != nil {
+		m := strings.TrimSpace(*in.Mode)
+		if kind == "chat" && m != "chat" {
+			return nil, validationErr("Chat sessions must use mode chat")
+		}
+		if kind == "code" && !codeModes[m] {
+			return nil, validationErr("Code sessions use mode build, plan, next or ask")
+		}
+		mode = m
+	}
+
+	effort := "max"
+	if in.ReasoningEffort != nil {
+		e := strings.TrimSpace(*in.ReasoningEffort)
+		if !reasoningEfforts[e] {
+			return nil, validationErr("reasoning_effort must be default, minimal, low, medium, high or max")
+		}
+		effort = e
+	}
+
+	permission := "folder_jail"
+	if ws != nil {
+		permission = ws.DefaultPermissionMode
+	}
+	if in.PermissionMode != nil {
+		p := strings.TrimSpace(*in.PermissionMode)
+		if !permissionModes[p] {
+			return nil, validationErr("permission_mode must be folder_jail, read_only, extended_path or full_disk")
+		}
+		permission = p
+	}
+
+	title := "New session"
+	if kind == "chat" {
+		title = "New chat"
+	}
+	if in.Title != nil {
+		if t := strings.TrimSpace(*in.Title); t != "" {
+			if len(t) > 120 {
+				return nil, validationErr("title must be at most 120 characters")
+			}
+			title = t
+		}
+	}
+
+	var workspaceID *string
+	if ws != nil {
+		id := ws.ID
+		workspaceID = &id
+	}
+	provID := provider.ID
+
+	sess := &db.Session{
+		ID:              newID("sess"),
+		WorkspaceID:     workspaceID,
+		Kind:            kind,
+		ProviderID:      &provID,
+		Title:           title,
+		ModelID:         modelID,
+		Mode:            mode,
+		ReasoningEffort: effort,
+		PermissionMode:  permission,
+	}
+	if err := s.q.CreateSession(ctx, sess); err != nil {
+		return nil, mapConstraintErr(err, "Session could not be created")
+	}
+	dto := toSessionDTO(sess)
+	return &dto, nil
+}
+
+// List returns active sessions ordered by last_activity_at DESC.
+func (s *SessionService) List(ctx context.Context, params db.ListParams, filter SessionFilter) ([]SessionDTO, *string, error) {
+	if filter.Kind != "" && filter.Kind != "code" && filter.Kind != "chat" && filter.Kind != "force" {
+		return nil, nil, validationErr("kind must be code, chat or force")
+	}
+	items, next, err := s.q.ListSessions(ctx, params, db.SessionFilter{
+		WorkspaceID: filter.WorkspaceID,
+		Kind:        filter.Kind,
+		Search:      filter.Search,
+	})
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, validationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	out := make([]SessionDTO, 0, len(items))
+	for i := range items {
+		out = append(out, toSessionDTO(&items[i]))
+	}
+	return out, next, nil
+}
+
+// Get returns one active session.
+func (s *SessionService) Get(ctx context.Context, id string) (*SessionDTO, error) {
+	sess, err := s.q.GetSession(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Session not found")
+		}
+		return nil, err
+	}
+	dto := toSessionDTO(sess)
+	return &dto, nil
+}
+
+// Update applies a partial update.
+func (s *SessionService) Update(ctx context.Context, id string, in UpdateSessionInput) (*SessionDTO, error) {
+	sess, err := s.q.GetSession(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Session not found")
+		}
+		return nil, err
+	}
+
+	if in.Title != nil {
+		title := strings.TrimSpace(*in.Title)
+		if title == "" || len(title) > 120 {
+			return nil, validationErr("title is required and must be at most 120 characters")
+		}
+		sess.Title = title
+	}
+	if in.ProviderID != nil {
+		provider, perr := s.resolveProvider(ctx, in.ProviderID)
+		if perr != nil {
+			return nil, perr
+		}
+		provID := provider.ID
+		sess.ProviderID = &provID
+		// Changing provider with an omitted model_id resolves to the provider's
+		// default_model (docs/DATABASE.md §2.1).
+		if in.ModelID == nil {
+			sess.ModelID = provider.DefaultModel
+		}
+	}
+	if in.ModelID != nil {
+		m := strings.TrimSpace(*in.ModelID)
+		if m == "" {
+			return nil, validationErr("model_id must not be empty")
+		}
+		sess.ModelID = m
+	}
+	if in.Mode != nil {
+		m := strings.TrimSpace(*in.Mode)
+		switch sess.Kind {
+		case "chat":
+			if m != "chat" {
+				return nil, validationErr("Chat sessions must use mode chat")
+			}
+		case "force":
+			if m != "force" {
+				return nil, validationErr("Force sessions must use mode force")
+			}
+		default:
+			if !codeModes[m] {
+				return nil, validationErr("Code sessions use mode build, plan, next or ask")
+			}
+		}
+		sess.Mode = m
+	}
+	if in.ReasoningEffort != nil {
+		e := strings.TrimSpace(*in.ReasoningEffort)
+		if !reasoningEfforts[e] {
+			return nil, validationErr("reasoning_effort must be default, minimal, low, medium, high or max")
+		}
+		sess.ReasoningEffort = e
+	}
+	if in.PermissionMode != nil {
+		p := strings.TrimSpace(*in.PermissionMode)
+		if !permissionModes[p] {
+			return nil, validationErr("permission_mode must be folder_jail, read_only, extended_path or full_disk")
+		}
+		sess.PermissionMode = p
+	}
+
+	if err := s.q.UpdateSession(ctx, sess); err != nil {
+		return nil, mapConstraintErr(err, "Session could not be updated")
+	}
+	dto := toSessionDTO(sess)
+	return &dto, nil
+}
+
+// Delete soft-deletes a session.
+func (s *SessionService) Delete(ctx context.Context, id string) (string, error) {
+	deletedAt, err := s.q.SoftDeleteSession(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return "", notFoundErr("Session not found")
+		}
+		return "", err
+	}
+	return deletedAt, nil
+}
+
+// Messages returns a session's messages in chronological order.
+func (s *SessionService) Messages(ctx context.Context, sessionID string, params db.ListParams) ([]MessageDTO, *string, error) {
+	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, nil, notFoundErr("Session not found")
+		}
+		return nil, nil, err
+	}
+	items, next, err := s.q.ListMessages(ctx, sessionID, params)
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, validationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	out := make([]MessageDTO, 0, len(items))
+	for _, m := range items {
+		out = append(out, MessageDTO{ID: m.ID, Role: m.Role, Content: m.Content, PartsJSON: m.PartsJSON, CreatedAt: m.CreatedAt})
+	}
+	return out, next, nil
+}

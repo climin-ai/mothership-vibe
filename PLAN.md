@@ -59,7 +59,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `POST /workspaces` (absolute real dir, symlink-resolved, detects git/branch/remote/`PLAN.md`), `GET/PATCH/DELETE /workspaces`; Tauri `pick_folder` command.
   - Files: `internal/httpapi/workspaces.routes.go`, `internal/services/workspaces.go`, `apps/desktop/src-tauri/src/dialogs.rs`.
   - Verify: register a folder → 201 with detected fields; duplicate path → 409; non-directory → 400; delete does not touch files.
-- [ ] **P1.5 — Sessions CRUD + list** · Deps: P1.4, P1.3
+- [x] **P1.5 — Sessions CRUD + list** · Deps: P1.4, P1.3
   - Build: `GET/POST/PATCH/DELETE /sessions` (code/chat kinds), `GET /sessions/{id}`, `GET /sessions/{id}/messages`.
   - Files: `internal/httpapi/sessions.routes.go`, `internal/services/sessions.go`.
   - Verify: create Code session with workspace + provider; chat session with `workspace_id: null`; list sorted by `last_activity_at`.
