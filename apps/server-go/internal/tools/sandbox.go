@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Hard caps (mirror packages/shared/src/tools.schema.ts TOOL_LIMITS).
@@ -22,6 +23,10 @@ const (
 	ListFilesMaxEntries  = 2000
 	GitDiffMaxBytes      = 50 * 1024
 	GitDiffTimeoutSec    = 30
+	// run_command: combined stdout+stderr cap, default and hard-ceiling timeout.
+	RunCommandMaxOutputBytes = 20 * 1024
+	RunCommandDefaultTimeout = 60 * time.Second
+	RunCommandMaxTimeout     = 600 * time.Second
 )
 
 // IgnoredSegments are never traversed or listed.

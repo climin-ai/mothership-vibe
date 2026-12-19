@@ -33,15 +33,31 @@ type Registry struct {
 	order []string
 }
 
+// Options configures optional tool behaviour at registry construction.
+type Options struct {
+	// ShellEnabled is the deployment toggle for run_command (VIBE_SHELL_ENABLED).
+	// The zero value keeps shell execution off.
+	ShellEnabled bool
+	// ShellTimeout is the per-call run_command timeout (default 60 s, max 600 s).
+	ShellTimeout time.Duration
+}
+
 // NewRegistry builds the registry with the tools implemented so far
-// (list_files, read_file, write_file, search_code, git_diff), in the locked
-// PRD tool order. run_command and web_fetch arrive later in Phase 2/3.
+// (list_files, read_file, write_file, search_code, run_command, git_diff), in
+// the locked PRD tool order, with shell execution disabled. web_fetch arrives
+// in P2.4.
 func NewRegistry() *Registry {
+	return NewRegistryWithOptions(Options{})
+}
+
+// NewRegistryWithOptions is NewRegistry with explicit run_command settings.
+func NewRegistryWithOptions(opts Options) *Registry {
 	r := &Registry{tools: make(map[string]Tool)}
 	r.Register(&listFilesTool{})
 	r.Register(&readFileTool{})
 	r.Register(&writeFileTool{})
 	r.Register(newSearchCodeTool(SearchCodeTimeoutSec * time.Second))
+	r.Register(newRunCommandTool(opts.ShellEnabled, opts.ShellTimeout))
 	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
 	return r
 }

@@ -189,3 +189,67 @@ func TestLoadValidatesDefaultProvider(t *testing.T) {
 		t.Fatalf("override not applied: %q %q", cfg.DefaultProviderURL, cfg.DefaultModel)
 	}
 }
+
+func TestLoadShellConfig(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+
+	// Defaults: shell execution off, 60 s timeout.
+	cfg, err := Load(lookupFrom(base))
+	if err != nil {
+		t.Fatalf("defaults: %v", err)
+	}
+	if cfg.ShellEnabled {
+		t.Fatal("shell must be disabled by default")
+	}
+	if cfg.ShellTimeoutSeconds != DefaultShellTimeoutSeconds {
+		t.Fatalf("default shell timeout = %d, want %d", cfg.ShellTimeoutSeconds, DefaultShellTimeoutSeconds)
+	}
+
+	// Explicit enable and timeout.
+	cfg, err = Load(lookupFrom(with(map[string]string{
+		"VIBE_SHELL_ENABLED":         "true",
+		"VIBE_SHELL_TIMEOUT_SECONDS": "120",
+	})))
+	if err != nil {
+		t.Fatalf("enabled: %v", err)
+	}
+	if !cfg.ShellEnabled || cfg.ShellTimeoutSeconds != 120 {
+		t.Fatalf("shell config = enabled:%v timeout:%d", cfg.ShellEnabled, cfg.ShellTimeoutSeconds)
+	}
+	if cfg, err = Load(lookupFrom(with(map[string]string{"VIBE_SHELL_ENABLED": "false"}))); err != nil || cfg.ShellEnabled {
+		t.Fatalf("explicit false = %+v, err=%v", cfg, err)
+	}
+
+	// Strict boolean: only "true"/"false" are accepted.
+	for _, v := range []string{"1", "0", "yes", "no", "TRUE", "False", "on", "t"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_SHELL_ENABLED": v}))); err == nil {
+			t.Fatalf("VIBE_SHELL_ENABLED=%q: expected error", v)
+		}
+	}
+
+	// Timeout bounds: 1–600 inclusive.
+	for _, v := range []string{"1", "600"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_SHELL_TIMEOUT_SECONDS": v}))); err != nil {
+			t.Fatalf("VIBE_SHELL_TIMEOUT_SECONDS=%q: unexpected error %v", v, err)
+		}
+	}
+	for _, v := range []string{"0", "-1", "601", "abc", "60s"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_SHELL_TIMEOUT_SECONDS": v}))); err == nil {
+			t.Fatalf("VIBE_SHELL_TIMEOUT_SECONDS=%q: expected error", v)
+		}
+	}
+}

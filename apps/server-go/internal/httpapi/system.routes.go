@@ -33,10 +33,11 @@ type keyringStatus struct {
 
 // systemResponse is the authenticated capability report.
 type systemResponse struct {
-	Version   string        `json:"version"`
-	DataDir   string        `json:"data_dir"`
-	ConfigDir string        `json:"config_dir"`
-	Keyring   keyringStatus `json:"keyring"`
+	Version           string        `json:"version"`
+	DataDir           string        `json:"data_dir"`
+	ConfigDir         string        `json:"config_dir"`
+	RunCommandEnabled bool          `json:"run_command_enabled"`
+	Keyring           keyringStatus `json:"keyring"`
 }
 
 // systemHandler serves GET /api/v1/system (authenticated).
@@ -49,10 +50,11 @@ func systemHandler(deps Deps) http.HandlerFunc {
 			ks.EncryptedSecretCount = deps.Secrets.SecretCount()
 		}
 		writeJSON(w, http.StatusOK, systemResponse{
-			Version:   deps.Version,
-			DataDir:   deps.DataDir,
-			ConfigDir: deps.ConfigDir,
-			Keyring:   ks,
+			Version:           deps.Version,
+			DataDir:           deps.DataDir,
+			ConfigDir:         deps.ConfigDir,
+			RunCommandEnabled: deps.RunCommandEnabled,
+			Keyring:           ks,
 		})
 	}
 }

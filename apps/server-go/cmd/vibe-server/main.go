@@ -128,7 +128,10 @@ func run() error {
 	providerSvc := services.NewProviderService(queries, secretStore, nil)
 	workspaceSvc := services.NewWorkspaceService(queries, secretStore)
 	sessionSvc := services.NewSessionService(queries)
-	registry := tools.NewRegistry()
+	registry := tools.NewRegistryWithOptions(tools.Options{
+		ShellEnabled: cfg.ShellEnabled,
+		ShellTimeout: time.Duration(cfg.ShellTimeoutSeconds) * time.Second,
+	})
 	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
@@ -152,17 +155,18 @@ func run() error {
 		port = tcpAddr.Port
 	}
 	router := httpapi.NewRouter(httpapi.Deps{
-		Version:      version,
-		StartedAt:    time.Now(),
-		Token:        cfg.Token,
-		AllowedHosts: httpapi.AllowedHostsForPort(port),
-		Secrets:      secretStore,
-		DataDir:      cfg.DataDir,
-		ConfigDir:    cfg.ConfigDir,
-		Providers:    providerSvc,
-		Workspaces:   workspaceSvc,
-		Sessions:     sessionSvc,
-		Chat:         chatHandler,
+		Version:           version,
+		StartedAt:         time.Now(),
+		Token:             cfg.Token,
+		AllowedHosts:      httpapi.AllowedHostsForPort(port),
+		Secrets:           secretStore,
+		DataDir:           cfg.DataDir,
+		ConfigDir:         cfg.ConfigDir,
+		Providers:         providerSvc,
+		Workspaces:        workspaceSvc,
+		Sessions:          sessionSvc,
+		Chat:              chatHandler,
+		RunCommandEnabled: cfg.ShellEnabled,
 	})
 	server := &http.Server{
 		Handler:           router,

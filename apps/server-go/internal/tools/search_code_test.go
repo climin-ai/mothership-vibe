@@ -117,6 +117,7 @@ func TestRegistry(t *testing.T) {
 		"read_file":   true,
 		"write_file":  true,
 		"search_code": true,
+		"run_command": true,
 		"git_diff":    true,
 	}
 	if len(names) != len(want) {

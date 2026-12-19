@@ -35,6 +35,8 @@ type Deps struct {
 	Sessions *services.SessionService
 	// Chat is the POST /api/v1/chat streaming handler.
 	Chat *ChatHandler
+	// RunCommandEnabled mirrors VIBE_SHELL_ENABLED for GET /api/v1/system.
+	RunCommandEnabled bool
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.

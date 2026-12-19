@@ -104,7 +104,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `write_file` (blocks `.git/`, `.env*`, outside-jail), `git_diff` (read-only, 50 KB cap) + tests.
   - Files: `internal/tools/write_file.go`, `internal/tools/git_diff.go`, `internal/tools/__tests__/write-containment_test.go`.
   - Verify: writes inside jail succeed; protected paths blocked; `git_diff` truncates at 50 KB.
-- [ ] **P2.2 — `run_command` core** · Deps: P1.6
+- [x] **P2.2 — `run_command` core** · Deps: P1.6
   - Build: exec in workspace cwd, denylist (`rm -rf /`, `sudo`, fork bombs, `chmod 777`), configurable timeout, 20 KB caps, process-group kill, child env scrubbing (strip `VIBE_*`, keys, PATs, SSH agent).
   - Files: `internal/tools/run_command.go`, `internal/tools/__tests__/run_command_test.go`.
   - Verify: tests for denylist, timeout kill (no orphan processes), output caps, scrubbed env; shell off → `blocked` result.

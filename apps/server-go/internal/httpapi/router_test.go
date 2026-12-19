@@ -275,6 +275,30 @@ func TestSystemReportsKeyring(t *testing.T) {
 	if body.DataDir != "/home/u/.local/share/mothership-vibe" {
 		t.Fatalf("data_dir = %q", body.DataDir)
 	}
+	if body.RunCommandEnabled {
+		t.Fatal("run_command_enabled = true, want false by default")
+	}
+
+	// The deployment toggle is reported verbatim.
+	routerShell := NewRouter(Deps{
+		Version:           "t",
+		StartedAt:         time.Now(),
+		Token:             token,
+		AllowedHosts:      AllowedHostsForPort(testPort),
+		Secrets:           store,
+		RunCommandEnabled: true,
+	})
+	reqShell := loopbackRequest(http.MethodGet, "/api/v1/system")
+	reqShell.Header.Set("Authorization", "Bearer "+token)
+	recShell := httptest.NewRecorder()
+	routerShell.ServeHTTP(recShell, reqShell)
+	var bodyShell systemResponse
+	if err := json.Unmarshal(recShell.Body.Bytes(), &bodyShell); err != nil {
+		t.Fatalf("decode shell system: %v", err)
+	}
+	if !bodyShell.RunCommandEnabled {
+		t.Fatal("run_command_enabled = false, want true when configured")
+	}
 
 	// Unavailable keyring fails closed (available: false, no key material).
 	down, _ := secrets.NewStore("", "")

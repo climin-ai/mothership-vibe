@@ -206,6 +206,20 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 					"additionalProperties": false,
 				},
 			}})
+		case "run_command":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "run_command",
+				Description: "Run a shell command in the workspace with sh -c. Denylist, timeout and 20 KB output cap apply; disabled by default.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"command": map[string]any{"type": "string", "description": "Shell command to run."},
+						"cwd":     map[string]any{"type": "string", "description": "Working directory relative to the workspace root (default: root)."},
+					},
+					"required":             []string{"command"},
+					"additionalProperties": false,
+				},
+			}})
 		default:
 			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
 				Name:        name,

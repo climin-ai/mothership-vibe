@@ -421,8 +421,8 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_AUTOMATION_TOKEN` | Rust | random per launch | Bearer token for the automation sidecar (env + stdin) |
 | `VIBE_AUTOMATION_URL` | Rust | `http://127.0.0.1:<port>` | Go → Python base URL |
 | `VIBE_MASTER_KEY` | Rust (stdin) | keyring-created | 32-byte AES-256-GCM master key, stdin only, never env/argv/disk |
-| `VIBE_SHELL_ENABLED` | Rust / Settings | `false` | Deployment toggle for `run_command`; strict `true`/`false`; default off |
-| `VIBE_SHELL_TIMEOUT_SECONDS` | Rust / Settings | `60` | Per-call shell timeout (1–600) |
+| `VIBE_SHELL_ENABLED` | Go (inherited env) / Settings | `false` | Deployment toggle for `run_command`; strict `true`/`false`; default off; reported by `GET /system` as `run_command_enabled` |
+| `VIBE_SHELL_TIMEOUT_SECONDS` | Go (inherited env) / Settings | `60` | Per-call shell timeout (1–600) |
 | `VIBE_SANDBOX_MODE` | Rust / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap` |
 | `VIBE_FORCE_MAX_WORKERS` | Rust | `8` | Upper bound on parallel Force workers |
 | `VIBE_FORCE_DEFAULT_WORKERS` | Rust | `3` | Default worker count in the composer |

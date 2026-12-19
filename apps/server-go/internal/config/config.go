@@ -36,6 +36,12 @@ type Config struct {
 	// boot. Climin AI Gateway is the default provider.
 	DefaultProviderURL string
 	DefaultModel       string
+	// ShellEnabled is the deployment toggle for the run_command tool
+	// (VIBE_SHELL_ENABLED, strict "true"/"false", default false).
+	ShellEnabled bool
+	// ShellTimeoutSeconds is the per-call shell timeout in seconds
+	// (VIBE_SHELL_TIMEOUT_SECONDS, 1–600, default 60).
+	ShellTimeoutSeconds int
 }
 
 const (
@@ -50,6 +56,10 @@ const (
 	// (the default AI provider) unless overridden by the environment.
 	DefaultProviderURL = "https://api.climin.ai/v1"
 	DefaultModel       = "climin/code-fast"
+	// Shell timeout bounds (ARCHITECTURE.md §6 env table, PRD.md §4).
+	DefaultShellTimeoutSeconds = 60
+	MinShellTimeoutSeconds     = 1
+	MaxShellTimeoutSeconds     = 600
 )
 
 // Load reads the configuration from the given environment lookup function
@@ -113,6 +123,29 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	}
 	if cfg.DefaultModel == "" {
 		return nil, fmt.Errorf("VIBE_DEFAULT_MODEL: must not be empty")
+	}
+
+	cfg.ShellEnabled = false
+	if v, ok := lookup("VIBE_SHELL_ENABLED"); ok && strings.TrimSpace(v) != "" {
+		switch strings.TrimSpace(v) {
+		case "true":
+			cfg.ShellEnabled = true
+		case "false":
+			cfg.ShellEnabled = false
+		default:
+			return nil, fmt.Errorf("VIBE_SHELL_ENABLED: must be exactly true or false, got %q", v)
+		}
+	}
+	cfg.ShellTimeoutSeconds = DefaultShellTimeoutSeconds
+	if v, ok := lookup("VIBE_SHELL_TIMEOUT_SECONDS"); ok && strings.TrimSpace(v) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < MinShellTimeoutSeconds || n > MaxShellTimeoutSeconds {
+			return nil, fmt.Errorf(
+				"VIBE_SHELL_TIMEOUT_SECONDS: must be an integer between %d and %d, got %q",
+				MinShellTimeoutSeconds, MaxShellTimeoutSeconds, v,
+			)
+		}
+		cfg.ShellTimeoutSeconds = n
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

@@ -94,8 +94,8 @@ func TestLoadAgentsMDBounded(t *testing.T) {
 }
 
 func TestDefaultToolSpecs(t *testing.T) {
-	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "git_diff"})
-	if len(specs) != 5 {
+	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "run_command", "git_diff"})
+	if len(specs) != 6 {
 		t.Fatalf("specs = %d", len(specs))
 	}
 	byName := map[string]ToolSpec{}
@@ -137,5 +137,14 @@ func TestDefaultToolSpecs(t *testing.T) {
 	diffProps, _ := diff["properties"].(map[string]any)
 	if _, ok := diffProps["staged"]; !ok {
 		t.Fatalf("git_diff properties = %v", diff["properties"])
+	}
+	run := byName["run_command"].Function.Parameters
+	req, _ = run["required"].([]string)
+	if len(req) != 1 || req[0] != "command" {
+		t.Fatalf("run_command required = %v", run["required"])
+	}
+	runProps, _ := run["properties"].(map[string]any)
+	if _, ok := runProps["cwd"]; !ok {
+		t.Fatalf("run_command properties = %v", run["properties"])
 	}
 }
