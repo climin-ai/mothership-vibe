@@ -112,7 +112,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: detect `bwrap`/Landlock/seccomp; wrap `run_command` when `VIBE_SANDBOX_MODE=auto|bwrap`; report `sandbox_layer` on `tool_calls`.
   - Files: `internal/tools/sandbox_linux.go`, `internal/tools/run_command.go`, `internal/httpapi/system.routes.go`.
   - Verify: `GET /system` lists engaged layers; a command writing outside the jail fails under `bwrap`; `tool_calls.sandbox_layer` recorded.
-- [ ] **P2.4 — `web_fetch` tool** · Deps: P1.6
+- [x] **P2.4 — `web_fetch` tool** · Deps: P1.6
   - Build: HTTP/HTTPS only, SSRF blocklist (private/loopback/link-local/metadata, IPv4-mapped), pinned DNS lookup, hop-by-hop redirect validation (max 5), 10 s timeout, 2 MB raw / 50 KB output caps, untrusted-data framing.
   - Files: `internal/tools/web_fetch.go`, `internal/tools/__tests__/web_fetch_test.go`.
   - Verify: tests reject `localhost`, `169.254.169.254`, redirects to private IPs; HTML stripped; output capped.

@@ -220,6 +220,19 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 					"additionalProperties": false,
 				},
 			}})
+		case "web_fetch":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "web_fetch",
+				Description: "Fetch a public http(s) URL as plain text. Private, loopback and metadata addresses are blocked; 10 s timeout, 50 KB output cap.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"url": map[string]any{"type": "string", "description": "Public http:// or https:// URL (standard ports only)."},
+					},
+					"required":             []string{"url"},
+					"additionalProperties": false,
+				},
+			}})
 		default:
 			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
 				Name:        name,

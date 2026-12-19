@@ -27,6 +27,12 @@ const (
 	RunCommandMaxOutputBytes = 20 * 1024
 	RunCommandDefaultTimeout = 60 * time.Second
 	RunCommandMaxTimeout     = 600 * time.Second
+	// web_fetch: SSRF-safe read-only fetch limits (mirror TOOL_LIMITS).
+	WebFetchTimeout      = 10 * time.Second
+	WebFetchMaxRawBytes  = 2 * 1024 * 1024
+	WebFetchMaxBytes     = 50 * 1024
+	WebFetchMaxRedirects = 5
+	WebFetchMaxURLLength = 2048
 )
 
 // IgnoredSegments are never traversed or listed.

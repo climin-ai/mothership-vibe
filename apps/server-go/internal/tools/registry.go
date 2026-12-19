@@ -51,10 +51,9 @@ type Options struct {
 	SandboxCaps *SandboxCapabilities
 }
 
-// NewRegistry builds the registry with the tools implemented so far
-// (list_files, read_file, write_file, search_code, run_command, git_diff), in
-// the locked PRD tool order, with shell execution disabled. web_fetch arrives
-// in P2.4.
+// NewRegistry builds the registry with the complete locked tool set
+// (list_files, read_file, write_file, search_code, run_command, git_diff,
+// web_fetch) in PRD order, with shell execution disabled.
 func NewRegistry() *Registry {
 	return NewRegistryWithOptions(Options{})
 }
@@ -73,6 +72,7 @@ func NewRegistryWithOptions(opts Options) *Registry {
 	r.Register(newSearchCodeTool(SearchCodeTimeoutSec * time.Second))
 	r.Register(newRunCommandTool(opts.ShellEnabled, opts.ShellTimeout, plan))
 	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
+	r.Register(newWebFetchTool(WebFetchTimeout))
 	return r
 }
 

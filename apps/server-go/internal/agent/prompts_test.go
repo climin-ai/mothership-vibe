@@ -94,8 +94,8 @@ func TestLoadAgentsMDBounded(t *testing.T) {
 }
 
 func TestDefaultToolSpecs(t *testing.T) {
-	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "run_command", "git_diff"})
-	if len(specs) != 6 {
+	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "run_command", "git_diff", "web_fetch"})
+	if len(specs) != 7 {
 		t.Fatalf("specs = %d", len(specs))
 	}
 	byName := map[string]ToolSpec{}
@@ -146,5 +146,14 @@ func TestDefaultToolSpecs(t *testing.T) {
 	runProps, _ := run["properties"].(map[string]any)
 	if _, ok := runProps["cwd"]; !ok {
 		t.Fatalf("run_command properties = %v", run["properties"])
+	}
+	fetch := byName["web_fetch"].Function.Parameters
+	req, _ = fetch["required"].([]string)
+	if len(req) != 1 || req[0] != "url" {
+		t.Fatalf("web_fetch required = %v", fetch["required"])
+	}
+	fetchProps, _ := fetch["properties"].(map[string]any)
+	if _, ok := fetchProps["url"]; !ok {
+		t.Fatalf("web_fetch properties = %v", fetch["properties"])
 	}
 }
