@@ -39,6 +39,21 @@ export class ApiClientError extends Error {
 const BASE_PATH = '/api/v1';
 
 /**
+ * Absolute URL for an API path using the desktop bootstrap base URL
+ * (empty outside Tauri → same-origin relative path through the Vite proxy).
+ */
+export function apiUrl(path: string): string {
+  const base = getBootstrap()?.apiBaseUrl ?? '';
+  return `${base}${BASE_PATH}${path}`;
+}
+
+/** Authorization headers for the loopback API (empty outside Tauri). */
+export function authHeaders(): Record<string, string> {
+  const token = getBootstrap()?.token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
  * Read every page of a cursor-paginated list endpoint (docs/API.md §2).
  *
  * The UI must never imply that the first page is the complete collection. The
@@ -80,7 +95,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let response: Response;
   try {
-    response = await fetch(`${base}${BASE_PATH}${path}`, {
+    response = await fetch(apiUrl(path), {
       ...init,
       headers,
       credentials: base ? 'omit' : 'include',
@@ -159,6 +174,25 @@ export interface SystemInfo {
   /** D2.1: false when the deployment has disabled agent shell execution. */
   run_command_enabled: boolean;
   ssd: { used_bytes: number; total_bytes: number };
+  version?: string;
+  data_dir?: string;
+  config_dir?: string;
+  keyring?: {
+    available: boolean;
+    master_key_created_at?: string;
+    encrypted_secret_count: number;
+  };
+}
+
+/** Raw GET /api/v1/system payload from the Go sidecar. */
+interface GoSystemResponse {
+  version?: string;
+  data_dir?: string;
+  config_dir?: string;
+  hostname?: string;
+  run_command_enabled?: boolean;
+  ssd?: { used_bytes: number; total_bytes: number };
+  keyring?: SystemInfo['keyring'];
 }
 
 export interface ProviderModelsResponse {
@@ -184,16 +218,35 @@ export interface UpdateProviderInput {
   is_default?: boolean;
 }
 
+export interface SessionMessageRow {
+  id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  parts_json: string | null;
+  created_at: string;
+}
+
+/** One row of GET /sessions/{id}/runs (docs/API.md §6.7). */
+export type SessionRunRow = {
+  id: string;
+  model_id: string;
+  status: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  context_tokens: number | null;
+  context_limit: number | null;
+  tokens_per_sec: number;
+  cost_usd: number;
+  duration_ms: number;
+  error_code: string | null;
+  created_at: string;
+};
+
 export interface SessionDetail {
   session: SessionDto & { cache_read_tokens: number };
-  messages: Array<{
-    id: string;
-    role: 'system' | 'user' | 'assistant';
-    content: string;
-    parts_json: string | null;
-    created_at: string;
-  }>;
-  runs: Array<Record<string, unknown>>;
+  messages: SessionMessageRow[];
+  runs: SessionRunRow[];
   /** F6: the session's attachments (public DTO only). */
   attachments: AttachmentMetadata[];
 }
@@ -294,7 +347,18 @@ export const api = {
 
   system: {
     health: () => get<{ status: 'ok' }>('/health'),
-    info: () => get<SystemInfo>('/system'),
+    info: async (): Promise<SystemInfo> => {
+      const raw = await get<GoSystemResponse>('/system');
+      return {
+        hostname: raw.hostname ?? 'localhost',
+        run_command_enabled: raw.run_command_enabled ?? false,
+        ssd: raw.ssd ?? { used_bytes: 0, total_bytes: 0 },
+        version: raw.version,
+        data_dir: raw.data_dir,
+        config_dir: raw.config_dir,
+        keyring: raw.keyring,
+      };
+    },
   },
 
   workspaces: {
@@ -355,8 +419,31 @@ export const api = {
       if (query.cursor) params.set('cursor', query.cursor);
       return get<ListResponse<ProviderDto>>(`/providers?${params.toString()}`);
     },
-    models: (id: string) =>
-      get<ProviderModelsResponse>(`/providers/${encodeURIComponent(id)}/models`),
+    models: async (id: string): Promise<ProviderModelsResponse> => {
+      const raw = await get<{
+        provider_id: string;
+        source: string;
+        fetched_at: string;
+        warning?: string;
+        models?: Array<{
+          id: string;
+          name?: string;
+          context_length?: number;
+          supports_vision?: boolean;
+        }>;
+      }>(`/providers/${encodeURIComponent(id)}/models`);
+      return {
+        data: (raw.models ?? []).map((m) => ({
+          id: m.id,
+          label: m.name && m.name.length > 0 ? m.name : m.id,
+          ...(m.context_length && m.context_length > 0 ? { context_limit: m.context_length } : {}),
+          pricing_tier: 'unknown' as const,
+          supports_vision: m.supports_vision ?? false,
+        })),
+        source: raw.source === 'live' ? 'live' : 'fallback',
+        warning: raw.warning,
+      };
+    },
     create: (input: CreateProviderInput) => post<ProviderDto>('/providers', input),
     update: (id: string, input: UpdateProviderInput) =>
       patch<ProviderDto>(`/providers/${encodeURIComponent(id)}`, input),
@@ -386,7 +473,33 @@ export const api = {
     create: (input: CreateSessionInput) => post<SessionDto>('/sessions', input),
     compact: async (id: string) =>
       (await post<{ session: SessionDto }>(`/sessions/${encodeURIComponent(id)}/compact`)).session,
-    get: (id: string) => get<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    /**
+     * Composite session detail: the session row, every stored message
+     * (cursor-paginated) and the newest runs for the Context Ring and
+     * telemetry drawer. Attachments stay empty until their endpoint lands
+     * (P3.8).
+     */
+    get: async (id: string): Promise<SessionDetail> => {
+      const encoded = encodeURIComponent(id);
+      const session = await get<SessionDto>(`/sessions/${encoded}`);
+      const [messages, runs] = await Promise.all([
+        collectPaginated((cursor) => {
+          const params = new URLSearchParams();
+          params.set('limit', '200');
+          if (cursor) params.set('cursor', cursor);
+          return get<ListResponse<SessionMessageRow>>(
+            `/sessions/${encoded}/messages?${params.toString()}`,
+          );
+        }),
+        get<ListResponse<SessionRunRow>>(`/sessions/${encoded}/runs?limit=50`),
+      ]);
+      return {
+        session: { ...session, cache_read_tokens: 0 },
+        messages,
+        runs: runs.items,
+        attachments: [],
+      };
+    },
     update: (
       id: string,
       input: {
@@ -401,6 +514,6 @@ export const api = {
     remove: (id: string) =>
       del<{ deleted: true; id: string }>(`/sessions/${encodeURIComponent(id)}`),
     /** Export is a browser download, so the SPA only needs the URL. */
-    exportUrl: (id: string) => `${BASE_PATH}/sessions/${encodeURIComponent(id)}/export`,
+    exportUrl: (id: string) => apiUrl(`/sessions/${encodeURIComponent(id)}/export`),
   },
 };

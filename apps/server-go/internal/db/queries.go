@@ -797,6 +797,34 @@ func (q *Queries) GetRun(ctx context.Context, id string) (*RunRecord, error) {
 	return scanRun(row)
 }
 
+// ListRuns returns a session's runs newest-first (docs/API.md §6.7).
+func (q *Queries) ListRuns(ctx context.Context, sessionID string, params ListParams) ([]RunRecord, *string, error) {
+	limit := params.limit()
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if params.Cursor == "" {
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+runCols+` FROM runs WHERE session_id = ?
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, sessionID, limit+1)
+	} else {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		rows, err = q.db.QueryContext(ctx,
+			`SELECT `+runCols+` FROM runs
+			 WHERE session_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))
+			 ORDER BY created_at DESC, id DESC LIMIT ?`, sessionID, key, key, id, limit+1)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanRun, limit, func(r *RunRecord) string { return r.CreatedAt }, func(r *RunRecord) string { return r.ID })
+}
+
 // ToolCallRecord is one audited tool invocation.
 type ToolCallRecord struct {
 	ID             string

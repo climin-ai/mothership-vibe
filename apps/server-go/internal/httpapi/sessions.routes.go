@@ -137,3 +137,24 @@ func listSessionMessagesHandler(deps Deps) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, newListResponse(items, next))
 	}
 }
+
+// GET /api/v1/sessions/{id}/runs
+func listSessionRunsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		items, next, err := svc.Runs(r.Context(), chi.URLParam(r, "id"), params)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}

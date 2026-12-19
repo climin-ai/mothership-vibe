@@ -35,6 +35,23 @@ type MessageDTO struct {
 	CreatedAt string  `json:"created_at"`
 }
 
+// RunDTO is one run returned by GET /sessions/{id}/runs (docs/API.md §6.7).
+type RunDTO struct {
+	ID              string  `json:"id"`
+	ModelID         string  `json:"model_id"`
+	Status          string  `json:"status"`
+	InputTokens     int     `json:"input_tokens"`
+	OutputTokens    int     `json:"output_tokens"`
+	CacheReadTokens int     `json:"cache_read_tokens"`
+	ContextTokens   *int    `json:"context_tokens"`
+	ContextLimit    *int    `json:"context_limit"`
+	TokensPerSec    float64 `json:"tokens_per_sec"`
+	CostUSD         float64 `json:"cost_usd"`
+	DurationMS      int     `json:"duration_ms"`
+	ErrorCode       *string `json:"error_code"`
+	CreatedAt       string  `json:"created_at"`
+}
+
 // CreateSessionInput is the body of POST /sessions (docs/API.md §6.2).
 type CreateSessionInput struct {
 	WorkspaceID     *string `json:"workspace_id"`
@@ -402,6 +419,43 @@ func (s *SessionService) Messages(ctx context.Context, sessionID string, params 
 	out := make([]MessageDTO, 0, len(items))
 	for _, m := range items {
 		out = append(out, MessageDTO{ID: m.ID, Role: m.Role, Content: m.Content, PartsJSON: m.PartsJSON, CreatedAt: m.CreatedAt})
+	}
+	return out, next, nil
+}
+
+// Runs returns a session's runs newest-first with token/cost/throughput
+// telemetry for the Context Ring and telemetry drawer (docs/API.md §6.7).
+func (s *SessionService) Runs(ctx context.Context, sessionID string, params db.ListParams) ([]RunDTO, *string, error) {
+	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, nil, notFoundErr("Session not found")
+		}
+		return nil, nil, err
+	}
+	items, next, err := s.q.ListRuns(ctx, sessionID, params)
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, validationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	out := make([]RunDTO, 0, len(items))
+	for _, r := range items {
+		out = append(out, RunDTO{
+			ID:              r.ID,
+			ModelID:         r.ModelID,
+			Status:          r.Status,
+			InputTokens:     r.InputTokens,
+			OutputTokens:    r.OutputTokens,
+			CacheReadTokens: r.CacheReadTokens,
+			ContextTokens:   r.ContextTokens,
+			ContextLimit:    r.ContextLimit,
+			TokensPerSec:    r.TokensPerSec,
+			CostUSD:         r.CostUSD,
+			DurationMS:      r.DurationMS,
+			ErrorCode:       r.ErrorCode,
+			CreatedAt:       r.CreatedAt,
+		})
 	}
 	return out, next, nil
 }

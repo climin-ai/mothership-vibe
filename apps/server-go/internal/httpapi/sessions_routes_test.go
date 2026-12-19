@@ -199,3 +199,103 @@ func TestSessionsRoutesFlow(t *testing.T) {
 		t.Fatalf("get after delete = %d, want 404", rec.Code)
 	}
 }
+
+func TestSessionRunsEndpoint(t *testing.T) {
+	conn, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := db.Run(context.Background(), conn, db.Migrations); err != nil {
+		t.Fatalf("db.Run: %v", err)
+	}
+	q := db.NewQueries(conn)
+	router := NewRouter(Deps{
+		Version:      "0.1.0-test",
+		StartedAt:    time.Now(),
+		Token:        routeTestToken,
+		AllowedHosts: AllowedHostsForPort(testPort),
+		Sessions:     services.NewSessionService(q),
+	})
+
+	// Create a chat session through the API.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/sessions", jsonBody(map[string]any{"kind": "chat"})))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create chat session = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var chat services.SessionDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &chat)
+
+	// Empty list first.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/"+chat.ID+"/runs", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("runs = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var page struct {
+		Items      []services.RunDTO `json:"items"`
+		NextCursor *string           `json:"next_cursor"`
+		HasMore    bool              `json:"has_more"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Items) != 0 || page.HasMore || page.NextCursor != nil {
+		t.Fatalf("empty runs = %+v", page)
+	}
+
+	// Insert two finished runs 1 s apart with telemetry.
+	ctxTokens, ctxLimit := 67, 262144
+	older := &db.RunRecord{
+		ID: "run_older", SessionID: chat.ID, ModelID: "climin/code-fast", Status: "completed",
+		InputTokens: 30, OutputTokens: 9, ContextTokens: &ctxTokens, ContextLimit: &ctxLimit,
+		TokensPerSec: 21, DurationMS: 420, CreatedAt: "2026-12-19T10:00:00.000Z",
+	}
+	newer := &db.RunRecord{
+		ID: "run_newer", SessionID: chat.ID, ModelID: "climin/code-fast", Status: "completed",
+		InputTokens: 50, OutputTokens: 12, ContextTokens: &ctxTokens, ContextLimit: &ctxLimit,
+		TokensPerSec: 42, DurationMS: 300, CreatedAt: "2026-12-19T10:00:01.000Z",
+	}
+	for _, r := range []*db.RunRecord{older, newer} {
+		if err := q.CreateRun(context.Background(), r); err != nil {
+			t.Fatalf("CreateRun: %v", err)
+		}
+	}
+
+	// Newest first.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/"+chat.ID+"/runs", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("runs = %d (%s)", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Items) != 2 || page.Items[0].ID != "run_newer" || page.Items[1].ID != "run_older" {
+		t.Fatalf("runs order = %+v", page.Items)
+	}
+	got := page.Items[0]
+	if got.TokensPerSec != 42 || got.ContextTokens == nil || *got.ContextTokens != 67 ||
+		got.ContextLimit == nil || *got.ContextLimit != 262144 || got.DurationMS != 300 ||
+		got.InputTokens != 50 || got.OutputTokens != 12 || got.Status != "completed" {
+		t.Fatalf("run telemetry = %+v", got)
+	}
+
+	// Cursor pagination: limit=1 -> has_more with the older run next.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/"+chat.ID+"/runs?limit=1", ""))
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Items) != 1 || page.Items[0].ID != "run_newer" || !page.HasMore || page.NextCursor == nil {
+		t.Fatalf("runs page 1 = %+v", page)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/"+chat.ID+"/runs?limit=1&cursor="+*page.NextCursor, ""))
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Items) != 1 || page.Items[0].ID != "run_older" || page.HasMore {
+		t.Fatalf("runs page 2 = %+v", page)
+	}
+
+	// Unknown session -> 404.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/sess_nope/runs", ""))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("runs unknown = %d, want 404", rec.Code)
+	}
+}

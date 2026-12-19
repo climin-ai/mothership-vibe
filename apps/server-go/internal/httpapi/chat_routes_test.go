@@ -38,6 +38,12 @@ func newFakeLLM(t *testing.T, scripts ...[]string) *fakeLLM {
 	t.Helper()
 	f := &fakeLLM{scripts: scripts}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The provider model list is a plain JSON GET, not an LLM call.
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"fake-model","name":"Fake Model","context_length":128000}]}`)
+			return
+		}
 		var req struct {
 			Messages []agent.Message `json:"messages"`
 			Model    string          `json:"model"`
@@ -232,8 +238,11 @@ func TestChatStreamsToolRoundTripAndPersists(t *testing.T) {
 	if msgs[0].Role != "user" || msgs[0].Content != "Read a.txt" || msgs[0].RunID != nil {
 		t.Fatalf("user message = %+v", msgs[0])
 	}
-	if msgs[1].Role != "assistant" || msgs[1].RunID == nil || msgs[1].PartsJSON == nil || !strings.Contains(*msgs[1].PartsJSON, `"read_file"`) {
-		t.Fatalf("assistant step1 = %+v", msgs[1])
+	if msgs[1].Role != "assistant" || msgs[1].RunID == nil || msgs[1].PartsJSON == nil ||
+		!strings.Contains(*msgs[1].PartsJSON, `"type":"tool-read_file"`) ||
+		!strings.Contains(*msgs[1].PartsJSON, `"state":"output-available"`) ||
+		!strings.Contains(*msgs[1].PartsJSON, `"toolCallId":"call_1"`) {
+		t.Fatalf("assistant step1 = %+v (%v)", msgs[1], msgs[1].PartsJSON)
 	}
 	if msgs[2].Role != "assistant" || msgs[2].Content != "Done." || msgs[2].RunID == nil {
 		t.Fatalf("assistant final = %+v", msgs[2])
@@ -252,6 +261,9 @@ func TestChatStreamsToolRoundTripAndPersists(t *testing.T) {
 	}
 	if run.DurationMS < 0 || run.TokensPerSec < 0 {
 		t.Fatalf("run telemetry = %+v", run)
+	}
+	if run.ContextLimit == nil || *run.ContextLimit != 128000 {
+		t.Fatalf("run context_limit = %v, want 128000 from the provider model list", run.ContextLimit)
 	}
 
 	tcs, err := env.q.ListToolCalls(ctx, runID)

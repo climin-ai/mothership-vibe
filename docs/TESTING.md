@@ -341,7 +341,8 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 12 | F12 — `/next` automation | Python | Blocked on P4.1/P4.2 | — |
 | 13 | F13 — Force | Go | Blocked on P5.1–P5.6 | — |
 | 14 | F14 — Keyring & secrets | Go + Rust | In progress (P1.1) | Go `internal/secrets` (crypto round-trip, tamper, malformed, unavailable fail-closed) + Rust keyring tests (hex key, ISO timestamp) + `/system` keyring tests passing; e2e keyring verified live |
-| 15 | F15 — UI components & stores | Web | Existing 494 tests; extend when touched | 494/494 passing (`pnpm test:web`) |
+| 15 | F15 — UI components & stores | Web | In progress (P1.9) | 498/498 passing in 41 files (`pnpm test:web`), incl. `api-adapter.test.ts` (bootstrap URL/auth headers, composite `sessions.get` with messages + runs, model list and `/system` mapping); live Tauri E2E verified: provider add + select, chat stream, tool card BLOCKED badge, tok/s pill, ContextRing, restart restores session |
+| 16 | **F6/F15 — runs telemetry (`GET /sessions/{id}/runs`)** | Go | Done (P1.9) | `TestSessionRunsEndpoint` (empty list, newest-first order, telemetry fields, cursor pagination, 404) + `TestChatStreamsToolRoundTripAndPersists` asserts `context_limit` from the provider model list — `go test ./...` all passing |
 
 ### Contract drift — reconciled in P1.2 (2026-12-19)
 

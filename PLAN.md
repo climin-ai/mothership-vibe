@@ -75,7 +75,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: Go SSE emitter for `text-*`, `reasoning-*`, `tool-input-*`, `tool-output-*`, `data-run`, `data-telemetry`, `finish`, `error` chunks; golden-file tests; persist messages/runs/tool_calls.
   - Files: `internal/agent/stream.go`, `internal/httpapi/chat.routes.go`, `internal/agent/__tests__/stream_golden_test.go`.
   - Verify: golden tests pass; `curl -N POST /api/v1/chat` streams valid chunks and rows appear in SQLite.
-- [ ] **P1.9 — Web: wire `useChat` to the Go stream** · Deps: P1.8, P1.5
+- [x] **P1.9 — Web: wire `useChat` to the Go stream** · Deps: P1.8, P1.5
   - Build: `AgentWorkspace` posts to `/api/v1/chat` with token; render streaming text, tool cards, `tok/s` pill, ContextRing; provider/model selector modal works.
   - Files: `apps/web/src/components/canvas/AgentWorkspace.tsx`, `AgentFeed.tsx`, `ToolCallCard.tsx`, `apps/web/src/store/session-store.tsx`, `apps/web/src/lib/api.ts`.
   - Verify: in the Tauri window, send a prompt → text streams, tool card renders, tok/s updates; reload restores the session.

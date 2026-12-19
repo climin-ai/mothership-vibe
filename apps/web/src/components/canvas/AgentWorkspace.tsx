@@ -8,7 +8,7 @@ import type {
   ReasoningEffort,
   SessionMode,
 } from '@mothership/shared';
-import { api } from '@/lib/api';
+import { api, apiUrl, authHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
 import { readableRunError } from '@/lib/run-error';
@@ -478,7 +478,9 @@ function AgentCanvas({
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
-        api: '/api/v1/chat',
+        // Desktop bootstrap (P0.5): absolute loopback URL + bearer token.
+        api: apiUrl('/chat'),
+        headers: authHeaders(),
         prepareSendMessagesRequest: ({ messages }) => ({
           body: {
             ...contextRef.current,

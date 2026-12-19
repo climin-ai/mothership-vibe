@@ -79,6 +79,7 @@ func NewRouter(deps Deps) http.Handler {
 		api.Patch("/sessions/{id}", updateSessionHandler(deps))
 		api.Delete("/sessions/{id}", deleteSessionHandler(deps))
 		api.Get("/sessions/{id}/messages", listSessionMessagesHandler(deps))
+		api.Get("/sessions/{id}/runs", listSessionRunsHandler(deps))
 
 		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {

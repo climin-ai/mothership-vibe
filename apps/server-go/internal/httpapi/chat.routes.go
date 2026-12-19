@@ -62,16 +62,39 @@ type chatRequestBody struct {
 	Messages        []uiMessage `json:"messages"`
 }
 
-// assistantParts is stored in messages.parts_json for assistant messages so
-// history can be rebuilt with tool calls and their results.
-type assistantParts struct {
-	ToolCalls   []agent.ToolCall `json:"tool_calls,omitempty"`
-	ToolResults []toolResultPart `json:"tool_results,omitempty"`
+// storedPart is one UIMessage part stored in messages.parts_json for
+// assistant messages (AI SDK v5 shapes) so the UI can replay tool cards and
+// history can be rebuilt.
+type storedPart struct {
+	Type       string          `json:"type"` // "text" or "tool-<name>"
+	Text       string          `json:"text,omitempty"`
+	ToolCallID string          `json:"toolCallId,omitempty"`
+	State      string          `json:"state,omitempty"` // output-available | output-error
+	Input      json.RawMessage `json:"input,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	ErrorText  string          `json:"errorText,omitempty"`
 }
 
-type toolResultPart struct {
-	ToolCallID string `json:"tool_call_id"`
-	Content    string `json:"content"`
+// modelContent renders a stored tool part back into the model-facing tool
+// message content (mirrors agent.toolMessageContent).
+func storedPartContent(p storedPart) string {
+	if p.State == "output-error" {
+		return p.ErrorText
+	}
+	var tr tools.ToolResult
+	if len(p.Output) > 0 && json.Unmarshal(p.Output, &tr) == nil {
+		switch {
+		case tr.Blocked != "":
+			return fmt.Sprintf("blocked (%s): %s", tr.Blocked, tr.Output)
+		case !tr.OK:
+			return "error: " + tr.Output
+		case tr.Truncated:
+			return tr.Output + "\n[truncated]"
+		default:
+			return tr.Output
+		}
+	}
+	return ""
 }
 
 var (
@@ -120,15 +143,31 @@ func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string) ([]ag
 		case "user":
 			history = append(history, agent.Message{Role: "user", Content: m.Content})
 		case "assistant":
-			var parts assistantParts
+			var parts []storedPart
 			if m.PartsJSON != nil && strings.TrimSpace(*m.PartsJSON) != "" {
 				_ = json.Unmarshal([]byte(*m.PartsJSON), &parts)
 			}
-			if len(parts.ToolCalls) > 0 {
-				history = append(history, agent.Message{Role: "assistant", Content: m.Content, ToolCalls: parts.ToolCalls})
-				for _, tr := range parts.ToolResults {
-					history = append(history, agent.Message{Role: "tool", ToolCallID: tr.ToolCallID, Content: tr.Content})
+			var toolCalls []agent.ToolCall
+			var toolMsgs []agent.Message
+			for _, p := range parts {
+				if !strings.HasPrefix(p.Type, "tool-") {
+					continue
 				}
+				name := strings.TrimPrefix(p.Type, "tool-")
+				args := string(p.Input)
+				if !json.Valid(p.Input) || args == "" {
+					args = "{}"
+				}
+				toolCalls = append(toolCalls, agent.ToolCall{
+					ID:       p.ToolCallID,
+					Type:     "function",
+					Function: agent.FunctionCall{Name: name, Arguments: args},
+				})
+				toolMsgs = append(toolMsgs, agent.Message{Role: "tool", ToolCallID: p.ToolCallID, Content: storedPartContent(p)})
+			}
+			if len(toolCalls) > 0 {
+				history = append(history, agent.Message{Role: "assistant", Content: m.Content, ToolCalls: toolCalls})
+				history = append(history, toolMsgs...)
 			} else {
 				history = append(history, agent.Message{Role: "assistant", Content: m.Content})
 			}
@@ -401,6 +440,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	type pendingTool struct {
 		id, name, args string
 		result         string
+		toolResult     tools.ToolResult
 	}
 	pending := map[string]*pendingTool{}
 	order := []string{}
@@ -442,12 +482,15 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					status = "error"
 					errText = "error: " + ev.Output
 				}
-				if status == "success" {
-					emitter.ToolOutputAvailable(ev.ToolCallID, tools.ToolResult{
-						OK: true, Output: ev.Output, Truncated: ev.Truncated,
-					})
-				} else {
+				tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked}
+				if ev.Blocked != "" {
+					// A blocked call is a normal tool result carrying the
+					// blocked reason, so the UI renders the BLOCKED badge.
+					emitter.ToolOutputAvailable(ev.ToolCallID, tr)
+				} else if !ok {
 					emitter.ToolOutputError(ev.ToolCallID, errText)
+				} else {
+					emitter.ToolOutputAvailable(ev.ToolCallID, tr)
 				}
 				content := ev.Output
 				if ev.Blocked != "" {
@@ -460,6 +503,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if pt, exists := pending[ev.ToolCallID]; exists {
 					pt.args = ev.Arguments
 					pt.result = content
+					pt.toolResult = tr
 				}
 				preview := ev.Output
 				if len(preview) > 4096 {
@@ -491,18 +535,42 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			i++
 			continue
 		}
-		parts := assistantParts{ToolCalls: m.ToolCalls}
+		var parts []storedPart
+		if m.Content != "" {
+			parts = append(parts, storedPart{Type: "text", Text: m.Content})
+		}
 		next := i + 1
 		for k := 0; k < len(m.ToolCalls) && next < len(res.NewMessages); k++ {
 			toolMsg := res.NewMessages[next]
 			if toolMsg.Role != "tool" {
 				break
 			}
-			parts.ToolResults = append(parts.ToolResults, toolResultPart{ToolCallID: toolMsg.ToolCallID, Content: toolMsg.Content})
+			tc := m.ToolCalls[k]
+			input := json.RawMessage(tc.Function.Arguments)
+			if !json.Valid(input) {
+				input = json.RawMessage("{}")
+			}
+			part := storedPart{
+				Type:       "tool-" + tc.Function.Name,
+				ToolCallID: tc.ID,
+				Input:      input,
+			}
+			if pt, ok := pending[tc.ID]; ok && !pt.toolResult.OK && pt.toolResult.Blocked == "" {
+				part.State = "output-error"
+				part.ErrorText = toolMsg.Content
+			} else if pt, ok := pending[tc.ID]; ok {
+				part.State = "output-available"
+				b, _ := json.Marshal(pt.toolResult)
+				part.Output = b
+			} else {
+				part.State = "output-available"
+				part.Output = json.RawMessage(`{"ok":true,"output":""}`)
+			}
+			parts = append(parts, part)
 			next++
 		}
 		var partsJSON *string
-		if len(parts.ToolCalls) > 0 {
+		if len(parts) > 0 {
 			b, _ := json.Marshal(parts)
 			partsJSON = ptr(string(b))
 		}
@@ -528,6 +596,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	run.TokensPerSec = tokensPerSec
 	run.DurationMS = durationMS
+	run.ContextLimit = h.resolveContextLimit(provider.ID, modelID)
 	status := "completed"
 	errorCode := ""
 	errorMessage := ""
@@ -585,3 +654,25 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// resolveContextLimit returns the model's published context window, when the
+// provider reports one, so the run row can drive the Context Ring
+// (docs/API.md §6.7 context_limit). Advisory: any lookup failure yields nil.
+func (h *ChatHandler) resolveContextLimit(providerID, modelID string) *int {
+	if h.deps.Providers == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	models, err := h.deps.Providers.Models(ctx, providerID, false)
+	if err != nil {
+		return nil
+	}
+	for _, m := range models.Models {
+		if m.ID == modelID && m.ContextLength > 0 {
+			n := m.ContextLength
+			return &n
+		}
+	}
+	return nil
+}
