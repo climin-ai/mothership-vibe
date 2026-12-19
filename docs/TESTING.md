@@ -1,0 +1,353 @@
+# TESTING.md — Mothership Vibe testing plan
+
+* **Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent Force
+* **Sources of truth:** `PRD.md` §5 (feature list — **note:** there is no `FEATURES.md` in this repo; Mothership Code had one, Mothership Vibe's feature list lives in PRD §5), `ARCHITECTURE.md`, `docs/API.md`, `docs/DATABASE.md`.
+* **Rule:** tests are generated **one feature at a time** and must pass before moving to the next (§8). This document is the plan; the status log in §8 records what exists today.
+
+---
+
+## 1. Testing tools per layer
+
+| Layer | Tool | Location | Why |
+| :--- | :--- | :--- | :--- |
+| Shared contracts (Zod) | **Vitest** (node env) | `packages/shared/src/__tests__/*.test.ts` | Fast, same runner as the web package |
+| Web logic (lib, stores, components) | **Vitest** (node env) | `apps/web/src/lib/__tests__/*.test.ts(x)` | Existing 494-test suite; zero-config with the `@/` alias |
+| Go backend (agent, tools, policy, Force, db, httpapi) | **Go `testing`** + `net/http/httptest` + temp SQLite (`modernc.org/sqlite`) + temp git repos (`git init --bare`) | `apps/server-go/internal/**/__tests__/*_test.go` | Standard library, table-driven, no external services |
+| Rust shell | **`cargo test`** | `apps/desktop/src-tauri/src/**` `#[cfg(test)]` | Sidecar supervisor logic, token generation, keyring wrapper (with mock) |
+| Python automation | **pytest** | `apps/automation-py/tests/` | PLAN.md parser + workflow primitives |
+| End-to-end (real window) | **`agent-desktop` CLI** (AT-SPI) + screenshots | manual + scripted checklist (§7) | Drives the packaged Tauri/WebKitGTK app: open folder, chat, approvals, Force, PR |
+| Security spot-checks | Go tests + `curl` scripts | `apps/server-go/internal/__tests__/security_test.go` | Path traversal, denylist, SSRF, loopback/Host/token checks |
+
+No test ever calls a real third-party API: the LLM is a fake SSE server, GitHub is an `httptest` fake, git remotes are local bare repos, and secrets use an in-memory `SecretStore` (see §5).
+
+---
+
+## 2. What to test in each layer (priority order)
+
+**P0 — critical paths (must never regress):**
+1. **Loopback auth gate** — non-loopback peer, wrong `Host`, missing/wrong bearer token → 401.
+2. **Path jail & protected paths** — traversal (`..`, symlinks) blocked; `.git/`, `.env*` writes blocked; `.env.example` allowed.
+3. **`run_command` policy** — shell off by default; denylist; timeout kills process group; output caps; env scrubbed.
+4. **Permission modes & ruleset** — read-only blocks writes; `folder_jail` blocks outside paths; `.env` → ask; deployment toggle outranks all.
+5. **Approval gate** — stream pauses on `data-approval`; approve resumes; deny returns `blocked`; grants remembered per session.
+6. **Agent loop + stream protocol** — text/tool-call round-trip; AI SDK UI Message Stream chunk shapes; usage/tok/s; abort kills stream.
+7. **`web_fetch` SSRF** — private/loopback/link-local/metadata IPs rejected; DNS pinning; redirect hops validated; caps.
+8. **Snapshot & revert** — revert restores working tree + index exactly.
+9. **Diff snapshot binding & PR ship** — stale/incomplete snapshot → 409; only the snapshot is committed; pending-PR retry idempotent.
+10. **Force safety** — worktrees isolated; nothing auto-merges; budgets hard-stop; apply-selected is one snapshot; conflicts leave the tree untouched.
+
+**P1 — core features:** providers (encrypted keys, `/models` fallback), workspaces (folder registration, detection), sessions CRUD, Chat Mode (`web_fetch` only, 5-step limit), attachments (validation, quotas, vision gating), `/compact` + pruning, FTS search, `/next` slice flow, keyring fail-closed, settings persistence.
+
+**P2 — UX and polish:** UI states (loading/empty/error), keyboard/focus/Escape stack, reduced motion, theme tokens contrast, notifications, packaging smoke.
+
+---
+
+## 3. Test case tables per feature
+
+### F1 — Shared contracts (`packages/shared`) — **tests exist (32 passing)**
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Locked tool list | `TOOL_NAMES` | Exactly the 7 tools in PRD order |
+| Unknown tool name | `toolNameSchema.parse('delete_file')` | Throws |
+| Extra arg on any tool | e.g. `list_files { path, extra: 1 }` | Rejected (`.strict()`) |
+| `read_file` bounds | `startLine: 10, endLine: 5` | Rejected |
+| `read_file` equal bounds | `startLine: 5, endLine: 5` | Accepted |
+| `list_files` depth cap | `maxDepth: 11` | Rejected; `maxDepth: 10` accepted |
+| `web_fetch` URL | `'  https://example.com  '` / `'   '` / 2049 chars | Trimmed / rejected / rejected |
+| Protected segment | `.git`, `.env`, `.env.local`, `.env.example`, `.env.sample`, `env` | `true, true, true, false, false, false` |
+| Error envelope | `{ error: { code, message } }` + unknown code / missing message | Valid / rejected |
+| `ApiError` | `new ApiError('CONFLICT','x',{id:1}).toBody()` | Status 409, body matches schema |
+| List query | `{ limit: '50', order: 'asc', q: '  hi  ' }` | Coerced: 50, `asc`, `hi`; `limit 101` rejected |
+
+### F2 — Loopback auth gate (`internal/httpapi/middleware.go`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Valid request | loopback peer + exact `Host` + correct bearer | 200 |
+| Missing token | no `Authorization` header | 401 `UNAUTHORIZED` |
+| Wrong token | `Bearer nope` | 401; timing-safe compare (no early return) |
+| Wrong `Host` | `Host: evil.test` | 401 |
+| Non-loopback peer | `X-Forwarded-For`/remote addr outside loopback | 401 |
+| Public health | `GET /api/v1/health` without token, loopback | 200 |
+
+### F3 — Sandbox path-jail + read-only tools (`internal/tools`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Valid read | `read_file { path: "README.md" }` | File content, capped at 500 lines / 50 KB |
+| Traversal | `read_file { path: "../../etc/passwd" }` | `blocked: sandbox_violation` |
+| Symlink escape | symlink inside workspace → `/etc/hosts` | `blocked: sandbox_violation` |
+| Protected read | `read_file { path: ".env" }` | `blocked: protected_path` |
+| Template allowed | `read_file { path: ".env.example" }` | Allowed |
+| Write protected | `write_file { path: ".git/config", ... }` | `blocked: protected_path` |
+| Search cap | 200 matches in repo | ≤ 50 matches, truncation flagged |
+| Search timeout | rg over huge tree | Returns within 5 s |
+| list_files ignore | repo with `node_modules/` | `.git/`, `node_modules/` omitted |
+
+### F4 — `run_command` + sandbox layers (`internal/tools`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Shell disabled | `VIBE_SHELL_ENABLED=false`, `run_command { command: "ls" }` | `blocked`, no process spawned |
+| Denylist | `rm -rf /`, `sudo ls`, `chmod 777 .`, fork bomb | `blocked`, reason recorded |
+| Timeout | `sleep 30` with 1 s timeout | Killed (process group), `error`, exit code recorded |
+| Output cap | command printing 1 MB | 20 KB cap, `truncated: true` |
+| Env scrub | `env` with keys/PAT/`VIBE_*` set | None present in child output |
+| Sandbox report | `VIBE_SANDBOX_MODE=auto` | `sandbox_layer` reflects engaged layers |
+| Write outside jail | `touch /tmp/x` under `bwrap` | Fails with sandbox error |
+
+### F5 — Permission modes + ruleset + approvals (`internal/policy`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Read-only mode | `write_file` in `read_only` | `blocked` (`read_only`) |
+| Folder jail | `write_file` path outside workspace | `blocked` (`sandbox_violation`) |
+| Extended path | write inside configured extended root | `ask` (approval required) |
+| Full disk | any tool call | `ask` for every call |
+| `.env` guard | `write_file .env.local` in folder jail | `ask` |
+| Prefix rule | rule `run_command:git *` → allow | `git status` allowed without prompt |
+| Deny beats allow | deny `run_command:rm *` + allow `run_command:*` | `blocked` |
+| Approval resume | approve after `data-approval` | Tool executes; `approval_status = approved` |
+| Approval deny | deny | `blocked` result to model; `approval_status = denied` |
+| Remember grant | `remember: true` on `run_command:git *` | Next `git` call auto-approved in same session; other session asks |
+
+### F6 — Agent loop + UI Message Stream (`internal/agent`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Text stream | fake LLM emits 3 deltas | `text-start`, 3 `text-delta`, `text-end`, `finish` |
+| Tool round-trip | fake LLM emits `read_file` call | `tool-input-*`, `tool-output-available`, next step runs |
+| Tool failure | tool returns `error` | `tool-output-error`, stream continues |
+| Usage telemetry | fake usage in final chunk | `data-telemetry` with tokens + `tokens_per_sec` |
+| Step limit | chat mode | Loop stops after 5 steps |
+| Abort | client disconnects / `POST /runs/{id}/stop` | `runs.status = aborted`; process group killed |
+| Provider error mid-stream | fake emits error | `error` chunk; run `failed`; session intact |
+| Prompt split | system prompt build | Static prefix identical across turns; dynamic block changes |
+
+### F7 — Snapshots & revert (`internal/services/snapshots.go`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Snapshot before turn | run starts | `turn_snapshots` row with `snapshot_ref`, `base_head` |
+| Revert | `POST /workspaces/{id}/revert` | Working tree + index match pre-turn state; `reverted_at` set |
+| Revert without confirm | `confirm: false` | 400 |
+| Revert stale | tree diverged after turn | 409, tree untouched |
+| Turn diff | `GET /diff?turn_snapshot_id=` | Diff since snapshot only |
+
+### F8 — Diff review + PR shipper (`internal/services/diff.go`, `pr.go`) — P0
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Clean tree | no changes | `clean: true`, `files: []` |
+| Snapshot binding | same tree twice | Same `snapshot_id`; changes when a file changes |
+| Lockfile collapse | `pnpm-lock.yaml` changed | Collapsed entry counted; hunks omitted |
+| Preview cap | > 250 KB diff | `truncated: true`, ship disabled |
+| Ship | valid snapshot + PAT | Branch `vibe/<slug>`, commit, push, PR URL; row persisted |
+| Stale ship | snapshot from before edit | 409 `CONFLICT` |
+| Missing PAT | no PAT configured | 403 `POLICY_BLOCKED` |
+| GitHub down | fake returns 503 | 503 retryable; branch pushed; recovery state |
+| Pending PR retry | push ok, PR call failed, retry same snapshot | PR created; no second commit/branch |
+| Duplicate request | same `Idempotency-Key` within 10 min | Original result returned |
+
+### F9 — Chat Mode, Document Canvas, export (`internal/agent`, `apps/web`) — P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Chat turn | chat session + prompt | Only `web_fetch` available; no workspace tools |
+| Workspace passed | chat session + `workspace_id` | 400 `VALIDATION_ERROR` |
+| Mode rejected | `mode: "build"` on chat session | 409 `CONFLICT` |
+| Export | `GET /sessions/{id}/export?format=md` | Markdown attachment with transcript |
+| Send to Document | reply → Document Canvas | Draft persisted per session |
+
+### F10 — Attachments (`internal/services/attachments.go`) — P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Text upload | `notes.md` | 201, `status: ready`, stored under `attachments/<session>/<id>/` |
+| Binary as text | `.txt` with NUL bytes | 400 |
+| Oversized text / image | > 2 MB / > 10 MB | 413 |
+| Wrong type | `.pdf` / `.exe` | 415 |
+| Quota | 11 files in one message | 409 |
+| Image normalization | 4000×3000 PNG with EXIF | ≤ 1568 px, EXIF stripped |
+| Vision gate | image + text-only model | 422 with explanation |
+| Cross-session ref | attachment id from another session | 404 |
+| Raw | `GET /attachments/{id}/raw` | Bytes match uploaded file |
+
+### F11 — Context management + FTS (`internal/agent`, `internal/db`) — P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Prune | long session with bulky old `read_file` outputs | Old outputs replaced by tombstones; recent turns kept |
+| `/compact` | `POST /sessions/{id}/compact` | Continuation session created with summary |
+| FTS search | `GET /search/messages?q=retry` | Matching messages with snippets |
+| FTS sync | insert/update/delete message | Index reflects change |
+
+### F12 — `/next` automation (`apps/automation-py`) — P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Parse | `PLAN.md` with mixed `[x]`/`[ ]` | First unchecked slice with line number |
+| All checked | every box `[x]` | `slice: null` |
+| No PLAN.md | folder without file | `has_plan_md: false` |
+| Complete | `line` of slice | `- [ ]` → `- [x]`, idempotent on repeat |
+| Sidecar down | Python stopped | Go returns 503 `SERVICE_UNAVAILABLE` |
+
+### F13 — Force (`internal/force`) — P0/P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Launch | `POST /force` clean git repo, 3 workers | Run `planning→running`; 3 worktrees + branches created |
+| Dirty tree | uncommitted changes | 422; no worktrees created |
+| Non-git folder | plain directory | 422 |
+| Active run | second launch same workspace | 409 |
+| Board | worker posts with `@coordinator` | `force_board` row with `seq`, `mentions_json`; `force_wait` wakes |
+| Channels | post to `TOPIC` | Filtered feed returns it only for `channel=TOPIC` |
+| Budget hard-stop | fake LLM exceeds `token_ceiling` | Run `stopped`, partial results reviewable |
+| Wall clock | timeout reached | Run `stopped` |
+| Stop member | `POST /force/{id}/stop { member_id }` | Member `stopped`; others continue |
+| Apply selected | 2 clean workers | Main tree updated as one snapshot; `turn_snapshots` row |
+| Apply conflict | workers touch same lines | 409 with conflict report; main tree untouched |
+| Read-only history | reopen completed run | No action buttons; roster/board/diffs intact |
+
+### F14 — Keyring & secrets (`internal/secrets`) — P1
+| Scenario | Input | Expected result |
+| :--- | :--- | :--- |
+| Round-trip | encrypt → decrypt | Plaintext identical |
+| Tampered ciphertext | flip a byte | Decrypt fails, no plaintext |
+| Keyring unavailable | mock unavailable | `/system` `available: false`; saving secrets refused (fail closed) |
+| API masking | `GET /providers` | `has_api_key: true`, never the key |
+
+### F15 — UI components & stores (`apps/web`) — P1/P2
+Existing suite (494 tests) covers stores, diff-review state machine, composer menus, attachments, theme tokens, preferences. Add when touched: ApprovalCard states, ForcePanel roster/board rendering, ApplyWorkersDialog, Settings sections, keyboard/Escape stack.
+
+---
+
+## 4. Edge cases and negative tests (cross-cutting)
+
+- **Invalid input:** malformed JSON → 400 `VALIDATION_ERROR`; unknown query/sort field → 400; wrong HTTP method → 405; oversized body → 413; bad `cursor` → 400.
+- **Unauthorized access:** missing/wrong bearer token; wrong `Host`; non-loopback peer; cross-session attachment/workspace/session IDs → 404; untokened Python sidecar call → 401.
+- **Path & filesystem:** `..` traversal, absolute paths, symlink escapes, NUL bytes in paths, `.git/` and `.env*` writes, `.env.example` allowed, case variants, unicode filenames, very long paths.
+- **Network failure:** LLM unreachable before stream (503) and mid-stream (SSE `error`); GitHub 429/5xx/timeouts; `web_fetch` DNS failures, redirect loops (>5), slow responses (10 s timeout), 2 MB raw cap; Python sidecar down (503); DNS rebinding attempt.
+- **Concurrency:** two `POST /chat` on one session → second 409; two Force launches same workspace → 409; SQLite WAL under concurrent stream writes + reads (`SQLITE_BUSY` handled by `busy_timeout`); duplicate `Idempotency-Key`.
+- **Limits:** every tool cap (lines, bytes, matches, timeout, depth, redirects, output); attachment count/size/quota; Force worker count 0/9 rejected, budgets at 80%/100%.
+- **Restarts & crashes:** sidecar killed mid-run → Rust restart (≤3/60s), session state intact, UI retryable; app quit → sidecars and child processes gone (no orphans); interrupted attachment `processing` → `failed` on boot; abandoned upload swept after 24 h.
+- **Secrets:** master key never in env/argv/logs; encrypted columns never in API responses; child env scrubbed; world-readable `mcp.json` rejected.
+
+---
+
+## 5. Test data and mocking strategy
+
+| Dependency | Test double | Where |
+| :--- | :--- | :--- |
+| LLM provider | `httptest.Server` emitting scripted SSE (text, reasoning, tool calls, usage, errors) | `internal/agent/__tests__/fake_llm_test.go` |
+| GitHub REST | `httptest` fakes: 201 created, 422, 429 + `Retry-After`, 503, pending PR | `internal/services/__tests__/fake_github_test.go` |
+| git remote | temp repo + `git init --bare` remote; no network | `internal/services/__tests__/git_test.go` |
+| OS keyring | in-memory `SecretStore` implementing the same interface | `internal/secrets/__tests__/` |
+| SQLite | `t.TempDir()` DB file, migrations applied per test; `:memory:` where WAL isn't needed | `internal/db/__tests__/` |
+| Python sidecar | `httptest` fake or FastAPI `TestClient` | `internal/automation/__tests__/`, `apps/automation-py/tests/` |
+| Fixtures | `testdata/` dirs: sample `PLAN.md` (real slices), sample git repos (clean/dirty), sample attachments (PNG/EXIF, text, binary-as-text), large file/diff generators | per package `testdata/` |
+| Time | injected clock or short timeouts (1 s) so timeout tests are fast | everywhere |
+| Randomness | fixed seeds for IDs where assertions depend on order | per test |
+
+Rules: no real API keys or network in CI; every test uses `t.TempDir()` / `os.TempDir()` and cleans up; secrets in fixtures are obviously fake (`test-token-not-real`); tests never touch the user's real `~/.local/share/mothership-vibe`.
+
+---
+
+## 6. Coverage targets and commands
+
+### Targets
+| Area | Line target | Notes |
+| :--- | :--- | :--- |
+| `packages/shared` | 90% | Contract-critical |
+| Go `internal/tools`, `internal/policy`, `internal/force` | 85% | Every deny/blocked branch covered 100% |
+| Go `internal/agent`, `internal/services`, `internal/httpapi` | 80% | Stream emitter golden files required |
+| Go `internal/db` | 80% | Migration idempotency + `foreign_key_check` |
+| `apps/web` lib + stores | 80% | Existing suite baseline |
+| `apps/automation-py` | 90% | PLAN.md parser |
+| Rust shell | best-effort | Supervisor state machine unit tests |
+
+### Commands (run from repo root)
+```bash
+# Everything that exists today
+pnpm test            # runs all workspace tests (shared 32 + web 494)
+pnpm test:shared     # @mothership/shared contracts only
+pnpm test:web        # apps/web Vitest suite
+pnpm typecheck       # tsc across workspace
+pnpm lint            # ESLint
+pnpm format:check    # Prettier
+
+# Once the sidecars land (P0.3 / P4.1)
+cd apps/server-go && go test ./... -cover
+cd apps/server-go && go test ./... -run Security -v
+cd apps/server-go && go test ./internal/tools ./internal/policy -coverprofile=cover.out
+cd apps/automation-py && . .venv/bin/activate && pytest --cov=vibe_automation --cov-report=term-missing
+cd apps/desktop/src-tauri && cargo test
+```
+
+---
+
+## 7. Manual QA checklist (pre-release)
+
+Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage):
+
+**Install & first run**
+- [ ] App installs and launches from the desktop menu (single instance; second launch focuses the window)
+- [ ] Window opens with dark theme, Geist fonts, no console errors; welcome tour appears
+- [ ] Both sidecars start (Go + Python); status bar shows `API OK`; `GET /system` shows keyring available and sandbox layers
+- [ ] Closing the app leaves no `vibe-server` / automation processes
+
+**Provider & workspace**
+- [ ] Add provider (preset + custom), key saved encrypted, `/models` loads; key never visible after save
+- [ ] Open Folder → workspace tab appears; git repo info, `PLAN.md` detected; non-git folder shows notice
+- [ ] Restart → workspaces, sessions, providers, settings persist
+
+**Single agent**
+- [ ] Send prompt → streaming text, `tok/s`, context ring; tool cards render; long runs show activity indicator
+- [ ] `read_file`/`search_code`/`list_files` respect caps; `.env` read blocked; `.env.example` allowed
+- [ ] `write_file` edits inside folder; `git_diff` shows diff; `web_fetch` fetches a public page and blocks `http://localhost`
+- [ ] Shell off → `run_command` blocked; enable shell in Settings → approval card appears; Approve runs it, Deny returns blocked; Remember works for the session
+- [ ] `Revert this turn` restores files exactly
+- [ ] `/compact` creates continuation; Export `.md` and Export JSON work
+
+**Diff & PR**
+- [ ] Changed files card shows unified diff; lockfile collapsed; stale review disabled
+- [ ] Commit & Open PR on a scratch repo opens the PR; history lists it; PR link opens
+
+**Chat Mode & attachments**
+- [ ] Chat Mode works with no workspace; coding tools/modes hidden; Document Canvas send/edit/export works
+- [ ] Attach text + image; image sent only to vision model; text-only model shows clear error; attachment never in diff
+
+**Automation & Force**
+- [ ] `/next` runs first unchecked slice and checks the box; queue shows the next
+- [ ] Launch Force (2 workers) on a clean repo → worktrees created; panel streams roster/board; message and stop work
+- [ ] Budget warning at 80%, hard stop at ceiling
+- [ ] Review per-worker diffs → Apply selected → single snapshot → PR; nothing merged without Apply
+- [ ] Reopen finished run → read-only history intact; delete soft-hides it
+
+**Polish & accessibility**
+- [ ] Keyboard-only pass: Tab order, Enter/Shift+Enter, Escape closes topmost overlay, Ctrl+K search, focus rings visible
+- [ ] Reduced motion: activity pulse/globe/slides stop
+- [ ] Light/Dark/System themes readable; contrast per DESIGN.md
+- [ ] Notifications fire on run complete / PR created / Force finished; tray menu works
+- [ ] `agent-desktop` E2E script passes (open folder, chat, approval, diff→PR, `/next`, Force, revert, restart)
+
+---
+
+## 8. Feature-by-feature test generation log
+
+Workflow: pick the next feature from §3 → write its tests → run them → fix code until green → record the result here → move to the next feature. Tests are not batched across features.
+
+| Order | Feature | Layer | Status | Result |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | **F1 — Shared contracts** (`tools.schema`, `errors.schema`) | Vitest (`packages/shared`) | **Done** | 32/32 passing (`pnpm test:shared`) — `packages/shared/src/__tests__/contracts.test.ts` |
+| 2 | F2 — Loopback auth gate | Go | Blocked on P0.3 (Go sidecar scaffold) | — |
+| 3 | F3 — Sandbox path-jail + read-only tools | Go | Blocked on P1.6 | — |
+| 4 | F4 — `run_command` + sandbox layers | Go | Blocked on P2.2 | — |
+| 5 | F5 — Permission modes, ruleset, approvals | Go | Blocked on P2.5 | — |
+| 6 | F6 — Agent loop + UI Message Stream | Go | Blocked on P1.7/P1.8 | — |
+| 7 | F7 — Snapshots & revert | Go | Blocked on P2.9 | — |
+| 8 | F8 — Diff review + PR shipper | Go | Blocked on P3.1/P3.2 | — |
+| 9 | F9 — Chat Mode, Document Canvas, export | Go + Web | Blocked on P3.4/P3.5 | — |
+| 10 | F10 — Attachments | Go | Blocked on P3.6 | — |
+| 11 | F11 — Context management + FTS | Go | Blocked on P3.8/P3.9 | — |
+| 12 | F12 — `/next` automation | Python | Blocked on P4.1/P4.2 | — |
+| 13 | F13 — Force | Go | Blocked on P5.1–P5.6 | — |
+| 14 | F14 — Keyring & secrets | Go + Rust | Blocked on P1.1 | — |
+| 15 | F15 — UI components & stores | Web | Existing 494 tests; extend when touched | 494/494 passing (`pnpm test:web`) |
+
+### Known contract drift found while writing F1 tests (fix in P0.3/P1.2)
+`packages/shared` was copied from Mothership Code and still differs from Vibe's `docs/API.md` / `docs/DATABASE.md`:
+- **Error codes:** `docs/API.md` §1.3 adds `POLICY_BLOCKED`, `UNPROCESSABLE`, `METHOD_NOT_ALLOWED`, `SERVICE_UNAVAILABLE`; `errors.schema.ts` has `UPSTREAM_ERROR` instead.
+- **Pagination:** `docs/API.md` uses cursor pagination (`limit`/`cursor` → `next_cursor`, `has_more`); `errors.schema.ts` still has `offset`-based `listQuerySchema`/`paginationSchema`.
+- **Enums:** `sessions.kind`/`mode` and permission modes in `workspace.schema.ts` still use Mothership Code's names (`workspace_jail`, `full_ssd`, no `force`) instead of Vibe's `folder_jail`, `full_disk`, `force`.
+- **Missing:** `force.schema.ts` (Force runs/members/board/tasks) and `tool_calls` Force tool names.
+
+These are tracked in PLAN.md P1.2/P5.1; F1 tests pin the current shared contract so changes to it are deliberate.

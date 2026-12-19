@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Mothership Vibe — Linux desktop AI coding agent (Tauri 2 + Go API + Python automation + React shadcn/ui).",
+  "description": "Mothership Vibe \u2014 Linux desktop AI coding agent (Tauri 2 + Go API + Python automation + React shadcn/ui).",
   "license": "MIT",
   "engines": {
     "node": ">=22.0.0"
@@ -16,6 +16,8 @@
     "build:desktop": "pnpm --filter @mothership/desktop build",
     "typecheck": "pnpm -r typecheck",
     "test:web": "pnpm --filter @mothership/web test",
+    "test:shared": "pnpm --filter @mothership/shared test",
+    "test": "pnpm -r test",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
