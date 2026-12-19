@@ -204,7 +204,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: `/next` executes the first unchecked `PLAN.md` slice end-to-end.*
 
-- [ ] **P4.1 — FastAPI scaffold** · Deps: P0.4
+- [x] **P4.1 — FastAPI scaffold** · Deps: P0.4
   - Build: `apps/automation-py` — env config (`VIBE_AUTOMATION_PORT`, `VIBE_AUTOMATION_TOKEN`), bearer middleware, `GET /health`, registry pattern.
   - Files: `apps/automation-py/pyproject.toml`, `vibe_automation/__main__.py`, `app.py`, `registry.py`.
   - Verify: `pytest`; `curl` with token → 200, without → 401.

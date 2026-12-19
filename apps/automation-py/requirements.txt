@@ -1,0 +1,7 @@
+# Runtime dependencies for the Python automation sidecar (mirrors the
+# [project] dependencies in pyproject.toml). Dev/test tools live in the `dev`
+# extra: `uv pip install -e ".[dev]"` or `pip install -e ".[dev]"`.
+fastapi>=0.115
+uvicorn>=0.32
+pydantic>=2.9
+pydantic-settings>=2.6

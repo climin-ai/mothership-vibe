@@ -176,7 +176,7 @@ flowchart LR
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |
 | **Packaging** | `tauri build` → AppImage, `.deb`, `.rpm` + PKGBUILD | Native Linux packages |
 
-> **Project status:** M0 (WebKitGTK render + streaming spike) and M1 (repo scaffold) are complete. M2–M7 (Go sidecar, agent core, web adaptation, Python automation, secrets/packaging, Force) are tracked as checkbox slices in [PLAN.md](PLAN.md). The sidecar directories `apps/server-go` and `apps/automation-py` do not exist yet.
+> **Project status:** Phases 0–3 are complete (Tauri shell, Go API + agent + tools + policy + diff/PR + snapshots + attachments + FTS/context tools, web Vibe Shell); Phase 4 (Python automation sidecar) is under way. Remaining work is tracked as checkbox slices in [PLAN.md](PLAN.md).
 
 ---
 
@@ -250,8 +250,8 @@ mothership-vibe/
 └── apps/
     ├── desktop/                  # Tauri 2 shell (src-tauri/: supervisor, keyring, dialogs, bootstrap)
     ├── web/                      # React SPA (src/: lib, store, pages, components/{ui,layout,command,canvas,composer,inspector,settings,modals})
-    ├── server-go/                # Go API + agent backend (planned — M2/M3)
-    └── automation-py/            # Python FastAPI automation sidecar (planned — M5)
+    ├── server-go/                # Go API + agent backend
+    └── automation-py/            # Python FastAPI automation sidecar (FastAPI app, workflow registry, pytest)
 ```
 
 Full tree with every file: [ARCHITECTURE.md §3](ARCHITECTURE.md#3-complete-folder--file-structure).

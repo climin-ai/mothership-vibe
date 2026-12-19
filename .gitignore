@@ -46,6 +46,11 @@ apps/desktop/src-tauri/gen/
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
 
 # Go build output
 apps/server-go/bin/

@@ -658,11 +658,12 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `400`, `404`, `409 CONFLICT` (line already checked / does not match the slice), `503`, `401`.
 
 ### 8.3 Internal Python sidecar API (Go → Python, not exposed to the SPA)
-* `GET /health` — liveness (no auth).
-* `POST /automations/next` — `{ workspace_path, plan_path? }` → slice + prompt context.
-* `POST /automations/next/complete` — `{ workspace_path, line }` → marks the checkbox.
-* `POST /workflows/run` — generic workflow invocation (`{ workflow, params }`) for future automations (registry pattern); not used in MVP UI.
-* Auth: `Authorization: Bearer <VIBE_AUTOMATION_TOKEN>` (timing-safe compare), loopback only.
+* `GET /health` — liveness (no auth): `{ "status": "ok", "service": "vibe-automation", "version": "0.1.0", "workflows": ["…"] }`.
+* `GET /workflows` — registered automations (auth): `{ "items": [ { "name": "next", "description": "…" } ] }`.
+* `POST /workflows/run` — generic workflow invocation (`{ "workflow": "<name>", "params": { … } }`; `params` optional, default `{}`; auth) → the workflow's JSON object. Unknown workflow → `404 NOT_FOUND`; a workflow rejecting its input → its `WorkflowError` status/code (default `422 WORKFLOW_ERROR`); malformed body → `422` (FastAPI validation).
+* `POST /automations/next` — `{ workspace_path, plan_path? }` → slice + prompt context (P4.2).
+* `POST /automations/next/complete` — `{ workspace_path, line }` → marks the checkbox (P4.2).
+* Auth: `Authorization: Bearer <VIBE_AUTOMATION_TOKEN>` (timing-safe `hmac.compare_digest`); missing/wrong/bare token → `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer`; non-loopback peer → `403 FORBIDDEN` (defense in depth behind the loopback bind); errors use the standard envelope `{ "error": { "code", "message" } }`. Env config (P4.1): `VIBE_AUTOMATION_TOKEN` required (fail closed, exit 2), `VIBE_AUTOMATION_PORT` (default `47614`), `VIBE_AUTOMATION_HOST` (loopback only: `127.0.0.1` / `localhost` / `::1`), `VIBE_AUTOMATION_LOG_LEVEL` (default `info`). OpenAPI/docs routes are disabled on the internal app.
 
 ---
 

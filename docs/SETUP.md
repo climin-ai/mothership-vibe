@@ -2,7 +2,7 @@
 
 Exact, tested steps to run the project on your machine. Commands were verified against the repo's real `package.json`, `vite.config.ts`, `vitest.config.ts` and `apps/desktop/src-tauri/tauri.conf.json`.
 
-> **Current state of the repo:** the SPA (`apps/web`) and the Tauri 2 shell (`apps/desktop`) run today. The Go sidecar (`apps/server-go`, Phase 0 / P0.3), the Python automation sidecar (`apps/automation-py`, Phase 4 / P4.1) and the SQLite database do **not** exist yet — see [PLAN.md](../PLAN.md). Steps for those are marked **(once P0.3 / P4.1 lands)**.
+> **Current state of the repo:** the SPA (`apps/web`), the Tauri 2 shell (`apps/desktop`), the Go API sidecar (`apps/server-go`) and the Python automation sidecar (`apps/automation-py`, scaffolded in P4.1) all run today — see [PLAN.md](../PLAN.md) for what is still pending.
 
 ---
 
@@ -140,14 +140,15 @@ pnpm format:check    # Prettier check (pnpm format to fix)
 
 Verified results: `pnpm build:web` ✓, `pnpm test:web` 40/40 files · 493/493 tests ✓, `pnpm test:shared` 38/38 ✓, `pnpm lint` ✓, `pnpm typecheck` ✓, `pnpm format:check` ✓.
 
-**Once the sidecars land:**
+**Sidecar tests:**
 
 ```bash
-# Go (P0.3+)
+# Go
 cd apps/server-go && go test ./...
 
-# Python (P4.1+)
-cd apps/automation-py && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && pytest
+# Python (FastAPI automation sidecar)
+cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/pytest
+# or with pip: python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]" && pytest
 ```
 
 ---

@@ -11,6 +11,9 @@ export default tseslint.config(
       '**/workspaces/**',
       '**/target/**',
       '**/gen/**',
+      // Python virtualenvs (apps/automation-py/.venv) ship third-party JS.
+      '**/.venv/**',
+      '**/__pycache__/**',
     ],
   },
   js.configs.recommended,

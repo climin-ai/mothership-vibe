@@ -1,0 +1,1 @@
+"""Automation sidecar tests (pytest)."""

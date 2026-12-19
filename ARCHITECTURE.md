@@ -36,7 +36,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | :--- | :--- | :--- | :--- |
 | **Rust** | Native shell, OS glue, secrets handoff | `apps/desktop/src-tauri/` | Business logic, agent logic, database |
 | **Go** | Agent, tools, policy, database, git, Force, MCP/LSP | `apps/server-go/` | UI, user-authored scripts |
-| **Python** | Automation workflows, document analysis, dev scripts | `apps/automation-py/` (planned), `scripts/` | Policy decisions, database writes, direct disk/command access, direct LLM calls |
+| **Python** | Automation workflows, document analysis, dev scripts | `apps/automation-py/`, `scripts/` | Policy decisions, database writes, direct disk/command access, direct LLM calls |
 | **TypeScript** | UI, stream rendering, shared API contracts | `apps/web/`, `packages/shared/` | Secrets, business rules, direct disk access |
 
 Hard boundary rules (`languages.md` §6): only Go writes to SQLite; only Go decides allow, ask or deny; Python reaches files, commands and LLMs only through Go (`call_tool()`, `agent()`); TypeScript talks to Go over HTTP and to Rust only for native actions; Rust holds no business logic; secrets never cross into TypeScript or Python (the master key goes Rust → Go over stdin only); contracts are defined once in `packages/shared`. Exceptions are recorded in `languages.md` §8. The statically checkable rules are enforced by `scripts/check-languages.mjs` (`pnpm check:languages`, also run by `pnpm lint`); the rest stay on the `languages.md` §9 PR checklist.
