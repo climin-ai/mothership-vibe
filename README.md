@@ -241,7 +241,7 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 ```text
 mothership-vibe/
 ├── PRD.md / DESIGN.md / ARCHITECTURE.md / AGENTS.md / PLAN.md   # Source-of-truth docs
-├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md
+├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md · INTEGRATIONS.md
 ├── packages/
 │   └── shared/                   # Zod contracts (tools, provider, workspace, force, attachment, chat, errors)
 └── apps/
