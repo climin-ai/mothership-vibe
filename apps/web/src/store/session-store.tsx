@@ -66,6 +66,8 @@ interface SessionStoreValue {
   setReasoningEffort: (effort: ReasoningEffort) => void;
   setTokensPerSecond: (value: number) => void;
   selectModel: (providerId: string, modelId: string) => void;
+  /** Make a provider active using its default model (e.g. after "Set default"). */
+  selectProvider: (providerId: string) => void;
   /** R2: persist provider default + active-session selection across reloads. */
   persistSelection: (providerId: string, modelId: string, effort: ReasoningEffort) => Promise<void>;
   selectSession: (sessionId: string | null) => void;
@@ -398,6 +400,11 @@ export function SessionProvider({
     setExplicitModelId(modelId);
   }, []);
 
+  const selectProvider = useCallback((providerId: string) => {
+    setSelectedProviderId(providerId);
+    setExplicitModelId(null);
+  }, []);
+
   const selectSession = useCallback(
     (sessionId: string | null) => {
       if (sessionId === null) {
@@ -624,6 +631,7 @@ export function SessionProvider({
       setReasoningEffort,
       setTokensPerSecond,
       selectModel,
+      selectProvider,
       persistSelection,
       selectSession,
       refreshSessions,
@@ -664,6 +672,7 @@ export function SessionProvider({
       queuedPromptSessionId,
       setQueuedPrompt,
       selectModel,
+      selectProvider,
       persistSelection,
       selectSession,
       refreshSessions,

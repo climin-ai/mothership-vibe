@@ -228,6 +228,7 @@ Suite (528 tests in 41 files) covers stores, diff-review state machine, composer
 | Dependency | Test double | Where |
 | :--- | :--- | :--- |
 | LLM provider | `httptest.Server` emitting scripted SSE (text, reasoning, tool calls, usage, errors) | `internal/agent/__tests__/fake_llm_test.go` |
+| LLM provider (desktop E2E smoke) | `scripts/smoke/fake_llm.py` — loopback OpenAI-compatible SSE server: requires `Authorization: Bearer smoke-key`, first turn streams a `list_files` tool call, second streams the final reply | `scripts/smoke/phase1_smoke.py` |
 | GitHub REST | `httptest` fakes: 201 created, 422, 429 + `Retry-After`, 503, pending PR | `internal/services/__tests__/fake_github_test.go` |
 | git remote | temp repo + `git init --bare` remote; no network | `internal/services/__tests__/git_test.go` |
 | OS keyring | in-memory `SecretStore` implementing the same interface | `internal/secrets/__tests__/` |
@@ -257,7 +258,7 @@ Rules: no real API keys or network in CI; every test uses `t.TempDir()` / `os.Te
 ### Commands (run from repo root)
 ```bash
 # Everything that exists today
-pnpm test            # runs all workspace tests (shared 38 + web 493)
+pnpm test            # runs all workspace tests (shared 38 + web 529)
 pnpm test:shared     # @mothership/shared contracts only
 pnpm test:web        # apps/web Vitest suite
 pnpm typecheck       # tsc across workspace
@@ -321,6 +322,44 @@ Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage)
 - [ ] Notifications fire on run complete / PR created / Force finished; tray menu works
 - [ ] `agent-desktop` E2E script passes (open folder, chat, approval, diff→PR, `/next`, Force, revert, restart)
 
+### Phase 1 E2E smoke (P1.12) — scripted + manual
+
+The Phase 1 Definition of Done: a fresh profile can add a provider (key encrypted), open a local folder, start a Code session, send a prompt and receive a streamed reply with at least one tool call; `messages` / `runs` / `tool_calls` persist; restart restores the workspace and session.
+
+**Scripted run (fresh profile, no real API):**
+```bash
+python3 scripts/smoke/phase1_smoke.py --keep-workdir   # optional: --workdir DIR, --shots DIR, --llm-port PORT
+```
+Prerequisites: Linux X11/XWayland desktop session, `pnpm`, `go`, `git`, `xdotool`, `agent-desktop` CLI, Python 3 with PyGObject AT-SPI (`python3 -c 'import gi; gi.require_version("Atspi","2.0")'`), an unlocked system keyring (the supervisor loads the master key from it), and no running `mothership-vibe` dev instance.
+
+What the script does — each step asserts and exits non-zero on the first failure, saving `<workdir>/shots/failure.png`:
+1. Creates `<workdir>/repo` (git repo with `PLAN.md` + `README.md`) and a fresh profile (`<workdir>/data`, `<workdir>/config`); builds `apps/server-go/bin/vibe-server`; starts `scripts/smoke/fake_llm.py` on a free loopback port; starts Vite (`DEV_HTTPS=false`, port 5173 — reused if already up) and `pnpm dev` in `apps/desktop` with `NO_AT_BRIDGE=0`, `GDK_BACKEND=x11`, `WEBKIT_DISABLE_COMPOSITING_MODE=1`, `VIBE_DATA_DIR`, `VIBE_CONFIG_DIR`.
+2. Settings → Providers → **Connect Custom OpenAI API** → Name `Smoke Local`, API URL `http://127.0.0.1:<port>/v1`, Default model `smoke-model`, API key `smoke-key`, **Set as default** → **Add Provider**. Asserts the `providers` row (`is_default=1`, `api_key_encrypted` set, not the plaintext key, and the plaintext `smoke-key` does not appear anywhere in the `mothership.db` bytes) and that the rail provider card switches to `Smoke Local, smoke-model` immediately.
+3. **Open Folder** → native GTK "Select Folder" dialog → Other Locations → Computer → type-ahead `tmp` → `<workdir>` → `repo` → Open. Asserts the `workspaces` row (`is_git_repo=1`), a `code` session row, the rail workspace button and the session tab.
+4. Types `List the files in this repository.` into the composer and presses Enter. Asserts `fake-llm.log` has `chat turn=tool_call` then `chat turn=final`; the `runs` row settles `completed` with `input_tokens` / `output_tokens` / `tokens_per_sec > 0`; `messages` has the user prompt, an assistant `tool-list_files` part with `state: output-available`, and the final reply text; `tool_calls` has `list_files` / `success` with output preview `PLAN.md` + `README.md`; and the conversation section text shows `List Files` + `PLAN.md and README.md.`.
+5. Clicks the in-app **Close window**, waits for the app and sidecar to exit, relaunches on the same profile, and asserts the workspace, session tab, default provider and the full conversation (prompt, tool card, reply) are restored with unchanged DB row counts.
+6. Cleans up the processes and (unless `--keep-workdir`) the workdir. Screenshots `01-provider-form` … `05-after-restart` land in `<workdir>/shots`.
+
+**Driving notes (WebKitGTK + AT-SPI):**
+- `agent-desktop snapshot` prunes WebKitGTK web content (filler ancestors have no states) and `find` times out, so the script locates elements with **pyatspi** (role/name/extents; conversation text via `Atspi.Text`) and performs every input action with the **`agent-desktop` CLI** (`mouse-click --headed --xy x,y`, `press --headed --app mothership-vibe`, `clipboard-set`, `mouse-wheel`, `list-windows`, `screenshot`).
+- On a KDE Wayland session, physical input commands (`mouse-click --headed`, `press`, `mouse-wheel`) need `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11`; `screenshot` and `list-windows` run with the plain session env.
+- The app must be launched with `NO_AT_BRIDGE=0` (the shell defaults to `NO_AT_BRIDGE=1`, which hides it from AT-SPI).
+- The native GTK folder dialog is navigated by double-clicking **Other Locations → Computer**, typing each path segment (`xdotool type`) + Return, then clicking **Open**; `Ctrl+L` + full path + Return auto-completes into `.git/` and does not open the folder.
+- The Diff card under the reply shows the retryable `Route not found` alert: `GET /workspaces/{id}/diff` is a Phase 3 route (see §8 row 19). It is unrelated to the smoke assertions.
+
+**Manual run (same DoD, by hand):**
+1. Start the fake LLM and Vite: `python3 scripts/smoke/fake_llm.py --port 47811` and `DEV_HTTPS=false pnpm dev:web`; launch the app on a fresh profile: `cd apps/desktop && NO_AT_BRIDGE=0 VIBE_DATA_DIR=/tmp/mv-smoke/data VIBE_CONFIG_DIR=/tmp/mv-smoke/config GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1 pnpm dev`.
+2. Settings (`Ctrl+,`) → Providers → Connect Custom OpenAI API → Name `Smoke Local`, API URL `http://127.0.0.1:47811/v1`, Default model `smoke-model`, API key `smoke-key`, tick Set as default → Add Provider. The rail card must show `Smoke Local` / `smoke-model`.
+3. Open Folder → pick a local git repo → workspace + `New session` tab appear.
+4. Send `List the files in this repository.` → expect the `List Files` tool card and the streamed reply, with `tok/s` in the status strip.
+5. Check SQLite (`sqlite3 /tmp/mv-smoke/data/mothership.db`):
+   - `select name, base_url, default_model, is_default, api_key_encrypted is not null from providers;` → `Smoke Local|http://127.0.0.1:47811/v1|smoke-model|1|1`
+   - `select role, substr(content,1,60) from messages order by created_at;` → user prompt, assistant (tool part, empty content), assistant final reply
+   - `select status, input_tokens, output_tokens, tokens_per_sec from runs;` → `completed` with non-zero numbers
+   - `select tool_name, status, output_preview from tool_calls;` → `list_files|success|PLAN.md` + `README.md`
+   - `grep -c smoke-key /tmp/mv-smoke/data/mothership.db` → `0`
+6. Close the window (in-app Close), relaunch with the same env → workspace, session tab, provider and the conversation are restored.
+
 ---
 
 ## 8. Feature-by-feature test generation log
@@ -348,6 +387,7 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 17 | **Design system — Sleek Pro (DESIGN.md rewrite)** | Docs | Done (design docs) | DESIGN.md rewritten from scratch (dark + light tokens, §2.7 contrast table computed with WCAG 2.x luminance); PRD/ARCHITECTURE/README/AGENTS/TESTING synced; icons locked to Neat Icons (`@neaticons/react`), brand logos to SVGL (`@svgl`), motion to Animate UI (`@animate-ui/react` + Motion); Affect UI recorded as the preferred agent-UI component source, Transitions.dev as the motion-recipe reference (adapted to §4), with Astryx and Aceternity UI as optional on-request sources — all restyled to DESIGN.md; theme-token + Vibe Shell tests scheduled in P1.10 |
 | 18 | **Sleek Pro design foundation (P1.10)** | Web + Rust | Done (P1.10) | `pnpm test:web` 515/515 passing in 41 files (`theme-tokens.test.ts`: 94 assertions — every DESIGN.md §2.7 contrast pair in Velvet dark and Glacier light against the resolved CSS tokens, Vibe aliases, heat/gradient/overlay tokens, radius/fonts/type scale, motion tokens, no legacy aliases, Neat Icons + Motion + AnimateUIProvider + SVGL registry manifest); `pnpm typecheck` + `pnpm lint` clean; `cargo check` clean; live Tauri window verified on X11: opens dark-first (Velvet `#120a14`, `class="dark"`) with `decorations: false`, Inter Variable + JetBrains Mono Variable bundled, `minWidth: 1024` / `minHeight: 680`; `window_minimize` / `window_toggle_maximize` / `window_close` commands registered |
 | 19 | **Vibe Shell (P1.11)** | Web + Shared | Done (P1.11) | `pnpm test:web` 528/528 in 41 files + `pnpm test:shared` 38/38; `pnpm typecheck` / `pnpm lint` / `pnpm build:web` clean. New `vibe-shell.test.ts`: shortcuts (`lib/shortcuts.ts`), command catalogue/filtering (`lib/commands.ts`), widget data + rendered RingMeter/Heatmap/Sparkline/UsageCard/VibeGlyph, and component contracts for RailPanel, MainHeader, SessionTabs, StatusStrip, Inspector (Context/Files/Document/Force), CommandPalette/QuickOpen and Open Folder. Live Tauri (X11, fresh profile): Open Folder → native picker → workspace in rail (`repo` `/main` git, `mv-p111` `no git`) + session tab opened + sessions listed; non-git folder shows the quiet notice; `Ctrl+K` filters and runs `Toggle sidebar` (rail collapses to 56px), `?` shows the shortcut map, `Ctrl+B` expands, `Ctrl+Shift+I` toggles the inspector (Context telemetry cards render), `Ctrl+,` opens Settings, in-app Close window exits; relaunch restores workspace + session tab. Known gap: `/workspaces/{id}/files|file|diff|plan|prs` are not served by the Go sidecar yet (Phase 3), so quick open and the Files/Diff panels show the documented retryable error state live; unit tests cover the success paths with mocked API. |
+| 20 | **Phase 1 E2E smoke (P1.12)** | Scripted E2E (`scripts/smoke/`) | Done (P1.12) | `python3 scripts/smoke/phase1_smoke.py` passes on a fresh profile (X11, real Tauri dev app + Go sidecar, loopback `scripts/smoke/fake_llm.py`, no third-party API): provider `Smoke Local` added via Settings → key encrypted (`api_key_encrypted` 76 chars, plaintext `smoke-key` absent from the DB bytes) and selected as default immediately (fixed: Settings default actions now call the store's `selectProvider`, pinned by a `g5-ui.test.ts` contract); Open Folder → native GTK picker → workspace `repo` + Code session; prompt → streamed reply `I listed the workspace files. The repository contains PLAN.md and README.md.` with a `List Files` tool card, 77 tok/s; persisted `messages` (user + `tool-list_files` part + final reply), `runs` (completed, 300 in / 42 out), `tool_calls` (`list_files` success, output `PLAN.md`/`README.md`); fake LLM saw `turn=tool_call` then `turn=final`; Close window → relaunch on the same profile restores workspace, session tab, provider and conversation with unchanged row counts. `pnpm test:web` 529/529 in 41 files. Known gap unchanged: the Diff card under the reply shows the retryable `Route not found` alert until the Phase 3 `/workspaces/{id}/diff` route lands. |
 
 ### Contract drift — reconciled in P1.2 (2026-12-19)
 

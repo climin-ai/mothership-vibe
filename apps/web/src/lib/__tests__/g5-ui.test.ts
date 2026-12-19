@@ -181,6 +181,21 @@ describe('G5 full-pane Settings contract', () => {
     );
     expect(settings).toContain('Open Welcome Tour');
   });
+
+  it('makes a provider active as soon as Settings marks it default (P1.12)', () => {
+    // Adding/selecting a default provider must move the rail + composer selection
+    // with it; otherwise the next prompt still targets the old provider.
+    expect(settings).toContain(
+      'const { providers, refreshProviders, selectProvider } = useSessionStore();',
+    );
+    expect(settings).toContain('if (built.input.is_default) selectProvider(created.id)');
+    expect(
+      settings.match(/await refreshProviders\(\);\n {6}selectProvider\(providerId\);/g)?.length,
+    ).toBe(2);
+    const store = source('store/session-store.tsx');
+    expect(store).toContain('const selectProvider = useCallback((providerId: string) => {');
+    expect(store).toContain('setSelectedProviderId(providerId);\n    setExplicitModelId(null);');
+  });
 });
 
 describe('R3.3 visual UI, model metadata and attribution polish', () => {

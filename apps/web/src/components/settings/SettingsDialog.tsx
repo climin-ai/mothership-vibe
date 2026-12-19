@@ -134,7 +134,7 @@ export function SettingsDialog({
     refresh,
     openFolder,
   } = useWorkspaceStore();
-  const { providers, refreshProviders } = useSessionStore();
+  const { providers, refreshProviders, selectProvider } = useSessionStore();
   const preferences = usePreferences();
 
   const [activeSection, setActiveSection] = useState<SettingsSection>('preferences');
@@ -432,8 +432,9 @@ export function SettingsDialog({
     setConnecting(true);
     setConnectError(null);
     try {
-      await api.providers.create(built.input);
+      const created = await api.providers.create(built.input);
       await refreshProviders();
+      if (built.input.is_default) selectProvider(created.id);
       setConnectOpen(false);
       setConnectApiKey('');
       setProviderNotice(`${connectName.trim()} connected.`);
@@ -472,6 +473,7 @@ export function SettingsDialog({
     try {
       await api.providers.update(providerId, { is_default: true });
       await refreshProviders();
+      selectProvider(providerId);
     } catch (caught) {
       setProviderError(
         caught instanceof ApiClientError ? caught.message : 'Could not set the default provider.',
@@ -514,6 +516,7 @@ export function SettingsDialog({
     try {
       await api.providers.update(providerId, { default_model: modelId, is_default: true });
       await refreshProviders();
+      selectProvider(providerId);
     } catch (caught) {
       setModelError(
         caught instanceof ApiClientError ? caught.message : 'Could not set the default model.',
