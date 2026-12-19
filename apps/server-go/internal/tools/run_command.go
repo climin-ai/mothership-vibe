@@ -332,6 +332,13 @@ var shellEnvAllowlist = []string{
 	"COREPACK_HOME", "npm_config_cache", "PIP_CACHE_DIR", "XDG_CACHE_HOME",
 }
 
+// ScrubbedEnv returns the allowlisted child environment used for shell
+// subprocesses (run_command and lifecycle hooks) plus the given KEY=VALUE
+// pairs. VIBE_* variables, API keys, PATs and SSH agent sockets never pass.
+func ScrubbedEnv(extra ...string) []string {
+	return append(scrubbedShellEnv(), extra...)
+}
+
 func scrubbedShellEnv() []string {
 	env := make([]string, 0, len(shellEnvAllowlist)+1)
 	for _, key := range shellEnvAllowlist {

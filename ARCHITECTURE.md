@@ -173,7 +173,7 @@ mothership-vibe/
 │   │       │   ├── modes.go            # folder jail / read-only / extended / full disk
 │   │       │   ├── ruleset.go          # allow/ask/deny wildcards, *.env guard, external_directory
 │   │       │   ├── approvals.go        # Pause/resume approval gate + remembered session grants
-│   │       │   └── hooks.go            # hooks.json lifecycle hooks (6 events, 30s timeout)
+│   │       │   └── hooks.go            # hooks.json lifecycle hooks (6 events, 30s timeout, block/rewrite, fail-open)
 │   │       ├── services/
 │   │       │   ├── workspaces.go       # Register local folder (real dir validation)
 │   │       │   ├── sessions.go         # CRUD, FTS5 search, export .md/.json

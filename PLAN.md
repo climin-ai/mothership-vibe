@@ -128,7 +128,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: ApprovalCard (Approve/Deny/Remember; may start from Affect UI's Approval Card and be restyled to DESIGN.md §5.5), PermissionSelector pill in composer, Settings → Shell & Sandbox toggle + timeout + sandbox status.
   - Files: `apps/web/src/components/canvas/ApprovalCard.tsx`, `apps/web/src/components/composer/PermissionSelector.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/store/workspace-store.tsx`.
   - Verify: tool call needing approval renders the card; Approve continues the stream; Deny shows BLOCKED card; Settings persists `shell_enabled`.
-- [ ] **P2.8 — Lifecycle hooks (`hooks.json`)** · Deps: P1.7
+- [x] **P2.8 — Lifecycle hooks (`hooks.json`)** · Deps: P1.7
   - Build: shell-command hooks for `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse` (block/rewrite), `PostToolUse`, `Stop`; 30 s timeout, JSON stdin/stdout.
   - Files: `internal/policy/hooks.go`, `internal/agent/orchestrator.go`, tests.
   - Verify: a `PreToolUse` hook returning `block: true` stops the tool; a rewrite changes args; timeouts fail open with a logged warning.

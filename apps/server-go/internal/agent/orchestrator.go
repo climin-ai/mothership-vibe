@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
@@ -73,6 +74,18 @@ type RunRequest struct {
 	// means every tool call executes without asking.
 	OnApproval func(ctx context.Context, req ApprovalRequest) ApprovalResult
 	OnEvent    func(Event)
+	// Hooks runs the workspace's lifecycle hooks (hooks.json); nil disables
+	// hooks for the run.
+	Hooks *policy.HookSet
+	// SessionID and RunID identify the run to hooks.
+	SessionID string
+	RunID     string
+	// Prompt is the user's prompt passed to hooks; empty falls back to the
+	// last user message in Messages.
+	Prompt string
+	// SessionStart fires the SessionStart hook at the start of the run (the
+	// first invocation in a session).
+	SessionStart bool
 }
 
 // RunResult is the outcome of one agent turn.
@@ -100,8 +113,13 @@ func NewOrchestrator(client LLMClient, registry *tools.Registry) *Orchestrator {
 
 // Run executes one agent turn: stream a completion, run any requested tools,
 // feed the results back, and repeat until the model stops or MaxSteps is hit.
-func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, error) {
-	var res RunResult
+//
+// Lifecycle hooks (req.Hooks, loaded from the workspace's hooks.json) fire in
+// order: SessionStart once when req.SessionStart is set, PreInvocation and
+// PostInvocation around every model call, PreToolUse before every tool call
+// (it can block or rewrite the arguments before the approval gate sees them),
+// PostToolUse after a tool has executed, and Stop when the run ends.
+func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, runErr error) {
 	maxSteps := req.MaxSteps
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
@@ -110,6 +128,53 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 		if req.OnEvent != nil {
 			req.OnEvent(ev)
 		}
+	}
+
+	prompt := req.Prompt
+	if prompt == "" {
+		for i := len(req.Messages) - 1; i >= 0; i-- {
+			if req.Messages[i].Role == "user" {
+				prompt = req.Messages[i].Content
+				break
+			}
+		}
+	}
+	hookBase := policy.HookInput{
+		SessionID:     req.SessionID,
+		RunID:         req.RunID,
+		WorkspaceRoot: req.WorkspaceRoot,
+		Prompt:        prompt,
+	}
+	if req.Hooks != nil {
+		if req.SessionStart {
+			req.Hooks.Run(ctx, policy.HookEventSessionStart, hookBase)
+		}
+		// Stop always fires when the run ends — completed, failed, aborted or
+		// max_steps — even if the run context was cancelled.
+		defer func() {
+			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), policy.MaxHookTimeout)
+			defer cancel()
+			status := res.FinishReason
+			if runErr != nil {
+				if ctx.Err() != nil {
+					status = "aborted"
+				} else {
+					status = "error"
+				}
+			}
+			if status == "" {
+				status = "completed"
+			}
+			in := hookBase
+			in.Status = status
+			in.FinishReason = res.FinishReason
+			in.Steps = res.Steps
+			in.Usage = &policy.HookUsage{
+				InputTokens:  res.Usage.InputTokens,
+				OutputTokens: res.Usage.OutputTokens,
+			}
+			req.Hooks.Run(stopCtx, policy.HookEventStop, in)
+		}()
 	}
 
 	msgs := make([]Message, 0, len(req.Messages)+4)
@@ -124,6 +189,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 		}
 		res.Steps = step
 		emit(Event{Type: "step", Step: step})
+		if req.Hooks != nil {
+			in := hookBase
+			in.Step = step
+			req.Hooks.Run(ctx, policy.HookEventPreInvocation, in)
+		}
 
 		seenToolCalls := make(map[int]bool)
 		chatRes, err := o.client.StreamChat(ctx, ChatRequest{
@@ -156,6 +226,20 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 		if err != nil {
 			return res, err
 		}
+		if req.Hooks != nil {
+			in := hookBase
+			in.Step = step
+			in.Text = chatRes.Content
+			in.FinishReason = chatRes.FinishReason
+			in.Usage = &policy.HookUsage{
+				InputTokens:  chatRes.Usage.InputTokens,
+				OutputTokens: chatRes.Usage.OutputTokens,
+			}
+			for _, tc := range chatRes.ToolCalls {
+				in.ToolCalls = append(in.ToolCalls, policy.HookToolCall{ID: tc.ID, Name: tc.Function.Name})
+			}
+			req.Hooks.Run(ctx, policy.HookEventPostInvocation, in)
+		}
 
 		assistant := Message{Role: "assistant", Content: chatRes.Content, ToolCalls: chatRes.ToolCalls}
 		msgs = append(msgs, assistant)
@@ -170,12 +254,37 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 			return res, nil
 		}
 
-		for _, tc := range chatRes.ToolCalls {
+		for i := range chatRes.ToolCalls {
+			// Pointer so a PreToolUse rewrite updates the tool call shared with
+			// the assistant message (and thus the conversation history).
+			tc := &chatRes.ToolCalls[i]
 			var tr tools.ToolResult
 			started := time.Now()
 			approvalStatus := "not_required"
 			approved := true
-			if req.OnApproval != nil {
+			executed := false
+			hookBlocked := false
+			// PreToolUse hooks run before the approval gate: a block stops the
+			// call outright, and a rewrite replaces the arguments the policy
+			// and the tool see (so a hook cannot smuggle unapproved arguments
+			// past the gate).
+			if req.Hooks != nil {
+				in := hookBase
+				in.Step = step
+				in.ToolName = tc.Function.Name
+				in.ToolCallID = tc.ID
+				in.ToolInput = rawArgsObject(tc.Function.Arguments)
+				verdict := req.Hooks.Run(ctx, policy.HookEventPreToolUse, in)
+				switch {
+				case verdict.Block:
+					hookBlocked = true
+					approved = false
+					tr = tools.ToolResult{OK: false, Output: verdict.Reason, Blocked: policy.HookBlockedReason}
+				case len(verdict.Rewrite) > 0:
+					tc.Function.Arguments = string(verdict.Rewrite)
+				}
+			}
+			if !hookBlocked && req.OnApproval != nil {
 				result := req.OnApproval(ctx, ApprovalRequest{
 					ToolCallID: tc.ID,
 					ToolName:   tc.Function.Name,
@@ -203,7 +312,24 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 				} else {
 					args := json.RawMessage(tc.Function.Arguments)
 					tr = o.registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
+					executed = true
 				}
+			}
+			if req.Hooks != nil && executed {
+				in := hookBase
+				in.Step = step
+				in.ToolName = tc.Function.Name
+				in.ToolCallID = tc.ID
+				in.ToolInput = rawArgsObject(tc.Function.Arguments)
+				in.ToolOutput = &policy.HookToolOutput{
+					OK:           tr.OK,
+					Blocked:      tr.Blocked,
+					Output:       tr.Output,
+					Truncated:    tr.Truncated,
+					ExitCode:     tr.ExitCode,
+					SandboxLayer: tr.SandboxLayer,
+				}
+				req.Hooks.Run(ctx, policy.HookEventPostToolUse, in)
 			}
 			durationMS := int(time.Since(started).Milliseconds())
 			ok := tr.OK
@@ -234,6 +360,16 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 
 	res.FinishReason = "max_steps"
 	return res, nil
+}
+
+// rawArgsObject returns tool arguments as a JSON object for hook input,
+// substituting {} for empty, invalid or non-object arguments.
+func rawArgsObject(args string) json.RawMessage {
+	trimmed := strings.TrimSpace(args)
+	if trimmed == "" || trimmed[0] != '{' || !json.Valid([]byte(trimmed)) {
+		return json.RawMessage("{}")
+	}
+	return json.RawMessage(trimmed)
 }
 
 // toolMessageContent renders a ToolResult as the tool message content.

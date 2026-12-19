@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -375,6 +376,9 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	history = append(history, agent.Message{Role: "user", Content: promptText})
+	// SessionStart fires only on the first invocation of a session (no stored
+	// messages yet).
+	sessionStart := len(history) == 1
 
 	workspaceRoot := ""
 	workspaceName := ""
@@ -391,6 +395,18 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if session.Kind == "chat" {
 		toolNames = []string{"web_fetch"}
+	}
+	// Lifecycle hooks come from the workspace's hooks.json and are re-read on
+	// every run so edits take effect without a restart. A malformed file fails
+	// open: log a warning and run with no hooks.
+	var hooks *policy.HookSet
+	if workspaceRoot != "" {
+		hs, hookErr := policy.LoadHooks(filepath.Join(workspaceRoot, policy.HookFile))
+		if hookErr != nil {
+			slog.Warn("hooks.json could not be loaded — hooks disabled for this run", "workspace", workspaceRoot, "error", hookErr)
+		} else if hs.Len() > 0 {
+			hooks = hs
+		}
 	}
 	staticPrompt, dynamicPrompt := agent.BuildSystemPrompt(agent.PromptOptions{
 		WorkspacePath:  workspaceRoot,
@@ -560,6 +576,11 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WorkspaceRoot:   workspaceRoot,
 		Tools:           toolSpecs,
 		OnApproval:      onApproval,
+		Hooks:           hooks,
+		SessionID:       session.ID,
+		RunID:           runID,
+		Prompt:          promptText,
+		SessionStart:    sessionStart,
 		OnEvent: func(ev agent.Event) {
 			switch ev.Type {
 			case "step":
