@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 )
 
 // Deps carries the dependencies the router needs. It grows as routes are added
@@ -19,6 +21,11 @@ type Deps struct {
 	// AllowedHosts are the exact Host header values accepted (see
 	// AllowedHostsForPort). Empty rejects every request (fail closed).
 	AllowedHosts []string
+	// Secrets holds the keyring master key (may be unavailable: fail closed).
+	Secrets *secrets.Store
+	// DataDir and ConfigDir are reported by GET /api/v1/system.
+	DataDir   string
+	ConfigDir string
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -42,6 +49,7 @@ func NewRouter(deps Deps) http.Handler {
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", healthHandler(deps))
+		api.Get("/system", systemHandler(deps))
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -286,7 +286,7 @@ mothership-vibe/
 
 ### 4.1 Startup & bootstrap
 1. Tauri `setup` generates a random port + 32-byte bearer token per sidecar; reads/creates the master key in the OS keyring (first boot creates it).
-2. Rust spawns the Go sidecar (`VIBE_API_PORT`, `VIBE_API_TOKEN`, data/config dirs, automation URL/token, shell policy) and the Python sidecar (`VIBE_AUTOMATION_PORT`, `VIBE_AUTOMATION_TOKEN`); tokens are passed via env **and** stdin; stdin stays open as a liveness pipe.
+2. Rust spawns the Go sidecar (`VIBE_API_PORT`, `VIBE_API_TOKEN`, data/config dirs, provider defaults, shell policy) and the Python sidecar (`VIBE_AUTOMATION_PORT`, `VIBE_AUTOMATION_TOKEN`). The Go sidecar's stdin receives one JSON bootstrap line — `{"token", "master_key", "master_key_created_at"}` (the master key comes from the OS keyring and is never in env/argv/logs) — and the pipe then stays open as a liveness signal (EOF = parent gone).
 3. Rust polls `GET /health` on both until ready (or surfaces a retryable error).
 4. The webview calls the `vibe_bootstrap` Tauri command → `{ apiBaseUrl, token }`; the SPA stores it in memory (never localStorage) and all API calls send `Authorization: Bearer <token>`.
 5. Go opens SQLite (`VIBE_DATA_DIR/mothership.db`, WAL), runs idempotent migrations, and serves.
@@ -341,7 +341,7 @@ mothership-vibe/
 3. `POST /api/v1/chat` carries `{type:'data-attachment'}` references; Go resolves them within the same session, converts text to bounded context parts and images to vision parts only when the model supports vision; unknown model → vision disabled with an explanation.
 
 ### 4.7 Secrets flow
-- First boot: Rust `keyring` creates a random 32-byte master key in the OS keyring (`ai.climin.mothership-vibe`); the key is passed to Go over stdin at spawn (never env/argv/disk).
+- First boot: Rust `keyring` (`apps/desktop/src-tauri/src/keyring.rs`) creates a random 32-byte master key in the OS keyring (`ai.climin.mothership-vibe`, override `VIBE_KEYRING_SERVICE`), stores its creation timestamp alongside, and passes the key to Go as the first stdin JSON bootstrap line at spawn (never env/argv/disk). Go seals secrets with AES-256-GCM (`internal/secrets/crypto.go`, envelope `iv:authTag:ciphertext` hex) behind `secrets.Store` (fail closed with `ErrNoMasterKey` when the keyring was unavailable). `GET /api/v1/system` reports `keyring.{available, master_key_created_at, encrypted_secret_count}`; the Tauri `keyring_status` command reports availability only.
 - Provider API keys and GitHub PATs are submitted to Go → AES-256-GCM encrypted → stored in SQLite; the plaintext is never returned to the UI (masked readouts only).
 - Settings shows keyring status (available/unavailable, master key created date, encrypted secret count).
 

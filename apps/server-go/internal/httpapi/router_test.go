@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 )
 
 const testPort = 47613
@@ -217,5 +220,74 @@ func TestCORSAllowedOriginAndPreflight(t *testing.T) {
 	router.ServeHTTP(rec2, req2)
 	if got := rec2.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Fatalf("unexpected allow-origin for evil origin: %q", got)
+	}
+}
+
+func TestSystemReportsKeyring(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	key := make([]byte, secrets.KeySize)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	store, err := secrets.NewStore(hex.EncodeToString(key), "2026-12-19T09:50:00.000Z")
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	router := NewRouter(Deps{
+		Version:      "0.1.0-test",
+		StartedAt:    time.Now(),
+		Token:        token,
+		AllowedHosts: AllowedHostsForPort(testPort),
+		Secrets:      store,
+		DataDir:      "/home/u/.local/share/mothership-vibe",
+		ConfigDir:    "/home/u/.config/mothership-vibe",
+	})
+
+	// Without a token -> 401.
+	unauth := loopbackRequest(http.MethodGet, "/api/v1/system")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, unauth)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /system status = %d, want 401", rec.Code)
+	}
+
+	// With a token -> 200 with the keyring block.
+	req := loopbackRequest(http.MethodGet, "/api/v1/system")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var body systemResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !body.Keyring.Available {
+		t.Fatal("keyring.available = false, want true")
+	}
+	if body.Keyring.MasterKeyCreatedAt != "2026-12-19T09:50:00.000Z" {
+		t.Fatalf("master_key_created_at = %q", body.Keyring.MasterKeyCreatedAt)
+	}
+	if body.Keyring.EncryptedSecretCount != 0 {
+		t.Fatalf("encrypted_secret_count = %d, want 0", body.Keyring.EncryptedSecretCount)
+	}
+	if body.DataDir != "/home/u/.local/share/mothership-vibe" {
+		t.Fatalf("data_dir = %q", body.DataDir)
+	}
+
+	// Unavailable keyring fails closed (available: false, no key material).
+	down, _ := secrets.NewStore("", "")
+	routerDown := NewRouter(Deps{Version: "t", StartedAt: time.Now(), Token: token, AllowedHosts: AllowedHostsForPort(testPort), Secrets: down})
+	req2 := loopbackRequest(http.MethodGet, "/api/v1/system")
+	req2.Header.Set("Authorization", "Bearer "+token)
+	rec2 := httptest.NewRecorder()
+	routerDown.ServeHTTP(rec2, req2)
+	var body2 systemResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &body2); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body2.Keyring.Available {
+		t.Fatal("keyring.available = true for unavailable store")
 	}
 }

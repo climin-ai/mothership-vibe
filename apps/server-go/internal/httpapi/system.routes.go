@@ -23,3 +23,36 @@ func healthHandler(deps Deps) http.HandlerFunc {
 		})
 	}
 }
+
+// keyringStatus is the keyring block of GET /api/v1/system (docs/API.md §3.2).
+type keyringStatus struct {
+	Available            bool   `json:"available"`
+	MasterKeyCreatedAt   string `json:"master_key_created_at,omitempty"`
+	EncryptedSecretCount int    `json:"encrypted_secret_count"`
+}
+
+// systemResponse is the authenticated capability report.
+type systemResponse struct {
+	Version   string        `json:"version"`
+	DataDir   string        `json:"data_dir"`
+	ConfigDir string        `json:"config_dir"`
+	Keyring   keyringStatus `json:"keyring"`
+}
+
+// systemHandler serves GET /api/v1/system (authenticated).
+func systemHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ks := keyringStatus{}
+		if deps.Secrets != nil {
+			ks.Available = deps.Secrets.Available()
+			ks.MasterKeyCreatedAt = deps.Secrets.MasterKeyCreatedAt()
+			ks.EncryptedSecretCount = deps.Secrets.SecretCount()
+		}
+		writeJSON(w, http.StatusOK, systemResponse{
+			Version:   deps.Version,
+			DataDir:   deps.DataDir,
+			ConfigDir: deps.ConfigDir,
+			Keyring:   ks,
+		})
+	}
+}

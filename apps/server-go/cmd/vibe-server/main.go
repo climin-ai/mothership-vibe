@@ -8,7 +8,10 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +26,18 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/config"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 )
+
+// stdinBootstrap is the single JSON line the Rust supervisor writes to stdin
+// at spawn: the bearer token, the hex master key from the OS keyring (empty
+// when unavailable) and its creation timestamp. The pipe then stays open as
+// the liveness signal (EOF = parent gone).
+type stdinBootstrap struct {
+	Token              string `json:"token"`
+	MasterKey          string `json:"master_key"`
+	MasterKeyCreatedAt string `json:"master_key_created_at"`
+}
 
 // version is overridden at build time with -ldflags "-X main.version=...".
 var version = "0.1.0"
@@ -49,15 +63,45 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Stdin liveness pipe (set by the Rust supervisor): the parent keeps the
-	// pipe open for the life of the app; EOF means the parent is gone, so the
-	// sidecar shuts itself down instead of becoming an orphan.
+	// Stdin bootstrap + liveness pipe (set by the Rust supervisor): the first
+	// line is a JSON bootstrap (token + master key), the pipe then stays open
+	// for the life of the app; EOF means the parent is gone, so the sidecar
+	// shuts itself down instead of becoming an orphan.
+	var boot stdinBootstrap
 	if os.Getenv("VIBE_STDIN_LIVENESS") == "1" {
+		bootCh := make(chan stdinBootstrap, 1)
 		go func() {
-			_, _ = io.Copy(io.Discard, os.Stdin)
+			r := bufio.NewReader(os.Stdin)
+			line, _ := r.ReadBytes('\n')
+			var b stdinBootstrap
+			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+				if err := json.Unmarshal(trimmed, &b); err != nil {
+					logger.Warn("stdin bootstrap is not valid JSON — continuing without master key")
+				}
+			}
+			bootCh <- b
+			_, _ = io.Copy(io.Discard, r)
 			logger.Info("stdin closed — parent process gone, shutting down")
 			stop()
 		}()
+		select {
+		case boot = <-bootCh:
+		case <-time.After(2 * time.Second):
+			logger.Warn("stdin bootstrap timed out — continuing without master key")
+		}
+		if cfg.Token == "" {
+			cfg.Token = boot.Token
+		}
+	}
+
+	secretStore, err := secrets.NewStore(boot.MasterKey, boot.MasterKeyCreatedAt)
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	if secretStore.Available() {
+		logger.Info("master key loaded from keyring (via stdin)")
+	} else {
+		logger.Warn("master key unavailable — encrypted secrets are disabled (fail closed)")
 	}
 
 	conn, err := db.Open(ctx, cfg.DBPath())
@@ -88,6 +132,9 @@ func run() error {
 		StartedAt:    time.Now(),
 		Token:        cfg.Token,
 		AllowedHosts: httpapi.AllowedHostsForPort(port),
+		Secrets:      secretStore,
+		DataDir:      cfg.DataDir,
+		ConfigDir:    cfg.ConfigDir,
 	})
 	server := &http.Server{
 		Handler:           router,

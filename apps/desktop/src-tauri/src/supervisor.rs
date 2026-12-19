@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::keyring::MasterKey;
+
 const MAX_RESTARTS_PER_WINDOW: usize = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(60);
 const RESTART_COOLDOWN: Duration = Duration::from_secs(2);
@@ -144,6 +146,8 @@ pub struct Supervisor {
     stopping: AtomicBool,
     restarts: AtomicU32,
     restart_times: Mutex<Vec<Instant>>,
+    /// Master key from the OS keyring, loaded once when the monitor starts.
+    master_key: Mutex<Option<MasterKey>>,
 }
 
 impl Supervisor {
@@ -160,6 +164,7 @@ impl Supervisor {
             stopping: AtomicBool::new(false),
             restarts: AtomicU32::new(0),
             restart_times: Mutex::new(Vec::new()),
+            master_key: Mutex::new(None),
         })
     }
 
@@ -207,6 +212,19 @@ impl Supervisor {
     }
 
     fn monitor_loop(self: Arc<Self>) {
+        // Load (or create on first boot) the master key from the OS keyring.
+        // On failure the app fails closed: the sidecar starts without a key
+        // and `GET /api/v1/system` reports keyring.available = false.
+        match crate::keyring::get_or_create_master_key() {
+            Ok(key) => {
+                eprintln!("[supervisor] master key loaded from keyring");
+                *self.master_key.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
+            }
+            Err(err) => {
+                eprintln!("[supervisor] keyring unavailable — encrypted secrets disabled: {err}");
+            }
+        }
+
         while !self.stopping.load(Ordering::SeqCst) {
             match self.spawn_once() {
                 Ok(port) => {
@@ -263,8 +281,21 @@ impl Supervisor {
         // Hand the token over stdin as well (P0.5 reads it from here), then
         // keep the pipe open as the liveness signal: when this process exits
         // the write end closes and the sidecar sees EOF on stdin.
+        let (mk_hex, mk_created_at) = {
+            let guard = self.master_key.lock().unwrap_or_else(|e| e.into_inner());
+            match guard.as_ref() {
+                Some(mk) => (mk.hex.clone(), mk.created_at.clone()),
+                None => (String::new(), String::new()),
+            }
+        };
+        let bootstrap = serde_json::json!({
+            "token": token,
+            "master_key": mk_hex,
+            "master_key_created_at": mk_created_at,
+        })
+        .to_string();
         let stdin = child.stdin.take().map(|mut stdin| {
-            let _ = writeln!(stdin, "{token}");
+            let _ = writeln!(stdin, "{bootstrap}");
             let _ = stdin.flush();
             stdin
         });

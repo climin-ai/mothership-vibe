@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bootstrap;
+mod keyring;
 mod supervisor;
 
 use std::sync::Arc;
@@ -15,6 +16,13 @@ use tauri::Manager;
 #[tauri::command]
 fn vibe_sidecar_info(supervisor: tauri::State<'_, Arc<Supervisor>>) -> SidecarInfo {
     supervisor.info()
+}
+
+/// Reports OS keyring availability and the master key creation date. Never
+/// returns key material.
+#[tauri::command]
+fn keyring_status() -> keyring::KeyringStatus {
+    keyring::status()
 }
 
 /// Hands the SPA its loopback API base URL + per-launch bearer token.
@@ -39,7 +47,11 @@ fn main() {
             app.manage(supervisor);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![vibe_sidecar_info, vibe_bootstrap])
+        .invoke_handler(tauri::generate_handler![
+            vibe_sidecar_info,
+            vibe_bootstrap,
+            keyring_status,
+        ])
         .build(tauri::generate_context!())
         .expect("error while building Mothership Vibe")
         .run(|app_handle, event| {

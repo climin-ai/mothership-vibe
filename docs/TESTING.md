@@ -340,7 +340,7 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | 11 | F11 — Context management + FTS | Go | Blocked on P3.8/P3.9 | — |
 | 12 | F12 — `/next` automation | Python | Blocked on P4.1/P4.2 | — |
 | 13 | F13 — Force | Go | Blocked on P5.1–P5.6 | — |
-| 14 | F14 — Keyring & secrets | Go + Rust | Blocked on P1.1 | — |
+| 14 | F14 — Keyring & secrets | Go + Rust | In progress (P1.1) | Go `internal/secrets` (crypto round-trip, tamper, malformed, unavailable fail-closed) + Rust keyring tests (hex key, ISO timestamp) + `/system` keyring tests passing; e2e keyring verified live |
 | 15 | F15 — UI components & stores | Web | Existing 494 tests; extend when touched | 494/494 passing (`pnpm test:web`) |
 
 ### Known contract drift found while writing F1 tests (fix in P0.3/P1.2)

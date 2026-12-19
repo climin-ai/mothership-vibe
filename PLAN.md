@@ -43,7 +43,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: a user adds a provider, opens a folder, sends a prompt and watches the agent stream text + tool calls.*
 
-- [ ] **P1.1 — Master key + crypto** · Deps: P0.4
+- [x] **P1.1 — Master key + crypto** · Deps: P0.4
   - Build: Rust `keyring` command creating/reading the 32-byte master key (service `ai.climin.mothership-vibe`) and passing it to Go over stdin; Go AES-256-GCM encrypt/decrypt helpers.
   - Files: `apps/desktop/src-tauri/src/keyring.rs`, `apps/server-go/internal/secrets/crypto.go`, `internal/secrets/keyring.go`.
   - Verify: unit tests round-trip encrypt/decrypt; key never appears in env/argv/logs; `GET /api/v1/system` reports `keyring.available: true`.
