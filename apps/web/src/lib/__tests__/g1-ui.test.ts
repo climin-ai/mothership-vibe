@@ -95,7 +95,7 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
     expect(details).toContain('PR #${pr.pr_number}');
     expect(details).toContain('Pull request pending');
     expect(details).toContain('Loading pull requests…');
-    expect(details).toContain('No pull requests opened from this workspace yet.');
+    expect(details).toContain('No pull requests yet. Open a PR from a diff card.');
     expect(details).toContain('role="alert"');
     expect(details).toContain('Pull Requests');
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
@@ -120,15 +120,13 @@ describe('G1 MarkdownText copy UI contract', () => {
 });
 
 describe('G1 sidebar navigation contract', () => {
-  it('wires Home to overview mode and Automations to the VPS Files drawer', () => {
-    const sidebar = source('components/layout/LeftSidebar.tsx');
+  it('wires Automations to the inspector Files panel and keeps overview mode', () => {
+    const sidebar = source('components/layout/RailPanel.tsx');
     expect(sidebar).toContain('useInspectorStore');
     expect(sidebar).toContain('refreshPlan');
-    expect(sidebar).toContain("aria-current={!activeSession ? 'page' : undefined}");
-    expect(sidebar).toContain('selectSession(null)');
-    expect(sidebar).toContain('closeMobileSidebar();');
-    expect(sidebar).toContain('openCloneModal();');
-    expect(sidebar).toContain("setDrawer('files')");
+    expect(sidebar).toContain('openInspector(');
+    expect(sidebar).toContain("setAppMode('code')");
+    expect(sidebar).toContain("openInspector('files')");
 
     const store = source('store/session-store.tsx');
     expect(store).toContain('selectSession: (sessionId: string | null) => void');
@@ -164,13 +162,13 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('Next');
     expect(tour).toContain('Skip');
     expect(tour).toContain('Get Started');
-    expect(tour).toContain('Clone Your First Repo');
+    expect(tour).toContain('Open Folder');
     expect(tour).toContain('ArrowLeft');
     expect(tour).toContain('ArrowRight');
     expect(tour).toContain('useEscapeKey(open');
     expect(tour).toContain('{step + 1} / {STEPS.length}');
     expect(tour.match(/title: '/g)?.length).toBe(5);
-    expect(tour).toContain('Welcome to Mothership Code');
+    expect(tour).toContain('Welcome to Mothership Vibe');
     expect(tour).toContain('Connect Your AI Provider');
     expect(tour).toContain('Run Tasks & Mention Files');
     expect(tour).toContain('Review Changes & Open Pull Requests');
@@ -180,16 +178,16 @@ describe('G1 Welcome Tour wiring contract', () => {
   it('describes optional runner execution and provider data processing accurately', () => {
     const tour = source('components/modals/WelcomeTourDialog.tsx');
     expect(tour).toContain(
-      'Mothership Code is a private AI coding workspace that runs on your own server.',
+      'Mothership Vibe is a private AI coding workspace that runs on your computer.',
     );
     expect(tour).toContain(
-      'Your repositories, API keys, and GitHub access tokens stay on that server.',
+      'Your folders, API keys, and GitHub access tokens stay on this machine.',
     );
     expect(tour).toContain(
       'Only the code and attachments you send are shared with the AI provider you choose.',
     );
     expect(tour).toContain(
-      'When commands are allowed, they run in a separate sandbox with the limits set for this server and session.',
+      'When commands are allowed, they run in a separate sandbox with the limits set for this app and session.',
     );
     expect(tour).not.toContain('keep your code and secrets on your own box');
     expect(tour).not.toContain('On production, shell execution is disabled by security policy');
@@ -207,7 +205,7 @@ describe('D5 Welcome Tour focus restoration wiring', () => {
     expect(details).toContain('onOpenTour?: (trigger?: HTMLElement) => void');
     expect(
       details.match(/onClick=\{\(event\) => onOpenTour\(event\.currentTarget\)\}/g)?.length,
-    ).toBe(3);
+    ).toBe(2);
 
     const page = source('pages/WorkspacePage.tsx');
     expect(page).toContain('tourReturnFocusRef');
@@ -216,7 +214,6 @@ describe('D5 Welcome Tour focus restoration wiring', () => {
     expect(page).toContain('openTourFromSettings(trigger?: HTMLElement | null)');
     expect(page).toContain('resolveTourFocusTarget');
     expect(page).toContain('findUsableFocusTarget');
-    expect(page).toContain("document.getElementById('mobile-sidebar-trigger')");
     expect(page).toContain("document.querySelector('main')");
     expect(page).toContain('resolveFocusTarget={resolveTourFocusTarget}');
   });
@@ -241,7 +238,7 @@ describe('D5 Welcome Tour focus restoration wiring', () => {
     expect(tour).toContain('onFinish?.() === true');
 
     const page = source('pages/WorkspacePage.tsx');
-    expect(page).toContain('openCloneModal();');
+    expect(page).toContain('void openFolder();');
     expect(page).toContain('return true;');
     expect(page).toContain('return false;');
   });

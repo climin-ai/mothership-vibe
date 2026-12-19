@@ -23,8 +23,8 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
  */
 const STEPS: Array<{ title: string; body: string; Graphic: ComponentType }> = [
   {
-    title: 'Welcome to Mothership Code',
-    body: 'Mothership Code is a private AI coding workspace that runs on your own server. Your repositories, API keys, and GitHub access tokens stay on that server. Only the code and attachments you send are shared with the AI provider you choose.',
+    title: 'Welcome to Mothership Vibe',
+    body: 'Mothership Vibe is a private AI coding workspace that runs on your computer. Your folders, API keys, and GitHub access tokens stay on this machine. Only the code and attachments you send are shared with the AI provider you choose.',
     Graphic: WelcomeGraphic,
   },
   {
@@ -34,7 +34,7 @@ const STEPS: Array<{ title: string; body: string; Graphic: ComponentType }> = [
   },
   {
     title: 'Run Tasks & Mention Files',
-    body: 'Use /next to run the next task in PLAN.md, and type @ to reference a file. When commands are allowed, they run in a separate sandbox with the limits set for this server and session.',
+    body: 'Use /next to run the next task in PLAN.md, and type @ to reference a file. When commands are allowed, they run in a separate sandbox with the limits set for this app and session.',
     Graphic: TasksGraphic,
   },
   {
@@ -60,7 +60,14 @@ function WelcomeGraphic() {
       <rect x="18" y="16" width="204" height="148" rx="14" className="fill-card stroke-border" />
       <path d="M36 36 H204 M36 144 H204" className="stroke-border" />
       <g className="tour-orbit">
-        <circle cx="120" cy="90" r="58" className="stroke-border" strokeDasharray="3 8" fill="none" />
+        <circle
+          cx="120"
+          cy="90"
+          r="58"
+          className="stroke-border"
+          strokeDasharray="3 8"
+          fill="none"
+        />
         <circle cx="120" cy="32" r="4" className="fill-primary-text" />
       </g>
       <rect
@@ -574,7 +581,7 @@ export interface WelcomeTourDialogProps {
   hasWorkspace?: boolean;
   /** Resolve a surviving focus target after dismissal; body is never accepted. */
   resolveFocusTarget?: () => HTMLElement | null;
-  /** Called after the final action dismisses the dialog (for example to open Clone Repo). */
+  /** Called after the final action dismisses the dialog (for example to open the folder picker). */
   onFinish?: () => boolean | void;
 }
 
@@ -717,7 +724,7 @@ export function WelcomeTourDialog({
                 onClick={handleFinish}
                 className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <span>{hasWorkspace ? 'Get Started' : 'Clone Your First Repo'}</span>
+                <span>{hasWorkspace ? 'Get Started' : 'Open Folder'}</span>
                 <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             ) : (

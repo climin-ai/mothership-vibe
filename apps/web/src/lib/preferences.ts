@@ -10,10 +10,10 @@ import { dismissWelcomeTour, resetWelcomeTour } from './welcome-tour';
  */
 export const PREFERENCES_STORAGE_KEY = 'mothership.preferences';
 
-/** G8: desktop sidebar resize bounds in CSS pixels. */
-export const MIN_SIDEBAR_WIDTH = 180;
-export const MAX_SIDEBAR_WIDTH = 380;
-export const DEFAULT_SIDEBAR_WIDTH = 240;
+/** Rail panel resize bounds in CSS pixels (DESIGN.md §5.6: 200–360, default 256). */
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 360;
+export const DEFAULT_SIDEBAR_WIDTH = 256;
 
 export type TimelineWidth = 'comfortable' | 'wide';
 export type DefaultComposerMode = Extract<SessionMode, 'build' | 'plan' | 'ask'>;
@@ -48,9 +48,9 @@ export function clampSidebarWidth(value: unknown): number {
   return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(value)));
 }
 
-/** G8: map the timeline width preference to its centred canvas class. */
+/** Map the timeline width preference to its centred canvas class (DESIGN.md §6.2). */
 export function timelineWidthClass(timelineWidth: TimelineWidth): string {
-  return timelineWidth === 'wide' ? 'max-w-[1200px]' : 'max-w-[960px]';
+  return timelineWidth === 'wide' ? 'max-w-[1080px]' : 'max-w-[860px]';
 }
 
 export interface PreferencesStorage {

@@ -61,6 +61,9 @@ interface InspectorStoreValue {
   telemetryError: string | null;
   telemetryLoading: boolean;
   telemetryLoaded: boolean;
+  /** Quick open (Ctrl+P) hands a file path to the inspector Files panel. */
+  requestedFilePath: string | null;
+  requestFilePreview: (path: string | null) => void;
   refreshDiff: (options?: DiffRefreshOptions) => Promise<DiffRefreshResult>;
   refreshPlan: () => Promise<void>;
   refreshFiles: () => Promise<void>;
@@ -100,6 +103,10 @@ export function InspectorProvider({
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
   const [telemetryLoading, setTelemetryLoading] = useState(false);
   const [telemetryLoaded, setTelemetryLoaded] = useState(false);
+  const [requestedFilePath, setRequestedFilePath] = useState<string | null>(null);
+  const requestFilePreview = useCallback((path: string | null) => {
+    setRequestedFilePath(path);
+  }, []);
 
   const diffSeqRef = useRef(0);
   const planSeqRef = useRef(0);
@@ -309,6 +316,7 @@ export function InspectorProvider({
     setFilesLoaded(false);
     setFilesError(null);
     setFilesLoading(false);
+    setRequestedFilePath(null);
     void refreshDiff();
     void refreshPlan();
   }, [refreshDiff, refreshPlan]);
@@ -339,6 +347,8 @@ export function InspectorProvider({
       telemetryError,
       telemetryLoading,
       telemetryLoaded,
+      requestedFilePath,
+      requestFilePreview,
       refreshDiff,
       refreshPlan,
       refreshFiles,
@@ -362,6 +372,8 @@ export function InspectorProvider({
       telemetryError,
       telemetryLoading,
       telemetryLoaded,
+      requestedFilePath,
+      requestFilePreview,
       refreshDiff,
       refreshPlan,
       refreshFiles,

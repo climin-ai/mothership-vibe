@@ -59,11 +59,23 @@ const FORBIDDEN: Array<{ pattern: RegExp; why: string }> = [
 
 describe('E3 component token migration', () => {
   it('has no translucent surfaces, blur or tinted focus rings', () => {
+    // DESIGN.md §8.3: `backdrop-blur` is allowed only on the floating command
+    // palette overlay (`bg-overlay-surface`), never on in-flow surfaces.
+    const blurAllowed = new Set(['components/command/CommandPalette.tsx']);
+
     for (const { file, code } of allFiles) {
       for (const { pattern, why } of FORBIDDEN) {
+        if (pattern.source === 'backdrop-blur' && blurAllowed.has(file)) continue;
         expect(pattern.test(code), `${file}: ${why} (${pattern})`).toBe(false);
       }
     }
+
+    const palette = allFiles.find(
+      (entry) => entry.file === 'components/command/CommandPalette.tsx',
+    )!.code;
+    expect(palette).toContain('bg-overlay-surface');
+    expect(palette).toContain('backdrop-blur-xl');
+    expect(palette).toContain('shadow-palette shadow-highlight');
   });
 
   it('gives focus a visible 2px outline instead of suppressing it', () => {
@@ -125,12 +137,8 @@ describe('E3 component token migration', () => {
     // `--text-muted` is decorative only (DESIGN.md §2.7). A disabled control, a
     // field hint and a permission description all carry information.
     const checks: Array<[string, RegExp]> = [
-      ['components/layout/LeftSidebar.tsx', /disabled:text-muted-foreground/],
+      ['components/layout/RailPanel.tsx', /disabled:text-muted-foreground/],
       ['components/modals/ModelProviderModal.tsx', /disabled:text-muted-foreground/],
-      [
-        'components/modals/CloneRepoModal.tsx'.replace('modals', 'modals'),
-        /text-muted-foreground">\(optional\)/,
-      ],
       ['components/composer/PermissionSelector.tsx', /leading-4 text-muted-foreground/],
     ];
 
@@ -141,9 +149,14 @@ describe('E3 component token migration', () => {
     }
   });
 
-  it('keeps drawers and dialogs inside the viewport', () => {
-    const drawer = allFiles.find((entry) => entry.file.endsWith('SlideOverDrawer.tsx'))!.code;
-    expect(drawer).toContain('max-lg:w-[calc(100vw-1rem)]');
+  it('keeps the palette, inspector and dialogs inside the viewport', () => {
+    const palette = allFiles.find((entry) => entry.file.endsWith('CommandPalette.tsx'))!.code;
+    expect(palette).toContain('max-w-[640px]');
+    expect(palette).toContain('pt-[88px]');
+    expect(palette).toContain('max-h-[min(520px,calc(100dvh-112px))]');
+
+    const inspector = allFiles.find((entry) => entry.file.endsWith('Inspector.tsx'))!.code;
+    expect(inspector).toContain('max-xl:absolute max-xl:inset-y-0 max-xl:end-0 max-xl:z-30');
 
     const provider = allFiles.find((entry) => entry.file.endsWith('ModelProviderModal.tsx'))!.code;
     expect(provider).toContain('w-[calc(100%-2rem)]');
@@ -182,28 +195,29 @@ describe('E3 focus indicator contract', () => {
 });
 
 describe('E3 responsive layout contract', () => {
-  it('turns the sidebar into an off-canvas drawer below lg', () => {
-    const sidebar = allFiles.find((entry) => entry.file.endsWith('LeftSidebar.tsx'))!.code;
+  it('collapses the rail panel to the 56px icon rail', () => {
+    const rail = allFiles.find((entry) => entry.file.endsWith('RailPanel.tsx'))!.code;
 
-    expect(sidebar).toContain('max-lg:fixed');
-    expect(sidebar).toContain('max-lg:start-0');
-    expect(sidebar).toContain('max-lg:max-w-[85vw]');
-    // Off-canvas until opened, and the desktop collapse is preserved.
-    expect(sidebar).toContain('max-lg:-translate-x-full');
-    expect(sidebar).toContain('max-lg:translate-x-0');
-    expect(sidebar).toContain("sidebarCollapsed ? 'lg:hidden' : ''");
-    // A dismissible backdrop covers the canvas while it is open.
-    expect(sidebar).toContain('aria-label="Close sidebar"');
+    expect(rail).toContain('data-rail="expanded"');
+    expect(rail).toContain('data-rail="collapsed"');
+    expect(rail).toContain('w-14');
+    expect(rail).toContain('aria-label="Collapse rail"');
+    expect(rail).toContain('aria-label="Expand rail (Ctrl B)"');
+    expect(rail).toContain('bg-sidebar');
+    expect(rail).toContain('rounded-xl');
   });
 
-  it('exposes a mobile sidebar control and keeps the desktop collapse', () => {
-    const bar = allFiles.find((entry) => entry.file.endsWith('TopWorkspaceBar.tsx'))!.code;
+  it('gives the main header drag region and window controls', () => {
+    const header = allFiles.find((entry) => entry.file.endsWith('MainHeader.tsx'))!.code;
 
-    expect(bar).toContain("'Open sidebar'");
-    expect(bar).toContain('className="lg:hidden"');
-    expect(bar).toContain('className="hidden lg:inline-flex"');
-    // The bar clips its own overflow so the tab strip cannot widen the page.
-    expect(bar).toContain('overflow-hidden');
+    expect(header).toContain('data-tauri-drag-region');
+    expect(header).toContain('aria-label="Minimize window"');
+    expect(header).toContain("aria-label={maximized ? 'Restore window' : 'Maximize window'}");
+    expect(header).toContain('aria-label="Close window"');
+    expect(header).toContain('hover:bg-destructive-fill hover:text-primary-foreground');
+    expect(header).toContain('h-10 w-10');
+    // The header clips its own overflow so the cluster cannot widen the page.
+    expect(header).toContain('overflow-hidden');
   });
 
   it('wraps the composer toolbar instead of clipping it', () => {
@@ -323,9 +337,9 @@ describe('F6 persistent attachment cards contract', () => {
     expect(feed).toContain('attachments = []');
   });
 
-  it('lists session attachments in the Files drawer, separate from Git files', () => {
-    const drawer = file('components/drawers/VpsFilesDrawer.tsx');
-    expect(drawer).toContain('label-micro">Attachments');
+  it('lists session attachments in the Files panel, separate from Git files', () => {
+    const drawer = file('components/inspector/FilesPanel.tsx');
+    expect(drawer).toContain('>Attachments</p>');
     expect(drawer).toContain('No attachments in this session');
     expect(drawer).toContain('attachmentPreviewUrl');
     expect(drawer).toContain('border border-border bg-card');
@@ -340,34 +354,23 @@ describe('F6 persistent attachment cards contract', () => {
 describe('E3 review corrections', () => {
   const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
 
-  it('R1 — closes the drawer on selection, creation and Escape', () => {
-    const sidebar = file('components/layout/LeftSidebar.tsx');
-
-    // Every action that changes the operator's context dismisses the drawer.
-    expect(sidebar.match(/closeDrawerAnd\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    // The drawer carries its own close control, reachable when it covers the bar.
-    expect(sidebar).toContain('aria-label="Close sidebar"');
-    expect(sidebar).toContain('lg:hidden');
-    // Escape restores focus to the trigger, which the bar carries.
-    expect(sidebar).toContain("getElementById('mobile-sidebar-trigger')");
-    expect(sidebar).toMatch(/useEscapeKey\(\s*mobileSidebarOpen/);
+  it('R1 — the rail exposes accessible nav, search and palette controls', () => {
+    const rail = file('components/layout/RailPanel.tsx');
+    expect(rail).toContain('aria-label="Navigation"');
+    expect(rail).toContain('aria-label="Switch workspace"');
+    expect(rail).toContain('aria-label="Search or run a command"');
+    expect(rail).toContain('aria-label="Search sessions"');
+    expect(rail).toContain('aria-label="Open folder"');
+    expect(rail).toContain("aria-current={appMode === 'code' ? 'page' : undefined}");
+    expect(rail).toContain("aria-current={appMode === 'chat' ? 'page' : undefined}");
   });
 
-  it('R1 — keeps the off-screen drawer out of the tab order and the tree', () => {
-    const sidebar = file('components/layout/LeftSidebar.tsx');
-    // `visibility: hidden` removes it from both the tab order and the a11y tree.
-    expect(sidebar).toContain('max-lg:invisible');
-    expect(sidebar).toContain('max-lg:visible');
-    // Desktop still shows the column, and the modal semantics are only for the overlay.
-    expect(sidebar).toContain("sidebarCollapsed ? 'lg:hidden' : ''");
-    expect(sidebar).toContain("mobileSidebarOpen ? 'dialog' : undefined");
-    expect(sidebar).toContain('aria-modal={mobileSidebarOpen ? true : undefined}');
-  });
-
-  it('R1 — names the trigger so focus has a target', () => {
-    const bar = file('components/layout/TopWorkspaceBar.tsx');
-    expect(bar).toContain('id="mobile-sidebar-trigger"');
-    expect(bar).toContain('aria-controls="mobile-sidebar"');
+  it('R1 — the inspector closes on Escape and exposes its tabs', () => {
+    const inspector = file('components/inspector/Inspector.tsx');
+    expect(inspector).toContain('role="tablist"');
+    expect(inspector).toContain('aria-selected={active}');
+    expect(inspector).toContain('aria-label="Close inspector"');
+    expect(inspector).toMatch(/useEscapeKey\(\s*inspectorOpen/);
   });
 
   it('R2 — stacks the provider modal and bounds its height', () => {
@@ -385,23 +388,12 @@ describe('E3 review corrections', () => {
     );
   });
 
-  it('R2 — keeps the clone modal scrollable and dismissible', () => {
-    const modal = file('components/modals/CloneRepoModal.tsx');
-    expect(modal).toContain('max-h-[90dvh]');
-    expect(modal).toContain('overflow-y-auto');
-  });
-
-  it('R3 — pins Clone Repo outside the scrolling tab strip', () => {
-    const bar = file('components/layout/TopWorkspaceBar.tsx');
-    const jsx = bar.slice(bar.indexOf('return ('));
-    const navEnd = jsx.indexOf('</nav>');
-    const nav = jsx.slice(0, navEnd);
-
-    // The clone control is no longer inside the scrolling nav.
-    expect(nav).not.toContain('openCloneModal');
-    expect(jsx.slice(navEnd)).toContain('openCloneModal');
-    expect(bar).toContain('className="shrink-0"');
-    expect(bar).toContain('max-sm:sr-only');
+  it('R3 — pins the new-session and closed-tab controls outside the scrolling tabs', () => {
+    const tabs = file('components/layout/SessionTabs.tsx');
+    expect(tabs).toContain('overflow-x-auto');
+    expect(tabs).toContain('aria-label="New session"');
+    expect(tabs).toContain('aria-label="Closed tabs"');
+    expect(tabs).toContain('ms-auto flex shrink-0 items-center');
   });
 
   it('R3 — uses dynamic viewport height and safe areas', () => {
@@ -410,16 +402,10 @@ describe('E3 review corrections', () => {
     expect(file('components/composer/FloatingComposer.tsx')).toContain(
       'pb-[max(1rem,env(safe-area-inset-bottom))]',
     );
-    expect(file('components/drawers/SlideOverDrawer.tsx')).toContain(
-      'max-lg:pb-[env(safe-area-inset-bottom)]',
-    );
-    expect(file('components/layout/LeftSidebar.tsx')).toContain(
-      'max-lg:ps-[env(safe-area-inset-left)]',
-    );
   });
 
   it('R4 — keeps the raw message log roles neutral', () => {
-    const drawer = file('components/drawers/ContextDrawer.tsx');
+    const drawer = file('components/inspector/ContextPanel.tsx');
     expect(drawer).toContain("message.role === 'assistant'");
     expect(drawer).toContain('font-medium text-foreground');
     expect(drawer).toContain('text-muted-foreground');
@@ -427,13 +413,18 @@ describe('E3 review corrections', () => {
     expect(drawer).not.toContain('text-primary-text');
   });
 
-  it('R4 — gives the destructive confirm a distinct hover', () => {
-    expect(file('components/layout/WorkspaceSubHeader.tsx')).toContain('hover:bg-error-border');
+  it('R4 — gives the destructive confirm and close control a distinct hover', () => {
+    expect(file('components/layout/RailPanel.tsx')).toContain('hover:bg-error-border');
+    expect(file('components/layout/MainHeader.tsx')).toContain(
+      'hover:bg-destructive-fill hover:text-primary-foreground',
+    );
   });
 
   it('R4 — uses the boundary token on the raw inputs in the diff card', () => {
     const diff = file('components/canvas/DiffViewerCard.tsx');
-    expect(diff.match(/border-border-strong bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    expect(diff.match(/border-border-strong bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(
+      3,
+    );
     expect(diff).not.toContain('border-muted-foreground bg-background');
   });
 });
@@ -490,7 +481,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
   });
 
   it('distinguishes an empty PLAN.md from a missing one and advertises /next only for runnable slices', () => {
-    const drawer = file('components/drawers/VpsFilesDrawer.tsx');
+    const drawer = file('components/inspector/FilesPanel.tsx');
     expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** items for /next.');
     expect(drawer).toContain("file.path === 'PLAN.md'");
     expect(file('components/canvas/WorkspaceDetails.tsx')).toContain('plan?.has_plan_md');
@@ -588,10 +579,10 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(details).toContain('border border-border bg-card');
     expect(details).toContain('text-success-text');
 
-    const sidebar = file('components/layout/LeftSidebar.tsx');
-    expect(sidebar).toContain('aria-current={!activeSession ?');
+    const sidebar = file('components/layout/RailPanel.tsx');
     expect(sidebar).toContain('focus-visible:outline-2');
-    expect(sidebar).toContain("setDrawer('files')");
+    expect(sidebar).toContain("openInspector('files')");
+    expect(sidebar).toContain('UsageCard');
 
     expect(source('lib/welcome-tour.ts')).toContain('mothership.tour.dismissed');
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
@@ -625,13 +616,13 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     expect(modal).not.toMatch(/backdrop-blur|opacity-|outline-none/);
   });
 
-  it('keeps the ContextDrawer Compact action on solid tokens with a focus ring', () => {
-    const drawer = file('components/drawers/ContextDrawer.tsx');
-    expect(drawer).toContain('Summarize');
-    expect(drawer).toContain('Summarizing…');
-    expect(drawer).toContain('border-muted-foreground bg-muted');
-    expect(drawer).toContain('focus-visible:outline-2');
-    expect(drawer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
+  it('keeps the ContextPanel Compact action on solid tokens with a focus ring', () => {
+    const panel = file('components/inspector/ContextPanel.tsx');
+    expect(panel).toContain('Compact');
+    expect(panel).toContain('Summarizing…');
+    expect(panel).toContain('border-border bg-card');
+    expect(panel).toContain('focus-visible:outline-2');
+    expect(panel).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
   });
 });
 

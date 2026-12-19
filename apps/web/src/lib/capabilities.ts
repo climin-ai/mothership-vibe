@@ -161,3 +161,24 @@ export function shellPolicyHelper(
   }
   return 'Could not check whether commands are allowed.';
 }
+
+/**
+ * Status-strip shell wording (DESIGN.md §5.6): `Shell disabled`,
+ * `Shell unavailable`, `Shell off in Plan`, `Shell read-only`, or the sandboxed
+ * state when commands are allowed.
+ */
+export function shellStatusLabel(state: ShellState): string {
+  if (state.available) return 'Shell sandboxed';
+  switch (state.reason) {
+    case 'deployment':
+      return 'Shell disabled';
+    case 'unknown':
+      return 'Shell unavailable';
+    case 'permission':
+      return 'Shell read-only';
+    case 'mode':
+      return state.label.includes('Plan') ? 'Shell off in Plan' : 'Shell off in Ask';
+    default:
+      return 'Shell unavailable';
+  }
+}

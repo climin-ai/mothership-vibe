@@ -24,7 +24,7 @@ const CHAT_WELCOME_STARTS = [
 /** G9 — unlocked repo-free Chat Mode landing state. */
 export function ChatModeWelcome() {
   const { selectedProvider, createChatSession } = useSessionStore();
-  const { setDrawer } = useWorkspaceStore();
+  const { openInspector } = useWorkspaceStore();
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const [creating, setCreating] = useState(false);
@@ -44,8 +44,8 @@ export function ChatModeWelcome() {
             <div className="flex flex-col gap-1.5">
               <h1 className="text-display text-foreground">Chat Mode</h1>
               <p className="max-w-xl text-body text-muted-foreground">
-                Chat with the selected model without cloning a repository. Test speed and reasoning,
-                draft Markdown files, or send a reply to the Document Canvas.
+                Chat with the selected model without opening a folder. Test speed and reasoning,
+                draft Markdown files, or send a reply to the Document panel.
               </p>
               {!selectedProvider ? (
                 <p role="alert" className="text-ui text-error-text">
@@ -67,7 +67,7 @@ export function ChatModeWelcome() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setDrawer('document')}
+                onClick={() => openInspector('document')}
               >
                 Open Document Canvas
               </Button>

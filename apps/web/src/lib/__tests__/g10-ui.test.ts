@@ -32,39 +32,40 @@ function session(overrides: Partial<SessionDto>): SessionDto {
   } as SessionDto;
 }
 
-describe('G10 LeftSidebar per-row session delete', () => {
+describe('G10 RailPanel per-row session delete', () => {
   it('renders sibling Trash delete buttons on every Code and Chat session row', () => {
-    const sidebar = source('components/layout/LeftSidebar.tsx');
+    const sidebar = source('components/layout/RailPanel.tsx');
     expect(sidebar.match(/className="group\/session flex items-center gap-1"/g)?.length ?? 0).toBe(
       2,
     );
     expect(sidebar.match(/aria-label=\{`Delete \$\{session\.title\}`\}/g)?.length ?? 0).toBe(2);
     expect(sidebar.match(/title="Delete session"/g)?.length ?? 0).toBe(2);
     expect(sidebar).toContain('<Trash aria-hidden="true" className="h-3.5 w-3.5" />');
-    expect(sidebar).toContain('opacity-0 group-hover/session:opacity-100');
+    expect(sidebar).toContain('opacity-0');
+    expect(sidebar).toContain('group-hover/session:opacity-100');
     expect(sidebar).toContain('max-lg:opacity-100');
     expect(sidebar).toContain('min-w-0 flex-1');
   });
 
-  it('switches Automations /next to Code Mode before opening VPS Files', () => {
-    const sidebar = source('components/layout/LeftSidebar.tsx');
-    const start = sidebar.indexOf("aria-expanded={drawer === 'files'}");
+  it('switches Automations /next to Code Mode before opening the inspector Files tab', () => {
+    const sidebar = source('components/layout/RailPanel.tsx');
+    const start = sidebar.indexOf("aria-pressed={inspectorOpen && inspectorTab === 'files'}");
     const end = sidebar.indexOf('Automations', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const block = sidebar.slice(start, end);
     const setMode = block.indexOf("setAppMode('code')");
     const refresh = block.indexOf('void refreshPlan();');
-    const drawer = block.indexOf("setDrawer('files')");
+    const drawer = block.indexOf("openInspector('files')");
     expect(setMode).toBeGreaterThan(-1);
     expect(refresh).toBeGreaterThan(setMode);
     expect(drawer).toBeGreaterThan(refresh);
   });
 
   it('wires a solid confirmation dialog with loading guard and attachment-purge copy', () => {
-    const sidebar = source('components/layout/LeftSidebar.tsx');
+    const sidebar = source('components/layout/RailPanel.tsx');
     expect(sidebar).toContain('Delete session?');
-    expect(sidebar).toContain('attachments are purged');
+    expect(sidebar.replace(/\s+/g, ' ')).toContain('attachments are purged');
     expect(sidebar).toContain('Spinner');
     expect(sidebar).toContain('deletingSession');
     expect(sidebar).toContain('if (!open && deletingSession) return;');

@@ -248,9 +248,6 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
-      cobe:
-        specifier: ^2.2.1
-        version: 2.2.1
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1426,9 +1423,6 @@ packages:
     resolution: {integrity: sha512-wm10E6iuJ37rALOw3D+3cfaXXZSLNMh2uxpQn3dNICqfJM59yXqgbA9/9Iiz155j5kYNLdK6WreNdW3NQtx3OQ==}
     engines: {node: '>=22'}
     hasBin: true
-
-  cobe@2.2.1:
-    resolution: {integrity: sha512-TgNskAOz68oxr13K7DuUsjMIT/Hg8karfTzT+vMoofpWST+C7iXNXilmsor8IlsVnN2tMEoS0eDDkk/iOPdJ4g==}
 
   code-block-writer@13.0.3:
     resolution: {integrity: sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==}
@@ -3649,8 +3643,6 @@ snapshots:
   cn@0.2.6: {}
 
   cn@0.5.2: {}
-
-  cobe@2.2.1: {}
 
   code-block-writer@13.0.3: {}
 

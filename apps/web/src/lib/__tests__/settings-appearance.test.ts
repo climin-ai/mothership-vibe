@@ -18,10 +18,7 @@ const settings = fs.readFileSync(
   path.join(webRoot, 'src/components/settings/SettingsDialog.tsx'),
   'utf8',
 );
-const sidebar = fs.readFileSync(
-  path.join(webRoot, 'src/components/layout/LeftSidebar.tsx'),
-  'utf8',
-);
+const sidebar = fs.readFileSync(path.join(webRoot, 'src/components/layout/RailPanel.tsx'), 'utf8');
 const viteConfig = fs.readFileSync(path.join(webRoot, 'vite.config.ts'), 'utf8');
 
 describe('E4 Settings → Appearance contract', () => {
@@ -67,13 +64,13 @@ describe('E4 Settings → Appearance contract', () => {
     expect(settings).toContain("event.key === 'Escape'");
     expect(settings).toContain("window.addEventListener('keydown', onKeyDown)");
     // The trigger stores the element so focus can return to it.
-    expect(sidebar).toContain('openSettings(trigger)');
+    expect(sidebar).toContain('openSettings(event.currentTarget)');
   });
 
-  it('is reachable from the sidebar on desktop and in the mobile drawer', () => {
+  it('is reachable from the rail footer and the collapsed icon rail', () => {
     expect(sidebar).toContain('aria-label="Settings"');
-    expect(sidebar).toContain('closeMobileSidebar();');
-    expect(sidebar).toContain('openSettings(trigger)');
+    expect(sidebar).toContain('openSettings(event.currentTarget)');
+    expect(sidebar).toContain('Ctrl ,');
   });
 
   it('keeps chrome neutral: no royal accent and no decorative text token', () => {

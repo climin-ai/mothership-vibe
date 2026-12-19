@@ -183,33 +183,28 @@ html {
   }
 }
 
-/* Legacy activity strip + welcome tour graphics, replaced by the Vibe Shell in P1.11. */
-@keyframes agent-activity-bar {
+/* Vibe waveform (DESIGN.md §5.7): five 2px primary bars, staggered scaleY. */
+@keyframes vibe-wave {
   0%,
   100% {
-    transform: scaleY(0.35);
+    transform: scaleY(0.45);
   }
   50% {
     transform: scaleY(1);
   }
 }
 
-@keyframes agent-activity-orbit {
-  to {
-    transform: rotate(360deg);
-  }
+.vibe-wave-bar {
+  transform-origin: center;
+  animation: vibe-wave 0.9s var(--ease-in-out) infinite;
 }
 
-@keyframes agent-activity-beacon {
-  0%,
-  100% {
-    transform: scale(0.85);
-  }
-  50% {
-    transform: scale(1.15);
-  }
+/* Ring meter (DESIGN.md §5.14): the arc eases over 200ms. */
+.ring-meter-arc {
+  transition: stroke-dasharray var(--duration-panel) var(--ease-out);
 }
 
+/* Welcome tour graphics (DESIGN.md §6.1). */
 @keyframes tour-spin {
   to {
     transform: rotate(360deg);
@@ -305,21 +300,6 @@ html {
   transform-box: fill-box;
   transform-origin: center;
   animation: tour-knob var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
-}
-
-.agent-activity-orbit {
-  animation: agent-activity-orbit 1.8s linear infinite;
-}
-
-.agent-activity-bar {
-  height: 100%;
-  transform-origin: bottom;
-  animation: agent-activity-bar 0.9s ease-in-out infinite;
-}
-
-.agent-activity-beacon {
-  transform-origin: center;
-  animation: agent-activity-beacon 1.2s ease-in-out infinite;
 }
 
 /* Composer: one unified input surface; focus indication lives on the outer form. */
@@ -631,12 +611,14 @@ html {
     scroll-behavior: auto !important;
   }
 
-  .agent-activity-orbit,
-  .agent-activity-bar,
-  .agent-activity-beacon,
+  .vibe-wave-bar,
   .tour-motion,
   .tour-motion * {
     animation: none !important;
+  }
+
+  .ring-meter-arc {
+    transition: none !important;
   }
 }
 

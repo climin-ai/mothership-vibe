@@ -34,6 +34,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
+import { ActivityStrip } from '@/components/composer/ActivityStrip';
+import { deriveAgentActivity } from '@/lib/agent-activity';
 
 /**
  * The streaming agent surface: `useChat()` owns message state, tool-call status
@@ -175,7 +177,7 @@ function AgentCanvas({
   onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
   onSendToDocument?: (markdown: string) => void;
 }) {
-  const { activeWorkspace, system, setDrawer } = useWorkspaceStore();
+  const { activeWorkspace, system, openInspector } = useWorkspaceStore();
   const {
     activeSession,
     selectedProvider,
@@ -283,6 +285,8 @@ function AgentCanvas({
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
   const lastSubmittedRef = useRef('');
+  /** Submission time for the live tok/s estimate in the activity strip. */
+  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
 
   /**
    * F5: draft attachments belong to the active session. A ref mirrors the state
@@ -795,6 +799,7 @@ function AgentCanvas({
           const parts = [...textPart, ...attachmentParts];
 
           setInput('');
+          setStreamStartedAt(Date.now());
           // The draft list is cleared once submitted; the server owns the ids.
           setDrafts([]);
           // G8: sending a prompt always re-engages sticky follow immediately.
@@ -825,8 +830,8 @@ function AgentCanvas({
   );
 
   /**
-   * A6: the VPS Files drawer's Execute button submits the run. It used to fill
-   * the composer and wait for a second click.
+   * A6: the inspector Files panel's Execute button submits the run. It used
+   * to fill the composer and wait for a second click.
    */
   useEffect(() => {
     if (!queuedPrompt) return;
@@ -849,6 +854,7 @@ function AgentCanvas({
   }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
+  const activity = deriveAgentActivity(status, messages as UIMessage[]);
 
   return (
     <>
@@ -894,6 +900,16 @@ function AgentCanvas({
         ) : null}
       </div>
 
+      {streaming && activity ? (
+        <div className={cn('mx-auto w-full min-w-0 px-6 pb-1.5 sm:px-8', timelineMaxWidth)}>
+          <ActivityStrip
+            activity={activity}
+            messages={messages as UIMessage[]}
+            startedAtMs={streamStartedAt}
+          />
+        </div>
+      ) : null}
+
       <FloatingComposer
         value={input}
         onChange={setInput}
@@ -916,7 +932,7 @@ function AgentCanvas({
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}
         workspaceId={activeWorkspace?.id ?? null}
         runCommandEnabled={system ? system.run_command_enabled : null}
-        onOpenFilesDrawer={() => setDrawer('files')}
+        onOpenFilesDrawer={() => openInspector('files')}
         onNewSession={() => {
           void (isChatMode ? createChatSession() : createSession());
         }}

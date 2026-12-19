@@ -82,10 +82,10 @@ describe('R38 wrong-workspace diff response boundary', () => {
   });
 
   it('keeps consumers gated on current workspace/loaded/error state', () => {
-    const status = source('components/layout/StatusBar.tsx');
+    const status = source('components/layout/StatusStrip.tsx');
     expect(status).toContain('diff.workspace_id === activeWorkspace.id');
     expect(status).toContain('diffError');
-    const drawer = source('components/drawers/VpsFilesDrawer.tsx');
+    const drawer = source('components/inspector/FilesPanel.tsx');
     expect(drawer).toContain('const changedFiles = diffLoaded && diff ? diff.files : [];');
     expect(drawer).toContain('diffError');
     const card = source('components/canvas/DiffViewerCard.tsx');
@@ -273,7 +273,7 @@ describe('R40 consolidated recovery errors and announcements', () => {
     );
     // Network retry leaves the toast as the single live announcement.
     expect(card).toContain("setError(null);\n        toast.error('Could not reach the server.");
-    const drawer = source('components/drawers/VpsFilesDrawer.tsx');
+    const drawer = source('components/inspector/FilesPanel.tsx');
     const diffErrorBlock = drawer.slice(
       drawer.indexOf('{diffError ? ('),
       drawer.indexOf(') : diffLoading && !diffLoaded ? (', drawer.indexOf('{diffError ? (')),

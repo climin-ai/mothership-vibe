@@ -11,84 +11,76 @@ function pngDimensions(relative: string): { width: number; height: number } {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-describe('G8 theme-aware brand logo', () => {
-  it('serves 512x512 light and dark logo assets from the app origin', () => {
-    expect(pngDimensions('public/mothership-logo.png')).toEqual({ width: 512, height: 512 });
-    expect(pngDimensions('public/mothership-logo-dark.png')).toEqual({ width: 512, height: 512 });
-  });
-
+describe('G8 brand assets', () => {
   it('serves resized Zvirox and Climin logo assets from the app origin', () => {
     expect(pngDimensions('public/zvirox-logo.png')).toEqual({ width: 280, height: 142 });
     expect(pngDimensions('public/climin-logo.png')).toEqual({ width: 256, height: 256 });
   });
 
-  it('renders the dark navy logo in light mode and the pale logo in dark mode', () => {
-    const mark = source('components/brand/MothershipMark.tsx');
-    expect(mark).toContain('export function MothershipMark');
-    expect(mark).toContain('src="/mothership-logo.png"');
-    expect(mark).toContain('src="/mothership-logo-dark.png"');
-    expect(mark).toContain('dark:hidden');
-    expect(mark).toContain('hidden h-8 w-8');
-    expect(mark).toContain('dark:block');
-    expect(mark.match(/alt="Mothership Code"/g)?.length).toBe(2);
+  it('renders the Vibe glyph as a primary tile with a three-stroke white waveform', () => {
+    const glyph = source('components/brand/VibeGlyph.tsx');
+    expect(glyph).toContain('export function VibeGlyph');
+    expect(glyph).toContain('fill-primary');
+    expect(glyph).toContain('stroke-primary-foreground');
+    expect(glyph.match(/<line /g)?.length).toBe(3);
+    expect(glyph).toContain('export function VibeWaveform');
+    expect(glyph).toContain('const heights = [6, 10, 14, 10, 6]');
+    expect(glyph).toContain('vibe-wave-bar');
+    expect(glyph).toContain('bg-primary-text');
   });
 });
 
 describe('G8 layout polish contracts', () => {
-  it('adds a resizable desktop sidebar handle bounded to 180–380px', () => {
+  it('gives the rail a resizable handle bounded to 200–360px (default 256)', () => {
     const prefs = source('lib/preferences.ts');
-    expect(prefs).toContain('MIN_SIDEBAR_WIDTH = 180');
-    expect(prefs).toContain('MAX_SIDEBAR_WIDTH = 380');
-    expect(prefs).toContain('DEFAULT_SIDEBAR_WIDTH = 240');
+    expect(prefs).toContain('MIN_SIDEBAR_WIDTH = 200');
+    expect(prefs).toContain('MAX_SIDEBAR_WIDTH = 360');
+    expect(prefs).toContain('DEFAULT_SIDEBAR_WIDTH = 256');
     expect(prefs).toContain('clampSidebarWidth');
 
-    const sidebar = source('components/layout/LeftSidebar.tsx');
-    expect(sidebar).toContain('role="separator"');
-    expect(sidebar).toContain('aria-orientation="vertical"');
-    expect(sidebar).toContain('aria-label="Resize sidebar"');
-    expect(sidebar).toContain('aria-valuemin={MIN_SIDEBAR_WIDTH}');
-    expect(sidebar).toContain('aria-valuemax={MAX_SIDEBAR_WIDTH}');
-    expect(sidebar).toContain('aria-valuenow={sidebarWidth}');
-    expect(sidebar).toContain('tabIndex={0}');
-    expect(sidebar).toContain('hidden lg:flex');
-    expect(sidebar).toContain('--sidebar-width');
-    expect(sidebar).toContain('w-[240px]');
-    expect(sidebar).toContain('lg:w-[var(--sidebar-width)]');
-    expect(sidebar).toContain('max-lg:w-[280px]');
-    expect(sidebar).toContain('pointermove');
-    expect(sidebar).toContain('pointerup');
-    expect(sidebar).toContain('pointercancel');
-    expect(sidebar).toContain("event.key === 'ArrowLeft'");
-    expect(sidebar).toContain("event.key === 'ArrowRight'");
-    expect(sidebar).toContain("event.key === 'Home'");
-    expect(sidebar).toContain("event.key === 'End'");
-    expect(sidebar).toContain('onDoubleClick');
-    expect(sidebar).toContain('updatePreferences({ sidebarWidth');
-    expect(sidebar).toContain('hover:bg-ring');
-    expect(sidebar).toContain('focus-visible:outline-2');
-    expect(sidebar).toContain('focus-visible:outline-offset-2');
-    expect(sidebar).toContain('focus-visible:outline-ring');
+    const rail = source('components/layout/RailPanel.tsx');
+    expect(rail).toContain('role="separator"');
+    expect(rail).toContain('aria-orientation="vertical"');
+    expect(rail).toContain('aria-label="Resize rail panel"');
+    expect(rail).toContain('aria-valuemin={MIN_SIDEBAR_WIDTH}');
+    expect(rail).toContain('aria-valuemax={MAX_SIDEBAR_WIDTH}');
+    expect(rail).toContain('aria-valuenow={railWidth}');
+    expect(rail).toContain('tabIndex={0}');
+    expect(rail).toContain('--rail-width');
+    expect(rail).toContain('w-[var(--rail-width)]');
+    expect(rail).toContain('w-14');
+    expect(rail).toContain('pointermove');
+    expect(rail).toContain('pointerup');
+    expect(rail).toContain('pointercancel');
+    expect(rail).toContain("event.key === 'ArrowLeft'");
+    expect(rail).toContain("event.key === 'ArrowRight'");
+    expect(rail).toContain("event.key === 'Home'");
+    expect(rail).toContain("event.key === 'End'");
+    expect(rail).toContain('onDoubleClick'.replace('Click', 'Click'));
+    expect(rail).toContain('onDoubleClick');
+    expect(rail).toContain('updatePreferences({ sidebarWidth');
+    expect(rail).toContain('hover:bg-ring');
+    expect(rail).toContain('focus-visible:outline-2');
+    expect(rail).toContain('focus-visible:outline-offset-2');
+    expect(rail).toContain('focus-visible:outline-ring');
   });
 
-  it('docks right drawers inline inside the workspace flex row on lg+', () => {
+  it('docks the inspector inside the main panel and floats it below xl', () => {
     const page = source('pages/WorkspacePage.tsx');
-    expect(page).toContain('min-w-0 w-full overflow-hidden');
-    const rowStart = page.indexOf('min-w-0 w-full overflow-hidden');
-    const statusBar = page.indexOf('{preferences.showStatusBar ? <StatusBar /> : null}');
-    expect(rowStart).toBeGreaterThan(-1);
-    expect(statusBar).toBeGreaterThan(rowStart);
-    const row = page.slice(rowStart, statusBar);
-    expect(row).toContain('<ContextDrawer');
-    expect(row).toContain('<VpsFilesDrawer');
+    expect(page).toContain('gap-2');
+    expect(page).toContain('p-2');
+    expect(page).toContain('<RailPanel />');
+    expect(page).toContain('<Inspector draft={documentDraft} onDraftChange={setDocumentDraft} />');
 
-    const drawer = source('components/drawers/SlideOverDrawer.tsx');
-    expect(drawer).toContain(
-      'max-lg:absolute max-lg:bottom-0 max-lg:end-0 max-lg:top-[44px] max-lg:z-30 max-lg:shadow-drawer',
-    );
-    expect(drawer).toContain('lg:static lg:inset-auto lg:shrink-0 lg:shadow-none');
-    expect(drawer).toContain('border-s border-border bg-sidebar');
-    expect(drawer).toContain('max-lg:w-[calc(100vw-1rem)]');
-    expect(drawer).toContain("width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]'");
+    const inspector = source('components/inspector/Inspector.tsx');
+    expect(inspector).toContain('border-s border-border bg-sidebar');
+    expect(inspector).toContain('max-xl:absolute max-xl:inset-y-0 max-xl:end-0 max-xl:z-30');
+    expect(inspector).toContain('DOCUMENT_INSPECTOR_WIDTH = 440');
+    expect(inspector).toContain('DEFAULT_INSPECTOR_WIDTH = 360');
+    expect(inspector).toContain('MIN_INSPECTOR_WIDTH = 300');
+    expect(inspector).toContain('MAX_INSPECTOR_WIDTH = 560');
+    expect(inspector).toContain('role="separator"');
+    expect(inspector).toContain('aria-label="Resize inspector"');
   });
 
   it('uses the wider centred timeline and symmetric canvas padding everywhere', () => {
@@ -114,47 +106,12 @@ describe('G8 layout polish contracts', () => {
     expect(details).toContain('sm:px-8');
   });
 
-  it('implements the cobe globe with WebGL, resize and reduced-motion guards', () => {
-    const globe = source('components/ui/globe.tsx');
-    expect(globe).toContain("from 'cobe'");
-    expect(globe).toContain('export function Globe');
-    expect(globe).toContain('GLOBE_CONFIG');
-    expect(globe).toContain('Math.min(window.devicePixelRatio || 1, 2)');
-    expect(globe).toContain('dark: 0');
-    expect(globe).toContain('diffuse: 0.4');
-    expect(globe).toContain('mapBrightness: 1.2');
-    expect(globe).toContain('baseColor: [0.96, 0.97, 0.99]');
-    expect(globe).toContain('markerColor: [0.91, 0.22, 0.36]');
-    expect(globe).toContain('glowColor: [0.92, 0.94, 0.98]');
-    expect(globe).toContain('[39.04, -77.49]');
-    expect(globe).toContain('aria-label="Interactive global infrastructure globe"');
-    expect(globe).toContain('getContext(');
-    expect(globe).toContain("getContext('webgl')");
-    expect(globe).toContain('createGlobe(canvas');
-    expect(globe).toContain('ResizeObserver');
-    expect(globe).toContain("window.addEventListener('resize'");
-    expect(globe).toContain('prefers-reduced-motion: reduce');
-    expect(globe).toContain('onPointerDown');
-    expect(globe).toContain('onPointerMove');
-    expect(globe).toContain('onPointerUp');
-    expect(globe).toContain('onPointerCancel');
-    expect(globe).toContain('onPointerLeave');
-    expect(globe).toContain('touch-none');
-    expect(globe).toContain('cursor-grab');
-    expect(globe).toContain('cursor-grabbing');
-    expect(globe).toContain('phiRef');
-    expect(globe).toContain('widthRef');
-    expect(globe).toContain('pointerStartXRef');
-    expect(globe).toContain('dragOffsetRef');
-    expect(globe).toContain('reducedMotionRef');
-    expect(globe).not.toContain('text-white');
-    expect(globe).not.toContain('backdrop-blur');
-    expect(globe).not.toMatch(/\bany\b/);
-  });
-
-  it('wires the live activity indicator from useChat status into the feed', () => {
+  it('wires the live activity indicator and activity strip from useChat status', () => {
     const workspace = source('components/canvas/AgentWorkspace.tsx');
     expect(workspace).toContain('status={status}');
+    expect(workspace).toContain('deriveAgentActivity(status, messages as UIMessage[])');
+    expect(workspace).toContain('<ActivityStrip');
+    expect(workspace).toContain('streaming && activity ?');
 
     const feed = source('components/canvas/AgentFeed.tsx');
     expect(feed).toContain('status?: string');
@@ -166,24 +123,14 @@ describe('G8 layout polish contracts', () => {
     expect(indicator).toContain('aria-live="polite"');
     expect(indicator).toContain('data-agent-activity={activity.phase}');
     expect(indicator).toContain('rounded-lg border border-border bg-card px-3.5 py-2.5');
-    expect(indicator).toContain('agent-activity-orbit');
-    expect(indicator).toContain('agent-activity-bar');
+    expect(indicator).toContain('<VibeWaveform />');
     expect(indicator).toContain('text-primary-text');
-    expect(indicator).toContain('bg-primary-text');
-    expect(indicator).toContain('text-primary-text');
-    expect(indicator).toContain('bg-primary');
-  });
-});
 
-describe('R3.3 attribution and setup trigger polish', () => {
-  it('uses the Setup Provider control without duplicating active model details', () => {
-    const subheader = source('components/layout/WorkspaceSubHeader.tsx');
-    expect(subheader).toContain('Setup Provider');
-    expect(subheader).toContain('aria-label="Setup provider"');
-    expect(subheader).toContain('title="Setup provider"');
-    expect(subheader).toContain('openProviderModal(event.currentTarget)');
-    expect(subheader).toContain('@2xl/canvas:inline');
-    expect(subheader).not.toContain('REASONING_EFFORT_LABELS');
-    expect(subheader).not.toContain('selectedModelId?.split');
+    const strip = source('components/composer/ActivityStrip.tsx');
+    expect(strip).toContain('role="status"');
+    expect(strip).toContain('data-activity-strip={activity.phase}');
+    expect(strip).toContain('<VibeWaveform />');
+    expect(strip).toContain('estimateLiveTokensPerSecond');
+    expect(strip).toContain('tok/s');
   });
 });

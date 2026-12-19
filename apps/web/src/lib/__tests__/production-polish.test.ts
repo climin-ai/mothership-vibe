@@ -151,25 +151,30 @@ describe('workspace and health correctness contracts', () => {
     expect(store).toContain('refreshHealth');
     expect(store).toContain("result.status === 'ok'");
 
-    const bar = source('components/layout/TopWorkspaceBar.tsx');
-    expect(bar).toContain('openWorkspaceIds');
-    expect(bar).toContain('No open tabs');
-    expect(bar).toContain('scrollIntoView');
+    const tabs = source('components/layout/SessionTabs.tsx');
+    expect(tabs).toContain('openTabIds');
+    expect(tabs).toContain('closedTabs');
+    expect(tabs).toContain('scrollIntoView');
+    expect(tabs).toContain('No open session tabs');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('No open workspace');
-    expect(details).toContain('No repositories yet');
-    expect(details).toContain('All repository tabs are closed');
+    expect(details).toContain('No workspaces yet');
+    expect(details).toContain('Select an open workspace');
   });
 
-  it('gives the mobile sidebar a focus trap, restore and Ctrl/Cmd+K reveal', () => {
-    const sidebar = source('components/layout/LeftSidebar.tsx');
-    expect(sidebar).toContain('id="mobile-sidebar"');
-    expect(sidebar).toContain('mobileSidebarWasOpenRef');
-    expect(sidebar).toContain('mobileSidebarOpen');
-    expect(sidebar).toContain('openMobileSidebar()');
-    expect(sidebar).toContain('expandSidebar()');
-    expect(sidebar).toContain("event.key !== 'Tab'");
+  it('wires Ctrl+F focus-session-search into the rail search', () => {
+    const rail = source('components/layout/RailPanel.tsx');
+    expect(rail).toContain("addEventListener('vibe:focus-session-search', onFocusSearch)");
+    expect(rail).toContain('expandRail()');
+    expect(rail).toContain('searchRef.current?.focus()');
+    expect(rail).toContain('aria-label="Search sessions"');
+
+    const shortcuts = source('lib/shortcuts.ts');
+    expect(shortcuts).toContain("id: 'focusSearch'");
+    expect(source('pages/WorkspacePage.tsx')).toContain(
+      "dispatchEvent(new CustomEvent('vibe:focus-session-search'))",
+    );
   });
 
   it('scopes history failures, queued prompts and quick starts to the active context', () => {
@@ -189,11 +194,11 @@ describe('workspace and health correctness contracts', () => {
     expect(feed).toContain('shellAvailable = true');
   });
 
-  it('shows honest health, shell and effective mode states in StatusBar', () => {
-    const status = source('components/layout/StatusBar.tsx');
+  it('shows honest health, shell and effective mode states in StatusStrip', () => {
+    const status = source('components/layout/StatusStrip.tsx');
     expect(status).toContain('shellState(system, effectiveMode, effectivePermission)');
     expect(status).toContain('healthLoading');
-    expect(status).toContain('Server checking…');
+    expect(status).toContain('API checking…');
     expect(status).toContain('diffError');
     expect(status).toContain('diffReady');
   });
@@ -226,11 +231,11 @@ describe('inspector and diff integrity contracts', () => {
   });
 
   it('shows telemetry, file and plan errors with retry instead of pretending empty', () => {
-    const context = source('components/drawers/ContextDrawer.tsx');
+    const context = source('components/inspector/ContextPanel.tsx');
     expect(context).toContain('telemetryError');
     expect(context).toContain('refreshTelemetry()');
 
-    const files = source('components/drawers/VpsFilesDrawer.tsx');
+    const files = source('components/inspector/FilesPanel.tsx');
     expect(files).toContain('filesError');
     expect(files).toContain('planError');
     expect(files).toContain('Copy failed');

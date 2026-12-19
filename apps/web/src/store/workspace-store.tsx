@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { WorkspaceDto } from '@mothership/shared';
 import { ApiClientError, api, collectPaginated, type SystemInfo } from '@/lib/api';
+import { pickFolder } from '@/lib/desktop';
 import { LatestRequest, applyLatestSettled } from '@/lib/latest-request';
 import {
   closeWorkspaceTab,
@@ -19,18 +20,18 @@ import {
 } from '@/lib/workspace-tabs';
 
 /**
- * UI shell state (ARCHITECTURE.md §4.1).
+ * UI shell state (ARCHITECTURE.md §4.1, DESIGN.md §5.6 / §6.2).
  *
- * One lightweight context owns everything that is not streaming chat state:
- * open workspace tabs, the active workspace, sidebar collapse, the slide-over
- * drawer and the clone modal. Server data stays plain typed fetches.
+ * One lightweight context owns the Vibe Shell: open workspaces, the active
+ * workspace, app mode, the rail and inspector panels, Settings, and the Open
+ * Folder flow. Server data stays plain typed fetches.
  */
 export type AppMode = 'code' | 'chat';
-export type DrawerKind = 'context' | 'files' | 'document' | null;
+export type InspectorTab = 'context' | 'files' | 'document' | 'force';
 
 interface WorkspaceStoreValue {
   workspaces: WorkspaceDto[];
-  /** Non-destructive open tab strip; closed repositories stay in `workspaces`. */
+  /** Non-destructive open strip; closed workspaces stay in `workspaces`. */
   openWorkspaceIds: string[];
   activeWorkspace: WorkspaceDto | null;
   appMode: AppMode;
@@ -40,29 +41,31 @@ interface WorkspaceStoreValue {
   healthLoading: boolean;
   loading: boolean;
   error: string | null;
-  sidebarCollapsed: boolean;
-  /** E3: the off-canvas sidebar state, used below the `lg` breakpoint. */
-  mobileSidebarOpen: boolean;
-  drawer: DrawerKind;
-  cloneModalOpen: boolean;
-  /** Element that opened the clone modal, so focus can return to it on close. */
-  cloneModalTrigger: HTMLElement | null;
-  /** E4: Settings → Appearance. */
+  /** Rail panel expanded (`256px`) or collapsed to the `56px` icon rail. */
+  railCollapsed: boolean;
+  toggleRail: () => void;
+  expandRail: () => void;
+  /** Right inspector dock (Context / Files / Document / Force). */
+  inspectorOpen: boolean;
+  inspectorTab: InspectorTab;
+  toggleInspector: () => void;
+  openInspector: (tab?: InspectorTab) => void;
+  closeInspector: () => void;
+  setInspectorTab: (tab: InspectorTab) => void;
+  /** Settings → Appearance etc. */
   settingsOpen: boolean;
   settingsTrigger: HTMLElement | null;
+  /** Open Folder flow: native picker → POST /workspaces → rail workspace + tab. */
+  openFolderBusy: boolean;
+  openFolderError: string | null;
+  openFolder: () => Promise<WorkspaceDto | null>;
+  clearOpenFolderError: () => void;
   refresh: () => Promise<void>;
   refreshHealth: () => Promise<void>;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
   removeWorkspace: (id: string, purgeFiles?: boolean) => Promise<void>;
-  toggleSidebar: () => void;
-  expandSidebar: () => void;
-  openMobileSidebar: () => void;
-  closeMobileSidebar: () => void;
-  setDrawer: (drawer: DrawerKind) => void;
-  openCloneModal: (trigger?: HTMLElement | null) => void;
-  setCloneModalOpen: (open: boolean) => void;
   openSettings: (trigger?: HTMLElement | null) => void;
   setSettingsOpen: (open: boolean) => void;
 }
@@ -71,7 +74,7 @@ const WorkspaceStoreContext = createContext<WorkspaceStoreValue | null>(null);
 
 interface WorkspaceProviderProps {
   children: ReactNode;
-  /** Called when any request comes back 401 so the shell can drop to /login. */
+  /** Called when any request comes back 401 so the shell can react. */
   onUnauthorized: () => void;
 }
 
@@ -92,36 +95,33 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [healthLoading, setHealthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [drawer, setDrawer] = useState<DrawerKind>(null);
-  const [cloneModalOpen, setCloneModalOpen] = useState(false);
-  const [cloneModalTrigger, setCloneModalTrigger] = useState<HTMLElement | null>(null);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTabState] = useState<InspectorTab>('context');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(null);
+  const [openFolderBusy, setOpenFolderBusy] = useState(false);
+  const [openFolderError, setOpenFolderError] = useState<string | null>(null);
 
   /**
    * Refs mirror the latest committed state so async refreshes and callbacks
-   * compute transitions once, outside deferred React state updaters. This is
-   * important under StrictMode, where an updater can run more than once.
+   * compute transitions once, outside deferred React state updaters.
    */
   const workspacesRef = useRef<WorkspaceDto[]>([]);
   const openWorkspaceIdsRef = useRef<string[]>([]);
   const knownWorkspaceIdsRef = useRef<string[]>([]);
   const activeWorkspaceIdRef = useRef<string | null>(null);
+  const appModeRef = useRef(appMode);
   const hasLoadedRef = useRef(false);
   const listRequestRef = useRef(new LatestRequest());
   const healthRequestRef = useRef(new LatestRequest());
   const systemRequestRef = useRef(new LatestRequest());
+  const openFolderBusyRef = useRef(false);
 
   workspacesRef.current = workspaces;
   openWorkspaceIdsRef.current = openWorkspaceIds;
   activeWorkspaceIdRef.current = activeWorkspaceId;
-
-  const openCloneModal = useCallback((trigger?: HTMLElement | null) => {
-    setCloneModalTrigger(trigger ?? null);
-    setCloneModalOpen(true);
-  }, []);
+  appModeRef.current = appMode;
 
   const openSettings = useCallback((trigger?: HTMLElement | null) => {
     setSettingsTrigger(trigger ?? null);
@@ -130,14 +130,16 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
 
   const setAppMode = useCallback((mode: AppMode) => {
     setAppModeState(mode);
+    appModeRef.current = mode;
     try {
       if (typeof window !== 'undefined') window.localStorage.setItem('mothership.appMode', mode);
     } catch {
       // Storage can be unavailable (private mode/quota); mode still works in memory.
     }
-    setDrawer((current) => {
-      if (mode === 'chat' && current === 'files') return null;
-      if (mode === 'code' && current === 'document') return null;
+    // DESIGN.md §5.6: Chat Mode closes the Files tab, Code Mode closes Document.
+    setInspectorTabState((current) => {
+      if (mode === 'chat' && current === 'files') return 'context';
+      if (mode === 'code' && current === 'document') return 'context';
       return current;
     });
   }, []);
@@ -308,6 +310,48 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     setActiveWorkspaceId(workspace.id);
   }, []);
 
+  /**
+   * Open Folder (DESIGN.md §6.1): native folder picker → register the local
+   * folder → the workspace appears in the rail and its tab opens. Returns the
+   * created workspace so the caller can start a session for it.
+   */
+  const openFolder = useCallback(async (): Promise<WorkspaceDto | null> => {
+    if (openFolderBusyRef.current) return null;
+    openFolderBusyRef.current = true;
+    setOpenFolderBusy(true);
+    setOpenFolderError(null);
+    try {
+      const path = await pickFolder();
+      if (!path) return null;
+
+      const created = await api.workspaces.create({ local_path: path });
+      addWorkspace(created);
+      return created;
+    } catch (caught) {
+      if (caught instanceof ApiClientError && caught.isUnauthorized) {
+        onUnauthorized();
+        return null;
+      }
+      let message: string;
+      if (caught instanceof ApiClientError) {
+        if (caught.status === 409) message = 'That folder is already open as a workspace.';
+        else if (caught.status === 400) message = caught.message || 'That folder cannot be opened.';
+        else message = caught.message;
+      } else if (caught instanceof Error && /Desktop bridge/i.test(caught.message)) {
+        message = 'Open Folder needs the desktop app.';
+      } else {
+        message = 'Could not open that folder. Check that it exists and try again.';
+      }
+      setOpenFolderError(message);
+      return null;
+    } finally {
+      openFolderBusyRef.current = false;
+      setOpenFolderBusy(false);
+    }
+  }, [addWorkspace, onUnauthorized]);
+
+  const clearOpenFolderError = useCallback(() => setOpenFolderError(null), []);
+
   const removeWorkspace = useCallback(
     async (id: string, purgeFiles = false): Promise<void> => {
       try {
@@ -318,8 +362,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
           activeWorkspaceIdRef.current,
           [id],
         );
-        // Never fall back to next[0]?.id ?? null: closed repositories stay closed.
-        // If the last open tab was removed, active stays null (No open workspace).
+        // Closed workspaces stay closed; removing the last open tab leaves none active.
         const nextActive = tabState.activeId;
 
         workspacesRef.current = nextWorkspaces;
@@ -346,20 +389,27 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     [onUnauthorized],
   );
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((current) => !current);
-  }, []);
+  const toggleRail = useCallback(() => setRailCollapsed((current) => !current), []);
+  const expandRail = useCallback(() => setRailCollapsed(false), []);
 
-  const expandSidebar = useCallback(() => {
-    setSidebarCollapsed(false);
+  const toggleInspector = useCallback(() => setInspectorOpen((current) => !current), []);
+  const closeInspector = useCallback(() => setInspectorOpen(false), []);
+  const setInspectorTab = useCallback((tab: InspectorTab) => {
+    setInspectorTabState(tab);
   }, []);
-
-  /**
-   * E3: below `lg` the sidebar is off-canvas, so the same control opens and
-   * closes a drawer instead of collapsing a column. Desktop keeps the collapse.
-   */
-  const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
-  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+  const openInspector = useCallback((tab?: InspectorTab) => {
+    if (tab) {
+      const mode = appModeRef.current;
+      if (tab === 'files' && mode === 'chat') {
+        setInspectorTabState('context');
+      } else if (tab === 'document' && mode === 'code') {
+        setInspectorTabState('context');
+      } else {
+        setInspectorTabState(tab);
+      }
+    }
+    setInspectorOpen(true);
+  }, []);
 
   const activeWorkspace = useMemo(
     () =>
@@ -382,26 +432,27 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       healthLoading,
       loading,
       error,
-      sidebarCollapsed,
-      mobileSidebarOpen,
-      drawer,
-      cloneModalOpen,
-      cloneModalTrigger,
+      railCollapsed,
+      toggleRail,
+      expandRail,
+      inspectorOpen,
+      inspectorTab,
+      toggleInspector,
+      openInspector,
+      closeInspector,
+      setInspectorTab,
       settingsOpen,
       settingsTrigger,
+      openFolderBusy,
+      openFolderError,
+      openFolder,
+      clearOpenFolderError,
       refresh,
       refreshHealth,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
       removeWorkspace,
-      toggleSidebar,
-      expandSidebar,
-      openMobileSidebar,
-      closeMobileSidebar,
-      setDrawer,
-      openCloneModal,
-      setCloneModalOpen,
       openSettings,
       setSettingsOpen,
     }),
@@ -416,24 +467,27 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       healthLoading,
       loading,
       error,
-      sidebarCollapsed,
-      mobileSidebarOpen,
-      drawer,
-      cloneModalOpen,
-      cloneModalTrigger,
+      railCollapsed,
+      toggleRail,
+      expandRail,
+      inspectorOpen,
+      inspectorTab,
+      toggleInspector,
+      openInspector,
+      closeInspector,
+      setInspectorTab,
       settingsOpen,
       settingsTrigger,
+      openFolderBusy,
+      openFolderError,
+      openFolder,
+      clearOpenFolderError,
       refresh,
       refreshHealth,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
       removeWorkspace,
-      toggleSidebar,
-      expandSidebar,
-      openMobileSidebar,
-      closeMobileSidebar,
-      openCloneModal,
       openSettings,
     ],
   );

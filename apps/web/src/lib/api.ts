@@ -137,14 +137,24 @@ const patch = <T>(path: string, body?: unknown): Promise<T> =>
 const del = <T>(path: string): Promise<T> => request<T>(path, { method: 'DELETE' });
 
 export interface CreateWorkspaceInput {
-  repo_url: string;
-  github_pat?: string;
-  default_permission_mode?: PermissionMode;
+  local_path: string;
+  name?: string;
+}
+
+export interface WorkspaceDetected {
+  is_git_repo: boolean;
+  default_branch: string;
+  has_plan_md: boolean;
+}
+
+export interface WorkspaceCreateResponse extends WorkspaceDto {
+  detected?: WorkspaceDetected;
 }
 
 export interface UpdateWorkspaceInput {
-  github_pat?: string | null;
+  name?: string;
   default_permission_mode?: PermissionMode;
+  github_pat?: string | null;
 }
 
 export interface CreateSessionInput {
@@ -370,7 +380,7 @@ export const api = {
       const suffix = params.size > 0 ? `?${params.toString()}` : '';
       return get<ListResponse<WorkspaceDto>>(`/workspaces${suffix}`);
     },
-    create: (input: CreateWorkspaceInput) => post<WorkspaceDto>('/workspaces', input),
+    create: (input: CreateWorkspaceInput) => post<WorkspaceCreateResponse>('/workspaces', input),
     update: (id: string, input: UpdateWorkspaceInput) =>
       patch<WorkspaceDto>(`/workspaces/${encodeURIComponent(id)}`, input),
     remove: (id: string, purgeFiles = false) =>

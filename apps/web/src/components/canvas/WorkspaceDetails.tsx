@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Lock, Shield } from '@neaticons/react';
+import { FolderOpen, GitBranch, Lock, Shield } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { ApiClientError, api, type WorkspacePullRequest } from '@/lib/api';
@@ -8,28 +8,30 @@ import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
+import { useOpenFolder } from '@/hooks/use-open-folder';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
+const PRIMARY_BUTTON =
+  'inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-ui font-medium text-primary-foreground shadow-highlight transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground';
+
+const SECONDARY_BUTTON =
+  'inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-muted px-3 text-ui text-foreground transition-colors duration-150 hover:border-border-strong hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
 /**
- * Repository summary shown when no session is selected (DESIGN.md §6.2).
- *
- * One card per fact, so the empty state still tells the operator what the
- * workspace is and whether `/next` is available. R2 adds an inline PAT form and
- * reads the live plan so `/next` is only advertised for runnable slices.
+ * Canvas empty states and the workspace overview (DESIGN.md §5.13 / §6.1):
+ * `No workspaces yet` → `Open Folder`; `No open workspace`; or, with an open
+ * workspace and no session, its local-folder facts, PAT form, PLAN.md hint
+ * and pull requests.
  */
 export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLElement) => void }) {
-  const {
-    workspaces,
-    openWorkspaceIds,
-    activeWorkspace,
-    selectWorkspace,
-    openCloneModal,
-    refresh,
-  } = useWorkspaceStore();
+  const { workspaces, openWorkspaceIds, activeWorkspace, selectWorkspace, refresh } =
+    useWorkspaceStore();
   const { plan } = useInspectorStore();
+  const { selectedProvider, createSession } = useSessionStore();
+  const openFolder = useOpenFolder();
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
@@ -43,6 +45,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
   const [prsError, setPrsError] = useState<string | null>(null);
   const [prsReload, setPrsReload] = useState(0);
   const [removeOpen, setRemoveOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const activeWorkspaceId = activeWorkspace?.id ?? null;
 
@@ -53,8 +56,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
     setPatError(null);
   }, [activeWorkspaceId]);
 
-  // G1: load Shipped PRs for the active workspace, cancelling stale responses
-  // when the operator switches workspaces or unmounts.
+  // Load Shipped PRs for the active workspace, cancelling stale responses.
   useEffect(() => {
     if (!activeWorkspaceId) {
       setPrs([]);
@@ -100,96 +102,81 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
   }, [activeWorkspaceId, prsReload]);
 
   if (!activeWorkspace) {
-    if (workspaces.length === 0) {
-      return (
-        <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
-          <Card>
-            <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-              <h1 className="text-display text-foreground">No repositories yet</h1>
-              <p className="max-w-sm text-body text-muted-foreground">
-                Clone a GitHub repository onto this server to give the agent something to work on.
-              </p>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
-                  Clone Your First Repo
-                </Button>
-                {onOpenTour ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={(event) => onOpenTour(event.currentTarget)}
-                  >
-                    Welcome Tour
-                  </Button>
-                ) : null}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      );
-    }
-
     const openWorkspaces = openWorkspaceIds
       .map((id) => workspaces.find((workspace) => workspace.id === id))
       .filter((workspace): workspace is NonNullable<typeof workspace> => Boolean(workspace));
 
-    // Invariant: open tabs should always have an active selection. If a render
-    // ever observes open tabs without one, never claim all tabs are closed.
-    if (openWorkspaces.length > 0) {
+    if (workspaces.length > 0 && openWorkspaces.length > 0) {
       return (
-        <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
-          <Card>
-            <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-              <h1 className="text-display text-foreground">Select an open repository</h1>
-              <p className="max-w-sm text-body text-muted-foreground">
-                An open repository tab is available. Choose it to continue.
-              </p>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                {openWorkspaces.map((workspace) => (
-                  <Button
-                    key={workspace.id}
-                    type="button"
-                    onClick={() => selectWorkspace(workspace.id)}
-                    className="max-w-full truncate"
-                  >
-                    Open {workspace.name}
-                  </Button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+        <div
+          className={cn(
+            'flex flex-1 flex-col items-center justify-center px-6 py-10 text-center',
+            timelineMaxWidth,
+            'mx-auto w-full',
+          )}
+        >
+          <h1 className="text-display text-foreground">Select an open workspace</h1>
+          <p className="mt-1 max-w-sm text-body text-muted-foreground">
+            An open workspace tab is available. Choose it to continue.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            {openWorkspaces.map((workspace) => (
+              <button
+                key={workspace.id}
+                type="button"
+                onClick={() => selectWorkspace(workspace.id)}
+                className={cn(PRIMARY_BUTTON, 'max-w-full truncate')}
+              >
+                Open {workspace.name}
+              </button>
+            ))}
+          </div>
         </div>
       );
     }
 
+    const firstRun = workspaces.length === 0;
     return (
-      <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-            <h1 className="text-display text-foreground">No open workspace</h1>
-            <p className="max-w-sm text-body text-muted-foreground">
-              All repository tabs are closed. Choose a repository in the sidebar to reopen its tab.
-            </p>
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-              <Button
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10">
+        <div className="flex max-w-md flex-col items-center gap-2 text-center">
+          <span
+            aria-hidden="true"
+            className="grid h-10 w-10 place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
+          >
+            <FolderOpen className="h-4 w-4" />
+          </span>
+          <h1 className="text-display text-foreground">
+            {firstRun ? 'No workspaces yet' : 'No open workspace'}
+          </h1>
+          <p className="text-body text-muted-foreground">
+            Open a folder to start. Mothership Vibe works on local folders — nothing is uploaded
+            until you ask the agent to act.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button type="button" onClick={() => void openFolder()} className={PRIMARY_BUTTON}>
+              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Open Folder</span>
+            </button>
+            {!firstRun ? (
+              <button
                 type="button"
                 onClick={() => selectWorkspace(workspaces[0]!.id)}
-                className="max-w-full truncate"
+                className={cn(SECONDARY_BUTTON, 'max-w-full truncate')}
               >
                 Open {workspaces[0]!.name}
-              </Button>
-              {onOpenTour ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={(event) => onOpenTour(event.currentTarget)}
-                >
-                  Welcome Tour
-                </Button>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
+              </button>
+            ) : null}
+            {onOpenTour ? (
+              <button
+                type="button"
+                onClick={(event) => onOpenTour(event.currentTarget)}
+                className={SECONDARY_BUTTON}
+              >
+                Welcome Tour
+              </button>
+            ) : null}
+          </div>
+        </div>
       </div>
     );
   }
@@ -213,31 +200,33 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
       setPatError(
         caught instanceof ApiClientError
           ? caught.message
-          : 'Could not save the GitHub access token. Check the server and retry.',
+          : 'Could not save the GitHub access token. Check that the sidecar is running and retry.',
       );
     } finally {
       setPatSaving(false);
     }
   }
 
+  async function handleNewSession(): Promise<void> {
+    if (creating || !selectedProvider) return;
+    setCreating(true);
+    await createSession();
+    setCreating(false);
+  }
+
   const hasRunnablePlan = plan?.has_plan_md === true;
 
   return (
-    <section
-      aria-label="Workspace details"
-      className={cn('mx-auto flex w-full flex-col gap-3 px-6 py-6 sm:px-8', timelineMaxWidth)}
-    >
-      <Card>
-        <CardContent className="p-4">
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <section
+        aria-label="Workspace details"
+        className={cn('mx-auto flex w-full flex-col gap-3 px-6 py-6 sm:px-8', timelineMaxWidth)}
+      >
+        <div className="rounded-lg border border-border bg-card p-4 shadow-highlight">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <p className="label-micro">Repository</p>
-              <p
-                className="mt-1 break-all font-mono text-code text-foreground"
-                title={activeWorkspace.repo_url}
-              >
-                {activeWorkspace.repo_url}
-              </p>
+              <p className="label-micro">Workspace</p>
+              <p className="mt-1 truncate text-display text-foreground">{activeWorkspace.name}</p>
               <p
                 className="mt-1 break-all font-mono text-code text-muted-foreground"
                 title={activeWorkspace.local_path}
@@ -247,37 +236,58 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {onOpenTour ? (
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
                   onClick={(event) => onOpenTour(event.currentTarget)}
+                  className={SECONDARY_BUTTON}
                 >
                   Welcome Tour
-                </Button>
+                </button>
               ) : null}
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={() => setRemoveOpen(true)}
-                className="border-error-border text-error-text hover:bg-error-bg"
+                className="inline-flex h-8 items-center justify-center rounded-md border border-error-border bg-error-bg px-3 text-ui text-error-text transition-colors duration-150 hover:bg-error-border hover:text-error-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                Remove Repo
-              </Button>
+                Remove workspace
+              </button>
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardContent className="p-3">
+          {selectedProvider ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button type="button" onClick={() => void handleNewSession()} disabled={creating}>
+                {creating ? (
+                  <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                <span>{creating ? 'Starting…' : 'New session'}</span>
+              </Button>
+              <span className="text-ui text-muted-foreground">
+                Start a Code session in this folder to prompt the agent.
+              </span>
+            </div>
+          ) : (
+            <p className="mt-4 text-ui text-warning-text">
+              Connect an AI provider in Settings to start a session in this workspace.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-3 shadow-highlight">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="min-w-0">
-              <p className="label-micro">Branch</p>
-              <p className="mt-1 break-all font-mono text-code text-foreground">
-                {activeWorkspace.default_branch}
-              </p>
+              <p className="label-micro">Git</p>
+              {activeWorkspace.is_git_repo ? (
+                <p className="mt-1 flex items-center gap-1.5 font-mono text-code text-foreground">
+                  <GitBranch aria-hidden="true" className="h-3 w-3 shrink-0 text-success-text" />
+                  {activeWorkspace.default_branch}
+                </p>
+              ) : (
+                <p className="mt-1 text-ui text-muted-foreground">
+                  Not a git repository. Force mode and PR shipping need git; the folder still works
+                  as a workspace.
+                </p>
+              )}
             </div>
 
             <div className="min-w-0">
@@ -292,8 +302,8 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
               <p className="label-micro">GitHub access token</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Lock aria-hidden="true" className="h-3 w-3 shrink-0 text-muted-foreground" />
-                <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
-                  {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
+                <Badge variant={activeWorkspace.has_pat ? 'secondary' : 'outline'}>
+                  {activeWorkspace.has_pat ? 'configured' : 'not configured'}
                 </Badge>
                 <Button
                   type="button"
@@ -305,7 +315,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     setPatError(null);
                   }}
                 >
-                  {activeWorkspace.has_github_pat ? 'Replace token' : 'Add token'}
+                  {activeWorkspace.has_pat ? 'Replace token' : 'Add token'}
                 </Button>
               </div>
 
@@ -353,7 +363,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     </Button>
                   </div>
                   <p className="text-micro text-muted-foreground">
-                    Stored encrypted; never shown again.
+                    Stored encrypted in the system keyring; never shown again.
                   </p>
                 </form>
               ) : null}
@@ -365,23 +375,19 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
               ) : null}
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      {hasRunnablePlan ? (
-        <Card className="border-primary-border bg-primary-surface">
-          <CardContent className="p-3">
+        {hasRunnablePlan ? (
+          <div className="rounded-lg border border-primary-border bg-primary-surface p-3">
             <p className="label-micro text-primary-text">PLAN.md detected</p>
             <p className="mt-1 text-ui text-primary-text">
               <code className="font-mono">/next</code> can run the next unchecked task in this
-              repository.
+              workspace.
             </p>
-          </CardContent>
-        </Card>
-      ) : null}
+          </div>
+        ) : null}
 
-      <Card>
-        <CardContent className="p-3">
+        <div className="rounded-lg border border-border bg-card p-3 shadow-highlight">
           <p className="label-micro">Pull Requests</p>
 
           {prsLoading ? (
@@ -406,7 +412,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             </div>
           ) : prs.length === 0 ? (
             <p className="mt-1.5 text-ui text-muted-foreground">
-              No pull requests opened from this workspace yet.
+              No pull requests yet. Open a PR from a diff card.
             </p>
           ) : (
             <ul className="mt-2 flex flex-col gap-1.5">
@@ -441,14 +447,14 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
               })}
             </ul>
           )}
-        </CardContent>
-      </Card>
+        </div>
 
-      <RemoveWorkspaceDialog
-        workspace={activeWorkspace}
-        open={removeOpen}
-        onOpenChange={setRemoveOpen}
-      />
-    </section>
+        <RemoveWorkspaceDialog
+          workspace={activeWorkspace}
+          open={removeOpen}
+          onOpenChange={setRemoveOpen}
+        />
+      </section>
+    </div>
   );
 }

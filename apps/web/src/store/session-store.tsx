@@ -71,7 +71,10 @@ interface SessionStoreValue {
   selectSession: (sessionId: string | null) => void;
   refreshSessions: () => Promise<void>;
   refreshProviders: () => Promise<void>;
-  createSession: () => Promise<SessionDto | null>;
+  /** Open session tabs (DESIGN.md §5.6); closing a tab is non-destructive. */
+  openTabIds: string[];
+  closeSessionTab: (sessionId: string) => void;
+  createSession: (workspaceIdOverride?: string) => Promise<SessionDto | null>;
   createChatSession: (initialPrompt?: string) => Promise<SessionDto | null>;
   compactSession: (sessionId?: string | null) => Promise<SessionDto>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
@@ -115,6 +118,7 @@ export function SessionProvider({
   const [providers, setProviders] = useState<ProviderDto[]>([]);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
   const [activeMessages, setActiveMessages] = useState<UIMessage[]>([]);
   /**
    * G1: Home/overview mode. While true, background refreshes must not snap back
@@ -151,6 +155,33 @@ export function SessionProvider({
   } | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   activeSessionIdRef.current = activeSessionId;
+  const openTabIdsRef = useRef<string[]>([]);
+  openTabIdsRef.current = openTabIds;
+
+  const addOpenTab = useCallback((sessionId: string) => {
+    setOpenTabIds((current) => {
+      if (current.includes(sessionId)) return current;
+      const next = [...current, sessionId];
+      openTabIdsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  /** Close a tab without deleting the session; the workspace stays in the rail. */
+  const closeSessionTab = useCallback((sessionId: string) => {
+    setOpenTabIds((current) => {
+      const index = current.indexOf(sessionId);
+      if (index === -1) return current;
+      const next = current.filter((id) => id !== sessionId);
+      openTabIdsRef.current = next;
+      setActiveSessionId((active) => {
+        if (active !== sessionId) return active;
+        // Prefer the neighbour to the left, then the right; never delete.
+        return next[Math.min(index, next.length - 1)] ?? null;
+      });
+      return next;
+    });
+  }, []);
   const appModeRef = useRef(appMode);
   appModeRef.current = appMode;
   const workspaceIdRef = useRef<string | null>(null);
@@ -212,6 +243,12 @@ export function SessionProvider({
       // not only the active tab.
       const list = await collectPaginated((cursor) => api.sessions.list({ limit: 100, cursor }));
       setSessions(list);
+      const validIds = new Set(list.map((session) => session.id));
+      setOpenTabIds((current) => {
+        const next = current.filter((id) => validIds.has(id));
+        openTabIdsRef.current = next;
+        return next.length === current.length ? current : next;
+      });
       setActiveSessionId((current) => {
         if (overviewModeRef.current) return null;
         if (current && list.some((session) => session.id === current)) return current;
@@ -278,6 +315,11 @@ export function SessionProvider({
       );
     });
   }, [workspaceId, sessions, appMode]);
+
+  // The active session always has a tab (e.g. after a restart restores it).
+  useEffect(() => {
+    if (activeSessionId) addOpenTab(activeSessionId);
+  }, [activeSessionId, addOpenTab]);
 
   // Keep the model selection in sync with the active session's own choice.
   const activeSession = useMemo(
@@ -366,6 +408,7 @@ export function SessionProvider({
 
       const target = sessions.find((session) => session.id === sessionId);
       overviewModeRef.current = false;
+      addOpenTab(sessionId);
       if (target?.kind === 'chat') {
         setAppMode('chat');
         setActiveSessionId(sessionId);
@@ -377,7 +420,7 @@ export function SessionProvider({
       }
       setActiveSessionId(sessionId);
     },
-    [sessions, setAppMode, selectWorkspace],
+    [sessions, setAppMode, selectWorkspace, addOpenTab],
   );
 
   const persistSelection = useCallback(
@@ -416,37 +459,43 @@ export function SessionProvider({
     [activeSessionId, refreshProviders, refreshSessions],
   );
 
-  const createSession = useCallback(async (): Promise<SessionDto | null> => {
-    if (!workspaceId || !selectedProviderId) return null;
+  const createSession = useCallback(
+    async (workspaceIdOverride?: string): Promise<SessionDto | null> => {
+      const targetWorkspaceId = workspaceIdOverride ?? workspaceId;
+      if (!targetWorkspaceId || !selectedProviderId) return null;
 
-    try {
-      const preferences = getPreferences();
-      const created = await api.sessions.create({
-        workspace_id: workspaceId,
-        kind: 'code',
-        provider_id: selectedProviderId,
-        ...(selectedModelId ? { model_id: selectedModelId } : {}),
-        mode: preferences.defaultComposerMode,
-        reasoning_effort: preferences.defaultReasoningEffort,
-      });
+      try {
+        const preferences = getPreferences();
+        const created = await api.sessions.create({
+          workspace_id: targetWorkspaceId,
+          kind: 'code',
+          provider_id: selectedProviderId,
+          ...(selectedModelId ? { model_id: selectedModelId } : {}),
+          mode: preferences.defaultComposerMode,
+          reasoning_effort: preferences.defaultReasoningEffort,
+        });
 
-      setSessions((current) => [created, ...current]);
-      overviewModeRef.current = false;
-      setAppMode('code');
-      setActiveSessionId(created.id);
-      return created;
-    } catch (caught) {
-      handleFailure(caught);
-      return null;
-    }
-  }, [
-    workspaceId,
-    selectedProviderId,
-    selectedModelId,
-    reasoningEffort,
-    handleFailure,
-    setAppMode,
-  ]);
+        setSessions((current) => [created, ...current]);
+        overviewModeRef.current = false;
+        setAppMode('code');
+        setActiveSessionId(created.id);
+        addOpenTab(created.id);
+        return created;
+      } catch (caught) {
+        handleFailure(caught);
+        return null;
+      }
+    },
+    [
+      workspaceId,
+      selectedProviderId,
+      selectedModelId,
+      reasoningEffort,
+      handleFailure,
+      setAppMode,
+      addOpenTab,
+    ],
+  );
 
   const createChatSession = useCallback(
     async (initialPrompt?: string): Promise<SessionDto | null> => {
@@ -464,6 +513,7 @@ export function SessionProvider({
         overviewModeRef.current = false;
         setAppMode('chat');
         setActiveSessionId(created.id);
+        addOpenTab(created.id);
         if (initialPrompt && initialPrompt.trim().length > 0) {
           setQueuedPromptState({ prompt: initialPrompt, sessionId: created.id });
         }
@@ -473,7 +523,7 @@ export function SessionProvider({
         return null;
       }
     },
-    [selectedProviderId, selectedModelId, reasoningEffort, handleFailure, setAppMode],
+    [selectedProviderId, selectedModelId, reasoningEffort, handleFailure, setAppMode, addOpenTab],
   );
 
   const compactSession = useCallback(
@@ -489,10 +539,11 @@ export function SessionProvider({
       ]);
       setAppMode(created.kind === 'chat' ? 'chat' : 'code');
       setActiveSessionId(created.id);
+      addOpenTab(created.id);
       await refreshSessions();
       return created;
     },
-    [activeSessionId, refreshSessions, setAppMode],
+    [activeSessionId, refreshSessions, setAppMode, addOpenTab],
   );
 
   const renameSession = useCallback(
@@ -516,6 +567,11 @@ export function SessionProvider({
     async (sessionId: string): Promise<void> => {
       try {
         await api.sessions.remove(sessionId);
+        setOpenTabIds((current) => {
+          const next = current.filter((id) => id !== sessionId);
+          openTabIdsRef.current = next;
+          return next;
+        });
         setSessions((current) => {
           const target = current.find((session) => session.id === sessionId);
           const next = current.filter((session) => session.id !== sessionId);
@@ -572,6 +628,8 @@ export function SessionProvider({
       selectSession,
       refreshSessions,
       refreshProviders,
+      openTabIds,
+      closeSessionTab,
       createSession,
       createChatSession,
       compactSession,
@@ -610,6 +668,8 @@ export function SessionProvider({
       selectSession,
       refreshSessions,
       refreshProviders,
+      openTabIds,
+      closeSessionTab,
       createSession,
       createChatSession,
       compactSession,

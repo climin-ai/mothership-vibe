@@ -73,36 +73,36 @@ describe('G5 preferences', () => {
 });
 
 describe('G8 sidebar width and timeline width', () => {
-  it('exports the documented sidebar bounds and default', () => {
-    expect(MIN_SIDEBAR_WIDTH).toBe(180);
-    expect(MAX_SIDEBAR_WIDTH).toBe(380);
-    expect(DEFAULT_SIDEBAR_WIDTH).toBe(240);
-    expect(DEFAULT_PREFERENCES.sidebarWidth).toBe(240);
+  it('exports the documented rail bounds and default (DESIGN.md §5.6)', () => {
+    expect(MIN_SIDEBAR_WIDTH).toBe(200);
+    expect(MAX_SIDEBAR_WIDTH).toBe(360);
+    expect(DEFAULT_SIDEBAR_WIDTH).toBe(256);
+    expect(DEFAULT_PREFERENCES.sidebarWidth).toBe(256);
   });
 
-  it('clamps finite widths, rounds to an integer and falls back to 240', () => {
-    expect(clampSidebarWidth(120)).toBe(180);
-    expect(clampSidebarWidth(500)).toBe(380);
+  it('clamps finite widths, rounds to an integer and falls back to 256', () => {
+    expect(clampSidebarWidth(120)).toBe(200);
+    expect(clampSidebarWidth(500)).toBe(360);
     expect(clampSidebarWidth(280.6)).toBe(281);
-    expect(clampSidebarWidth(180)).toBe(180);
-    expect(clampSidebarWidth(380)).toBe(380);
-    expect(clampSidebarWidth(Number.NaN)).toBe(240);
-    expect(clampSidebarWidth(Number.POSITIVE_INFINITY)).toBe(240);
-    expect(clampSidebarWidth('300')).toBe(240);
-    expect(clampSidebarWidth(null)).toBe(240);
-    expect(clampSidebarWidth(undefined)).toBe(240);
+    expect(clampSidebarWidth(200)).toBe(200);
+    expect(clampSidebarWidth(360)).toBe(360);
+    expect(clampSidebarWidth(Number.NaN)).toBe(256);
+    expect(clampSidebarWidth(Number.POSITIVE_INFINITY)).toBe(256);
+    expect(clampSidebarWidth('300')).toBe(256);
+    expect(clampSidebarWidth(null)).toBe(256);
+    expect(clampSidebarWidth(undefined)).toBe(256);
   });
 
   it('parses sidebarWidth through the clamp with a safe fallback', () => {
-    expect(parsePreferences({ sidebarWidth: 90 }).sidebarWidth).toBe(180);
-    expect(parsePreferences({ sidebarWidth: 999 }).sidebarWidth).toBe(380);
+    expect(parsePreferences({ sidebarWidth: 90 }).sidebarWidth).toBe(200);
+    expect(parsePreferences({ sidebarWidth: 999 }).sidebarWidth).toBe(360);
     expect(parsePreferences({ sidebarWidth: 300.4 }).sidebarWidth).toBe(300);
-    expect(parsePreferences({ sidebarWidth: 'wide' }).sidebarWidth).toBe(240);
-    expect(parsePreferences({}).sidebarWidth).toBe(240);
+    expect(parsePreferences({ sidebarWidth: 'wide' }).sidebarWidth).toBe(256);
+    expect(parsePreferences({}).sidebarWidth).toBe(256);
   });
 
-  it('maps timeline widths to the wider centred canvas classes', () => {
-    expect(timelineWidthClass('comfortable')).toBe('max-w-[960px]');
-    expect(timelineWidthClass('wide')).toBe('max-w-[1200px]');
+  it('maps timeline widths to the centred canvas classes (DESIGN.md §6.2)', () => {
+    expect(timelineWidthClass('comfortable')).toBe('max-w-[860px]');
+    expect(timelineWidthClass('wide')).toBe('max-w-[1080px]');
   });
 });

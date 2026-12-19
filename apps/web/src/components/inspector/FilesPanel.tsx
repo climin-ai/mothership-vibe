@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Refresh, ChevronRight, Download, FileText, Folder, Edit, Play } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import type { AttachmentMetadata } from '@mothership/shared';
@@ -12,26 +12,16 @@ import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
-import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 
 /**
- * VPS Files & PLAN.md drawer (DESIGN.md §6.3, docs/FEATURES.md Feature 6).
- *
- * Lists files changed on the VPS with their counts, then the `/next` queue card
- * showing the next unchecked slice and a one-click execute button.
+ * Inspector Files tab (DESIGN.md §5.6 / §5.10 / §5.8): collapsible workspace
+ * file tree with a read-only line-numbered preview, `Changed files`,
+ * session `Attachments` and the `/next` PLAN queue.
  */
-export function VpsFilesDrawer({
-  open,
-  onClose,
-  onExecuteNextSlice,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onExecuteNextSlice: (prompt: string) => void;
-}) {
-  const { activeWorkspace, setDrawer } = useWorkspaceStore();
+export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) {
+  const { activeWorkspace, closeInspector } = useWorkspaceStore();
   const {
     plan,
     planLoading,
@@ -48,15 +38,12 @@ export function VpsFilesDrawer({
     diffLoaded,
     diffError,
     refreshDiff,
+    requestedFilePath,
+    requestFilePreview,
   } = useInspectorStore();
   const { activeSession, setQueuedPrompt } = useSessionStore();
+  void onOpenDocument;
 
-  /**
-   * F6: the session's attachments. Loaded from the session detail when the
-   * drawer opens and reset on a session change, so another session's
-   * attachments can never be shown. Failure is an explicit error state, never
-   * an empty list.
-   */
   const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(false);
   const [attachmentsLoaded, setAttachmentsLoaded] = useState(false);
@@ -74,6 +61,7 @@ export function VpsFilesDrawer({
   const workspaceIdRef = useRef<string | null>(activeWorkspace?.id ?? null);
   workspaceIdRef.current = activeWorkspace?.id ?? null;
 
+  // Session attachments, reset on session change so another session's never show.
   useEffect(() => {
     const sessionId = activeSession?.id;
     const seq = attachmentsSeqRef.current + 1;
@@ -82,7 +70,7 @@ export function VpsFilesDrawer({
     setAttachmentsError(null);
     setAttachmentsLoaded(false);
 
-    if (!open || !sessionId) {
+    if (!sessionId) {
       setAttachmentsLoading(false);
       return;
     }
@@ -111,16 +99,14 @@ export function VpsFilesDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, activeSession?.id, attachmentsReload]);
+  }, [activeSession?.id, attachmentsReload]);
 
-  // Load the tree the first time the drawer opens.
+  // Load the tree, plan and diff when the panel opens.
   useEffect(() => {
-    if (open) {
-      void refreshFiles();
-      void refreshPlan();
-      void refreshDiff();
-    }
-  }, [open, refreshFiles, refreshPlan, refreshDiff]);
+    void refreshFiles();
+    void refreshPlan();
+    void refreshDiff();
+  }, [refreshFiles, refreshPlan, refreshDiff]);
 
   useEffect(() => {
     previewSeqRef.current += 1;
@@ -133,7 +119,7 @@ export function VpsFilesDrawer({
     setPreviewError(null);
     setPreviewLoading(false);
     setPreviewCopyState('idle');
-  }, [open, activeWorkspace?.id]);
+  }, [activeWorkspace?.id]);
 
   useEffect(() => {
     return () => {
@@ -145,43 +131,54 @@ export function VpsFilesDrawer({
 
   const previewReady = Boolean(
     preview &&
-    !previewLoading &&
-    !previewError &&
-    selectedPath &&
-    preview.path === selectedPath &&
-    activeWorkspace &&
-    preview.workspace_id === activeWorkspace.id,
+      !previewLoading &&
+      !previewError &&
+      selectedPath &&
+      preview.path === selectedPath &&
+      activeWorkspace &&
+      preview.workspace_id === activeWorkspace.id,
   );
   const canInsertMention = Boolean(previewReady && selectedPath && activeSession);
 
-  async function openFile(path: string): Promise<void> {
-    if (!activeWorkspace) return;
-    const workspaceId = activeWorkspace.id;
-    const sequence = previewSeqRef.current + 1;
-    previewSeqRef.current = sequence;
-    if (previewTimerRef.current) {
-      clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-    setSelectedPath(path);
-    setPreview(null);
-    setPreviewError(null);
-    setPreviewCopyState('idle');
-    setPreviewLoading(true);
-
-    try {
-      const result = await api.workspaces.file(workspaceId, path);
-      if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
-      setPreview(result);
-    } catch (caught) {
-      if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
-      setPreviewError(caught instanceof Error ? caught.message : 'Could not read this file.');
-    } finally {
-      if (previewSeqRef.current === sequence && workspaceIdRef.current === workspaceId) {
-        setPreviewLoading(false);
+  const openFile = useCallback(
+    async (path: string): Promise<void> => {
+      if (!activeWorkspace) return;
+      const workspaceId = activeWorkspace.id;
+      const sequence = previewSeqRef.current + 1;
+      previewSeqRef.current = sequence;
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
       }
-    }
-  }
+      setSelectedPath(path);
+      setPreview(null);
+      setPreviewError(null);
+      setPreviewCopyState('idle');
+      setPreviewLoading(true);
+
+      try {
+        const result = await api.workspaces.file(workspaceId, path);
+        if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
+        setPreview(result);
+      } catch (caught) {
+        if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
+        setPreviewError(caught instanceof Error ? caught.message : 'Could not read this file.');
+      } finally {
+        if (previewSeqRef.current === sequence && workspaceIdRef.current === workspaceId) {
+          setPreviewLoading(false);
+        }
+      }
+    },
+    [activeWorkspace],
+  );
+
+  // Quick open (Ctrl+P) hands a file path over; open it and clear the request.
+  useEffect(() => {
+    if (!requestedFilePath || !activeWorkspace) return;
+    const path = requestedFilePath;
+    requestFilePreview(null);
+    void openFile(path);
+  }, [requestedFilePath, activeWorkspace, requestFilePreview, openFile]);
 
   async function copyPreview(): Promise<void> {
     if (!previewReady || !preview) return;
@@ -200,8 +197,6 @@ export function VpsFilesDrawer({
   function insertMention(): void {
     if (!canInsertMention || !selectedPath) return;
     setQueuedPrompt(`@${selectedPath} `);
-    setDrawer(null);
-    onClose();
   }
 
   const hasPlanFile =
@@ -209,22 +204,20 @@ export function VpsFilesDrawer({
   const changedFiles = diffLoaded && diff ? diff.files : [];
 
   /**
-   * A6: the server owns the slice. Sending `/next` is enough — the route reads
-   * PLAN.md and injects the task, so the client no longer composes the prompt.
+   * The server owns the slice: sending `/next` is enough — the route reads
+   * PLAN.md and injects the task.
    */
   function execute(): void {
     if (!plan?.next_slice) return;
-
-    onExecuteNextSlice('/next');
-    setDrawer(null);
-    onClose();
+    setQueuedPrompt('/next');
+    closeInspector();
   }
 
   return (
-    <SlideOverDrawer open={open} onClose={onClose} title="Server Files" width="files">
-      <div className="border-t border-border pt-3 pb-3">
+    <div data-files-panel className="flex flex-col gap-4">
+      <section aria-label="Workspace files" className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <p className="label-micro">Workspace Files</p>
+          <p className="label-micro">Workspace files</p>
           <span className="font-mono text-micro text-muted-foreground">
             {filesLoaded ? `${files.length} items` : '—'}
           </span>
@@ -232,7 +225,7 @@ export function VpsFilesDrawer({
         {filesError ? (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
+            className="flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
           >
             <span className="min-w-0 break-words">{filesError}</span>
             <button
@@ -244,12 +237,12 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : filesLoading && !filesLoaded ? (
-          <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
+          <div className="flex flex-col gap-1.5" aria-hidden="true">
             <Skeleton className="h-3 w-3/4" />
             <Skeleton className="h-3 w-1/2" />
           </div>
         ) : !filesLoaded ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Workspace files unavailable.</span>
             <button
               type="button"
@@ -260,10 +253,10 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : tree.length === 0 ? (
-          <p className="mt-2 text-ui text-muted-foreground">No files found in the workspace.</p>
+          <p className="text-ui text-muted-foreground">No files found in the workspace.</p>
         ) : (
           <div
-            className="mt-2 max-h-56 overflow-y-auto rounded-md border border-border bg-card p-1.5"
+            className="max-h-56 overflow-y-auto rounded-lg border border-border bg-card p-1.5"
             data-file-tree
           >
             <FileTree
@@ -276,7 +269,7 @@ export function VpsFilesDrawer({
         )}
 
         {selectedPath ? (
-          <div className="mt-3 rounded-md border border-border bg-background">
+          <div className="rounded-lg border border-border bg-background">
             <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-2 py-1.5">
               <span
                 className="min-w-0 flex-1 truncate font-mono text-code text-foreground"
@@ -360,11 +353,11 @@ export function VpsFilesDrawer({
             )}
           </div>
         ) : null}
-      </div>
+      </section>
 
-      <div className="border-t border-border pt-3 pb-3">
+      <section aria-label="Changed files" className="flex flex-col gap-2 border-t border-border pt-3">
         <div className="flex items-center justify-between">
-          <p className="label-micro">Changed on server</p>
+          <p className="label-micro">Changed files</p>
           <button
             type="button"
             onClick={() => {
@@ -372,7 +365,7 @@ export function VpsFilesDrawer({
               void refreshPlan();
               void refreshDiff();
             }}
-            aria-label="Refresh server files"
+            aria-label="Refresh files"
             className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <Refresh
@@ -383,7 +376,7 @@ export function VpsFilesDrawer({
         </div>
 
         {diffError ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-error-text">
             <span className="min-w-0 break-words">{diffError}</span>
             <button
               type="button"
@@ -394,13 +387,13 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : diffLoading && !diffLoaded ? (
-          <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
+          <div className="flex flex-col gap-1.5" aria-hidden="true">
             <Skeleton className="h-3 w-3/4" />
             <Skeleton className="h-3 w-2/3" />
             <Skeleton className="h-3 w-1/2" />
           </div>
         ) : !diffLoaded || !diff ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Changed files unavailable.</span>
             <button
               type="button"
@@ -411,10 +404,10 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : diff.files_changed === 0 ? (
-          <p className="mt-2 text-ui text-muted-foreground">No files changed on this server.</p>
+          <p className="text-ui text-muted-foreground">Working tree clean</p>
         ) : (
           <>
-            <ul className="mt-2 flex flex-col gap-0.5">
+            <ul className="flex flex-col gap-0.5">
               {changedFiles.map((file) => {
                 const counts = diffCount(file.additions, file.deletions);
                 return (
@@ -436,33 +429,33 @@ export function VpsFilesDrawer({
                     </span>
                     {counts.added ? (
                       <span className="shrink-0 font-mono text-micro text-success-text">
-                        +{counts.added}
+                        {counts.added}
                       </span>
                     ) : null}
                     {counts.removed ? (
                       <span className="shrink-0 font-mono text-micro text-error-text">
-                        -{counts.removed}
+                        {counts.removed}
                       </span>
                     ) : null}
                   </li>
                 );
               })}
             </ul>
-            <p className="mt-2 font-mono text-code text-muted-foreground">
+            <p className="font-mono text-code text-muted-foreground">
               +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
             </p>
           </>
         )}
-      </div>
+      </section>
 
-      {/* F6: session attachments, separate from the Git changed-files list. */}
-      <div className="border-t border-border pt-3 pb-3">
+      {/* Session attachments, separate from the Git changed-files list. */}
+      <section aria-label="Attachments" className="flex flex-col gap-2 border-t border-border pt-3">
         <p className="label-micro">Attachments</p>
 
         {attachmentsError ? (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
+            className="flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
           >
             <span className="min-w-0 break-words">{attachmentsError}</span>
             <button
@@ -474,9 +467,9 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : attachmentsLoading && !attachmentsLoaded ? (
-          <p className="mt-2 text-ui text-muted-foreground">Loading attachments…</p>
+          <p className="text-ui text-muted-foreground">Loading attachments…</p>
         ) : !attachmentsLoaded ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
             <span>Attachments unavailable.</span>
             <button
               type="button"
@@ -487,12 +480,11 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : attachments.length === 0 ? (
-          <p className="mt-2 text-ui text-muted-foreground">No attachments in this session</p>
+          <p className="text-ui text-muted-foreground">No attachments in this session</p>
         ) : (
-          <ul className="mt-2 flex flex-col gap-1.5">
+          <ul className="flex flex-col gap-1.5">
             {attachments.map((attachment) => {
               const ready = attachment.status === 'ready';
-
               return (
                 <li
                   key={attachment.id}
@@ -533,11 +525,11 @@ export function VpsFilesDrawer({
             })}
           </ul>
         )}
-      </div>
+      </section>
 
-      <div className="border-t border-border">
-        <div className="mt-4 rounded-lg border border-border bg-card p-3">
-          <p className="label-micro text-primary-text">PLAN.md Tasks</p>
+      <section aria-label="PLAN.md tasks" className="border-t border-border pt-3">
+        <div className="rounded-lg border border-border bg-card p-3 shadow-highlight">
+          <p className="label-micro">PLAN.md · /next queue</p>
 
           {planError ? (
             <div
@@ -554,7 +546,7 @@ export function VpsFilesDrawer({
               </button>
             </div>
           ) : planLoading && !planLoaded ? (
-            <p className="mt-1.5 text-ui text-primary-text">Reading PLAN.md…</p>
+            <p className="mt-1.5 text-ui text-muted-foreground">Reading PLAN.md…</p>
           ) : !planLoaded || !plan ? (
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
               <span>PLAN.md unavailable.</span>
@@ -567,25 +559,27 @@ export function VpsFilesDrawer({
               </button>
             </div>
           ) : !plan.has_plan_md ? (
-            <p className="mt-1.5 text-ui text-primary-text">
+            <p className="mt-1.5 text-ui text-muted-foreground">
               {hasPlanFile
                 ? 'PLAN.md exists, but has no - [ ] **Task** items for /next.'
                 : 'No PLAN.md found in the project root.'}
             </p>
           ) : plan.next_slice === null ? (
-            <p className="mt-1.5 text-ui text-primary-text">
+            <p className="mt-1.5 text-ui text-muted-foreground">
               All PLAN.md tasks complete ✓ ({plan.completed_count}/{plan.total_count})
             </p>
           ) : (
             <>
-              <p className="mt-1.5 font-mono text-code text-primary-text">{plan.next_slice.phase}</p>
+              <p className="mt-1.5 font-mono text-code text-primary-text">
+                {plan.next_slice.phase}
+              </p>
               <p className="mt-1 text-ui font-medium text-foreground">{plan.next_slice.title}</p>
               {plan.next_slice.verify_command ? (
-                <p className="mt-1 break-all font-mono text-code text-primary-text">
+                <p className="mt-1 break-all font-mono text-code text-muted-foreground">
                   Check: {plan.next_slice.verify_command}
                 </p>
               ) : null}
-              <p className="mt-1 font-mono text-code text-primary-text">
+              <p className="mt-1 font-mono text-code text-muted-foreground">
                 {plan.completed_count}/{plan.total_count} tasks complete
               </p>
 
@@ -601,15 +595,15 @@ export function VpsFilesDrawer({
             </>
           )}
         </div>
-      </div>
+      </section>
 
       {filesLoading ? (
-        <p className="mt-2 flex items-center gap-1.5 text-code text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-code text-muted-foreground">
           <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
-          Reading server storage…
+          Reading workspace files…
         </p>
       ) : null}
-    </SlideOverDrawer>
+    </div>
   );
 }
 

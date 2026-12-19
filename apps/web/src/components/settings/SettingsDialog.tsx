@@ -16,7 +16,7 @@ import {
   THEME_PREFERENCES,
   type ThemePreference,
 } from '@/lib/theme';
-import { setPreferences, usePreferences } from '@/lib/preferences';
+import { DEFAULT_SIDEBAR_WIDTH, setPreferences, usePreferences } from '@/lib/preferences';
 import {
   countModelsByPricing,
   emptyModelsMessage,
@@ -29,7 +29,8 @@ import { shellCapability, shellPolicyHelper, shellPolicyLabel } from '@/lib/capa
 import { getTabbableElements, isTabbableElement, isVisibleElement } from '@/lib/focus';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { resetWelcomeTour } from '@/lib/welcome-tour';
-import { MothershipMark } from '@/components/brand/MothershipMark';
+import { VibeGlyph } from '@/components/brand/VibeGlyph';
+import { SHORTCUTS as SHORTCUT_DEFS, SHORTCUT_MAP_EXTRAS } from '@/lib/shortcuts';
 import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -58,8 +59,8 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'server', label: 'Server & Security' },
+  { id: 'projects', label: 'Workspaces' },
+  { id: 'server', label: 'Shell & Sandbox' },
   { id: 'about', label: 'About' },
 ];
 
@@ -104,14 +105,8 @@ const POPULAR_PROVIDERS = [
 ];
 
 const SHORTCUTS: Array<{ keys: string; action: string }> = [
-  { keys: 'Enter', action: 'Send the message' },
-  { keys: 'Shift + Enter', action: 'Start a new line in the message box' },
-  { keys: '@', action: 'Mention a workspace file' },
-  { keys: '/', action: 'Open the command menu' },
-  { keys: 'ArrowUp / ArrowDown', action: 'Move through menus and lists' },
-  { keys: 'ArrowLeft / ArrowRight', action: 'Move through tour cards and theme options' },
-  { keys: 'Esc', action: 'Close menus, panels, dialogs, and Settings' },
-  { keys: 'Ctrl / Cmd + K', action: 'Jump to session search' },
+  ...SHORTCUT_DEFS.map((shortcut) => ({ keys: shortcut.keys, action: shortcut.label })),
+  ...SHORTCUT_MAP_EXTRAS.map((extra) => ({ keys: extra.keys, action: extra.label })),
 ];
 
 const fieldClass =
@@ -125,12 +120,8 @@ const primaryButtonClass =
 
 export function SettingsDialog({
   onOpenTour,
-  onSignOut,
-  domain = 'localhost',
 }: {
   onOpenTour?: (trigger?: HTMLElement | null) => void;
-  onSignOut?: () => void;
-  domain?: string;
 }) {
   const {
     settingsOpen,
@@ -141,7 +132,7 @@ export function SettingsDialog({
     healthy,
     healthLoading,
     refresh,
-    openCloneModal,
+    openFolder,
   } = useWorkspaceStore();
   const { providers, refreshProviders } = useSessionStore();
   const preferences = usePreferences();
@@ -574,7 +565,8 @@ export function SettingsDialog({
     return (
       workspace.name.toLowerCase().includes(needle) ||
       workspace.slug.toLowerCase().includes(needle) ||
-      workspace.repo_url.toLowerCase().includes(needle)
+      workspace.local_path.toLowerCase().includes(needle) ||
+      (workspace.remote_url ?? '').toLowerCase().includes(needle)
     );
   });
 
@@ -601,7 +593,7 @@ export function SettingsDialog({
         <h1 className="truncate text-title font-semibold text-foreground">Settings</h1>
         <span className="flex-1" />
         <span className="hidden font-mono text-micro text-muted-foreground sm:inline">
-          Mothership Code · Settings
+          Mothership Vibe · Settings
         </span>
       </header>
 
@@ -745,6 +737,16 @@ export function SettingsDialog({
                         ))}
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span className="text-ui text-foreground">Rail panel width</span>
+                      <button
+                        type="button"
+                        onClick={() => setPreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}
+                        className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                      >
+                        Reset to {DEFAULT_SIDEBAR_WIDTH}px
+                      </button>
+                    </div>
                     <PreferenceToggle
                       label="Wrap code blocks"
                       checked={preferences.wrapCodeBlocks}
@@ -857,7 +859,10 @@ export function SettingsDialog({
                             </span>
                           </span>
                           {selected ? (
-                            <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-foreground" />
+                            <Check
+                              aria-hidden="true"
+                              className="h-4 w-4 shrink-0 text-foreground"
+                            />
                           ) : null}
                         </button>
                       );
@@ -1007,10 +1012,7 @@ export function SettingsDialog({
                               className={buttonClass}
                             >
                               {savingProviderId === provider.id ? (
-                                <Spinner
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5 animate-spin"
-                                />
+                                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                               ) : (
                                 <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
@@ -1343,8 +1345,8 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'projects' ? (
                 <>
                   <SectionHeading
-                    title="Projects"
-                    description="Cloned repositories, GitHub access tokens, and removal."
+                    title="Workspaces"
+                    description="Local folders, GitHub access tokens, and removal."
                   />
                   {projectError ? (
                     <p role="alert" className="text-ui text-error-text">
@@ -1364,12 +1366,12 @@ export function SettingsDialog({
                       type="button"
                       onClick={() => {
                         closeSettings();
-                        openCloneModal();
+                        void openFolder();
                       }}
                       className={buttonClass}
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                      <span>+ Clone Repo</span>
+                      <span>+ Open Folder</span>
                     </button>
                   </div>
                   {filteredProjects.length === 0 ? (
@@ -1396,7 +1398,7 @@ export function SettingsDialog({
                               </p>
                             </div>
                             <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
-                              {workspace.has_github_pat ? 'Token saved' : 'No token'}
+                              {workspace.has_pat ? 'Token saved' : 'No token'}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1430,10 +1432,7 @@ export function SettingsDialog({
                               className={buttonClass}
                             >
                               {projectPatSavingId === workspace.id ? (
-                                <Spinner
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5 animate-spin"
-                                />
+                                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                               ) : (
                                 <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
@@ -1451,7 +1450,7 @@ export function SettingsDialog({
                               )}
                             >
                               <Trash aria-hidden="true" className="h-3.5 w-3.5" />
-                              <span>Remove Project</span>
+                              <span>Remove workspace</span>
                             </button>
                           </div>
                         </div>
@@ -1464,8 +1463,8 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'server' ? (
                 <>
                   <SectionHeading
-                    title="Server & Security"
-                    description="Server health, command access, and sign-in security."
+                    title="Shell & Sandbox"
+                    description="Sidecar health, command access, and keyring security."
                   />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-card p-3">
@@ -1508,7 +1507,9 @@ export function SettingsDialog({
                       <p
                         className={cn(
                           'mt-1 text-ui',
-                          shellCapability(system) === 'disabled' ? 'text-warning-text' : 'text-foreground',
+                          shellCapability(system) === 'disabled'
+                            ? 'text-warning-text'
+                            : 'text-foreground',
                         )}
                       >
                         {shellPolicyLabel(system)}
@@ -1518,50 +1519,56 @@ export function SettingsDialog({
                       </p>
                     </div>
                     <div className="rounded-md border border-border bg-card p-3">
-                      <p className="label-micro">Sign-in security</p>
-                      <p className="mt-1 text-ui text-foreground">Keys and tokens are encrypted</p>
-                      <p className="mt-1 text-micro text-muted-foreground">Protected session cookie</p>
+                      <p className="label-micro">Keyring</p>
+                      <p
+                        className={cn(
+                          'mt-1 text-ui',
+                          system?.keyring?.available === false
+                            ? 'text-warning-text'
+                            : 'text-foreground',
+                        )}
+                      >
+                        {system?.keyring === undefined
+                          ? 'unavailable'
+                          : system.keyring.available
+                            ? 'available'
+                            : 'unavailable'}
+                      </p>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        Master key stored in the system keyring; secrets are encrypted with
+                        AES-256-GCM.
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border bg-card p-3">
+                      <p className="label-micro">Master key</p>
+                      <p className="mt-1 font-mono text-code text-foreground">
+                        {system?.keyring?.master_key_created_at ?? '—'}
+                      </p>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        {system?.keyring
+                          ? `${system.keyring.encrypted_secret_count} encrypted secret(s)`
+                          : 'Encrypted secret count unavailable'}
+                      </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeSettings();
-                      onSignOut?.();
-                    }}
-                    className={cn(
-                      buttonClass,
-                      'w-fit border-error-border text-error-text hover:bg-error-bg',
-                    )}
-                  >
-                    Sign out
-                  </button>
                 </>
               ) : null}
 
               {!showSearchFallback && activeSection === 'about' ? (
                 <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
                   <div className="flex flex-col items-center gap-3 text-center">
-                    <MothershipMark className="h-12 w-12" />
-                    <h2 className="text-display text-foreground">Mothership Code</h2>
+                    <VibeGlyph className="h-12 w-12" title="Mothership Vibe" />
+                    <h2 className="text-display text-foreground">Mothership Vibe</h2>
                     <p className="font-mono text-code text-muted-foreground">Version 1.0.0</p>
                     <p className="text-body text-muted-foreground">
-                      TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
+                      Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL
                     </p>
-                    <p className="text-ui text-foreground">
-                      “Built for the Fireworks Ultra-fast Buildathon”
+                    <p className="text-ui text-muted-foreground">
+                      A local-first AI coding agent for your desktop.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
                       <a
-                        href={`https://${domain}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      >
-                        {domain}
-                      </a>
-                      <a
-                        href="https://github.com/climin-ai/mother-ship-code"
+                        href="https://github.com/climin-ai/mothership-vibe"
                         target="_blank"
                         rel="noreferrer"
                         className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -1569,7 +1576,7 @@ export function SettingsDialog({
                         GitHub
                       </a>
                       <a
-                        href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
+                        href="https://github.com/climin-ai/mothership-vibe/tree/main/docs"
                         target="_blank"
                         rel="noreferrer"
                         className="rounded-md border border-border bg-card px-2.5 py-1.5 text-foreground underline-offset-2 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -1657,14 +1664,16 @@ export function SettingsDialog({
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-title text-foreground">Native AI Gateway</h3>
-                        <p className="mt-1 text-ui font-medium text-foreground">Climin AI Gateway</p>
+                        <p className="mt-1 text-ui font-medium text-foreground">
+                          Climin AI Gateway
+                        </p>
                         <p className="mt-1 font-mono text-code text-muted-foreground">
                           climin-ai-gateway
                         </p>
                       </div>
                     </div>
                     <p className="mt-3 text-ui text-muted-foreground">
-                      The AI gateway built for Mothership Code. It handles model access, billing,
+                      The AI gateway built for Mothership Vibe. It handles model access, billing,
                       and model checks for developers.
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
@@ -1681,7 +1690,7 @@ export function SettingsDialog({
 
                   <p className="border-t border-border pt-4 text-center text-micro text-muted-foreground">
                     Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration
-                    attribution; Mothership Code is an independent project. © 2026 Mothership Code.
+                    attribution; Mothership Vibe is an independent project. © 2026 Mothership Vibe.
                   </p>
                 </div>
               ) : null}

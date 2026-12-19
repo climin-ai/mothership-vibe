@@ -62,27 +62,19 @@ export const branchNameSchema = z
   .max(120)
   .regex(BRANCH_NAME_PATTERN, 'invalid git branch name');
 
-/** GitHub HTTPS clone URL. SSH remotes are out of scope for v1. */
-export const repoUrlSchema = z
-  .string()
-  .trim()
-  .url()
-  .refine((value) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(value), {
-    message: 'repo_url must be a GitHub HTTPS repository URL',
-  });
-
+/** Body for POST /api/v1/workspaces: register a local folder as a workspace. */
 export const workspaceCreateSchema = z
   .object({
-    repo_url: repoUrlSchema,
-    github_pat: z.string().trim().min(1).optional(),
-    default_permission_mode: permissionModeSchema.optional(),
+    local_path: z.string().trim().min(1),
+    name: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 
 export const workspaceUpdateSchema = z
   .object({
-    github_pat: z.string().trim().min(1).nullable().optional(),
+    name: z.string().trim().min(1).max(120).optional(),
     default_permission_mode: permissionModeSchema.optional(),
+    github_pat: z.string().trim().min(1).nullable().optional(),
   })
   .strict();
 
@@ -108,15 +100,19 @@ export const pullRequestCreateSchema = z
   })
   .strict();
 
-/** Public workspace shape. The PAT is only ever exposed as a boolean. */
+/**
+ * Public workspace shape (docs/API.md §5.1). A workspace is a local folder the
+ * operator opened; the PAT is only ever exposed as a boolean.
+ */
 export interface WorkspaceDto {
   id: string;
   name: string;
   slug: string;
-  repo_url: string;
-  default_branch: string;
   local_path: string;
-  has_github_pat: boolean;
+  default_branch: string;
+  remote_url: string | null;
+  is_git_repo: boolean;
+  has_pat: boolean;
   default_permission_mode: PermissionMode;
   has_plan_md: boolean;
   created_at: string;

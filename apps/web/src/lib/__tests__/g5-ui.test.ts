@@ -28,10 +28,10 @@ describe('G5 file tree', () => {
 
 describe('G5 status bar contract', () => {
   it('renders the 28px IDE bar with live states and quick settings trigger', () => {
-    const bar = source('components/layout/StatusBar.tsx');
-    expect(bar).toContain('h-7');
-    expect(bar).toContain('aria-label="Status bar"');
-    expect(bar).toContain("streaming ? 'session streaming' : 'ready'");
+    const bar = source('components/layout/StatusStrip.tsx');
+    expect(bar).toContain('h-6');
+    expect(bar).toContain('aria-label="Status strip"');
+    expect(bar).toContain("streaming ? 'live' : 'ready'");
     expect(bar).toContain('@${activeWorkspace.default_branch}');
     expect(bar).toContain('changed');
     expect(bar).toContain('shellState(system, effectiveMode, effectivePermission)');
@@ -39,7 +39,7 @@ describe('G5 status bar contract', () => {
     expect(bar).toContain('openSettings');
     expect(bar).toContain('formatTokensPerSecond');
     expect(source('pages/WorkspacePage.tsx')).toContain(
-      'preferences.showStatusBar ? <StatusBar />',
+      'preferences.showStatusBar ? <StatusStrip />',
     );
   });
 });
@@ -50,27 +50,26 @@ describe('G5 repo removal contract', () => {
     expect(store).toContain('removeWorkspace: (id: string, purgeFiles?: boolean) => Promise<void>');
     expect(store).toContain('api.workspaces.remove(id, purgeFiles)');
     expect(store).toContain("window.dispatchEvent(new Event('mothership:workspace-removed'))");
-    expect(store).toContain('next[0]?.id ?? null');
+    expect(store).toContain('const nextActive = tabState.activeId;');
     expect(source('store/session-store.tsx')).toContain('mothership:workspace-removed');
     expect(source('store/inspector-store.tsx')).toContain(
       'void refreshDiff();\n    void refreshPlan();',
     );
   });
 
-  it('confirms removal with the purge checkbox in both WorkspaceDetails and Settings', () => {
+  it('confirms removal without touching files in both WorkspaceDetails and Settings', () => {
     const dialog = source('components/modals/RemoveWorkspaceDialog.tsx');
-    expect(dialog).toContain('Remove repository?');
-    expect(dialog).toContain('Also delete the repository files from the server');
-    expect(dialog).toContain('Remove Repo');
-    expect(dialog).toContain('removeWorkspace(workspace.id, purgeFiles)');
+    expect(dialog).toContain('Remove workspace?');
+    expect(dialog.replace(/\s+/g, ' ')).toContain('the folder on disk is never touched');
+    expect(dialog).toContain('removeWorkspace(workspace.id)');
     expect(dialog).toContain('role="alert"');
     expect(dialog).toContain('toast.error');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Remove Repo');
+    expect(details).toContain('Remove workspace');
     expect(details).toContain('RemoveWorkspaceDialog');
     const settings = source('components/settings/SettingsDialog.tsx');
-    expect(settings).toContain('Remove Project');
+    expect(settings).toContain('Remove workspace');
     expect(settings).toContain('RemoveWorkspaceDialog');
   });
 });
@@ -78,7 +77,7 @@ describe('G5 repo removal contract', () => {
 describe('G5 VPS Files tree and preview contract', () => {
   it('loads a 5-level tree, previews files read-only and inserts @path mentions', () => {
     expect(source('store/inspector-store.tsx')).toContain('max_depth: 5');
-    const drawer = source('components/drawers/VpsFilesDrawer.tsx');
+    const drawer = source('components/inspector/FilesPanel.tsx');
     expect(drawer).toContain('buildWorkspaceTree');
     expect(drawer).toContain('data-file-tree');
     expect(drawer).toContain('api.workspaces.file(workspaceId, path)');
@@ -134,14 +133,15 @@ describe('G5 full-pane Settings contract', () => {
       'Shortcuts',
       'Providers',
       'Models',
-      'Projects',
-      'Server & Security',
+      'Workspaces',
+      'Shell & Sandbox',
       'About',
     ]) {
       expect(settings).toContain(label);
     }
     for (const control of [
       'Message width',
+      'Rail panel width',
       'Wrap code blocks',
       'Collapse long replies',
       'Expand changed files automatically',
@@ -169,18 +169,16 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Refresh');
     expect(settings).toContain('api.providers.models(providerId)');
     expect(settings).toContain('Add or replace GitHub access token');
-    expect(settings).toContain('+ Clone Repo');
-    expect(settings).toContain('Remove Project');
+    expect(settings).toContain('+ Open Folder');
+    expect(settings).toContain('Remove workspace');
     expect(settings).toContain('shellPolicyLabel(system)');
-    expect(settings).toContain('Keys and tokens are encrypted');
-    expect(settings).toContain('Protected session cookie');
-    expect(settings).toContain('Sign out');
-    expect(settings).toContain('MothershipMark');
+    expect(settings).toContain('Keyring');
+    expect(settings).toContain('Master key');
+    expect(settings).toContain('VibeGlyph');
     expect(settings).toContain('Version 1.0.0');
     expect(settings).toContain(
-      'TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK',
+      'Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL',
     );
-    expect(settings).toContain('Built for the Fireworks Ultra-fast Buildathon');
     expect(settings).toContain('Open Welcome Tour');
   });
 });
@@ -192,7 +190,6 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     for (const relative of [
       'components/modals/ModelProviderModal.tsx',
       'components/modals/WelcomeTourDialog.tsx',
-      'components/modals/CloneRepoModal.tsx',
     ]) {
       const dialog = source(relative);
       expect(dialog).toContain('showCloseButton={false}');
@@ -206,15 +203,12 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     }
   });
 
-  it('uses the compact Setup Provider trigger in the workspace sub-header', () => {
-    const subheader = source('components/layout/WorkspaceSubHeader.tsx');
-    expect(subheader).toContain('title="Setup provider"');
-    expect(subheader).toContain('aria-label="Setup provider"');
-    expect(subheader).toContain('Setup Provider');
-    expect(subheader).toContain('<Sparkles aria-hidden="true" className="shrink-0" />');
-    expect(subheader).toContain('openProviderModal(event.currentTarget)');
-    expect(subheader).not.toContain('Choose provider, model and reasoning effort');
-    expect(subheader).not.toContain('selectedProvider?.name');
+  it('exposes the provider card in the rail instead of a sub-header trigger', () => {
+    const rail = source('components/layout/RailPanel.tsx');
+    expect(rail).toContain('openProviderModal(event.currentTarget)');
+    expect(rail).toContain('aria-label={`Provider and model:');
+    expect(rail).toContain('selectedProvider?.name');
+    expect(rail).toContain('Choose provider, model and reasoning effort');
   });
 
   it('shows model metadata in the provider rail and enriched About attribution cards', () => {
@@ -247,12 +241,12 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     expect(settings).toContain('Climin AI Gateway');
     expect(settings).toContain('climin-ai-gateway');
     expect(settingsText).toContain(
-      'The AI gateway built for Mothership Code. It handles model access, billing, and model checks for developers.',
+      'The AI gateway built for Mothership Vibe. It handles model access, billing, and model checks for developers.',
     );
     expect(settings).toContain('href="https://github.com/climin-ai"');
     expect(settings).toContain('bg-[#FFFFFF]');
     expect(settingsText).toContain(
-      'Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution; Mothership Code is an independent project. © 2026 Mothership Code.',
+      'Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution; Mothership Vibe is an independent project. © 2026 Mothership Vibe.',
     );
   });
 });

@@ -304,10 +304,10 @@ describe('R28 narrow desktop canvas', () => {
   it('uses container queries for the subheader, composer and jump control', () => {
     const page = source('pages/WorkspacePage.tsx');
     expect(page).toContain('@container/canvas');
-    const subheader = source('components/layout/WorkspaceSubHeader.tsx');
-    expect(subheader).toContain('@2xl/canvas:inline');
-    expect(subheader).toContain('@xl/canvas:inline');
-    expect(subheader).toContain('h-11');
+    const header = source('components/layout/MainHeader.tsx');
+    expect(header).toContain('h-11');
+    expect(header).toContain('min-w-0 flex-1 truncate');
+    expect(header).toContain('data-tauri-drag-region');
     const composer = source('components/composer/FloatingComposer.tsx');
     expect(composer).toContain('@container/composer');
     expect(composer).toContain('@lg/composer:order-none');
@@ -395,11 +395,11 @@ describe('R29 newly discovered repository state', () => {
   it('never claims all tabs are closed while open tabs exist and removes duplicate status wording', () => {
     const details = source('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('openWorkspaces.length > 0');
-    expect(details).toContain('Select an open repository');
+    expect(details).toContain('Select an open workspace');
     expect(details.indexOf('openWorkspaces.length > 0')).toBeLessThan(
-      details.indexOf('All repository tabs are closed'),
+      details.indexOf('{firstRun ?'),
     );
-    const status = source('components/layout/StatusBar.tsx');
+    const status = source('components/layout/StatusStrip.tsx');
     expect(status).toContain(": 'No open workspace'");
     expect(status).toContain("? '—'");
     expect(status).not.toContain("'no workspace'");
@@ -465,22 +465,20 @@ describe('R30 escape ownership', () => {
   });
 
   it('registers priority layers and marks UI-SDK dialogs/menus for yielding', () => {
-    const drawer = source('components/drawers/SlideOverDrawer.tsx');
-    const sidebar = source('components/layout/LeftSidebar.tsx');
+    const inspector = source('components/inspector/Inspector.tsx');
+    const palette = source('components/command/CommandPalette.tsx');
     const composer = source('components/composer/FloatingComposer.tsx');
     const settings = source('components/settings/SettingsDialog.tsx');
     const stack = source('lib/escape-stack.ts');
-    expect(drawer).toMatch(/useEscapeKey\(\s*open[\s\S]*?\},\s*10,?\s*\)/);
-    expect(sidebar).toMatch(/useEscapeKey\(\s*mobileSidebarOpen[\s\S]*?\},\s*15,?\s*\)/);
+    expect(inspector).toMatch(/useEscapeKey\(\s*inspectorOpen[\s\S]*?\},\s*5,?\s*\)/);
     expect(composer).toMatch(/useEscapeKey\(\s*menuOpen[\s\S]*?\},\s*20,?\s*\)/);
+    expect(palette).toMatch(/useEscapeKey\(\s*true[\s\S]*?\},\s*25,?\s*\)/);
     expect(settings).toMatch(/useEscapeKey\(\s*settingsOpen[\s\S]*?\},\s*30,?\s*\)/);
     expect(stack).toContain('data-ui-sdk-dialog');
     expect(stack).toContain('data-ui-sdk-menu');
     expect(stack).toContain('hasOpenUiSdkLayer');
     expect(source('components/ui/dialog.tsx')).toContain('data-ui-sdk-dialog=""');
     expect(source('components/ui/dropdown-menu.tsx')).toContain('data-ui-sdk-menu=""');
-    // Mobile sidebar stays beneath Settings so Escape closes Settings first.
-    expect(sidebar).not.toContain('closeMobileSidebar();\n              openSettings');
   });
 });
 

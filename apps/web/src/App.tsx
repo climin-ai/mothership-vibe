@@ -79,6 +79,5 @@ export function App() {
     );
   }
 
-  const domain = typeof window !== 'undefined' ? window.location.host : 'localhost';
-  return <WorkspacePage domain={domain} onSignedOut={() => undefined} />;
+  return <WorkspacePage />;
 }

@@ -84,3 +84,31 @@ export function deriveAgentActivity(
     detail: 'Writing reply',
   };
 }
+
+/**
+ * Live throughput estimate while a run streams: assistant text + reasoning
+ * characters of the trailing message (≈ 4 chars per token) divided by the
+ * elapsed seconds since submission. Returns 0 before any text arrives.
+ */
+export function estimateLiveTokensPerSecond(
+  messages: ReadonlyArray<UIMessage>,
+  startedAtMs: number | null,
+  nowMs: number = Date.now(),
+): number {
+  if (startedAtMs === null) return 0;
+  const elapsedSeconds = (nowMs - startedAtMs) / 1000;
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0;
+
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'assistant') return 0;
+
+  let chars = 0;
+  for (const part of (last.parts ?? []) as PartLike[]) {
+    if ((part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string') {
+      chars += part.text.length;
+    }
+  }
+  if (chars === 0) return 0;
+
+  return chars / 4 / elapsedSeconds;
+}
