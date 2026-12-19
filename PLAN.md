@@ -55,7 +55,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `GET/POST /providers`, `GET/PATCH/DELETE /providers/{id}`, `GET /providers/{id}/models` (live fetch + 5-min cache + catalog fallback); seed 3 built-in providers.
   - Files: `internal/httpapi/providers.routes.go`, `internal/services/providers.go`, `internal/db/migrations.go` (seed).
   - Verify: `go test` + `curl` create provider → `has_api_key: true`; `GET /models` returns live or fallback; key never returned.
-- [ ] **P1.4 — Workspaces: register local folder** · Deps: P1.2
+- [x] **P1.4 — Workspaces: register local folder** · Deps: P1.2
   - Build: `POST /workspaces` (absolute real dir, symlink-resolved, detects git/branch/remote/`PLAN.md`), `GET/PATCH/DELETE /workspaces`; Tauri `pick_folder` command.
   - Files: `internal/httpapi/workspaces.routes.go`, `internal/services/workspaces.go`, `apps/desktop/src-tauri/src/dialogs.rs`.
   - Verify: register a folder → 201 with detected fields; duplicate path → 409; non-directory → 400; delete does not touch files.

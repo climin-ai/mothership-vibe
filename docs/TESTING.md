@@ -351,4 +351,4 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 - **Enums:** permission modes `folder_jail` / `read_only` / `extended_path` / `full_disk`; session kinds `code` / `chat` / `force`; session modes include `force`; labels updated; `sessionCreateSchema` enforces workspace rules per kind.
 - **Force:** new `force.schema.ts` (run/member/channel/task enums, launch/apply/message/stop bodies, DTOs).
 - **Auth removed from shared/web:** `loginSchema`, `AuthMeResponse`, `api.auth`, `LoginPage.tsx`, `auth-state.ts` deleted (Vibe has no login).
-- **Still to reconcile (P1.4):** `WorkspaceDto` / `workspaceCreateSchema` still carry Mothership Code's `repo_url`/clone shape — Vibe registers local folders (`local_path`, `is_git_repo`, `remote_url`).
+- **Still to reconcile (P1.10, web adaptation):** the Go API now emits the Vibe workspace shape (`local_path`, `is_git_repo`, `remote_url`, `has_pat`, `has_plan_md`, `detected`), but `packages/shared` `WorkspaceDto` / `workspaceCreateSchema` and the copied web UI still carry Mothership Code's `repo_url`/clone shape until the Open Folder UI replaces it in P1.10.

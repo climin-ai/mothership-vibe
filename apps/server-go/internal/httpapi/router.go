@@ -29,6 +29,8 @@ type Deps struct {
 	ConfigDir string
 	// Providers is the provider service (nil disables the provider routes).
 	Providers *services.ProviderService
+	// Workspaces is the workspace service (nil disables the workspace routes).
+	Workspaces *services.WorkspaceService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -60,6 +62,12 @@ func NewRouter(deps Deps) http.Handler {
 		api.Patch("/providers/{id}", updateProviderHandler(deps))
 		api.Delete("/providers/{id}", deleteProviderHandler(deps))
 		api.Get("/providers/{id}/models", providerModelsHandler(deps))
+
+		api.Get("/workspaces", listWorkspacesHandler(deps))
+		api.Post("/workspaces", createWorkspaceHandler(deps))
+		api.Get("/workspaces/{id}", getWorkspaceHandler(deps))
+		api.Patch("/workspaces/{id}", updateWorkspaceHandler(deps))
+		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bootstrap;
+mod dialogs;
 mod keyring;
 mod supervisor;
 
@@ -33,6 +34,8 @@ fn vibe_bootstrap(supervisor: tauri::State<'_, Arc<Supervisor>>) -> Result<Boots
 
 fn main() {
     tauri::Builder::default()
+        // Native folder picker (xdg-desktop-portal / GTK dialog).
+        .plugin(tauri_plugin_dialog::init())
         // Single-instance lock: a second launch focuses the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -51,6 +54,7 @@ fn main() {
             vibe_sidecar_info,
             vibe_bootstrap,
             keyring_status,
+            dialogs::pick_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mothership Vibe")
