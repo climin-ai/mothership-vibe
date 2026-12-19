@@ -16,6 +16,7 @@
     <a href="PRD.md">Product Requirements</a> ·
     <a href="ARCHITECTURE.md">Architecture</a> ·
     <a href="DESIGN.md">Design System</a> ·
+    <a href="languages.md">Language Split</a> ·
     <a href="PLAN.md">Roadmap</a> ·
     <a href="docs/API.md">API</a> ·
     <a href="docs/DATABASE.md">Database</a>
@@ -201,7 +202,7 @@ flowchart LR
    ```bash
    pnpm test:web && pnpm typecheck && pnpm lint
    ```
-5. **Read the docs** before changing code — start with [AGENTS.md](AGENTS.md), then [PRD.md](PRD.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+5. **Read the docs** before changing code — start with [AGENTS.md](AGENTS.md) and the binding [languages.md](languages.md), then [PRD.md](PRD.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Unscheduled ideas live in [future-requirements.md](future-requirements.md) (a parking lot, not a roadmap).
 
 ---
 
@@ -241,6 +242,7 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 ```text
 mothership-vibe/
 ├── PRD.md / DESIGN.md / ARCHITECTURE.md / AGENTS.md / PLAN.md   # Source-of-truth docs
+├── languages.md / future-requirements.md   # Binding language split · unscheduled-ideas parking lot
 ├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md · INTEGRATIONS.md · TESTING.md
 ├── .claude/skills/hey-hi-hello/  # Project-native skill: offline skill router (SKILL.md + vendored dist/ CLI)
 ├── packages/
@@ -268,7 +270,8 @@ Run from the repository root:
 | `pnpm build:desktop` | Build the Tauri desktop app |
 | `pnpm test:web` | Run the web Vitest suite (`--passWithNoTests`) |
 | `pnpm typecheck` | Run `typecheck` across all workspace packages |
-| `pnpm lint` | ESLint across the repo |
+| `pnpm lint` | ESLint across the repo + the [languages.md](languages.md) boundary check |
+| `pnpm check:languages` | Run only `scripts/check-languages.mjs` (enforces the `languages.md` §6 hard boundary rules) |
 | `pnpm format` / `pnpm format:check` | Prettier write / check |
 
 Package-level scripts: `apps/web` (`dev`, `build`, `preview`, `typecheck`, `test`) and `apps/desktop` (`dev`, `build`, `tauri`).
@@ -297,10 +300,11 @@ A multi-agent run: one Coordinator splits the goal into tasks, N Workers execute
 ## Contributing
 
 1. Read [AGENTS.md](AGENTS.md) — it lists the source-of-truth files in priority order and the DO / DO NOT rules.
-2. Check [PLAN.md](PLAN.md) for the next unchecked slice; pick one and open an issue or draft PR if you want to discuss it first.
-3. Keep changes small and focused; add tests for behavior you change; run `pnpm test:web`, `pnpm typecheck` and `pnpm lint` before opening a PR.
-4. If a change touches the database schema, API contract, UI tokens or product scope, update `docs/DATABASE.md`, `docs/API.md`, `DESIGN.md` or `PRD.md` in the same PR.
-5. Never commit secrets, tokens, `.env` files or build output.
+2. Check [languages.md](languages.md) before adding or moving code — it is binding: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. `pnpm lint` runs `scripts/check-languages.mjs`, which enforces the §6 hard boundary rules.
+3. Check [PLAN.md](PLAN.md) for the next unchecked slice; pick one and open an issue or draft PR if you want to discuss it first. [future-requirements.md](future-requirements.md) is a parking lot, not a roadmap — promote an item to `PRD.md` + `PLAN.md` before building it.
+4. Keep changes small and focused; add tests for behavior you change; run `pnpm test:web`, `pnpm typecheck` and `pnpm lint` before opening a PR.
+5. If a change touches the database schema, API contract, UI tokens, product scope or a language boundary, update `docs/DATABASE.md`, `docs/API.md`, `DESIGN.md`, `PRD.md` or `languages.md` (§8 for exceptions) in the same PR.
+6. Never commit secrets, tokens, `.env` files or build output.
 
 ---
 

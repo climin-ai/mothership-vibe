@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — Mothership Vibe
 
 * **Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent force
-* **Sources of truth:** `PRD.md` (scope, features, flows) and `DESIGN.md` (UI system). Where this file conflicts with either, they win and this file is updated.
+* **Sources of truth:** `languages.md` (binding language ownership and boundary rules), `PRD.md` (scope, features, flows) and `DESIGN.md` (UI system). Where this file conflicts with them, they win and this file is updated.
 * **Repository:** [climin-ai/mothership-vibe](https://github.com/climin-ai/mothership-vibe)
 * **Deployment model:** single-user Linux desktop app (Tauri 2 window + supervised local sidecars). No server, no login, no cloud.
 
@@ -27,6 +27,21 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | **Testing** | Go `testing` (table-driven), Vitest (web), pytest (Python), `agent-desktop` CLI (E2E) | Matches each language's default tooling; E2E drives the real window over AT-SPI. |
 
 **Why not the alternatives:** Electron (heavier, no Rust-native shell); Tauri without sidecars (would mean rewriting the backend in Rust — slower to ship, less familiar); Node/Hono backend (duplicate of Mothership Code — PRD locks Go for API speed and Python for automation); Postgres (a desktop app needs an embedded DB, not a server).
+
+### 1.1 Language ownership (binding — `languages.md`)
+
+`languages.md` is the binding rulebook for **which language owns which job**: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. Read its §7 decision tree before adding or moving code.
+
+| Language | Owns | Lives in | Never owns |
+| :--- | :--- | :--- | :--- |
+| **Rust** | Native shell, OS glue, secrets handoff | `apps/desktop/src-tauri/` | Business logic, agent logic, database |
+| **Go** | Agent, tools, policy, database, git, Force, MCP/LSP | `apps/server-go/` | UI, user-authored scripts |
+| **Python** | Automation workflows, document analysis, dev scripts | `apps/automation-py/` (planned), `scripts/` | Policy decisions, database writes, direct disk/command access, direct LLM calls |
+| **TypeScript** | UI, stream rendering, shared API contracts | `apps/web/`, `packages/shared/` | Secrets, business rules, direct disk access |
+
+Hard boundary rules (`languages.md` §6): only Go writes to SQLite; only Go decides allow, ask or deny; Python reaches files, commands and LLMs only through Go (`call_tool()`, `agent()`); TypeScript talks to Go over HTTP and to Rust only for native actions; Rust holds no business logic; secrets never cross into TypeScript or Python (the master key goes Rust → Go over stdin only); contracts are defined once in `packages/shared`. Exceptions are recorded in `languages.md` §8. The statically checkable rules are enforced by `scripts/check-languages.mjs` (`pnpm check:languages`, also run by `pnpm lint`); the rest stay on the `languages.md` §9 PR checklist.
+
+Unscheduled ideas (RAG, WASM plugin sandbox, built-in skills + HOL Guard) live in `future-requirements.md`, a parking lot with revisit triggers — they are not part of the roadmap until promoted to `PRD.md` + `PLAN.md`.
 
 ---
 
@@ -69,6 +84,8 @@ mothership-vibe/
 ├── DESIGN.md                           # UI design system (source of truth for UI)
 ├── ARCHITECTURE.md                     # This file
 ├── AGENTS.md                           # AI coding rulebook (conventions, safety invariants)
+├── languages.md                        # Binding language split (ownership + hard boundary rules)
+├── future-requirements.md              # Parking lot for unscheduled ideas (revisit triggers)
 ├── PLAN.md                             # Slice-by-slice roadmap (/next compatible)
 ├── LICENSE                             # MIT
 ├── package.json                        # Root scripts (dev:web, build:web, dev:desktop, lint, format)

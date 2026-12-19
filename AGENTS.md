@@ -8,15 +8,18 @@
 5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`, with icons only from **Neat Icons** (`@neaticons/react`), brand logos from **SVGL**, and animation/animated components from **Animate UI** (`@animate-ui/react` over Motion).
 
 ## Source of truth — read before changing anything (priority order)
-1. `PRD.md` — product scope, features, flows, decisions.
-2. `DESIGN.md` — UI tokens, components, layouts, accessibility.
-3. `ARCHITECTURE.md` — stack, folder structure, data flows, env vars.
-4. `docs/DATABASE.md` — SQLite schema, indexes, migrations.
-5. `docs/API.md` — REST/SSE contracts, error format, versioning.
-6. `PLAN.md` — slice roadmap; `/next` runs the first unchecked slice.
+1. `languages.md` — **binding** language ownership and hard boundary rules; read it before adding or moving code.
+2. `PRD.md` — product scope, features, flows, decisions.
+3. `DESIGN.md` — UI tokens, components, layouts, accessibility.
+4. `ARCHITECTURE.md` — stack, folder structure, data flows, env vars.
+5. `docs/DATABASE.md` — SQLite schema, indexes, migrations.
+6. `docs/API.md` — REST/SSE contracts, error format, versioning.
+7. `PLAN.md` — slice roadmap; `/next` runs the first unchecked slice.
+8. `future-requirements.md` — parking lot for unscheduled ideas with revisit triggers; **not a roadmap** — nothing there is built until it is promoted to `PRD.md` + `PLAN.md` (see its "How to promote an item").
 
 ## DO rules
 - Follow the folder structure in `ARCHITECTURE.md` §3 exactly. Put new code in its existing package/module.
+- Check `languages.md` §7 (decision tree) before adding or moving code: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. Keep the hard boundary rules in `languages.md` §6 intact, and run `pnpm check:languages` (also part of `pnpm lint`) after touching app code. When a change touches a language boundary, fill in the `languages.md` §9 PR checklist in the PR description.
 - Reuse existing components, helpers and tokens before writing new ones. Extend `src/components/ui/` wrappers instead of adding new primitives.
 - Use Neat Icons (`@neaticons/react`, Rounded Line) for every icon; icon-only buttons carry `aria-label`. Brand logos come only from SVGL (`@svgl/<name>`).
 - Use Animate UI (`@animate-ui/react` / Motion) for animation and animated components per DESIGN.md §4: transform/opacity only, strong ease-out, keyboard actions never wait, hover motion gated, reduced motion automatic.
@@ -33,6 +36,8 @@
 - Update the matching doc in the same change when behavior, schema, API or env vars change.
 
 ## DO NOT rules
+- Do not break a `languages.md` §6 hard boundary rule: only Go writes to SQLite; only Go decides allow, ask or deny; Python reaches files, commands and LLMs only through Go (`call_tool()`, `agent()`); TypeScript talks to Go over HTTP and to Rust only for native actions; Rust holds no business logic; secrets never cross into TypeScript or Python; contracts are defined once in `packages/shared`. If a rule must be bent, record the exception in `languages.md` §8 in the same change and explain why.
+- Do not implement items from `future-requirements.md` — it is a parking lot, not a roadmap. Build an item only after its revisit trigger is met and it has been promoted to `PRD.md` + `PLAN.md` slices.
 - Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
 - Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems. No other icon library or emoji icons — Neat Icons is the locked icon set; no other logo source than SVGL; no other animation library (no GSAP, react-spring or standalone Framer Motion) — Animate UI + Motion is the motion stack; never adopt Affect UI's, Astryx's or Aceternity UI's themes, styling systems or defaults (vendor components are restyled to DESIGN.md on request only); never copy paid/Pro vendor source or Pro Transitions.dev recipes without a purchased licence/plan.
 - Do not modify the database schema without updating `docs/DATABASE.md` (tables, indexes, migration order) in the same change.
@@ -46,9 +51,9 @@
 
 ## Workflow
 0. **Route the task through the project-native skill.** Before planning, run `.claude/skills/hey-hi-hello/SKILL.md` (bundled offline at `.claude/skills/hey-hi-hello/dist/cli.js`): rank the task with `--stdin --json --top 3 --cwd .` and read any `selected` skill files. If nothing is selected, continue normally.
-1. **Plan first.** Read the relevant source-of-truth sections. State the files you will touch and the approach. If the task is multi-step, list the steps.
-2. **Code.** Make the smallest change that satisfies the request, in the existing style and structure. Run tests, typecheck and lint on what you touched.
+1. **Plan first.** Read the relevant source-of-truth sections, and check `languages.md` §7 for where the new code belongs. State the files you will touch and the approach. If the task is multi-step, list the steps.
+2. **Code.** Make the smallest change that satisfies the request, in the existing style and structure. Run tests, typecheck and lint on what you touched (`pnpm lint` includes `node scripts/check-languages.mjs`, which enforces the `languages.md` §6 boundaries; Go changes also need `gofmt -l .` and `go test ./...`).
 3. **Explain.** Finish with a short summary: what changed, which files, what was verified, and anything left open.
 
 ## Conflict rule
-If a request conflicts with `PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md` or `docs/API.md` — or would require violating a DO NOT rule — **stop and ask the user before proceeding**. Never silently override a source-of-truth file.
+If a request conflicts with `languages.md`, `PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md` or `docs/API.md` — or would require violating a DO NOT rule — **stop and ask the user before proceeding**. Never silently override a source-of-truth file. A request to build something from `future-requirements.md` is not a conflict: first promote it to `PRD.md` + `PLAN.md` slices per that file's "How to promote an item", or ask the user to confirm the promotion.

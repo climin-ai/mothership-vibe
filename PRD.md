@@ -92,6 +92,8 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 > **UI development rule:** all interactive components use UI SDK primitives (`@ui-sdk/react/*`) wrapped in `src/components/ui/`; animated components and motion come from Animate UI (`@animate-ui/react` / Motion); icons come from Neat Icons; brand logos come from SVGL. Agent-specific components may start from Affect UI; when a component is not covered, an Astryx or Aceternity UI component may be used on request. Every vendor component is restyled to DESIGN.md. No competing component, icon or animation libraries.
 
+> **Language ownership rule:** the per-language ownership table and the hard boundary rules are **binding** and live in [languages.md](languages.md). The quick split: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. `pnpm lint` runs `scripts/check-languages.mjs`, which enforces the statically checkable rules.
+
 ---
 
 ## 5. Core Features
@@ -170,6 +172,8 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - J3. E2E smoke test of the packaged app driven by the `agent-desktop` CLI.
 
 ### 5.2 V2 — Should-have
+
+> Unscheduled ideas with revisit triggers (RAG over project documents, WASM plugin sandbox, built-in skills + HOL Guard) live in [future-requirements.md](future-requirements.md). They are a parking lot, not commitments: an item becomes a PRD entry and `PLAN.md` slices only when its trigger is met (see that file's "How to promote an item").
 
 - V2.1 **Force upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per force.
 - V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`). Note: the repo already ships one project-native skill — `hey-hi-hello` at `.claude/skills/hey-hi-hello/` (offline vendored CLI) — which serves as the reference shape for in-app skills.

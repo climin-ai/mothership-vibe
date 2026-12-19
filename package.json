@@ -18,7 +18,8 @@
     "test:web": "pnpm --filter @mothership/web test",
     "test:shared": "pnpm --filter @mothership/shared test",
     "test": "pnpm -r test",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-languages.mjs",
+    "check:languages": "node scripts/check-languages.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

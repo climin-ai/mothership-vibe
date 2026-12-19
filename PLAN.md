@@ -4,6 +4,8 @@ Checkbox slices in order; `/next` executes the first unchecked task. Each task i
 
 Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
+**Rules for every slice:** read [languages.md](languages.md) before adding or moving code — it is binding (Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels) and `pnpm lint` runs `scripts/check-languages.mjs`, which enforces its §6 hard boundary rules. Unscheduled ideas live in [future-requirements.md](future-requirements.md), a parking lot — an item there becomes a slice here only after it is promoted (see that file's "How to promote an item").
+
 ---
 
 ## Phase 0 — Foundation (sidecars, tokens, shell)
@@ -332,6 +334,9 @@ P3.10 → P6.2 ; P4.5 + P5.7 → P6.3 → P6.4/P6.5 → P6.6 → P6.7
 **Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (PKGBUILD) is independent of P6.5.
 
 ## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
+
+Unscheduled ideas with revisit triggers (RAG, WASM plugin sandbox, built-in skills + HOL Guard) are in [future-requirements.md](future-requirements.md) — promote an item to PRD §5 + slices here before building it.
+
 - [ ] Force V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
 - [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
 - [ ] MCP client + skills (`SKILL.md` progressive disclosure) — repo already ships `hey-hi-hello` as a project-native skill at `.claude/skills/hey-hi-hello/` (reference implementation)
