@@ -43,7 +43,7 @@ Checkbox slices in order. `/next` executes the first unchecked slice.
 - [ ] M6.4 PKGBUILD for Arch/CachyOS
 - [ ] M6.5 E2E smoke via agent-desktop CLI on the packaged app
 
-## M7 — Multi-agent swarm (MVP — PRD §5.1 D)
+## M7 — Multi-agent force (MVP — PRD §5.1 D)
 - [ ] M7.1 Swarm persistence: swarm_runs, swarm_members, swarm_board, swarm_tasks tables + migrations (PRD D8)
 - [ ] M7.2 Worktree manager: per-worker `git worktree` + branch `vibe/swarm-<run>/<worker>` under XDG state dir; dirty/unsupported-repo guard; cleanup on finish
 - [ ] M7.3 Swarm runtime: Coordinator + Worker sessions; shared board service (append-only `board.jsonl` + `members.json`, `@name`/`@all` mentions, channel filters ALL/DEFAULT/TOPIC); worker tools `board_post`, `board_read`, `swarm_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete` scoped to the worker's worktree

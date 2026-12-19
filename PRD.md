@@ -1,6 +1,6 @@
 # PRD — Mothership Vibe
 
-**Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent swarm
+**Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent force
 **Sibling:** Mothership Code (self-hosted VPS web app, [climin-ai/mother-ship-code](https://github.com/climin-ai/mother-ship-code))
 **Repository:** [climin-ai/mothership-vibe](https://github.com/climin-ai/mothership-vibe)
 **Status:** v0.1 — MVP definition
@@ -23,7 +23,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - ships changes to GitHub PRs in one click,
 - and can **run a team of agents in parallel** on one goal — a coordinator that splits work, workers that execute in isolated git worktrees, and a shared board so the human can watch and steer.
 
-**Mothership Vibe** is that app: the desktop sibling of Mothership Code, rebuilt as a polyglot native app (Tauri 2 + Go + Python + React/UI SDK) for Linux, with a multi-agent swarm at the core of the MVP.
+**Mothership Vibe** is that app: the desktop sibling of Mothership Code, rebuilt as a polyglot native app (Tauri 2 + Go + Python + React/UI SDK) for Linux, with a multi-agent force at the core of the MVP.
 
 ---
 
@@ -52,7 +52,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Goals (MVP)
 - **G1 — Local-folder-first:** open any directory on the machine as a workspace in ≤ 2 clicks; no clone-into-app flow required.
 - **G2 — Trustworthy agent:** 7 locked tools with the same safety contracts as Mothership Code, plus desktop-grade containment (permission ruleset, kernel sandbox for shell, env scrubbing, per-turn snapshot + revert).
-- **G3 — Multi-agent swarm:** one user prompt can launch a coordinator + N workers executing in parallel in isolated git worktrees with a shared append-only board; the human sees live progress and can message/stop any agent.
+- **G3 — Multi-agent force:** one user prompt can launch a coordinator + N workers executing in parallel in isolated git worktrees with a shared append-only board; the human sees live progress and can message/stop any agent.
 - **G4 — Visual parity with Mothership Code:** the DESIGN.md UI (5 zones, drawers, dual Code/Chat modes, attachments, telemetry) rendered natively via Tauri/WebKitGTK and built on **UI SDK** (`@ui-sdk/react`) components.
 - **G5 — One-click shipping:** review a snapshot-bound diff, commit to a branch, push, open a GitHub PR.
 - **G6 — Automation:** `/next` executes the next unchecked `PLAN.md` slice via the Python automation sidecar.
@@ -120,7 +120,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - C6. Session persistence (SQLite, WAL) + FTS5 session search in the sidebar.
 - C7. Attachments: text/code and images (vision-gated by model), session-scoped storage outside the workspace, size caps, magic-byte validation.
 
-#### D. Multi-agent swarm (MVP — coordinator + workers)
+#### D. Multi-agent force (MVP — coordinator + workers)
 - D1. **Swarm launch:** user picks "Swarm" mode (or invokes `/swarm <goal>`) in a workspace; app spawns a **Coordinator** session that sizes the work into tasks and spawns **N Workers** (configurable 1–8, default 3).
 - D2. **Isolated worktrees:** each worker runs in its own `git worktree` (branch `vibe/swarm-<run>/<worker>`) under the app's XDG state dir; the main working tree is never touched by workers.
 - D3. **Shared board:** append-only `board.jsonl` (`{seq, agent, text, time}`) + `members.json` roster per swarm run; supports `@name` / `@all` mentions, channel filters (ALL / DEFAULT / TOPIC), and a `swarm_wait` tool (wake on MENTIONS / ANYTHING / WORKING).
@@ -212,7 +212,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - As Arun, I want a clear prompt when a tool call looks like a doom loop, so that I can break out of repeated failures.
 - As Lena, I want shell hooks for `PreToolUse`/`PostToolUse`/`Stop`, so that I can add project-specific checks and audits.
 
-### Multi-agent swarm
+### Multi-agent force
 - As Lena, I want to start a swarm with a goal and a worker count, so that independent parts of a large task run in parallel.
 - As Lena, I want each worker to work in its own git worktree and branch, so that parallel edits never collide in my working tree.
 - As Lena, I want a live swarm panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
