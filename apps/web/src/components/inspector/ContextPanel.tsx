@@ -6,7 +6,14 @@ import { Heatmap } from '@/components/widgets/Heatmap';
 import { Sparkline } from '@/components/widgets/Sparkline';
 import { toast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { cn, formatCost, formatCount, formatTokensPerSecond, latestCompletedRun } from '@/lib/utils';
+import {
+  cn,
+  formatCost,
+  formatCount,
+  formatLogTime,
+  formatTokensPerSecond,
+  latestCompletedRun,
+} from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 
@@ -44,7 +51,8 @@ export function ContextPanel() {
     if (!activeSession || compacting) return;
     setCompacting(true);
     try {
-      await compactSession(activeSession.id);
+      const created = await compactSession(activeSession.id);
+      toast.success(`Compacted — continuing in ${created.title}`);
     } catch (caught) {
       toast.error(
         caught instanceof Error ? caught.message : 'Could not summarize this conversation.',
@@ -57,6 +65,7 @@ export function ContextPanel() {
   const metrics: Array<{ label: string; value: string }> = [
     { label: 'Conversation', value: session?.title ?? '—' },
     { label: 'Messages', value: telemetry ? formatCount(telemetry.messages.length) : '—' },
+    { label: 'Runs', value: telemetry ? formatCount(telemetry.runs.length) : '—' },
     { label: 'Provider', value: selectedProvider?.name ?? '—' },
     {
       label: 'Model',
@@ -188,6 +197,9 @@ export function ContextPanel() {
               <thead>
                 <tr className="border-b border-border bg-sidebar">
                   <th scope="col" className="px-3 py-2 text-start text-micro uppercase text-muted-foreground">
+                    Time
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-start text-micro uppercase text-muted-foreground">
                     Role
                   </th>
                   <th scope="col" className="px-3 py-2 text-start text-micro uppercase text-muted-foreground">
@@ -198,6 +210,9 @@ export function ContextPanel() {
               <tbody>
                 {telemetry.messages.slice(-50).map((message) => (
                   <tr key={message.id} className="border-t border-border hover:bg-muted">
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-micro tabular-nums text-muted-foreground">
+                      {formatLogTime(message.created_at)}
+                    </td>
                     <td
                       className={cn(
                         'whitespace-nowrap px-3 py-2 font-mono text-micro',

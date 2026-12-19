@@ -102,6 +102,12 @@ export function formatRelativeTime(iso: string): string {
   });
 }
 
+/** `2026-12-14T11:30:00.000Z` → `11:30:00` (UTC clock for the raw message log). */
+export function formatLogTime(iso: string): string {
+  const match = /T(\d{2}:\d{2}:\d{2})/.exec(iso);
+  return match ? match[1]! : '—';
+}
+
 /** A run row as the telemetry surfaces need it. */
 export interface RunTelemetry {
   status?: string;

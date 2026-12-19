@@ -182,6 +182,10 @@ export interface SessionDto {
   last_activity_at: string;
   created_at: string;
   updated_at: string;
+  /** P3.8: the session this /compact continuation was summarized from (null otherwise). */
+  parent_session_id?: string | null;
+  /** P3.8: when this session was compacted into a continuation (null until then). */
+  compacted_at?: string | null;
   /** Force membership (present on Force sessions; null/undefined otherwise). */
   force_run_id?: string | null;
   force_role?: 'coordinator' | 'worker' | null;

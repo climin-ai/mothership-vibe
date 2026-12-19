@@ -786,9 +786,11 @@ export const api = {
       (await post<{ session: SessionDto }>(`/sessions/${encodeURIComponent(id)}/compact`)).session,
     /**
      * Composite session detail: the session row, every stored message
-     * (cursor-paginated) and the newest runs for the Context Ring and
-     * telemetry drawer. Attachments stay empty until their endpoint lands
-     * (P3.8).
+     * (cursor-paginated), the newest runs and the session's attachments for
+     * the Context Ring, telemetry drawer and feed cards.
+     *
+     * `cache_read_tokens` is derived from the runs list so the Context panel
+     * metric always matches GET /sessions/{id}/runs.
      */
     get: async (id: string): Promise<SessionDetail> => {
       const encoded = encodeURIComponent(id);
@@ -812,8 +814,12 @@ export const api = {
           );
         }),
       ]);
+      const cacheReadTokens = runs.items.reduce(
+        (sum, run) => sum + (Number.isFinite(run.cache_read_tokens) ? run.cache_read_tokens : 0),
+        0,
+      );
       return {
-        session: { ...session, cache_read_tokens: 0 },
+        session: { ...session, cache_read_tokens: cacheReadTokens },
         messages,
         runs: runs.items,
         attachments,

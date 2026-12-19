@@ -442,17 +442,24 @@ type Session struct {
 	CreatedAt       string
 	UpdatedAt       string
 	DeletedAt       *string
+	// ParentSessionID links a /compact continuation to the session it
+	// summarized (nil for ordinary sessions).
+	ParentSessionID *string
+	// CompactedAt is set on a session once it has been compacted into a
+	// continuation session.
+	CompactedAt *string
 }
 
 const sessionCols = `id, workspace_id, kind, provider_id, title, model_id, mode, reasoning_effort,
-	permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at`
+	permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at,
+	parent_session_id, compacted_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var s Session
-	var ws, prov, deleted sql.NullString
+	var ws, prov, deleted, parent, compacted sql.NullString
 	if err := row.Scan(&s.ID, &ws, &s.Kind, &prov, &s.Title, &s.ModelID, &s.Mode,
 		&s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens, &s.TotalCostUSD,
-		&s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted); err != nil {
+		&s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted, &parent, &compacted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -461,6 +468,8 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	s.WorkspaceID = fromNullString(ws)
 	s.ProviderID = fromNullString(prov)
 	s.DeletedAt = fromNullString(deleted)
+	s.ParentSessionID = fromNullString(parent)
+	s.CompactedAt = fromNullString(compacted)
 	return &s, nil
 }
 
@@ -493,11 +502,11 @@ func (q *Queries) CreateSession(ctx context.Context, s *Session) error {
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO sessions (id, workspace_id, kind, provider_id, title, model_id, mode,
 			reasoning_effort, permission_mode, total_tokens, total_cost_usd,
-			last_activity_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			last_activity_at, created_at, updated_at, parent_session_id, compacted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
 		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
-		s.LastActivityAt, s.CreatedAt, s.UpdatedAt)
+		s.LastActivityAt, s.CreatedAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt))
 	return err
 }
 
@@ -561,11 +570,11 @@ func (q *Queries) UpdateSession(ctx context.Context, s *Session) error {
 	res, err := q.db.ExecContext(ctx, `
 		UPDATE sessions SET workspace_id = ?, kind = ?, provider_id = ?, title = ?, model_id = ?,
 			mode = ?, reasoning_effort = ?, permission_mode = ?, total_tokens = ?, total_cost_usd = ?,
-			last_activity_at = ?, updated_at = ?
+			last_activity_at = ?, updated_at = ?, parent_session_id = ?, compacted_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
 		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
-		s.LastActivityAt, s.UpdatedAt, s.ID)
+		s.LastActivityAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt), s.ID)
 	if err != nil {
 		return err
 	}

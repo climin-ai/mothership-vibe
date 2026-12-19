@@ -263,6 +263,14 @@ CREATE INDEX IF NOT EXISTS idx_attachments_session_created
 CREATE INDEX IF NOT EXISTS idx_attachments_status_updated
   ON attachments(status, updated_at);`,
 	},
+	{
+		ID: "014_add_session_continuation",
+		SQL: `
+ALTER TABLE sessions ADD COLUMN parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;
+ALTER TABLE sessions ADD COLUMN compacted_at TEXT DEFAULT NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_parent
+  ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

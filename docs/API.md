@@ -385,9 +385,11 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 { "items": [ { "id": "sess_01J...", "workspace_id": "ws_...", "kind": "code", "title": "Fix retry logic",
   "provider_id": "prov_climin", "model_id": "climin/code-fast", "mode": "build", "reasoning_effort": "max",
   "permission_mode": "folder_jail", "total_tokens": 18420, "total_cost_usd": 0.0,
-  "last_activity_at": "2026-12-19T11:30:00.000Z", "created_at": "2026-12-19T11:00:00.000Z", "updated_at": "2026-12-19T11:30:00.000Z" } ],
+  "last_activity_at": "2026-12-19T11:30:00.000Z", "created_at": "2026-12-19T11:00:00.000Z", "updated_at": "2026-12-19T11:30:00.000Z",
+  "parent_session_id": null, "compacted_at": null } ],
   "next_cursor": null, "has_more": false }
 ```
+`parent_session_id` links a `/compact` continuation session to the session it summarized (`null` otherwise); `compacted_at` is set on the source session once it has been compacted (P3.8, docs/API.md §6.8).
 * **Errors:** `400`, `401`, `500`.
 
 ### 6.2 `POST /api/v1/sessions`
@@ -454,14 +456,16 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `404`, `401`.
 
 ### 6.8 `POST /api/v1/sessions/{id}/compact`
-* **Purpose:** Summarize the session into a continuation (inspector Context panel **Compact**).
+* **Purpose:** Summarize the session into a continuation (inspector Context panel **Compact**, composer `/compact`).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C4 · `sessions`, `messages`, `runs`.
-* **Request body:** `{ "provider_id": "prov_climin", "model_id": "climin/code-fast" }` (optional; defaults to the session's).
+* **Request body:** `{ "provider_id": "prov_climin", "model_id": "climin/code-fast" }` (optional; defaults to the session's provider/model; an empty body is accepted).
+* **Behavior:** loads the whole transcript, replaces bulky read-only tool outputs with `[pruned: <tool> output (<n> chars) removed from context …]` tombstones (G7) and bounds the transcript to 120 000 chars, then asks the model for a Markdown handoff summary (no tools). The summary is stored as the first **user** message of a new continuation session (`parent_session_id` = this session, same kind/workspace/provider/mode/effort/permission, title `<title> (continued)`) so the next turn's history starts with it. The source session gets `compacted_at` and its `total_tokens` grows by the summarization usage; the summarization call is recorded as a completed row in the source session's `runs` (so telemetry still matches the runs table) and the continuation starts with `total_tokens: 0` and no runs.
 * **200 response:**
 ```json
-{ "session_id": "sess_...", "continuation_session_id": "sess_...", "summary_message_id": "msg_...", "tokens_used": 1240 }
+{ "session": { "id": "sess_...", "title": "Fix retry logic (continued)", "parent_session_id": "sess_...", "total_tokens": 0, "...": "SessionDTO §6.1" },
+  "session_id": "sess_...", "continuation_session_id": "sess_...", "summary_message_id": "msg_...", "tokens_used": 1240 }
 ```
-* **Errors:** `400`, `404`, `503` (provider unreachable), `401`.
+* **Errors:** `400` (malformed body, Force session, session has no messages, empty `model_id`), `404` (session/provider), `409` (a run is already active for the session), `422` (no provider / provider has no API key), `503` (provider unreachable, keyring unavailable, model client unavailable), `401`.
 
 ### 6.9 `GET /api/v1/sessions/{id}/export`
 * **Purpose:** Export the transcript as Markdown (`Export .md`) or JSON (`Export JSON`).

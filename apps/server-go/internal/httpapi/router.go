@@ -111,6 +111,13 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/sessions/{id}/runs", listSessionRunsHandler(deps))
 		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
 		api.Get("/sessions/{id}/export", exportSessionHandler(deps))
+		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
+			if deps.Chat == nil {
+				writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Chat service unavailable", nil)
+				return
+			}
+			deps.Chat.Compact(w, r)
+		})
 		api.Get("/sessions/{id}/attachments", listSessionAttachmentsHandler(deps))
 		api.Post("/sessions/{id}/attachments", uploadSessionAttachmentHandler(deps))
 		api.Get("/attachments/{id}", getAttachmentHandler(deps))

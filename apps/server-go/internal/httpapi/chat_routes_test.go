@@ -139,6 +139,7 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		Policy:      policy.Config{ShellEnabled: true},
 		Snapshots:   services.NewSnapshotService(q),
 		Attachments: attachmentSvc,
+		Sessions:    sessionSvc,
 	}
 	if mutate != nil {
 		mutate(&chatDeps)

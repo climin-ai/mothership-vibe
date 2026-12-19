@@ -201,6 +201,7 @@ func run() error {
 		Settings:     settingsSvc,
 		Snapshots:    snapshotSvc,
 		Attachments:  attachmentSvc,
+		Sessions:     sessionSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;

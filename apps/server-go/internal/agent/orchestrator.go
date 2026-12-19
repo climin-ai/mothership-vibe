@@ -106,6 +106,9 @@ type RunResult struct {
 	// ContextTokens is the last model call's input + output tokens (the
 	// context window occupancy reported to the UI); 0 when no call completed.
 	ContextTokens int
+	// PrunedOutputs is the number of bulky old read-only tool outputs replaced
+	// by tombstones before model calls during this run (G7).
+	PrunedOutputs int
 }
 
 // Orchestrator runs the model <-> tools loop.
@@ -118,6 +121,10 @@ type Orchestrator struct {
 func NewOrchestrator(client LLMClient, registry *tools.Registry) *Orchestrator {
 	return &Orchestrator{client: client, registry: registry}
 }
+
+// Client exposes the model client the orchestrator streams through so other
+// model-backed flows (/compact) share the same retry/SSE implementation.
+func (o *Orchestrator) Client() LLMClient { return o.client }
 
 // Run executes one agent turn: stream a completion, run any requested tools,
 // feed the results back, and repeat until the model stops or MaxSteps is hit.
@@ -207,6 +214,13 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			in.Step = step
 			req.Hooks.Run(ctx, policy.HookEventPreInvocation, in)
 		}
+
+		// G7: replace bulky old read-only tool outputs with tombstones before
+		// every model call so long sessions stay inside the context window.
+		// The persisted messages (res.NewMessages) keep the full outputs.
+		prunedMsgs, pruneStats := PruneHistory(msgs, DefaultPruneOptions())
+		msgs = prunedMsgs
+		res.PrunedOutputs += pruneStats.Pruned
 
 		seenToolCalls := make(map[int]bool)
 		chatRes, err := o.client.StreamChat(ctx, ChatRequest{

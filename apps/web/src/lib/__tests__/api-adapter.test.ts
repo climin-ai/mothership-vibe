@@ -116,7 +116,7 @@ describe('api adapter (P1.9)', () => {
               status: 'completed',
               input_tokens: 30,
               output_tokens: 9,
-              cache_read_tokens: 0,
+              cache_read_tokens: 5,
               context_tokens: 67,
               context_limit: 262144,
               tokens_per_sec: 21,
@@ -163,7 +163,8 @@ describe('api adapter (P1.9)', () => {
     ]);
     expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
     expect(detail.session.id).toBe('sess_1');
-    expect(detail.session.cache_read_tokens).toBe(0);
+    // Derived from the runs list so the Context panel matches /runs.
+    expect(detail.session.cache_read_tokens).toBe(5);
     expect(detail.messages).toHaveLength(2);
     expect(detail.messages[0]!.run_id).toBeNull();
     expect(detail.messages[1]!.run_id).toBe('run_1');
@@ -176,6 +177,49 @@ describe('api adapter (P1.9)', () => {
     expect(detail.attachments[0]!.id).toBe('att_1');
     expect(detail.attachments[0]!.original_name).toBe('notes.md');
     expect(detail.attachments[0]!.derived?.characters).toBe(12);
+  });
+
+  it('sessions.compact posts to /compact and returns the continuation session', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          session_id: 'sess_old',
+          continuation_session_id: 'sess_new',
+          summary_message_id: 'msg_sum',
+          tokens_used: 1240,
+          session: {
+            id: 'sess_new',
+            workspace_id: null,
+            kind: 'chat',
+            provider_id: 'prov_1',
+            title: 'New chat (continued)',
+            model_id: 'fake-model',
+            mode: 'chat',
+            reasoning_effort: 'max',
+            permission_mode: 'folder_jail',
+            total_tokens: 0,
+            total_cost_usd: 0,
+            last_activity_at: '2026-12-19T12:00:00.000Z',
+            created_at: '2026-12-19T12:00:00.000Z',
+            updated_at: '2026-12-19T12:00:00.000Z',
+            parent_session_id: 'sess_old',
+            compacted_at: null,
+          },
+        },
+      },
+    ]);
+
+    const created = await api.sessions.compact('sess_old');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/sessions/sess_old/compact',
+      method: 'POST',
+    });
+    expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
+    expect(created.id).toBe('sess_new');
+    expect(created.title).toBe('New chat (continued)');
+    expect(created.parent_session_id).toBe('sess_old');
   });
 
   it('attachments.raw fetches the raw bytes with the bearer token as a blob', async () => {

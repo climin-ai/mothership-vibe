@@ -183,7 +183,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: resolve attachment refs in `POST /chat` (text parts; image parts only for vision models; vision-disabled → 422), composer chips/drag/paste, feed cards.
   - Files: `internal/agent/orchestrator.go`, `apps/web/src/components/composer/AttachmentBar.tsx`, `AttachmentCard.tsx`.
   - Verify: attach text + image to a vision model → model sees them; text-only model → clear error; attachments never in diff/PR.
-- [ ] **P3.8 — Context pruning + `/compact` + telemetry panel** · Deps: P1.8
+- [x] **P3.8 — Context pruning + `/compact` + telemetry panel** · Deps: P1.8
   - Build: prune bulky old read-only tool outputs; `POST /sessions/{id}/compact` (continuation session); `GET /sessions/{id}/runs`; inspector `ContextPanel` (metrics, raw log, Export JSON, Compact).
   - Files: `internal/agent/prune.go`, `internal/agent/compact.go`, `apps/web/src/components/inspector/ContextPanel.tsx`.
   - Verify: long session prunes; compact creates continuation; telemetry matches runs.

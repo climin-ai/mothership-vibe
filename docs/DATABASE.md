@@ -97,6 +97,8 @@ Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_i
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp. |
+| `parent_session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE SET NULL` (nullable, migration `014`) | Source session of a `/compact` continuation; `NULL` for ordinary sessions. |
+| `compacted_at` | `TEXT` | `DEFAULT NULL` (migration `014`) | When this session was compacted into a continuation session. |
 
 Constraint: `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))` — a Force session must belong to a workspace and a Force run.
 
@@ -797,6 +799,7 @@ Migrations run synchronously and idempotently on Go sidecar boot, inside a singl
 | 013 | `create_messages_fts` | `messages_fts` FTS5 virtual table + 3 sync triggers + backfill `INSERT INTO messages_fts(messages_fts) VALUES('rebuild')` |
 | 014 | `create_app_settings` | `app_settings` table + seed defaults (idempotent `INSERT OR IGNORE`) |
 | 015 | `seed_builtin_providers` | Built-in provider presets (`INSERT OR IGNORE`) — see below |
+| 016 | `add_session_continuation` | In code: `014_add_session_continuation` (after `013_create_attachments`) — adds `sessions.parent_session_id`, `sessions.compacted_at` and the partial index `idx_sessions_parent` for `/compact` continuations |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 

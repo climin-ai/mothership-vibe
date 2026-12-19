@@ -24,6 +24,12 @@ type SessionDTO struct {
 	LastActivityAt  string  `json:"last_activity_at"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
+	// ParentSessionID links a /compact continuation session to the session it
+	// summarized (null for ordinary sessions).
+	ParentSessionID *string `json:"parent_session_id"`
+	// CompactedAt is set once this session has been compacted into a
+	// continuation session.
+	CompactedAt *string `json:"compacted_at"`
 }
 
 // MessageDTO is one message returned by GET /sessions/{id}/messages.
@@ -118,6 +124,8 @@ func toSessionDTO(s *db.Session) SessionDTO {
 		LastActivityAt:  s.LastActivityAt,
 		CreatedAt:       s.CreatedAt,
 		UpdatedAt:       s.UpdatedAt,
+		ParentSessionID: s.ParentSessionID,
+		CompactedAt:     s.CompactedAt,
 	}
 }
 

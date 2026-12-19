@@ -46,6 +46,9 @@ type ChatDeps struct {
 	// Attachments resolves data-attachment references in chat messages (text
 	// inlined into the prompt, images for vision models).
 	Attachments *services.AttachmentsService
+	// Sessions, when set, supplies the continuation SessionDTO returned by
+	// POST /sessions/{id}/compact.
+	Sessions *services.SessionService
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -242,6 +245,13 @@ func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string, resol
 	if err != nil {
 		return nil, err
 	}
+	return historyFromStored(ctx, stored, resolve), nil
+}
+
+// historyFromStored converts stored messages into the model-facing history:
+// user text (with attachments re-enriched when resolve is set), assistant
+// text, and assistant tool calls paired with their tool results.
+func historyFromStored(ctx context.Context, stored []db.Message, resolve attachmentResolver) []agent.Message {
 	history := make([]agent.Message, 0, len(stored)*2)
 	for _, m := range stored {
 		switch m.Role {
@@ -290,7 +300,7 @@ func (h *ChatHandler) historyFromDB(ctx context.Context, sessionID string, resol
 			}
 		}
 	}
-	return history, nil
+	return history
 }
 
 // ServeHTTP handles POST /api/v1/chat.

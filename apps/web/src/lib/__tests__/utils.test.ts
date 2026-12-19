@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffCount, formatCost } from '../utils';
+import { diffCount, formatCost, formatLogTime } from '../utils';
 
 /**
  * Regression for the stray "-0" in diff counts.
@@ -53,5 +53,16 @@ describe('formatCost', () => {
   it('renders a known cost', () => {
     expect(formatCost(0.042)).toBe('$0.04');
     expect(formatCost(0.0042)).toBe('$0.0042');
+  });
+});
+
+describe('formatLogTime', () => {
+  it('extracts the UTC clock from an ISO timestamp', () => {
+    expect(formatLogTime('2026-12-19T11:05:30.000Z')).toBe('11:05:30');
+  });
+
+  it('falls back to a dash for unparseable values', () => {
+    expect(formatLogTime('')).toBe('—');
+    expect(formatLogTime('not-a-timestamp')).toBe('—');
   });
 });

@@ -257,6 +257,67 @@ func TestSessionCRUDAndFilters(t *testing.T) {
 	}
 }
 
+func TestSessionContinuationColumns(t *testing.T) {
+	_, q := migratedDB(t)
+	ctx := context.Background()
+	parent := &Session{ID: "sess_parent", Kind: "chat", Title: "Parent", ModelID: "m", Mode: "chat"}
+	if err := q.CreateSession(ctx, parent); err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	got, err := q.GetSession(ctx, "sess_parent")
+	if err != nil {
+		t.Fatalf("get parent: %v", err)
+	}
+	if got.ParentSessionID != nil || got.CompactedAt != nil {
+		t.Fatalf("fresh session continuation columns = %+v", got)
+	}
+
+	cont := &Session{
+		ID: "sess_cont", Kind: "chat", Title: "Parent (continued)", ModelID: "m", Mode: "chat",
+		ParentSessionID: strPtr("sess_parent"),
+	}
+	if err := q.CreateSession(ctx, cont); err != nil {
+		t.Fatalf("create continuation: %v", err)
+	}
+	got, err = q.GetSession(ctx, "sess_cont")
+	if err != nil {
+		t.Fatalf("get continuation: %v", err)
+	}
+	if got.ParentSessionID == nil || *got.ParentSessionID != "sess_parent" || got.CompactedAt != nil {
+		t.Fatalf("continuation columns = %+v", got)
+	}
+	// The parent link appears in list results too.
+	listed, _, err := q.ListSessions(ctx, ListParams{}, SessionFilter{Kind: "chat"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	found := false
+	for _, s := range listed {
+		if s.ID == "sess_cont" && s.ParentSessionID != nil && *s.ParentSessionID == "sess_parent" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("continuation parent link missing from list: %+v", listed)
+	}
+
+	// UpdateSession persists compacted_at and keeps parent_session_id.
+	got.CompactedAt = strPtr("2026-12-19T12:00:00.000Z")
+	if err := q.UpdateSession(ctx, got); err != nil {
+		t.Fatalf("update continuation: %v", err)
+	}
+	reloaded, err := q.GetSession(ctx, "sess_cont")
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if reloaded.CompactedAt == nil || *reloaded.CompactedAt != "2026-12-19T12:00:00.000Z" {
+		t.Fatalf("compacted_at = %v", reloaded.CompactedAt)
+	}
+	if reloaded.ParentSessionID == nil || *reloaded.ParentSessionID != "sess_parent" {
+		t.Fatalf("parent_session_id lost on update: %v", reloaded.ParentSessionID)
+	}
+}
+
 func TestMessagesOrderAndCursor(t *testing.T) {
 	_, q := migratedDB(t)
 	ctx := context.Background()
