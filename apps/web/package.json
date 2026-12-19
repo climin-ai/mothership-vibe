@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mothership Code SPA — React, Vite, Tailwind and the solid matte dark charcoal design system.",
+  "description": "Mothership Code SPA \u2014 React, Vite, Tailwind and the solid matte dark charcoal design system.",
   "scripts": {
     "dev": "TRUST_STORES=nss vite",
     "build": "tsc -p tsconfig.json && vite build",
@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

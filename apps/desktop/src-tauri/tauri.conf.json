@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "ai.climin.mothership-vibe",
   "build": {
-    "devUrl": "http://127.0.0.1:3458",
+    "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
   },
   "app": {
