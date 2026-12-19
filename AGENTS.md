@@ -20,6 +20,7 @@
 - Reuse existing components, helpers and tokens before writing new ones. Extend `src/components/ui/` wrappers instead of adding new primitives.
 - Use Neat Icons (`@neaticons/react`, Rounded Line) for every icon; icon-only buttons carry `aria-label`. Brand logos come only from SVGL (`@svgl/<name>`).
 - Use Animate UI (`@animate-ui/react` / Motion) for animation and animated components per DESIGN.md §4: transform/opacity only, strong ease-out, keyboard actions never wait, hover motion gated, reduced motion automatic.
+- If a required component is not covered by UI SDK + Animate UI, ask before pulling it from Astryx or Aceternity UI; wrap it in `src/components/ui/` and restyle it to DESIGN.md tokens.
 - Write small, focused functions and files with one responsibility; keep handlers thin and move logic into services.
 - Add comments only where logic is non-obvious (sandbox rules, stream protocol, budget math, recovery states).
 - Handle every state: loading, empty, error and retry — in Go responses and in the UI (see `DESIGN.md` §5).
@@ -31,7 +32,7 @@
 
 ## DO NOT rules
 - Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
-- Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems. No other icon library or emoji icons — Neat Icons is the locked icon set; no other logo source than SVGL; no other animation library (no GSAP, react-spring or standalone Framer Motion) — Animate UI + Motion is the motion stack.
+- Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems. No other icon library or emoji icons — Neat Icons is the locked icon set; no other logo source than SVGL; no other animation library (no GSAP, react-spring or standalone Framer Motion) — Animate UI + Motion is the motion stack; never adopt Astryx's or Aceternity UI's themes, styling systems or defaults (optional components are restyled to DESIGN.md on request only).
 - Do not modify the database schema without updating `docs/DATABASE.md` (tables, indexes, migration order) in the same change.
 - Do not add, rename or remove an API endpoint or SSE event without updating `docs/API.md`.
 - Do not delete or rewrite working code, tests or docs unless the user asked for it. No drive-by refactors.
