@@ -800,6 +800,7 @@ Migrations run synchronously and idempotently on Go sidecar boot, inside a singl
 | 014 | `create_app_settings` | `app_settings` table + seed defaults (idempotent `INSERT OR IGNORE`) |
 | 015 | `seed_builtin_providers` | Built-in provider presets (`INSERT OR IGNORE`) — see below |
 | 016 | `add_session_continuation` | In code: `014_add_session_continuation` (after `013_create_attachments`) — adds `sessions.parent_session_id`, `sessions.compacted_at` and the partial index `idx_sessions_parent` for `/compact` continuations |
+| 017 | `create_messages_fts` | In code: `015_create_messages_fts` (after `014_add_session_continuation`) — the §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 

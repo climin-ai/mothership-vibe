@@ -362,6 +362,22 @@ export interface SessionDetail {
   attachments: AttachmentMetadata[];
 }
 
+/** P3.9: one message full-text hit (docs/API.md §6.10/§6.11). */
+export interface MessageSearchHit {
+  message_id: string;
+  session_id: string;
+  /** Matched terms wrapped in `[ ]` (FTS5 snippet). */
+  snippet: string;
+  created_at: string;
+  /** Present on global search hits only. */
+  session_title?: string;
+}
+
+export interface MessageSearchOptions {
+  limit?: number;
+  cursor?: string;
+}
+
 export interface WorkspaceFilePreview {
   workspace_id: string;
   path: string;
@@ -860,7 +876,34 @@ export const api = {
       del<{ id: string; deleted: true }>(
         `/sessions/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`,
       ),
+    /**
+     * P3.9: full-text search inside one session's messages
+     * (GET /sessions/{id}/search, docs/API.md §6.10).
+     */
+    search: (id: string, q: string, opts: MessageSearchOptions = {}) => {
+      const params = new URLSearchParams({ q });
+      if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts.cursor) params.set('cursor', opts.cursor);
+      return get<ListResponse<MessageSearchHit>>(
+        `/sessions/${encodeURIComponent(id)}/search?${params.toString()}`,
+      );
+    },
     /** Export is a browser download, so the SPA only needs the URL. */
     exportUrl: (id: string) => apiUrl(`/sessions/${encodeURIComponent(id)}/export`),
+  },
+
+  search: {
+    /**
+     * P3.9: full-text search across every active session's messages
+     * (GET /search/messages, docs/API.md §6.11). Hits carry `session_title`
+     * and a snippet with matched terms wrapped in `[ ]`.
+     */
+    messages: (q: string, opts: MessageSearchOptions & { workspace_id?: string } = {}) => {
+      const params = new URLSearchParams({ q });
+      if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+      if (opts.cursor) params.set('cursor', opts.cursor);
+      if (opts.workspace_id) params.set('workspace_id', opts.workspace_id);
+      return get<ListResponse<MessageSearchHit>>(`/search/messages?${params.toString()}`);
+    },
   },
 };

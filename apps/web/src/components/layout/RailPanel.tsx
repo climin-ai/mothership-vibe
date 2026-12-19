@@ -49,6 +49,7 @@ import {
 } from '@/lib/preferences';
 import { cn, formatRelativeTime, latestCompletedRun } from '@/lib/utils';
 import { useOpenFolder } from '@/hooks/use-open-folder';
+import { MessageSearchResults } from '@/components/layout/MessageSearchResults';
 
 const KBD_CLASS =
   'rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-muted-foreground';
@@ -131,6 +132,7 @@ export function RailPanel() {
     sessionQuery,
     setSessionQuery,
     selectSession,
+    openSessionById,
     createSession,
     createChatSession,
     deleteSession,
@@ -1054,6 +1056,13 @@ export function RailPanel() {
                   </ul>
                 ) : null}
               </div>
+            ) : null}
+
+            {needle.length > 0 ? (
+              <MessageSearchResults
+                query={sessionQuery}
+                onOpenSession={(sessionId) => void openSessionById(sessionId)}
+              />
             ) : null}
           </div>
         </div>

@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ErrNotFound is returned when a row does not exist or is soft-deleted.
@@ -672,6 +674,116 @@ func (q *Queries) ListMessages(ctx context.Context, sessionID string, params Lis
 	}
 	defer rows.Close()
 	return collectPage(rows, scanMessage, limit, func(m *Message) string { return m.CreatedAt }, func(m *Message) string { return m.ID })
+}
+
+// ---------------------------------------------------------------------------
+// Full-text search (messages_fts, migration 015; docs/DATABASE.md §2.16)
+// ---------------------------------------------------------------------------
+
+// MessageSearchHit is one FTS5 match with its highlighted snippet.
+type MessageSearchHit struct {
+	MessageID    string
+	SessionID    string
+	SessionTitle string
+	Snippet      string
+	CreatedAt    string
+	// score is the bm25 rank (lower is better); it drives relevance order and
+	// keyset pagination.
+	score float64
+}
+
+// SearchMessagesFilter narrows SearchMessages.
+type SearchMessagesFilter struct {
+	// SessionID limits the search to one session ("" = every active session).
+	SessionID string
+	// WorkspaceID limits the search to sessions of one workspace ("" = any).
+	WorkspaceID string
+}
+
+// BuildFTSQuery turns a user query into a safe FTS5 MATCH expression: every
+// run of letters/digits becomes a quoted prefix term, and terms are joined
+// with implicit AND. FTS5 operators in the raw text (AND/OR/NOT/NEAR, quotes,
+// colons, dashes, parens) are never interpreted. It returns "" when the query
+// has no searchable term (e.g. only punctuation).
+func BuildFTSQuery(raw string) string {
+	var terms []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			terms = append(terms, `"`+b.String()+`"*`)
+			b.Reset()
+		}
+	}
+	for _, r := range raw {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) {
+			b.WriteRune(r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return strings.Join(terms, " ")
+}
+
+func scanSearchHit(row interface{ Scan(...any) error }) (*MessageSearchHit, error) {
+	var h MessageSearchHit
+	if err := row.Scan(&h.MessageID, &h.SessionID, &h.CreatedAt, &h.SessionTitle, &h.Snippet, &h.score); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &h, nil
+}
+
+// SearchMessages returns FTS5 matches for a MATCH expression (see
+// BuildFTSQuery), best bm25 rank first, with cursor paging. Soft-deleted
+// sessions are excluded. Snippets wrap matched terms in [ ].
+func (q *Queries) SearchMessages(ctx context.Context, match string, filter SearchMessagesFilter, params ListParams) ([]MessageSearchHit, *string, error) {
+	if strings.TrimSpace(match) == "" {
+		return []MessageSearchHit{}, nil, nil
+	}
+	limit := params.limit()
+	inner := `SELECT m.id AS message_id, m.session_id AS session_id, m.created_at AS created_at,
+		s.title AS session_title,
+		snippet(messages_fts, 0, '[', ']', '…', 12) AS snippet,
+		bm25(messages_fts) AS score
+	FROM messages_fts
+	JOIN messages m ON m.rowid = messages_fts.rowid
+	JOIN sessions s ON s.id = m.session_id
+	WHERE messages_fts MATCH ? AND s.deleted_at IS NULL`
+	args := []any{match}
+	if filter.SessionID != "" {
+		inner += " AND m.session_id = ?"
+		args = append(args, filter.SessionID)
+	}
+	if filter.WorkspaceID != "" {
+		inner += " AND s.workspace_id = ?"
+		args = append(args, filter.WorkspaceID)
+	}
+	query := `SELECT message_id, session_id, created_at, session_title, snippet, score FROM (` + inner + `)`
+	if params.Cursor != "" {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		score, perr := strconv.ParseFloat(key, 64)
+		if perr != nil {
+			return nil, nil, ErrInvalidCursor
+		}
+		query += ` WHERE (score > ? OR (score = ? AND message_id > ?))`
+		args = append(args, score, score, id)
+	}
+	query += ` ORDER BY score ASC, message_id ASC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanSearchHit, limit,
+		func(h *MessageSearchHit) string { return strconv.FormatFloat(h.score, 'g', -1, 64) },
+		func(h *MessageSearchHit) string { return h.MessageID })
 }
 
 // ---------------------------------------------------------------------------

@@ -191,6 +191,49 @@ func deleteSessionGrantHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
+// GET /api/v1/sessions/{id}/search?q= (docs/API.md §6.10)
+func searchSessionMessagesHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		items, next, err := svc.SearchSessionMessages(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("q"), params)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}
+
+// GET /api/v1/search/messages?q=&workspace_id= (docs/API.md §6.11)
+func searchMessagesHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		params, err := parseListParams(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		q := r.URL.Query()
+		items, next, err := svc.SearchMessages(r.Context(), q.Get("q"), q.Get("workspace_id"), params)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}
+
 // GET /api/v1/sessions/{id}/export?format=md|json (docs/API.md §6.9)
 //
 // Returns the transcript as a download: text/markdown (default) or

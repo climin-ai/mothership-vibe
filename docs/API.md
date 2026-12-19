@@ -477,21 +477,25 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Errors:** `400` (bad format), `404`, `401`.
 
 ### 6.10 `GET /api/v1/sessions/{id}/search`
-* **Purpose:** Full-text search inside a session's messages (sidebar `Search sessions…` / in-session search).
+* **Purpose:** Full-text search inside a session's messages (in-session search; the rail uses §6.11).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C6 · `messages`, `messages_fts`.
-* **Query:** `q` (required), `limit` (default 20, max 50).
+* **Query:** `q` (required), `limit` (default 20, values above 50 are clamped to 50), `cursor` (opaque, from `next_cursor`).
+* **Matching (P3.9):** FTS5 `MATCH` over `messages_fts` (external-content index on `messages.content`, `unicode61` tokenizer, kept in sync by insert/update/delete triggers). `q` is tokenized into runs of letters/digits; each token becomes a quoted **prefix** term and tokens are ANDed (`add retry` → `"add"* "retry"*`), so FTS5 operators in the input (`AND`, `OR`, `NOT`, `NEAR`, quotes, `-`, `:`) are never interpreted. A query with no searchable token (e.g. `...`) returns `items: []`.
+* **Order:** best bm25 rank first, then `message_id`; keyset-paginated via `next_cursor`/`has_more`.
 * **200 response:**
 ```json
 { "items": [ { "message_id": "msg_...", "session_id": "sess_...", "snippet": "Add a [retry] helper", "created_at": "..." } ], "next_cursor": null, "has_more": false }
 ```
-* **Errors:** `400` (missing `q`), `404`, `401`.
+  - `snippet` is an FTS5 snippet (12 tokens, `…` ellipsis) with every matched term wrapped in `[` `]`.
+* **Errors:** `400` (missing/blank `q`, invalid `limit` or `cursor`), `404` (unknown session), `401`.
 
 ### 6.11 `GET /api/v1/search/messages`
-* **Purpose:** Global message full-text search across active sessions (sidebar search).
+* **Purpose:** Global message full-text search across active sessions (rail `Search sessions…` live results).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C6 · `messages_fts`, `messages`, `sessions`.
-* **Query:** `q` (required), `limit`, `cursor`, `workspace_id` (optional).
+* **Query:** `q` (required), `limit` (default 20, max 50), `cursor`, `workspace_id` (optional; only sessions of that workspace).
+* **Behavior:** same matching, snippet highlighting and relevance order as §6.10; messages of soft-deleted sessions are excluded.
 * **200 response:** same item shape as §6.10 plus `"session_title"`.
-* **Errors:** `400`, `401`.
+* **Errors:** `400` (missing/blank `q`, invalid `limit` or `cursor`), `401`.
 
 ### 6.12 `GET /api/v1/sessions/{id}/attachments`
 * **Purpose:** List session attachments for the composer/attachment group.

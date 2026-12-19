@@ -187,7 +187,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: prune bulky old read-only tool outputs; `POST /sessions/{id}/compact` (continuation session); `GET /sessions/{id}/runs`; inspector `ContextPanel` (metrics, raw log, Export JSON, Compact).
   - Files: `internal/agent/prune.go`, `internal/agent/compact.go`, `apps/web/src/components/inspector/ContextPanel.tsx`.
   - Verify: long session prunes; compact creates continuation; telemetry matches runs.
-- [ ] **P3.9 — FTS5 session search** · Deps: P1.5
+- [x] **P3.9 — FTS5 session search** · Deps: P1.5
   - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; rail session search UI.
   - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/RailPanel.tsx`.
   - Verify: search finds text across sessions; snippets highlight; triggers keep index in sync.

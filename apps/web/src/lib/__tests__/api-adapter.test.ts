@@ -222,6 +222,41 @@ describe('api adapter (P1.9)', () => {
     expect(created.parent_session_id).toBe('sess_old');
   });
 
+  it('search.messages and sessions.search query the FTS routes', async () => {
+    await useTauriBootstrap();
+    const hit = {
+      message_id: 'm1',
+      session_id: 'sess_1',
+      snippet: 'Add a [retry] helper',
+      created_at: '2026-12-19T10:00:00.000Z',
+      session_title: 'Retry logic',
+    };
+    const calls = stubFetch([
+      { body: { items: [hit], next_cursor: 'cur_2', has_more: true } },
+      {
+        body: { items: [{ ...hit, session_title: undefined }], next_cursor: null, has_more: false },
+      },
+    ]);
+
+    const global = await api.search.messages('add retry', { limit: 10, workspace_id: 'ws 1' });
+    expect(calls[0]!.url).toBe(
+      'http://127.0.0.1:47613/api/v1/search/messages?q=add+retry&limit=10&workspace_id=ws+1',
+    );
+    expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
+    expect(global.items).toHaveLength(1);
+    expect(global.items[0]!.snippet).toBe('Add a [retry] helper');
+    expect(global.items[0]!.session_title).toBe('Retry logic');
+    expect(global.next_cursor).toBe('cur_2');
+    expect(global.has_more).toBe(true);
+
+    const scoped = await api.sessions.search('sess_1', 'retry', { cursor: 'c1', limit: 5 });
+    expect(calls[1]!.url).toBe(
+      'http://127.0.0.1:47613/api/v1/sessions/sess_1/search?q=retry&limit=5&cursor=c1',
+    );
+    expect(scoped.items).toHaveLength(1);
+    expect(scoped.has_more).toBe(false);
+  });
+
   it('attachments.raw fetches the raw bytes with the bearer token as a blob', async () => {
     await useTauriBootstrap();
     const calls: Array<{ url: string; headers: Headers }> = [];

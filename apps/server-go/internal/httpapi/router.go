@@ -109,6 +109,7 @@ func NewRouter(deps Deps) http.Handler {
 		api.Delete("/sessions/{id}", deleteSessionHandler(deps))
 		api.Get("/sessions/{id}/messages", listSessionMessagesHandler(deps))
 		api.Get("/sessions/{id}/runs", listSessionRunsHandler(deps))
+		api.Get("/sessions/{id}/search", searchSessionMessagesHandler(deps))
 		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
 		api.Get("/sessions/{id}/export", exportSessionHandler(deps))
 		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +125,7 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/attachments/{id}/raw", rawAttachmentHandler(deps))
 		api.Delete("/attachments/{id}", deleteAttachmentHandler(deps))
 		api.Delete("/sessions/{id}/grants/{grant_id}", deleteSessionGrantHandler(deps))
+		api.Get("/search/messages", searchMessagesHandler(deps))
 
 		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {

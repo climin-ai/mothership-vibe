@@ -71,6 +71,11 @@ interface SessionStoreValue {
   /** R2: persist provider default + active-session selection across reloads. */
   persistSelection: (providerId: string, modelId: string, effort: ReasoningEffort) => Promise<void>;
   selectSession: (sessionId: string | null) => void;
+  /**
+   * P3.9: open a session by id from a message-search hit; loads the session
+   * when it is not in the sidebar list yet.
+   */
+  openSessionById: (sessionId: string) => Promise<void>;
   refreshSessions: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   /** Open session tabs (DESIGN.md §5.6); closing a tab is non-destructive. */
@@ -438,6 +443,39 @@ export function SessionProvider({
     [sessions, setAppMode, selectWorkspace, addOpenTab],
   );
 
+  const openSessionById = useCallback(
+    async (sessionId: string) => {
+      let target = sessions.find((session) => session.id === sessionId);
+      if (!target) {
+        await refreshSessions();
+        try {
+          const detail = await api.sessions.get(sessionId);
+          target = detail.session;
+          setSessions((current) =>
+            current.some((session) => session.id === sessionId)
+              ? current
+              : [detail.session, ...current],
+          );
+        } catch {
+          // Fall through: select by id so the tab still opens.
+        }
+      }
+      overviewModeRef.current = false;
+      addOpenTab(sessionId);
+      if (target?.kind === 'chat') {
+        setAppMode('chat');
+        setActiveSessionId(sessionId);
+        return;
+      }
+      if (target?.kind === 'code') {
+        setAppMode('code');
+        if (target.workspace_id) selectWorkspace(target.workspace_id);
+      }
+      setActiveSessionId(sessionId);
+    },
+    [sessions, refreshSessions, setAppMode, selectWorkspace, addOpenTab],
+  );
+
   const persistSelection = useCallback(
     async (providerId: string, modelId: string, effort: ReasoningEffort): Promise<void> => {
       try {
@@ -642,6 +680,7 @@ export function SessionProvider({
       selectProvider,
       persistSelection,
       selectSession,
+      openSessionById,
       refreshSessions,
       refreshProviders,
       openTabIds,
@@ -683,6 +722,7 @@ export function SessionProvider({
       selectProvider,
       persistSelection,
       selectSession,
+      openSessionById,
       refreshSessions,
       refreshProviders,
       openTabIds,

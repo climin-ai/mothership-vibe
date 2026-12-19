@@ -271,6 +271,31 @@ ALTER TABLE sessions ADD COLUMN compacted_at TEXT DEFAULT NULL;
 CREATE INDEX IF NOT EXISTS idx_sessions_parent
   ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;`,
 	},
+	{
+		// FTS5 search index over messages (docs/DATABASE.md §2.16). The plan
+		// numbered this migration 013, but 013/014 are taken by attachments and
+		// session continuation; the triggers keep the index in sync and the
+		// final rebuild backfills any rows that already exist.
+		ID: "015_create_messages_fts",
+		SQL: `
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+  content,
+  content='messages',
+  content_rowid='rowid',
+  tokenize='unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ai AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts(rowid, content) VALUES (new.rowid, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_messages_fts_ad AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_messages_fts_au AFTER UPDATE OF content ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+  INSERT INTO messages_fts(rowid, content) VALUES (new.rowid, new.content);
+END;
+INSERT INTO messages_fts(messages_fts) VALUES('rebuild');`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

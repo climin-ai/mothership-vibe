@@ -548,3 +548,82 @@ func (s *SessionService) DeleteGrant(ctx context.Context, sessionID, grantID str
 	}
 	return nil
 }
+
+// MessageSearchHitDTO is one full-text match (docs/API.md §6.10/§6.11). The
+// snippet wraps matched terms in [ ].
+type MessageSearchHitDTO struct {
+	MessageID    string `json:"message_id"`
+	SessionID    string `json:"session_id"`
+	Snippet      string `json:"snippet"`
+	CreatedAt    string `json:"created_at"`
+	SessionTitle string `json:"session_title,omitempty"`
+}
+
+// searchListParams applies the search paging defaults (limit 20, max 50).
+func searchListParams(params db.ListParams) db.ListParams {
+	if params.Limit <= 0 {
+		params.Limit = 20
+	}
+	if params.Limit > 50 {
+		params.Limit = 50
+	}
+	return params
+}
+
+func searchDTO(hits []db.MessageSearchHit, withTitle bool) []MessageSearchHitDTO {
+	out := make([]MessageSearchHitDTO, 0, len(hits))
+	for _, h := range hits {
+		dto := MessageSearchHitDTO{
+			MessageID: h.MessageID,
+			SessionID: h.SessionID,
+			Snippet:   h.Snippet,
+			CreatedAt: h.CreatedAt,
+		}
+		if withTitle {
+			dto.SessionTitle = h.SessionTitle
+		}
+		out = append(out, dto)
+	}
+	return out
+}
+
+// SearchSessionMessages searches one session's messages with FTS5
+// (GET /sessions/{id}/search, docs/API.md §6.10).
+func (s *SessionService) SearchSessionMessages(ctx context.Context, sessionID, query string, params db.ListParams) ([]MessageSearchHitDTO, *string, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, nil, validationErr("q is required")
+	}
+	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, nil, notFoundErr("Session not found")
+		}
+		return nil, nil, err
+	}
+	items, next, err := s.q.SearchMessages(ctx, db.BuildFTSQuery(query),
+		db.SearchMessagesFilter{SessionID: sessionID}, searchListParams(params))
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, validationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	return searchDTO(items, false), next, nil
+}
+
+// SearchMessages searches every active session's messages with FTS5
+// (GET /search/messages, docs/API.md §6.11), optionally limited to one
+// workspace.
+func (s *SessionService) SearchMessages(ctx context.Context, query, workspaceID string, params db.ListParams) ([]MessageSearchHitDTO, *string, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, nil, validationErr("q is required")
+	}
+	items, next, err := s.q.SearchMessages(ctx, db.BuildFTSQuery(query),
+		db.SearchMessagesFilter{WorkspaceID: strings.TrimSpace(workspaceID)}, searchListParams(params))
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, validationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	return searchDTO(items, true), next, nil
+}
