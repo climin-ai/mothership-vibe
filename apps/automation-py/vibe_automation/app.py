@@ -4,6 +4,9 @@
 * ``GET /health`` is the unauthenticated liveness probe.
 * Workflows register in :class:`WorkflowRegistry`; ``GET /workflows`` lists
   them and ``POST /workflows/run`` invokes one by name.
+* ``POST /automations/next`` and ``POST /automations/next/complete`` are the
+  dedicated ``/next`` PLAN.md routes (Go passes the PLAN.md text in and writes
+  the updated text back).
 * No direct file, command, database or LLM access (languages.md §6.3): this
   service is a client of the Go sidecar, never a peer.
 """
@@ -14,6 +17,7 @@ import hmac
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -21,7 +25,9 @@ from starlette.responses import Response
 
 from . import __version__
 from .config import Settings
+from .models import DEFAULT_PLAN_PATH, CompleteRequest, NextRequest
 from .registry import UnknownWorkflowError, WorkflowError, WorkflowRegistry
+from .workflows.next import complete_slice, parse_next, register_next_workflows
 
 #: Unauthenticated liveness path (docs/API.md §8.3).
 HEALTH_PATH = "/health"
@@ -97,10 +103,11 @@ class RunWorkflowRequest(BaseModel):
 def default_registry() -> WorkflowRegistry:
     """Build the registry with every built-in workflow registered.
 
-    P4.2 adds the ``/next`` PLAN.md workflows here; future automations are
-    additive registrations (docs/API.md §8.3).
+    Future automations are additive registrations here (docs/API.md §8.3).
     """
-    return WorkflowRegistry()
+    registry = WorkflowRegistry()
+    register_next_workflows(registry)
+    return registry
 
 
 def create_app(
@@ -121,6 +128,17 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.registry = resolved_registry
     app.add_middleware(LoopbackAndBearerMiddleware, token=resolved_settings.token)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        """Report malformed bodies with the shared error envelope (422)."""
+        first = exc.errors()[0] if exc.errors() else {}
+        location = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
+        message = str(first.get("msg", "Invalid request"))
+        detail = f"{location}: {message}" if location else message
+        return JSONResponse(status_code=422, content=error_body("VALIDATION_ERROR", detail))
 
     @app.get(HEALTH_PATH)
     def health() -> dict[str, Any]:
@@ -149,5 +167,34 @@ def create_app(
                 status_code=exc.status_code, content=error_body(exc.code, exc.message)
             )
         return JSONResponse(status_code=200, content=result)
+
+    @app.post("/automations/next")
+    def automations_next(body: NextRequest) -> Response:
+        """First unchecked PLAN.md slice + prompt context (docs/API.md §8.3).
+
+        ``content`` is the PLAN.md text read by Go (null/omitted = no PLAN.md).
+        """
+        try:
+            result = parse_next(
+                body.content,
+                plan_path=(body.plan_path or "").strip() or DEFAULT_PLAN_PATH,
+                workspace_path=(body.workspace_path or "").strip() or None,
+            )
+        except WorkflowError as exc:
+            return JSONResponse(
+                status_code=exc.status_code, content=error_body(exc.code, exc.message)
+            )
+        return JSONResponse(status_code=200, content=result.model_dump())
+
+    @app.post("/automations/next/complete")
+    def automations_next_complete(body: CompleteRequest) -> Response:
+        """Mark a PLAN.md slice checkbox checked; returns the updated content."""
+        try:
+            result = complete_slice(body.content, body.line)
+        except WorkflowError as exc:
+            return JSONResponse(
+                status_code=exc.status_code, content=error_body(exc.code, exc.message)
+            )
+        return JSONResponse(status_code=200, content=result.model_dump())
 
     return app

@@ -141,7 +141,7 @@ An exception needs a short note in the PR: what rule is bent, why there is no al
 | Rust shell (supervisor, keyring, dialogs, bootstrap) | Built |
 | Go API, agent, tools, policy, diff/PR, snapshots, attachments backend | Built |
 | TypeScript UI and shared contracts | Built, in progress |
-| Python automation sidecar | Scaffolded (P4.1) |
+| Python automation sidecar | In progress (P4.1–P4.2) |
 | Force runtime | Planned (Phase 5) |
 | MCP and LSP clients | Planned (V2) |
 | Rust sandbox helper | Optional, later |

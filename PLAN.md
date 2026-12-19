@@ -208,7 +208,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `apps/automation-py` — env config (`VIBE_AUTOMATION_PORT`, `VIBE_AUTOMATION_TOKEN`), bearer middleware, `GET /health`, registry pattern.
   - Files: `apps/automation-py/pyproject.toml`, `vibe_automation/__main__.py`, `app.py`, `registry.py`.
   - Verify: `pytest`; `curl` with token → 200, without → 401.
-- [ ] **P4.2 — PLAN.md parser workflow** · Deps: P4.1
+- [x] **P4.2 — PLAN.md parser workflow** · Deps: P4.1
   - Build: `POST /automations/next` (parse checkboxes → first unchecked slice + prompt context), `POST /automations/next/complete` (mark checkbox), pytest against real `PLAN.md` fixtures.
   - Files: `vibe_automation/workflows/next.py`, `tests/test_next.py`.
   - Verify: returns the first unchecked slice from a fixture; complete flips `- [ ]` → `- [x]` idempotently.
