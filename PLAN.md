@@ -169,7 +169,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `kind: 'chat'` session flow (no workspace, `web_fetch` only, 5-step limit, chat prompt), `ChatModeWelcome`, composer Chat contract.
   - Files: `internal/agent/orchestrator.go`, `internal/agent/prompts.go`, `internal/httpapi/chat.routes.go`, `apps/web/src/components/canvas/ChatModeWelcome.tsx`, `AgentWorkspace.tsx`, `FloatingComposer.tsx`.
   - Verify: Chat session streams with only `web_fetch`; coding tools absent; mode/permission hidden.
-- [ ] **P3.5 — Document Canvas + export** · Deps: P3.4
+- [x] **P3.5 — Document Canvas + export** · Deps: P3.4
   - Build: inspector `DocumentPanel` (presets, Preview/Edit, Copy, Export `.md`, Clear), `Send to Document` from replies/code blocks, `GET /sessions/{id}/export`.
   - Files: `apps/web/src/components/inspector/DocumentPanel.tsx`, `apps/web/src/lib/document-draft.ts`, `apps/web/src/lib/chat-export.ts`, `internal/httpapi/sessions.routes.go`.
   - Verify: `Send to Document` fills the canvas; Export `.md` downloads; drafts survive reload.

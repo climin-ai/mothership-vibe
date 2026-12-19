@@ -190,3 +190,25 @@ func deleteSessionGrantHandler(deps Deps) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]any{"id": grantID, "deleted": true})
 	}
 }
+
+// GET /api/v1/sessions/{id}/export?format=md|json (docs/API.md §6.9)
+//
+// Returns the transcript as a download: text/markdown (default) or
+// application/json, with Content-Disposition: attachment.
+func exportSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		exp, err := svc.Export(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("format"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", exp.ContentType)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+exp.Filename+`"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(exp.Body)
+	}
+}

@@ -44,6 +44,7 @@ function VibeShell() {
     toggleRail,
     toggleInspector,
     selectWorkspace,
+    openInspector,
     workspaces,
   } = useWorkspaceStore();
   const { activeSession, selectedProvider, createSession, createChatSession, closeSessionTab } =
@@ -67,7 +68,9 @@ function VibeShell() {
   settingsOpenRef.current = settingsOpen;
 
   function sendToDocument(markdown: string): void {
+    // P3.5: fill the canvas and bring the Document tab into view.
     setDocumentDraft((current) => ({ ...current, content: markdown, view: 'preview' }));
+    openInspector('document');
   }
 
   function openTourFromDetails(trigger?: HTMLElement): void {

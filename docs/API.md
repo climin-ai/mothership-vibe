@@ -467,7 +467,9 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Purpose:** Export the transcript as Markdown (`Export .md`) or JSON (`Export JSON`).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 C4/G1 · `messages`, `sessions`.
 * **Query:** `format=md|json` (default `md`).
-* **200 response:** `text/markdown; charset=utf-8` (or `application/json`) with `Content-Disposition: attachment; filename="session-<id>.md"`.
+* **200 response:** `text/markdown; charset=utf-8` (or `application/json; charset=utf-8`) with `Content-Disposition: attachment; filename="session-<id>.md"` (`.json` for JSON).
+  - **Markdown:** `# <title>` (falls back to `Chat transcript` / `Session transcript`), `Mode: Chat Mode | Code Mode`, `Provider / Model / Reasoning level: <provider> / <model> / <effort>`, `Workspace: <name>` (Code Mode only), `Exported: <timestamp>`, `---`, then `## You` / `## Mothership` sections per user/assistant message: reasoning in a `<details><summary>Reasoning</summary>` block (`</details>` escaped), the message text, and `_Tool activity: <tool> (<path|query|command|url>) — <state>; …_`. System rows are skipped; messages without `parts_json` fall back to `content`.
+  - **JSON:** `{ "format": "mothership-vibe.transcript.v1", "exported_at": "...", "session": <SessionDTO>, "messages": [{ "id", "role", "content", "parts": <parsed parts_json or null>, "run_id", "created_at" }] }`.
 * **Errors:** `400` (bad format), `404`, `401`.
 
 ### 6.10 `GET /api/v1/sessions/{id}/search`

@@ -152,23 +152,37 @@ export function MainHeader() {
     if (!activeSession || exporting) return;
     setExporting(true);
     try {
-      let messages = activeMessages as ExportMessage[];
-      let attachments = telemetry?.attachments ?? [];
+      let filename: string;
+      let markdown: string;
+      try {
+        // P3.5: the server renders the transcript (GET /sessions/{id}/export),
+        // including messages that were never streamed into this tab.
+        const exported = await api.sessions.export(activeSession.id, 'md');
+        filename = exported.filename;
+        markdown = exported.content;
+      } catch {
+        // Fallback: format the in-memory transcript when the server export is
+        // unavailable (offline / older sidecar).
+        let messages = activeMessages as ExportMessage[];
+        let attachments = telemetry?.attachments ?? [];
 
-      if (messages.length === 0) {
-        const detail = await api.sessions.get(activeSession.id);
-        messages = detail.messages;
-        attachments = detail.attachments ?? [];
+        if (messages.length === 0) {
+          const detail = await api.sessions.get(activeSession.id);
+          messages = detail.messages;
+          attachments = detail.attachments ?? [];
+        }
+
+        filename = exportFilename(activeSession);
+        markdown = formatSessionMarkdown({
+          session: activeSession,
+          messages,
+          providerName: selectedProvider ? selectedProvider.name : null,
+          workspaceName: activeWorkspace?.name ?? null,
+          attachments,
+        });
       }
-
-      const markdown = formatSessionMarkdown({
-        session: activeSession,
-        messages,
-        providerName: selectedProvider ? selectedProvider.name : null,
-        workspaceName: activeWorkspace?.name ?? null,
-        attachments,
-      });
-      downloadMarkdownFile(exportFilename(activeSession), markdown);
+      downloadMarkdownFile(filename, markdown);
+      toast.success(`Exported ${filename}`);
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : 'Could not export this conversation.');
     } finally {

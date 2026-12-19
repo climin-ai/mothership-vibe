@@ -115,7 +115,9 @@ function toolNotes(parts: ExportMessagePart[]): string[] {
           ? input.query
           : typeof input?.command === 'string'
             ? input.command
-            : null;
+            : typeof input?.url === 'string'
+              ? input.url
+              : null;
     const state = typeof part.state === 'string' ? part.state : null;
     notes.push(`${name}${target ? ` (${target.slice(0, 100)})` : ''}${state ? ` — ${state}` : ''}`);
   }

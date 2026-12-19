@@ -154,6 +154,58 @@ describe('api adapter (P1.9)', () => {
     expect(detail.attachments).toEqual([]);
   });
 
+  it('sessions.export downloads the transcript with the Content-Disposition filename', async () => {
+    await useTauriBootstrap();
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), headers: new Headers(init?.headers) });
+        const url = String(input);
+        if (url.includes('sess_err')) {
+          return new Response(
+            JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Session not found' } }),
+            {
+              status: 404,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          );
+        }
+        if (url.includes('format=json')) {
+          return new Response('{"format":"mothership-vibe.transcript.v1"}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          });
+        }
+        return new Response('# Transcript\n', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="session-sess_1.md"',
+          },
+        });
+      }),
+    );
+
+    const md = await api.sessions.export('sess_1');
+    expect(calls[0]!.url).toBe('http://127.0.0.1:47613/api/v1/sessions/sess_1/export?format=md');
+    expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
+    expect(md).toEqual({
+      filename: 'session-sess_1.md',
+      content: '# Transcript\n',
+      contentType: 'text/markdown; charset=utf-8',
+    });
+
+    // JSON format without a Content-Disposition header falls back to a safe name.
+    const json = await api.sessions.export('sess_1', 'json');
+    expect(calls[1]!.url).toBe('http://127.0.0.1:47613/api/v1/sessions/sess_1/export?format=json');
+    expect(json.filename).toBe('session-sess_1.json');
+    expect(json.contentType).toContain('application/json');
+
+    // Non-2xx responses become ApiClientError with the server message.
+    await expect(api.sessions.export('sess_err')).rejects.toThrow('Session not found');
+  });
+
   it('workspaces.diff adapts the Go diff payload into the DiffPreview shape', async () => {
     await useTauriBootstrap();
     const calls = stubFetch([

@@ -126,6 +126,49 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+async function requestText(
+  path: string,
+): Promise<{ text: string; filename: string | null; contentType: string }> {
+  const headers = new Headers();
+  const boot = getBootstrap();
+  const base = boot?.apiBaseUrl ?? '';
+  if (boot?.token) {
+    headers.set('Authorization', `Bearer ${boot.token}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), {
+      headers,
+      credentials: base ? 'omit' : 'include',
+    });
+  } catch {
+    throw new ApiClientError(0, null, 'Could not reach the server.');
+  }
+
+  if (!response.ok) {
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      body = null;
+    }
+    throw new ApiClientError(
+      response.status,
+      body as ApiErrorBody | null,
+      `Request failed with status ${response.status}`,
+    );
+  }
+
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    text: await response.text(),
+    filename: match ? match[1]! : null,
+    contentType: response.headers.get('Content-Type') ?? '',
+  };
+}
+
 const get = <T>(path: string): Promise<T> => request<T>(path);
 const post = <T>(path: string, body?: unknown): Promise<T> =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
@@ -303,6 +346,13 @@ export type SessionRunRow = {
   turn_reverted_at?: string | null;
   created_at: string;
 };
+
+/** P3.5: a downloaded transcript from GET /sessions/{id}/export (docs/API.md §6.9). */
+export interface SessionExportFile {
+  filename: string;
+  content: string;
+  contentType: string;
+}
 
 export interface SessionDetail {
   session: SessionDto & { cache_read_tokens: number };
@@ -740,6 +790,21 @@ export const api = {
     ) => patch<SessionDto>(`/sessions/${encodeURIComponent(id)}`, input),
     remove: (id: string) =>
       del<{ deleted: true; id: string }>(`/sessions/${encodeURIComponent(id)}`),
+    /**
+     * P3.5: download the session transcript (GET /sessions/{id}/export):
+     * `md` (default) returns Markdown, `json` the structured transcript. The
+     * filename comes from the Content-Disposition header.
+     */
+    export: async (id: string, format: 'md' | 'json' = 'md'): Promise<SessionExportFile> => {
+      const result = await requestText(
+        `/sessions/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`,
+      );
+      return {
+        filename: result.filename ?? `session-${id}.${format === 'json' ? 'json' : 'md'}`,
+        content: result.text,
+        contentType: result.contentType,
+      };
+    },
     /** Remembered "allow for this session" approval grants (docs/API.md §6.16). */
     grants: (id: string) =>
       get<ListResponse<ApprovalGrantDto>>(`/sessions/${encodeURIComponent(id)}/grants`),
