@@ -1,8 +1,44 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod supervisor;
+
+use std::sync::Arc;
+
+use supervisor::{SidecarConfig, SidecarInfo, Supervisor};
+use tauri::Manager;
+
+/// Returns the Go sidecar's state (running, port, restart count, last error).
+/// Used by the SPA's status indicator and by verification scripts.
+#[tauri::command]
+fn vibe_sidecar_info(supervisor: tauri::State<'_, Arc<Supervisor>>) -> SidecarInfo {
+    supervisor.info()
+}
+
 fn main() {
     tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running Mothership Vibe");
+        // Single-instance lock: a second launch focuses the existing window.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let resource_dir = app.path().resource_dir().ok();
+            let cfg = SidecarConfig::from_env(resource_dir);
+            let supervisor = Supervisor::new(cfg);
+            supervisor.start();
+            app.manage(supervisor);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![vibe_sidecar_info])
+        .build(tauri::generate_context!())
+        .expect("error while building Mothership Vibe")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(supervisor) = app_handle.try_state::<Arc<Supervisor>>() {
+                    supervisor.shutdown();
+                }
+            }
+        });
 }

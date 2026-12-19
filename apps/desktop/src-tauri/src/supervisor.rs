@@ -1,0 +1,416 @@
+//! Sidecar supervisor.
+//!
+//! Spawns the Go API sidecar (`vibe-server`) on a random loopback port with a
+//! per-launch bearer token passed via environment **and** stdin, keeps the
+//! stdin pipe open as a liveness signal, health-polls `GET /api/v1/health`,
+//! restarts the sidecar after an unexpected exit (bounded: 3 restarts within
+//! 60 seconds, 2 second cooldown) and kills it on app exit.
+
+use std::fmt::Write as _;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+const MAX_RESTARTS_PER_WINDOW: usize = 3;
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+const RESTART_COOLDOWN: Duration = Duration::from_secs(2);
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
+const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Static configuration for the Go sidecar.
+#[derive(Debug, Clone)]
+pub struct SidecarConfig {
+    pub binary: PathBuf,
+    pub data_dir: PathBuf,
+    pub config_dir: PathBuf,
+    pub log_level: String,
+}
+
+impl SidecarConfig {
+    /// Resolve paths from the environment and XDG defaults.
+    pub fn from_env(resource_dir: Option<PathBuf>) -> Self {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+
+        let data_dir = std::env::var("VIBE_DATA_DIR")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| expand_home(&v, &home))
+            .unwrap_or_else(|| PathBuf::from(&home).join(".local/share/mothership-vibe"));
+
+        let config_dir = std::env::var("VIBE_CONFIG_DIR")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| expand_home(&v, &home))
+            .unwrap_or_else(|| PathBuf::from(&home).join(".config/mothership-vibe"));
+
+        let log_level = std::env::var("VIBE_LOG_LEVEL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "info".to_string());
+
+        Self {
+            binary: resolve_binary(resource_dir),
+            data_dir,
+            config_dir,
+            log_level,
+        }
+    }
+}
+
+fn expand_home(path: &str, home: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/") {
+        PathBuf::from(home).join(rest)
+    } else if path == "~" {
+        PathBuf::from(home)
+    } else {
+        PathBuf::from(path)
+    }
+}
+
+/// Locate the Go sidecar binary:
+/// 1. `VIBE_API_BIN` override,
+/// 2. dev build at `apps/server-go/bin/vibe-server`,
+/// 3. bundled resource `vibe-server` next to the app resources.
+fn resolve_binary(resource_dir: Option<PathBuf>) -> PathBuf {
+    if let Ok(p) = std::env::var("VIBE_API_BIN") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server-go/bin/vibe-server");
+    if dev.exists() {
+        return dev;
+    }
+    if let Some(dir) = resource_dir {
+        let bundled = dir.join("vibe-server");
+        if bundled.exists() {
+            return bundled;
+        }
+    }
+    dev
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SidecarInfo {
+    pub running: bool,
+    pub port: Option<u16>,
+    pub restarts: u32,
+    pub last_error: Option<String>,
+}
+
+struct Inner {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    port: Option<u16>,
+    token: Option<String>,
+    last_error: Option<String>,
+}
+
+pub struct Supervisor {
+    cfg: SidecarConfig,
+    inner: Mutex<Inner>,
+    stopping: AtomicBool,
+    restarts: AtomicU32,
+    restart_times: Mutex<Vec<Instant>>,
+}
+
+impl Supervisor {
+    pub fn new(cfg: SidecarConfig) -> Arc<Self> {
+        Arc::new(Self {
+            cfg,
+            inner: Mutex::new(Inner {
+                child: None,
+                stdin: None,
+                port: None,
+                token: None,
+                last_error: None,
+            }),
+            stopping: AtomicBool::new(false),
+            restarts: AtomicU32::new(0),
+            restart_times: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Start the monitor thread that owns the sidecar lifecycle.
+    pub fn start(self: &Arc<Self>) {
+        let sup = Arc::clone(self);
+        thread::Builder::new()
+            .name("sidecar-supervisor".into())
+            .spawn(move || sup.monitor_loop())
+            .expect("spawn supervisor thread");
+    }
+
+    /// Current state, exposed to the SPA through a Tauri command.
+    pub fn info(&self) -> SidecarInfo {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let running = inner.child.is_some() && !self.stopping.load(Ordering::SeqCst);
+        SidecarInfo {
+            running,
+            port: inner.port,
+            restarts: self.restarts.load(Ordering::SeqCst),
+            last_error: inner.last_error.clone(),
+        }
+    }
+
+    /// Stop the sidecar and prevent any further restarts. Idempotent.
+    pub fn shutdown(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        self.kill_current();
+    }
+
+    fn monitor_loop(self: Arc<Self>) {
+        while !self.stopping.load(Ordering::SeqCst) {
+            match self.spawn_once() {
+                Ok(port) => {
+                    if self.wait_healthy(port) {
+                        self.wait_for_exit();
+                    } else if !self.stopping.load(Ordering::SeqCst) {
+                        self.set_error(format!("sidecar did not become healthy on port {port}"));
+                        self.kill_current();
+                    }
+                }
+                Err(err) => {
+                    self.set_error(format!("spawn failed: {err}"));
+                }
+            }
+
+            if self.stopping.load(Ordering::SeqCst) {
+                break;
+            }
+            if !self.allow_restart() {
+                self.set_error("sidecar crashed too often (restart limit reached)".into());
+                break;
+            }
+            // Cooldown before restarting, but stay responsive to shutdown.
+            let cooldown_end = Instant::now() + RESTART_COOLDOWN;
+            while Instant::now() < cooldown_end && !self.stopping.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    fn spawn_once(&self) -> std::io::Result<u16> {
+        let port = pick_free_port()?;
+        let token = generate_token();
+
+        let mut cmd = Command::new(&self.cfg.binary);
+        cmd.env("VIBE_API_HOST", "127.0.0.1")
+            .env("VIBE_API_PORT", port.to_string())
+            .env("VIBE_API_TOKEN", &token)
+            .env("VIBE_DATA_DIR", &self.cfg.data_dir)
+            .env("VIBE_CONFIG_DIR", &self.cfg.config_dir)
+            .env("VIBE_LOG_LEVEL", &self.cfg.log_level)
+            .env("VIBE_STDIN_LIVENESS", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit());
+
+        let mut child = cmd.spawn()?;
+
+        // Hand the token over stdin as well (P0.5 reads it from here), then
+        // keep the pipe open as the liveness signal: when this process exits
+        // the write end closes and the sidecar sees EOF on stdin.
+        let stdin = child.stdin.take().map(|mut stdin| {
+            let _ = writeln!(stdin, "{token}");
+            let _ = stdin.flush();
+            stdin
+        });
+
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.child = Some(child);
+            inner.stdin = stdin;
+            inner.port = Some(port);
+            inner.token = Some(token);
+            inner.last_error = None;
+        }
+
+        eprintln!(
+            "[supervisor] spawned {} on 127.0.0.1:{port}",
+            self.cfg.binary.display()
+        );
+        Ok(port)
+    }
+
+    fn wait_healthy(&self, port: u16) -> bool {
+        let deadline = Instant::now() + HEALTH_TIMEOUT;
+        while Instant::now() < deadline {
+            if self.stopping.load(Ordering::SeqCst) {
+                return false;
+            }
+            if http_health_ok(port) {
+                eprintln!("[supervisor] sidecar healthy on 127.0.0.1:{port}");
+                return true;
+            }
+            thread::sleep(HEALTH_POLL_INTERVAL);
+        }
+        false
+    }
+
+    /// Block until the sidecar exits or shutdown is requested.
+    fn wait_for_exit(&self) {
+        loop {
+            if self.stopping.load(Ordering::SeqCst) {
+                self.kill_current();
+                return;
+            }
+            let exited = {
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                match inner.child.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => Some(Some(status.to_string())),
+                        Ok(None) => Some(None),
+                        Err(err) => Some(Some(err.to_string())),
+                    },
+                    None => None,
+                }
+            };
+            match exited {
+                None => return,
+                Some(None) => thread::sleep(Duration::from_millis(100)),
+                Some(Some(status)) => {
+                    eprintln!("[supervisor] sidecar exited unexpectedly: {status}");
+                    self.set_error(format!("sidecar exited unexpectedly: {status}"));
+                    self.clear_child();
+                    return;
+                }
+            }
+        }
+    }
+
+    fn kill_current(&self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // Dropping stdin closes the liveness pipe first; the sidecar exits on
+        // EOF, then we make sure the process is gone.
+        inner.stdin.take();
+        if let Some(mut child) = inner.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        inner.port = None;
+        inner.token = None;
+    }
+
+    fn clear_child(&self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.child = None;
+        inner.stdin.take();
+        inner.port = None;
+    }
+
+    fn allow_restart(&self) -> bool {
+        let mut times = self.restart_times.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        times.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
+        if times.len() >= MAX_RESTARTS_PER_WINDOW {
+            return false;
+        }
+        times.push(now);
+        self.restarts.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+
+    fn set_error(&self, msg: String) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.last_error = Some(msg);
+    }
+}
+
+/// Ask the OS for a free loopback port.
+fn pick_free_port() -> std::io::Result<u16> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
+}
+
+/// 32 random bytes as 64 lowercase hex characters.
+fn generate_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("OS randomness unavailable");
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Minimal HTTP/1.1 GET /api/v1/health probe over loopback.
+fn http_health_ok(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let req = format!(
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 128];
+    let Ok(n) = stream.read(&mut buf) else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_home_replaces_tilde() {
+        assert_eq!(expand_home("~/data", "/home/u"), PathBuf::from("/home/u/data"));
+        assert_eq!(expand_home("~", "/home/u"), PathBuf::from("/home/u"));
+        assert_eq!(expand_home("/abs/path", "/home/u"), PathBuf::from("/abs/path"));
+    }
+
+    #[test]
+    fn generate_token_is_64_hex_chars_and_random() {
+        let a = generate_token();
+        let b = generate_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn pick_free_port_returns_a_bindable_port() {
+        let port = pick_free_port().expect("free port");
+        assert!(port > 0);
+        let listener = TcpListener::bind(("127.0.0.1", port));
+        assert!(listener.is_ok());
+    }
+
+    #[test]
+    fn http_health_ok_is_false_for_closed_port() {
+        let port = pick_free_port().expect("free port");
+        // Nothing is listening on the freshly released port.
+        assert!(!http_health_ok(port));
+    }
+
+    #[test]
+    fn restart_budget_allows_three_per_window() {
+        let sup = Supervisor::new(SidecarConfig {
+            binary: PathBuf::from("/nonexistent"),
+            data_dir: PathBuf::from("/tmp"),
+            config_dir: PathBuf::from("/tmp"),
+            log_level: "info".into(),
+        });
+        assert!(sup.allow_restart());
+        assert!(sup.allow_restart());
+        assert!(sup.allow_restart());
+        assert!(!sup.allow_restart());
+        assert_eq!(sup.restarts.load(Ordering::SeqCst), 3);
+    }
+}

@@ -22,7 +22,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `go.mod`, env config parsing (fail closed), `chi` router under `/api/v1`, `GET /api/v1/health`, SQLite open (`modernc.org/sqlite`) with WAL + pragmas, `schema_migrations` runner, loopback bind.
   - Files: `apps/server-go/go.mod`, `cmd/vibe-server/main.go`, `internal/config/`, `internal/httpapi/router.go`, `internal/httpapi/system.routes.go`, `internal/db/db.go`, `internal/db/migrations.go`.
   - Verify: `go run ./cmd/vibe-server` serves `GET /api/v1/health` → 200; non-loopback bind fails; `go test ./...` passes.
-- [ ] **P0.4 — Rust sidecar supervisor** · Deps: P0.3
+- [x] **P0.4 — Rust sidecar supervisor** · Deps: P0.3
   - Build: spawn Go binary on a random port with `VIBE_API_TOKEN` via env + stdin, stdin liveness pipe, health-poll `/health`, kill on exit, bounded restarts (3/60s), single-instance lock.
   - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `main.rs`, `tauri.conf.json` (`externalBin`).
   - Verify: launching the app spawns the sidecar (`pgrep vibe-server`), killing it restarts ≤3 times; closing the app kills it (no orphan).

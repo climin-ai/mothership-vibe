@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -47,6 +48,17 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Stdin liveness pipe (set by the Rust supervisor): the parent keeps the
+	// pipe open for the life of the app; EOF means the parent is gone, so the
+	// sidecar shuts itself down instead of becoming an orphan.
+	if os.Getenv("VIBE_STDIN_LIVENESS") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			logger.Info("stdin closed — parent process gone, shutting down")
+			stop()
+		}()
+	}
 
 	conn, err := db.Open(ctx, cfg.DBPath())
 	if err != nil {
