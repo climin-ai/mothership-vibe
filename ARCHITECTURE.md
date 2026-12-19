@@ -14,7 +14,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | Layer | Technology | One-line reason |
 | :--- | :--- | :--- |
 | **Desktop shell** | **Tauri 2 (Rust)** | Native Linux window, lifecycle, dialogs, keyring and sidecar supervision with ~10× less RAM than Electron, and Rust is the native language for the shell. |
-| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The **Vibe Shell** per DESIGN.md ("Sleek Pro", designed from scratch for this desktop app) is a React/Vite SPA on UI SDK primitives with **Neat Icons** (`@neaticons/react`); `useChat` gives streaming, tool cards and abort out of the box. The current `apps/web` is the copied scaffold and is migrated to the new tokens in PLAN task P1.10 and the new shell in P1.11. |
+| **Frontend** | **React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over UI SDK (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react`** | The **Vibe Shell** per DESIGN.md ("Sleek Pro", designed from scratch for this desktop app) is a React/Vite SPA on UI SDK primitives with **Animate UI** (`@animate-ui/react` + Motion) for animated components and motion, **Neat Icons** (`@neaticons/react`) for icons and **SVGL** for brand logos; `useChat` gives streaming, tool cards and abort out of the box. The current `apps/web` is the copied scaffold and is migrated to the new tokens in PLAN task P1.10 and the new shell in P1.11. |
 | **Backend / API** | **Go 1.27** (single static sidecar binary; `chi` router; `net/http` streaming) | Fast, small, dependency-light binary for the agent loop, 7 tools, Force runtime and SSE streaming — no Node runtime to ship. |
 | **Automation** | **Python 3.12+ FastAPI** sidecar (PyInstaller binary) | `/next` PLAN.md workflows and future automations are scripting-shaped; FastAPI is the simplest token-authed loopback service. |
 | **Database** | **SQLite via `modernc.org/sqlite`** (pure Go, WAL mode, FTS5) | Zero external DB, synchronous speed, no cgo for trivial cross-compilation, and the schema ports directly from Mothership Code `docs/DATABASE.md`. |
@@ -241,7 +241,7 @@ mothership-vibe/
 │           ├── pages/
 │           │   └── WorkspacePage.tsx   # Vibe Shell: floating rail + main panels (header, tabs, canvas, inspector, composer dock, status strip)
 │           └── components/
-│               ├── ui/                 # UI SDK wrappers (button, dialog, menu, toast, input, separator, badge) + Neat Icons
+│               ├── ui/                 # UI SDK wrappers + Animate UI animated primitives + Neat Icons
 │               ├── layout/
 │               │   ├── RailPanel.tsx         # Brand row, workspace switcher, palette trigger, nav, workspace tree, usage + provider cards
 │               │   ├── MainHeader.tsx        # Breadcrumb, tok/s waveform, Force, context ring, window controls
@@ -407,7 +407,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | **API JSON** | `snake_case` fields around SDK messages; camelCase only inside TypeScript types (mapped at the boundary). |
 | **Env vars** | `VIBE_` prefix, `UPPER_SNAKE_CASE`. |
 | **Force identifiers** | Run branch `vibe/force-<run>/<worker>`; tables `force_runs`, `force_members`, `force_board`, `force_tasks`. |
-| **UI** | All interactive components use UI SDK primitives wrapped in `src/components/ui/`; DESIGN.md tokens only; icons only from Neat Icons (`@neaticons/react`). |
+| **UI** | All interactive components use UI SDK primitives wrapped in `src/components/ui/`; DESIGN.md tokens only; animated components and motion from Animate UI (`@animate-ui/react` / Motion); icons only from Neat Icons (`@neaticons/react`); brand logos only from SVGL (`@svgl/<name>`). |
 
 ### 6.2 Environment variables
 
@@ -453,7 +453,7 @@ Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-set
 - **Tool caps protect memory and context:** `read_file` 500 lines / 50 KB, `search_code` 5 s / 50 matches, `run_command` 20 KB stdout/stderr, `git_diff` 50 KB, `web_fetch` 2 MB raw / 50 KB output; old bulky tool outputs are pruned before summarization; `/compact` bounds long sessions.
 - **Context engineering:** static system prompt prefix (instructions + tool specs) separated from dynamic block (cwd, git status, date) to maximize provider prompt-cache hits; bounded `AGENTS.md` hierarchy injection with live reload.
 - **DB write path:** synchronous prepared statements in Go are fast enough; batch tool-call writes per step; use transactions for multi-row updates (message + run + tool_calls).
-- **Frontend:** Vite code-splitting for inspector panels, the command palette and modals, virtualized feed if message counts grow (plain windowing by turn), memoized Markdown rendering, coalesced `requestAnimationFrame` + `ResizeObserver` for sticky auto-scroll, no external font/CDN requests (CSP `default-src 'self'`).
+- **Frontend:** Vite code-splitting for inspector panels, the command palette and modals, virtualized feed if message counts grow (plain windowing by turn), memoized Markdown rendering, coalesced `requestAnimationFrame` + `ResizeObserver` for sticky auto-scroll, Animate UI / Motion animation limited to transform and opacity, no external font/CDN requests (CSP `default-src 'self'`).
 - **Security scales down, not up:** every request passes loopback + Host + timing-safe token checks; path-jail resolution uses `filepath.EvalSymlinks` + prefix check; `run_command` kills the whole process group on timeout/abort; env scrubbing strips `VIBE_*`, provider keys, PATs and SSH agent variables from child processes.
 
 ---

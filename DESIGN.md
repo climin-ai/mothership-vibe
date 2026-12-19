@@ -2,7 +2,7 @@
 
 * **Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent force ([climin-ai/mothership-vibe](https://github.com/climin-ai/mothership-vibe))
 * **Source of truth for scope:** `PRD.md`. Where PRD.md and this file conflict, PRD.md wins and this file is updated.
-* **UI Stack:** React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** ([ui-sdk.dev](https://ui-sdk.dev/): `@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`useChat`) — rendered inside the Tauri 2 WebKitGTK window
+* **UI Stack:** React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** ([ui-sdk.dev](https://ui-sdk.dev/): `@ui-sdk/core`, `@ui-sdk/react`) + **Animate UI** ([animate-ui.com](https://animate-ui.com/), `@animate-ui/react` over Motion) for animated components and motion + `@ai-sdk/react` (`useChat`) + **Neat Icons** (`@neaticons/react`) for icons + **SVGL** ([svgl.app](https://svgl.app/)) for brand logos — rendered inside the Tauri 2 WebKitGTK window
 * **Origin:** designed **from scratch** for this desktop app. It is **not** derived from Mothership Code — no Mothership Code palette, typography, layout or component styling is reused. Where the copied web scaffold still carries Mothership Code styles, PLAN tasks **P1.10** (tokens, fonts, theme tests) and **P1.11** (Vibe Shell) replace them.
 * **Default Theme:** Dark Mode (Light Mode supported via CSS variables; System follows `prefers-color-scheme`)
 * **Strict Rule:** Every UI screen, component, and state built for Mothership Vibe **MUST** follow this file strictly. Do **not** invent new colors, fonts, radii, shadows or gradients outside this specification. Raw values live only in the token layer (§2). Gradients and translucency are allowed **only** where §2.1 permits them.
@@ -248,6 +248,7 @@ All icons come from **Neat Icons** ([neaticons.com](https://neaticons.com/), `@n
 * **Component names** used in this file are Neat Icons component names: `Search`, `Plus`, `Close`, `Check`, `ChevronRight`, `ChevronDown`, `ChevronUp`, `ChevronLeft`, `ArrowDown`, `ArrowUp`, `MoreHorizontal`, `MoreVertical`, `Trash`, `Settings`, `Sliders`, `Command`, `Code`, `Chat`, `Users`, `UserGroup`, `Folder`, `FolderOpen`, `Files`, `FileText`, `GitBranch`, `Terminal`, `Attachment`, `Send`, `Stop`, `Play`, `Pause`, `Refresh`, `Undo`, `Redo`, `Copy`, `Download`, `Upload`, `Eye`, `Globe`, `Shield`, `Lock`, `Unlock`, `Notification`, `Clock`, `Hourglass`, `AlertCircle`, `AlertTriangle`, `InfoCircle`, `CheckCircle`, `CloseCircle`, `HelpCircle`, `LayoutSidebar`, `List`, `Grid`, `Table`, `Sparkles`, `Bot`, `Brain`, `Activity`, `ChartLine`, `ChartBar`, `Database`, `Wrench`, `Flag`, `Ban`, `Tag`, `Star`, `Bookmark`, `Calendar`, `Mail`, `Image`, `Link`, `ExternalLink`, `Filter`, `Layers`, `Monitor`, `Laptop`, `Browser`, `MagicWand`.
 * **Editions:** the free npm edition ships **201 icons** in all six styles under the free license — free for personal and commercial use, but do not resell or redistribute them as an icon set. The full 8,832-icon set needs a Neat Icons Personal or Team license; until a license key is added, use only free-edition icons (pick the nearest free glyph when one is missing) and never copy paid icons into the repo.
 * **Brand glyph:** the Vibe glyph (§1) is a custom SVG mark, not an icon — keep it as its own component, never a Neat Icons import.
+* **Brand logos — SVGL:** third-party brand marks (GitHub, model providers, integrations) come from **SVGL** ([svgl.app](https://svgl.app/), MIT) through its shadcn registry (`@svgl/<name>`). A brand logo is brand artwork, not a UI icon: it keeps its own colours (use the light/dark variant when SVGL provides both), is never recoloured to a token, and appears only where the brand itself is the subject — provider cards, PR links, About/attribution. Everything else uses Neat Icons.
 
 ---
 
@@ -297,11 +298,18 @@ Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: wind
 ### Breakpoints (Tailwind default)
 `sm 640px` · `md 768px` · `lg 1024px` · `xl 1280px`. The window minimum is `1024px`, so `lg` is always satisfied; the shell adapts to window width with `xl` (inspector docking), `lg` and container queries: `@container/composer`, `@container/canvas`, `@container/diff`, `@container/force`, `@container/inspector`.
 
-### Motion (snappy)
-* **Durations:** `90ms` hover / press; `140ms` popover, palette, tab indicator and menu enter; `200ms` inspector and rail slide.
-* **Easing:** `cubic-bezier(0.16, 1, 0.3, 1)` (snappy out) for enters; `ease-out` at `90ms` for exits.
-* **Micro-animations:** palette and popovers fade + rise `4px` and scale `0.98 → 1`; the active-tab primary bar slides between tabs; the Vibe waveform bars oscillate while a run streams; the streaming caret blinks; the context ring eases its arc over `200ms`.
-* **Reduced motion:** under `prefers-reduced-motion: reduce` every duration collapses to `0ms` and the waveform, caret, ring and heatmap pulse become static.
+### Motion (Animate UI + Motion)
+Motion is provided by **Animate UI** ([animate-ui.com](https://animate-ui.com/), `@animate-ui/react`, built on **Motion**) — springs and short tweens with a strong ease-out. The same rules govern any Vibe-specific motion written with Motion directly.
+
+* **Easing tokens:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` (strong ease-out for enters), `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)` (on-screen movement), `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` (panel slides). Never `ease-in` on UI.
+* **Durations:** `100ms` press feedback, `140ms` pointer-opened popovers, menus and tab indicators, `200ms` inspector and rail slides. Exits are quicker than entrances (`90ms`). UI motion stays under `300ms`.
+* **Properties:** `transform` and `opacity` only. Entrances start from `scale(0.97)` + `opacity: 0` (never `scale(0)`); trigger-anchored popovers and menus set `transform-origin` at the trigger, modals stay centred. `height` only where a disclosure has no transform equivalent.
+* **Springs:** for gesture-driven or interruptible motion (drag, swipe, magnetic/ripple buttons) use Motion springs — `{ type: "spring", duration: 0.4, bounce: 0 }` by default; bounce `0.1–0.3` only after a flick. Never bounce a menu that simply faded in.
+* **Keyboard never waits.** Keyboard-initiated actions change state at once: the command palette (`Ctrl+K`) opens and closes with no entrance animation, arrow-key highlights and tab/radio selections take effect immediately while the highlight glides, and focus returns to the trigger at once — never after an exit animation.
+* **Hover motion is gated** on `@media (hover: hover) and (pointer: fine)`.
+* **Animate UI components:** `AnimateUIProvider` (from `@animate-ui/react/provider`) wraps the app with `tempo={1}` (one pace multiplier for every animation) and `checkAnimation="draw"`. Animate UI's animated primitives and components (tabs, switch, checkbox, radio-group, toast, progress, sliding number, tooltip, auto-height, …) live in `src/components/ui/` like every other primitive and keep their library's roles, ARIA and focus management. Where a shadcn/ui component is built on Radix UI, Base UI or React Aria, `pnpm dlx @animate-ui/cli@latest animate <component>` swaps its primitive import for `@animate-ui/react/primitives/<base>`; UI SDK-based components are animated with Motion under the same rules. The CLI removes the tw-animate-css utilities it replaces — those classes are never hand-written.
+* **Micro-animations:** pointer-opened popovers and menus fade + rise `4px` and scale `0.98 → 1`; the active-tab primary bar glides between tabs; the tok/s readout rolls its digits (sliding number); the Vibe waveform bars oscillate while a run streams (the only looping motion in the app — it stops when the run ends); the streaming caret blinks; the context ring and ring meter ease their arc over `200ms`; toasts slide in and out on the same path.
+* **Reduced motion:** handled by Animate UI with no setup — `prefers-reduced-motion: reduce` drops movement and keeps meaning: overlays fade in place, disclosures change height at once, indicators and thumbs jump, icons and looping effects (the waveform, caret, heatmap pulse) stop.
 * **Reduced transparency:** under `prefers-reduced-transparency: reduce`, `--overlay-surface` resolves to solid `--popover` and `backdrop-blur` drops to none.
 
 ---
@@ -311,7 +319,7 @@ Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: wind
 Every component implements all states it can reach: **Default, Hover, Focus, Disabled, Loading, Error**, plus **Selected / Active**, **Empty** and **Pressed** where applicable. Where a component omits a state, it inherits the treatment in §5.0. All components are built on **UI SDK** primitives (`@ui-sdk/react/*`) wrapped in `apps/web/src/components/ui/`.
 
 ### 5.0 State inheritance
-Default uses the component surface. Hover uses `--muted` on interactive children (never the only affordance). Focus uses §7 (`ring-2 ring-ring` + `2px` offset). Active/pressed uses a distinct pressed tone (`--accent`) or `aria-pressed="true"`. Selected/current uses `--muted` plus a non-colour marker (weight, primary bar, check). Disabled keeps readable secondary text and suppresses interaction (`cursor: not-allowed`). Loading uses an inline spinner or a solid `--muted` skeleton at final size; repeat submits are blocked. Error uses the error surface with an explicit message and a recovery action. Static containers inherit hover and focus through their interactive children.
+Animated primitives come from Animate UI and keep their library's accessibility (roles, ARIA, focus management); animation never delays focus return or keyboard interaction. Default uses the component surface. Hover uses `--muted` on interactive children (never the only affordance). Focus uses §7 (`ring-2 ring-ring` + `2px` offset). Active/pressed uses a distinct pressed tone (`--accent`) or `aria-pressed="true"`. Selected/current uses `--muted` plus a non-colour marker (weight, primary bar, check). Disabled keeps readable secondary text and suppresses interaction (`cursor: not-allowed`). Loading uses an inline spinner or a solid `--muted` skeleton at final size; repeat submits are blocked. Error uses the error surface with an explicit message and a recovery action. Static containers inherit hover and focus through their interactive children.
 
 ### 5.1 Buttons
 
@@ -587,13 +595,14 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 3. Translucency and `backdrop-blur` appear only on floating layers (command palette, popovers, menus, toasts) and in the declared translucent border/wash tokens — never on in-flow surfaces; the floating rail and main panels are opaque panels with hairlines and the `8px` gutter.
 4. Fonts are only Inter Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
 5. Spacing uses the 4px grid; radii, shadows and motion come from §4; breakpoints/container queries from §4.
-6. Icons come only from Neat Icons (`@neaticons/react`) per §3 Iconography — Rounded Line, 16px default, `currentColor`, no other icon library, no emoji icons.
-7. Every component implements its §5 states: default, hover, focus, disabled, loading, error (+ selected/empty where applicable).
-8. Interactive components are built on UI SDK primitives wrapped in `src/components/ui/`.
-9. Every screen matches its §6 layout and every PRD screen has a layout here; keyboard shortcuts match §6.7.
-10. §7 accessibility rules pass (contrast, focus ring, keyboard, screen reader, reduced motion, logical properties).
-11. Identity tiles and data widgets (heatmap, sparkline, ring meter, usage card) use only the §2.4/§2.5 tokens — no new hues; count badges, status text and section headers follow §5.7.
-12. If a PRD requirement needs a token that does not exist, stop and add it here first — never inline a raw value.
+6. Icons come only from Neat Icons (`@neaticons/react`) per §3 Iconography — Rounded Line, 16px default, `currentColor`, no other icon library, no emoji icons; brand logos only from SVGL (`@svgl/<name>`), never tokenised.
+7. Animation uses Animate UI / Motion per §4 — transform/opacity only, strong ease-out, keyboard actions never wait, hover motion gated, reduced motion automatic; no hand-written tw-animate-css classes.
+8. Every component implements its §5 states: default, hover, focus, disabled, loading, error (+ selected/empty where applicable).
+9. Interactive components are built on UI SDK primitives wrapped in `src/components/ui/`; animated components come from Animate UI.
+10. Every screen matches its §6 layout and every PRD screen has a layout here; keyboard shortcuts match §6.7.
+11. §7 accessibility rules pass (contrast, focus ring, keyboard, screen reader, reduced motion, logical properties).
+12. Identity tiles and data widgets (heatmap, sparkline, ring meter, usage card) use only the §2.4/§2.5 tokens — no new hues; count badges, status text and section headers follow §5.7.
+13. If a PRD requirement needs a token that does not exist, stop and add it here first — never inline a raw value.
 
 ---
 
@@ -601,6 +610,8 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 
 * **Tokens:** declared once in `apps/web/src/index.css` as CSS custom properties (`:root` = light, `.dark` = dark) and mapped into Tailwind 4 with `@theme inline` (`--color-background: var(--background)`, …) plus the Vibe aliases of §2.5. No component references raw values.
 * **Primitives:** shadcn/ui components generated on the `ui-sdk-luma` style over **UI SDK** (`@ui-sdk/react/*`) live in `apps/web/src/components/ui/` and consume the shadcn variable vocabulary unchanged.
+* **Motion & animated components:** `@animate-ui/react` + `motion` (v14+) — `AnimateUIProvider` (`tempo={1}`, `checkAnimation="draw"`) wraps the app in `apps/web/src/main.tsx`; Animate UI components live in `src/components/ui/`. `pnpm dlx @animate-ui/cli@latest animate <component>` (Node ≥ 22.12) swaps Radix UI / Base UI / React Aria primitive imports; our shadcn style is UI SDK-based, so the CLI applies only to components added from those bases — everything else is animated with Motion under the §4 rules. License: MIT + Commons Clause (use freely in the app; do not resell or redistribute the components themselves).
+* **Brand logos:** SVGL registry — `apps/web/components.json` declares `"registries": { "@svgl": "https://svgl.app/r/{name}.json" }`; add a logo with `pnpm dlx shadcn@latest add @svgl/github` (installs a `.tsx` component). The public API (`https://api.svgl.app`) is available for runtime lists (cache responses); prefer the registry components for the few brand marks the app ships.
 * **Fonts:** `@fontsource-variable/inter` + `@fontsource-variable/jetbrains-mono` imported in `apps/web/src/main.tsx`; no CDN.
 * **Icons:** `@neaticons/react` — Rounded Line from the default entry, `@neaticons/react/rounded-solid` only for filled/active states, `@neaticons/react/rounded-solid/<icon>` for one-icon imports. P1.10 removes `@phosphor-icons/react` and `lucide-react`; no other icon package is installed.
 * **Window chrome:** Tauri `tauri.conf.json` sets `decorations: false`, window `minWidth: 1024`, `minHeight: 680`; the Main header (§5.6) carries `data-tauri-drag-region` and the window controls call the Tauri window API for minimize / maximize / close. The shell is two floating panels (`p-2 gap-2`) — rail (`bg-sidebar`) and main (`bg-background`) — each `rounded-xl border border-border shadow-highlight`.
