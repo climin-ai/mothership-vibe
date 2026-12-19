@@ -186,6 +186,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_grants_unique
   ON approval_grants(session_id, tool_name, resource_pattern);
 CREATE INDEX IF NOT EXISTS idx_approval_grants_session ON approval_grants(session_id, created_at ASC);`,
 	},
+	{
+		ID: "010_create_app_settings",
+		SQL: `
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

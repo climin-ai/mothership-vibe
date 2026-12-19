@@ -3,7 +3,9 @@ import { ChevronRight } from '@neaticons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
+import { ApprovalCard } from '@/components/canvas/ApprovalCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
+import { readApprovalRequest } from '@/lib/approval-cards';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
@@ -238,6 +240,14 @@ export function AgentFeed({
                       fallbackKind={reference.kind}
                       metadata={attachmentIndex.get(reference.id)}
                     />
+                  );
+                }
+
+                if (part.type === 'data-approval') {
+                  const approval = readApprovalRequest(part as { type?: string; data?: unknown });
+                  if (!approval) return null;
+                  return (
+                    <ApprovalCard key={`${message.id}-approval-${index}`} approval={approval} />
                   );
                 }
 

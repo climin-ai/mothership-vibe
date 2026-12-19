@@ -19,7 +19,7 @@ export function isRenderableFeedPart(part: UIMessage['parts'][number]): boolean 
     return readAttachmentReference(part as { type?: string; data?: unknown }) !== null;
   }
 
-  if (type === 'data-approval-request') return true;
+  if (type === 'data-approval' || type === 'data-approval-request') return true;
   return typeof type === 'string' && type.startsWith('tool-');
 }
 

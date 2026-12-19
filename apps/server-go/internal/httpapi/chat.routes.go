@@ -36,6 +36,9 @@ type ChatDeps struct {
 	Policy policy.Config
 	// Rules is the ruleset applied to every tool call (optional).
 	Rules policy.RuleSet
+	// Settings, when set, supplies the live shell toggle (Settings → Shell &
+	// Sandbox) instead of the static Policy.ShellEnabled.
+	Settings *services.SettingsService
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -468,13 +471,17 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// doom-loop prompt.
 	repeatCounts := map[string]int{}
 	approvalMode := policy.PermissionMode(permission)
+	policyConfig := h.deps.Policy
+	if h.deps.Settings != nil {
+		policyConfig.ShellEnabled = h.deps.Settings.Snapshot().ShellEnabled
+	}
 
 	// onApproval is the approval gate: policy order deployment toggle → mode →
 	// ruleset/guards → doom loop → grants → user approval (data-approval).
 	onApproval := func(callCtx context.Context, call agent.ApprovalRequest) agent.ApprovalResult {
 		resource, callPath := policyCall(call.ToolName, call.Arguments, workspaceRoot)
 		sig := call.ToolName + "\x00" + call.Arguments
-		decision := policy.Evaluate(h.deps.Policy, policy.Request{
+		decision := policy.Evaluate(policyConfig, policy.Request{
 			Mode:        approvalMode,
 			Tool:        call.ToolName,
 			Resource:    resource,

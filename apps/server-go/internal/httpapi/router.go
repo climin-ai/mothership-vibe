@@ -8,6 +8,7 @@ import (
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
 // Deps carries the dependencies the router needs. It grows as routes are added
@@ -45,6 +46,11 @@ type Deps struct {
 	SandboxLayers []string
 	// SandboxAvailable are the sandbox capabilities detected on this host.
 	SandboxAvailable []string
+	// Settings is the live app-settings service (nil → the static shell fields
+	// above are reported).
+	Settings *services.SettingsService
+	// Registry provides the live run_command sandbox plan for GET /system.
+	Registry *tools.Registry
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -69,6 +75,9 @@ func NewRouter(deps Deps) http.Handler {
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", healthHandler(deps))
 		api.Get("/system", systemHandler(deps))
+
+		api.Get("/settings", getSettingsHandler(deps))
+		api.Patch("/settings", patchSettingsHandler(deps))
 
 		api.Get("/providers", listProvidersHandler(deps))
 		api.Post("/providers", createProviderHandler(deps))

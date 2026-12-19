@@ -63,19 +63,33 @@ func systemHandler(deps Deps) http.HandlerFunc {
 			ks.MasterKeyCreatedAt = deps.Secrets.MasterKeyCreatedAt()
 			ks.EncryptedSecretCount = deps.Secrets.SecretCount()
 		}
+		enabled := deps.RunCommandEnabled
 		layers := deps.SandboxLayers
+		available := deps.SandboxAvailable
+		mode := deps.SandboxMode
+		timeout := deps.ShellTimeoutSeconds
+		// Live settings (Settings → Shell & Sandbox) override the boot-time
+		// env defaults.
+		if deps.Settings != nil {
+			current := deps.Settings.Snapshot()
+			enabled = current.ShellEnabled
+			timeout = current.ShellTimeoutSeconds
+			mode = current.SandboxMode
+			if deps.Registry != nil {
+				plan, caps := deps.Registry.ShellStatus()
+				layers = plan.Layers
+				available = caps.Names()
+			}
+		}
 		if layers == nil {
 			layers = []string{}
 		}
-		available := deps.SandboxAvailable
 		if available == nil {
 			available = []string{}
 		}
-		mode := deps.SandboxMode
 		if mode == "" {
 			mode = "auto"
 		}
-		timeout := deps.ShellTimeoutSeconds
 		if timeout <= 0 {
 			timeout = 60
 		}
@@ -83,9 +97,9 @@ func systemHandler(deps Deps) http.HandlerFunc {
 			Version:           deps.Version,
 			DataDir:           deps.DataDir,
 			ConfigDir:         deps.ConfigDir,
-			RunCommandEnabled: deps.RunCommandEnabled,
+			RunCommandEnabled: enabled,
 			Shell: shellStatus{
-				Enabled:        deps.RunCommandEnabled,
+				Enabled:        enabled,
 				TimeoutSeconds: timeout,
 				SandboxMode:    mode,
 				Layers:         layers,

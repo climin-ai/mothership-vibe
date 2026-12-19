@@ -179,10 +179,22 @@ export interface ChatRequestBody {
   messages: unknown[];
 }
 
+/** Shell policy + sandbox status from GET /api/v1/system (docs/API.md §3.2). */
+export interface ShellStatusInfo {
+  enabled: boolean;
+  timeout_seconds: number;
+  sandbox_mode: 'auto' | 'off' | 'bwrap';
+  /** Kernel sandbox layers engaged for run_command on this host. */
+  layers: string[];
+  /** Sandbox capabilities detected at startup. */
+  available: string[];
+}
+
 export interface SystemInfo {
   hostname: string;
   /** D2.1: false when the deployment has disabled agent shell execution. */
   run_command_enabled: boolean;
+  shell?: ShellStatusInfo;
   ssd: { used_bytes: number; total_bytes: number };
   version?: string;
   data_dir?: string;
@@ -201,8 +213,41 @@ interface GoSystemResponse {
   config_dir?: string;
   hostname?: string;
   run_command_enabled?: boolean;
+  shell?: ShellStatusInfo;
   ssd?: { used_bytes: number; total_bytes: number };
   keyring?: SystemInfo['keyring'];
+}
+
+/** App-level settings (GET/PATCH /api/v1/settings, docs/API.md §10). */
+export interface AppSettings {
+  shell_enabled: boolean;
+  shell_timeout_seconds: number;
+  sandbox_mode: 'auto' | 'off' | 'bwrap';
+  force_max_workers: number;
+  force_default_workers: number;
+  force_wall_clock_seconds: number;
+  force_token_ceiling: number;
+  default_provider_id: string;
+}
+
+export type SettingsPatch = Partial<AppSettings>;
+
+/** One remembered-for-session approval grant (docs/API.md §6.16). */
+export interface ApprovalGrantDto {
+  id: string;
+  tool_name: string;
+  resource_pattern: string;
+  effect: 'allow';
+  created_at: string;
+}
+
+/** Response of POST /api/v1/runs/{id}/approvals (docs/API.md §7.3). */
+export interface ApprovalResponse {
+  run_id: string;
+  tool_call_id: string;
+  decision: 'approve' | 'deny';
+  approval_status: 'approved' | 'denied';
+  grant_id?: string;
 }
 
 export interface ProviderModelsResponse {
@@ -359,9 +404,20 @@ export const api = {
     health: () => get<{ status: 'ok' }>('/health'),
     info: async (): Promise<SystemInfo> => {
       const raw = await get<GoSystemResponse>('/system');
+      const shell = raw.shell
+        ? {
+            enabled: Boolean(raw.shell.enabled),
+            timeout_seconds:
+              typeof raw.shell.timeout_seconds === 'number' ? raw.shell.timeout_seconds : 60,
+            sandbox_mode: raw.shell.sandbox_mode ?? 'auto',
+            layers: Array.isArray(raw.shell.layers) ? raw.shell.layers : [],
+            available: Array.isArray(raw.shell.available) ? raw.shell.available : [],
+          }
+        : undefined;
       return {
         hostname: raw.hostname ?? 'localhost',
-        run_command_enabled: raw.run_command_enabled ?? false,
+        run_command_enabled: raw.run_command_enabled ?? shell?.enabled ?? false,
+        ...(shell ? { shell } : {}),
         ssd: raw.ssd ?? { used_bytes: 0, total_bytes: 0 },
         version: raw.version,
         data_dir: raw.data_dir,
@@ -369,6 +425,19 @@ export const api = {
         keyring: raw.keyring,
       };
     },
+  },
+
+  settings: {
+    get: () => get<AppSettings>('/settings'),
+    update: (input: SettingsPatch) => patch<AppSettings>('/settings', input),
+  },
+
+  runs: {
+    /** Answer a pending data-approval request; approve resumes the stream. */
+    approve: (
+      runId: string,
+      input: { tool_call_id: string; decision: 'approve' | 'deny'; remember?: boolean },
+    ) => post<ApprovalResponse>(`/runs/${encodeURIComponent(runId)}/approvals`, input),
   },
 
   workspaces: {
@@ -523,6 +592,13 @@ export const api = {
     ) => patch<SessionDto>(`/sessions/${encodeURIComponent(id)}`, input),
     remove: (id: string) =>
       del<{ deleted: true; id: string }>(`/sessions/${encodeURIComponent(id)}`),
+    /** Remembered "allow for this session" approval grants (docs/API.md §6.16). */
+    grants: (id: string) =>
+      get<ListResponse<ApprovalGrantDto>>(`/sessions/${encodeURIComponent(id)}/grants`),
+    deleteGrant: (id: string, grantId: string) =>
+      del<{ id: string; deleted: true }>(
+        `/sessions/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`,
+      ),
     /** Export is a browser download, so the SPA only needs the URL. */
     exportUrl: (id: string) => apiUrl(`/sessions/${encodeURIComponent(id)}/export`),
   },

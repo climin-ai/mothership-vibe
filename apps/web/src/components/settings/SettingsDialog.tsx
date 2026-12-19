@@ -8,7 +8,7 @@ import {
   type ProviderModelOption,
   type ReasoningEffort,
 } from '@mothership/shared';
-import { ApiClientError, api } from '@/lib/api';
+import { ApiClientError, api, type AppSettings, type SettingsPatch } from '@/lib/api';
 import { cn, formatBytes } from '@/lib/utils';
 import {
   getThemePreference,
@@ -132,6 +132,7 @@ export function SettingsDialog({
     healthy,
     healthLoading,
     refresh,
+    refreshSystem,
     openFolder,
   } = useWorkspaceStore();
   const { providers, refreshProviders, selectProvider } = useSessionStore();
@@ -161,6 +162,13 @@ export function SettingsDialog({
   const [connectIsDefault, setConnectIsDefault] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+
+  // P2.7 — Shell & Sandbox settings (app_settings via GET/PATCH /settings).
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+  const [shellSaving, setShellSaving] = useState<'toggle' | 'timeout' | 'mode' | null>(null);
+  const [shellError, setShellError] = useState<string | null>(null);
+  const [shellNotice, setShellNotice] = useState<string | null>(null);
+  const [timeoutDraft, setTimeoutDraft] = useState('60');
 
   const [settingsModels, setSettingsModels] = useState<Record<string, ProviderModelOption[]>>({});
   const [settingsModelMeta, setSettingsModelMeta] = useState<
@@ -368,6 +376,33 @@ export function SettingsDialog({
     return () => cancelAnimationFrame(frame);
   }, [settingsOpen, settingsTrigger]);
 
+  // P2.7 — load the persisted shell settings when the section opens.
+  useEffect(() => {
+    if (!settingsOpen || activeSection !== 'server') return;
+    let cancelled = false;
+    setShellError(null);
+    setShellNotice(null);
+    void (async () => {
+      try {
+        const current = await api.settings.get();
+        if (cancelled) return;
+        setAppSettings(current);
+        setTimeoutDraft(String(current.shell_timeout_seconds));
+      } catch (caught) {
+        if (!cancelled) {
+          setShellError(
+            caught instanceof ApiClientError
+              ? caught.message
+              : 'Could not load the shell settings.',
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsOpen, activeSection]);
+
   // Any path that closes Settings drops secret drafts from memory.
   useEffect(() => {
     if (settingsOpen) return;
@@ -524,6 +559,40 @@ export function SettingsDialog({
     } finally {
       setModelActionId(null);
     }
+  }
+
+  async function applyShellPatch(
+    patch: SettingsPatch,
+    kind: 'toggle' | 'timeout' | 'mode',
+  ): Promise<void> {
+    if (shellSaving) return;
+    setShellSaving(kind);
+    setShellError(null);
+    setShellNotice(null);
+    try {
+      const next = await api.settings.update(patch);
+      setAppSettings(next);
+      setTimeoutDraft(String(next.shell_timeout_seconds));
+      setShellNotice('Shell settings saved.');
+      // Refresh /system so the composer, status strip and sandbox status show
+      // the new policy immediately.
+      void refreshSystem();
+    } catch (caught) {
+      setShellError(
+        caught instanceof ApiClientError ? caught.message : 'Could not save the shell settings.',
+      );
+    } finally {
+      setShellSaving(null);
+    }
+  }
+
+  function saveShellTimeout(): void {
+    const parsed = Number.parseInt(timeoutDraft, 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 600) {
+      setShellError('Timeout must be a whole number between 1 and 600 seconds.');
+      return;
+    }
+    void applyShellPatch({ shell_timeout_seconds: parsed }, 'timeout');
   }
 
   async function handleSaveProjectPat(workspaceId: string): Promise<void> {
@@ -1469,6 +1538,159 @@ export function SettingsDialog({
                     title="Shell & Sandbox"
                     description="Sidecar health, command access, and keyring security."
                   />
+                  <div className="mb-2 grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="label-micro">Shell execution</p>
+                          <p className="mt-1 text-ui text-foreground">
+                            {appSettings
+                              ? appSettings.shell_enabled
+                                ? 'Commands on'
+                                : 'Commands off'
+                              : 'Loading…'}
+                          </p>
+                          <p className="mt-1 text-micro text-muted-foreground">
+                            Allow the agent to run commands with run_command. Off by default; every
+                            call is still governed by the permission mode, ruleset, sandbox and
+                            approvals.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(appSettings?.shell_enabled)}
+                          aria-label="Allow shell commands"
+                          disabled={!appSettings || shellSaving !== null}
+                          onClick={() => {
+                            if (appSettings) {
+                              void applyShellPatch(
+                                { shell_enabled: !appSettings.shell_enabled },
+                                'toggle',
+                              );
+                            }
+                          }}
+                          className={cn(
+                            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                            appSettings?.shell_enabled
+                              ? 'border-primary-border bg-primary'
+                              : 'border-border bg-muted',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'inline-block h-4 w-4 rounded-full bg-card shadow-highlight transition-transform duration-150',
+                              appSettings?.shell_enabled ? 'translate-x-5' : 'translate-x-1',
+                            )}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-border bg-card p-3">
+                      <label htmlFor="settings-shell-timeout" className="label-micro">
+                        Shell timeout (seconds)
+                      </label>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <input
+                          id="settings-shell-timeout"
+                          type="number"
+                          min={1}
+                          max={600}
+                          value={timeoutDraft}
+                          onChange={(event) => setTimeoutDraft(event.target.value)}
+                          disabled={!appSettings || shellSaving !== null}
+                          className={cn(fieldClass, 'w-24')}
+                        />
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          disabled={
+                            !appSettings ||
+                            shellSaving !== null ||
+                            timeoutDraft === String(appSettings.shell_timeout_seconds)
+                          }
+                          onClick={saveShellTimeout}
+                        >
+                          {shellSaving === 'timeout' ? (
+                            <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          <span>Save</span>
+                        </button>
+                      </div>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        Per-call limit (1–600 s, default 60).
+                      </p>
+                    </div>
+
+                    <div className="rounded-md border border-border bg-card p-3">
+                      <p className="label-micro">Sandbox mode</p>
+                      <div
+                        role="radiogroup"
+                        aria-label="Sandbox mode"
+                        className="mt-1.5 flex flex-wrap gap-1.5"
+                      >
+                        {(['auto', 'off', 'bwrap'] as const).map((mode) => {
+                          const selected = appSettings?.sandbox_mode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={!appSettings || shellSaving !== null}
+                              onClick={() => {
+                                if (appSettings && !selected) {
+                                  void applyShellPatch({ sandbox_mode: mode }, 'mode');
+                                }
+                              }}
+                              className={cn(
+                                'rounded-md border px-2.5 py-1 font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                                selected
+                                  ? 'border-primary-border bg-primary-surface text-primary-text'
+                                  : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                              )}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        auto wraps commands in bubblewrap + Landlock + seccomp where available.
+                      </p>
+                    </div>
+
+                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
+                      <p className="label-micro">Sandbox status</p>
+                      <p className="mt-1 font-mono text-code text-foreground">
+                        {system?.shell
+                          ? `mode ${system.shell.sandbox_mode} · layers ${system.shell.layers.length > 0 ? system.shell.layers.join(' + ') : 'none'}`
+                          : 'unavailable'}
+                      </p>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        {system?.shell
+                          ? `Available on this host: ${system.shell.available.length > 0 ? system.shell.available.join(', ') : 'none'}`
+                          : 'Could not read the sandbox capabilities.'}
+                      </p>
+                    </div>
+
+                    {shellError ? (
+                      <p
+                        role="alert"
+                        className="rounded-md border border-error-border bg-error-bg px-3 py-2 text-ui text-error-text sm:col-span-2"
+                      >
+                        {shellError}
+                      </p>
+                    ) : null}
+                    {shellNotice ? (
+                      <p role="status" className="text-ui text-success-text sm:col-span-2">
+                        {shellNotice}
+                      </p>
+                    ) : null}
+                  </div>
+
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Server hostname</p>

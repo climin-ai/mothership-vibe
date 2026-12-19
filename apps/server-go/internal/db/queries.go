@@ -1013,3 +1013,45 @@ func randomHex(n int) string {
 	}
 	return hex.EncodeToString(b)
 }
+
+// GetSetting returns the raw JSON value of one app_settings key.
+func (q *Queries) GetSetting(ctx context.Context, key string) (string, bool, error) {
+	var value string
+	err := q.db.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
+// SetSetting upserts one app_settings key with its JSON value.
+func (q *Queries) SetSetting(ctx context.Context, key, valueJSON string) error {
+	now := nowUTC()
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO app_settings (key, value_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+		key, valueJSON, now, now)
+	return err
+}
+
+// ListSettings returns every app_settings row as key → raw JSON value.
+func (q *Queries) ListSettings(ctx context.Context) (map[string]string, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT key, value_json FROM app_settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]string)
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		out[key] = value
+	}
+	return out, rows.Err()
+}

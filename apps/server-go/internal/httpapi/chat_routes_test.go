@@ -87,6 +87,7 @@ func (f *fakeLLM) baseURL() string { return f.srv.URL + "/v1" }
 type chatTestEnv struct {
 	router http.Handler
 	q      *db.Queries
+	chat   *ChatHandler
 }
 
 func newChatTestEnv(t *testing.T) *chatTestEnv {
@@ -138,7 +139,7 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc, Chat: chat,
 	})
-	return &chatTestEnv{router: router, q: q}
+	return &chatTestEnv{router: router, q: q, chat: chat}
 }
 
 func (e *chatTestEnv) setupSession(t *testing.T, baseURL string, kind string) (sessionID, workspaceID string) {

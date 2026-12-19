@@ -124,7 +124,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: emit `data-approval`, pause stream on a channel, `POST /runs/{id}/approvals` resumes/denies; `tool_calls.approval_status`; remember-for-session → `approval_grants`.
   - Files: `internal/httpapi/chat.routes.go`, `internal/policy/approvals.go`, `internal/httpapi/sessions.routes.go` (grants).
   - Verify: `curl -N` stream pauses on approval, resumes on approve, returns `blocked` on deny; grant persisted and reused.
-- [ ] **P2.7 — UI: ApprovalCard + PermissionSelector** · Deps: P2.6
+- [x] **P2.7 — UI: ApprovalCard + PermissionSelector** · Deps: P2.6
   - Build: ApprovalCard (Approve/Deny/Remember; may start from Affect UI's Approval Card and be restyled to DESIGN.md §5.5), PermissionSelector pill in composer, Settings → Shell & Sandbox toggle + timeout + sandbox status.
   - Files: `apps/web/src/components/canvas/ApprovalCard.tsx`, `apps/web/src/components/composer/PermissionSelector.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/store/workspace-store.tsx`.
   - Verify: tool call needing approval renders the card; Approve continues the stream; Deny shows BLOCKED card; Settings persists `shell_enabled`.

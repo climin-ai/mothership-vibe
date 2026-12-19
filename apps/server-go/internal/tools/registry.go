@@ -33,8 +33,9 @@ type Tool interface {
 
 // Registry maps tool names to implementations.
 type Registry struct {
-	tools map[string]Tool
-	order []string
+	tools       map[string]Tool
+	order       []string
+	sandboxCaps SandboxCapabilities
 }
 
 // Options configures optional tool behaviour at registry construction.
@@ -65,7 +66,7 @@ func NewRegistryWithOptions(opts Options) *Registry {
 		caps = *opts.SandboxCaps
 	}
 	plan := ResolveSandboxPlan(opts.SandboxMode, caps)
-	r := &Registry{tools: make(map[string]Tool)}
+	r := &Registry{tools: make(map[string]Tool), sandboxCaps: caps}
 	r.Register(&listFilesTool{})
 	r.Register(&readFileTool{})
 	r.Register(&writeFileTool{})
@@ -74,6 +75,30 @@ func NewRegistryWithOptions(opts Options) *Registry {
 	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
 	r.Register(newWebFetchTool(WebFetchTimeout))
 	return r
+}
+
+// UpdateShellPolicy applies a live shell-policy change (Settings → Shell &
+// Sandbox: shell_enabled, shell_timeout_seconds, sandbox_mode). It takes
+// effect on the next run_command call.
+func (r *Registry) UpdateShellPolicy(enabled bool, timeout time.Duration, sandboxMode string) SandboxPlan {
+	plan := ResolveSandboxPlan(sandboxMode, r.sandboxCaps)
+	if tool, ok := r.tools["run_command"]; ok {
+		if rc, ok := tool.(*runCommandTool); ok {
+			rc.setRuntime(enabled, timeout, plan)
+		}
+	}
+	return plan
+}
+
+// ShellStatus returns the live sandbox plan for run_command and the detected
+// host capabilities (used by GET /system).
+func (r *Registry) ShellStatus() (SandboxPlan, SandboxCapabilities) {
+	if tool, ok := r.tools["run_command"]; ok {
+		if rc, ok := tool.(*runCommandTool); ok {
+			return rc.currentRuntime().sandbox, r.sandboxCaps
+		}
+	}
+	return ResolveSandboxPlan(SandboxModeOff, r.sandboxCaps), r.sandboxCaps
 }
 
 func (r *Registry) Register(t Tool) {

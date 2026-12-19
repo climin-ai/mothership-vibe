@@ -10,14 +10,22 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
-type runCommandTool struct {
+// runCommandRuntime is the live shell configuration (Settings → Shell &
+// Sandbox): swapping it takes effect on the next call without rebuilding the
+// registry.
+type runCommandRuntime struct {
 	enabled bool
 	timeout time.Duration
 	sandbox SandboxPlan
+}
+
+type runCommandTool struct {
+	runtime atomic.Pointer[runCommandRuntime]
 }
 
 type runCommandArgs struct {
@@ -26,13 +34,29 @@ type runCommandArgs struct {
 }
 
 func newRunCommandTool(enabled bool, timeout time.Duration, plan SandboxPlan) *runCommandTool {
+	t := &runCommandTool{}
+	t.setRuntime(enabled, timeout, plan)
+	return t
+}
+
+// setRuntime swaps the live shell configuration (used at construction and by
+// Registry.UpdateShellPolicy when Settings change).
+func (t *runCommandTool) setRuntime(enabled bool, timeout time.Duration, plan SandboxPlan) {
 	if timeout <= 0 {
 		timeout = RunCommandDefaultTimeout
 	}
 	if timeout > RunCommandMaxTimeout {
 		timeout = RunCommandMaxTimeout
 	}
-	return &runCommandTool{enabled: enabled, timeout: timeout, sandbox: plan}
+	t.runtime.Store(&runCommandRuntime{enabled: enabled, timeout: timeout, sandbox: plan})
+}
+
+func (t *runCommandTool) currentRuntime() *runCommandRuntime {
+	rt := t.runtime.Load()
+	if rt == nil {
+		return &runCommandRuntime{timeout: RunCommandDefaultTimeout, sandbox: ResolveSandboxPlan(SandboxModeOff, SandboxCapabilities{})}
+	}
+	return rt
 }
 
 func (t *runCommandTool) Name() string { return "run_command" }
@@ -61,13 +85,14 @@ const ShellDisabledMessage = "Command execution is disabled on this deployment b
 //     writable, /tmp read-only) with optional Landlock and seccomp layers; the
 //     engaged layers are reported in SandboxLayer and recorded on tool_calls.
 func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.RawMessage) ToolResult {
+	rt := t.currentRuntime()
 	// Deployment policy outranks every argument, permission mode and approval.
-	if !t.enabled {
+	if !rt.enabled {
 		return ToolResult{OK: false, Output: ShellDisabledMessage, Blocked: "sandbox_violation", SandboxLayer: SandboxLayerNone}
 	}
 	// Fail closed when the requested sandbox mode cannot be satisfied.
-	if t.sandbox.Err != "" {
-		return ToolResult{OK: false, Output: t.sandbox.Err, SandboxLayer: SandboxLayerNone}
+	if rt.sandbox.Err != "" {
+		return ToolResult{OK: false, Output: rt.sandbox.Err, SandboxLayer: SandboxLayerNone}
 	}
 	// Early refusals never spawn a process, so no layer engaged.
 	noRun := func(res ToolResult) ToolResult {
@@ -120,20 +145,20 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 	var cmd *exec.Cmd
 	var extraFiles []*os.File
 	cmdDir := cwd
-	if t.sandbox.Bwrap {
+	if rt.sandbox.Bwrap {
 		bwrapPath, lookErr := exec.LookPath("bwrap")
 		if lookErr != nil {
 			return noRun(errorResult("bubblewrap (bwrap) is not available"))
 		}
 		exePath := ""
-		if t.sandbox.Landlock {
+		if rt.sandbox.Landlock {
 			exePath, lookErr = os.Executable()
 			if lookErr != nil {
 				return noRun(errorResult("Failed to prepare sandbox helper"))
 			}
 			env = append(env, sandboxHelperEnv+"=1", sandboxHelperRWEnv+"="+canonRoot)
 		}
-		bwrapArgv, files, buildErr := bwrapArgs(shPath, command, cwd, canonRoot, t.sandbox, exePath)
+		bwrapArgv, files, buildErr := bwrapArgs(shPath, command, cwd, canonRoot, rt.sandbox, exePath)
 		if buildErr != nil {
 			for _, f := range files {
 				_ = f.Close()
@@ -169,7 +194,7 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
 
-	timer := time.NewTimer(t.timeout)
+	timer := time.NewTimer(rt.timeout)
 	defer timer.Stop()
 
 	var res ToolResult
@@ -180,14 +205,14 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		<-waitCh
 		waitProcessGroupGone(pgid)
-		res = timeoutResult(t.timeout, buf)
+		res = timeoutResult(rt.timeout, buf)
 	case <-ctx.Done():
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		<-waitCh
 		waitProcessGroupGone(pgid)
 		res = ToolResult{OK: false, Output: "Aborted by operator"}
 	}
-	res.SandboxLayer = t.sandbox.Layer
+	res.SandboxLayer = rt.sandbox.Layer
 	return res
 }
 

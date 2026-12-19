@@ -62,6 +62,8 @@ interface WorkspaceStoreValue {
   clearOpenFolderError: () => void;
   refresh: () => Promise<void>;
   refreshHealth: () => Promise<void>;
+  /** Re-read GET /system (capabilities/shell policy) after a Settings change. */
+  refreshSystem: () => Promise<void>;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
@@ -449,6 +451,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       clearOpenFolderError,
       refresh,
       refreshHealth,
+      refreshSystem,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
@@ -484,6 +487,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       clearOpenFolderError,
       refresh,
       refreshHealth,
+      refreshSystem,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,

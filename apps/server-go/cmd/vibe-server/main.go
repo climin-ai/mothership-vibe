@@ -143,6 +143,25 @@ func run() error {
 		SandboxCaps:  &sandboxCaps,
 	})
 	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
+	// App settings: env values seed app_settings on first boot; PATCH /settings
+	// persists to SQLite and applies the shell policy live.
+	settingsSvc, err := services.NewSettingsService(ctx, queries, services.Settings{
+		ShellEnabled:          cfg.ShellEnabled,
+		ShellTimeoutSeconds:   cfg.ShellTimeoutSeconds,
+		SandboxMode:           cfg.SandboxMode,
+		ForceMaxWorkers:       8,
+		ForceDefaultWorkers:   3,
+		ForceWallClockSeconds: 1800,
+		ForceTokenCeiling:     2000000,
+		DefaultProviderID:     "prov_climin",
+	}, func(current services.Settings) {
+		plan := registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)
+		logger.Info("shell policy applied", "enabled", current.ShellEnabled, "timeout_seconds", current.ShellTimeoutSeconds, "sandbox_mode", current.SandboxMode, "layers", plan.Layers)
+	})
+	if err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
@@ -152,6 +171,7 @@ func run() error {
 		Registry:     registry,
 		Approvals:    approvals,
 		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
+		Settings:     settingsSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -184,6 +204,8 @@ func run() error {
 		SandboxMode:         cfg.SandboxMode,
 		SandboxLayers:       sandboxPlan.Layers,
 		SandboxAvailable:    sandboxCaps.Names(),
+		Settings:            settingsSvc,
+		Registry:            registry,
 	})
 	server := &http.Server{
 		Handler:           router,

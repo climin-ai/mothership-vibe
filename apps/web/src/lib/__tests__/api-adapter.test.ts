@@ -24,11 +24,20 @@ async function useTauriBootstrap(): Promise<void> {
 }
 
 function stubFetch(responses: Array<{ status?: number; body: unknown }>) {
-  const calls: Array<{ url: string; headers: Headers }> = [];
+  const calls: Array<{ url: string; headers: Headers; method: string; body: unknown }> = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
-    calls.push({ url, headers });
+    const method = init?.method ?? 'GET';
+    let body: unknown;
+    if (typeof init?.body === 'string') {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    calls.push({ url, headers, method, body });
     const next = responses.shift() ?? { body: {} };
     const status = next.status ?? 200;
     return new Response(JSON.stringify(next.body), {
@@ -179,5 +188,125 @@ describe('api adapter (P1.9)', () => {
     expect(info.ssd).toEqual({ used_bytes: 0, total_bytes: 0 });
     expect(info.keyring?.available).toBe(true);
     expect(info.keyring?.encrypted_secret_count).toBe(2);
+  });
+
+  it('system.info maps the shell block and derives run_command_enabled from it', async () => {
+    await useTauriBootstrap();
+    stubFetch([
+      {
+        body: {
+          version: '0.1.0',
+          shell: {
+            enabled: true,
+            timeout_seconds: 120,
+            sandbox_mode: 'bwrap',
+            layers: ['bwrap', 'seccomp'],
+            available: ['bwrap', 'landlock', 'seccomp'],
+          },
+        },
+      },
+      { body: { shell: { enabled: false, timeout_seconds: 60, sandbox_mode: 'auto' } } },
+    ]);
+    const info = await api.system.info();
+    expect(info.run_command_enabled).toBe(true);
+    expect(info.shell).toEqual({
+      enabled: true,
+      timeout_seconds: 120,
+      sandbox_mode: 'bwrap',
+      layers: ['bwrap', 'seccomp'],
+      available: ['bwrap', 'landlock', 'seccomp'],
+    });
+    const second = await api.system.info();
+    expect(second.run_command_enabled).toBe(false);
+    expect(second.shell?.layers).toEqual([]);
+    expect(second.shell?.available).toEqual([]);
+  });
+
+  it('settings.get / settings.update hit /settings with GET and PATCH', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      { body: { shell_enabled: false, shell_timeout_seconds: 60, sandbox_mode: 'auto' } },
+      { body: { shell_enabled: true, shell_timeout_seconds: 120, sandbox_mode: 'off' } },
+    ]);
+    const current = await api.settings.get();
+    expect(current.shell_enabled).toBe(false);
+    const next = await api.settings.update({
+      shell_enabled: true,
+      shell_timeout_seconds: 120,
+      sandbox_mode: 'off',
+    });
+    expect(next.shell_enabled).toBe(true);
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/settings',
+      method: 'GET',
+    });
+    expect(calls[1]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/settings',
+      method: 'PATCH',
+      body: { shell_enabled: true, shell_timeout_seconds: 120, sandbox_mode: 'off' },
+    });
+  });
+
+  it('runs.approve posts the decision to /runs/{id}/approvals', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          run_id: 'run_1',
+          tool_call_id: 'call_1',
+          decision: 'approve',
+          approval_status: 'approved',
+          grant_id: 'gr_1',
+        },
+      },
+    ]);
+    const result = await api.runs.approve('run_1', {
+      tool_call_id: 'call_1',
+      decision: 'approve',
+      remember: true,
+    });
+    expect(result.grant_id).toBe('gr_1');
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/runs/run_1/approvals',
+      method: 'POST',
+      body: { tool_call_id: 'call_1', decision: 'approve', remember: true },
+    });
+  });
+
+  it('sessions.grants lists and deletes remembered approvals', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          items: [
+            {
+              id: 'gr_1',
+              tool_name: 'run_command',
+              resource_pattern: 'git *',
+              effect: 'allow',
+              created_at: '2026-12-19T10:00:00.000Z',
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        },
+      },
+      { body: { id: 'gr_1', deleted: true } },
+    ]);
+    const grants = await api.sessions.grants('sess_1');
+    expect(grants.items[0]?.resource_pattern).toBe('git *');
+    const deleted = await api.sessions.deleteGrant('sess_1', 'gr_1');
+    expect(deleted.deleted).toBe(true);
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/sessions/sess_1/grants',
+      method: 'GET',
+    });
+    expect(calls[1]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/sessions/sess_1/grants/gr_1'.replace(
+        '127.0.0.1',
+        '127.0.0.1',
+      ),
+      method: 'DELETE',
+    });
   });
 });
