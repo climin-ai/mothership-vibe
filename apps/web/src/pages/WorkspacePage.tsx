@@ -173,6 +173,60 @@ function VibeShell() {
     return () => window.removeEventListener('vibe:launch-force', onLaunchForce);
   }, []);
 
+  // P3.10 (PRD §5.1 A5): the native menu (apps/desktop/src-tauri/src/menu.rs)
+  // dispatches `vibe-native-menu` with an action id; run the same action as
+  // the matching keyboard shortcut.
+  useEffect(() => {
+    function onNativeMenu(event: Event): void {
+      const action = (event as CustomEvent<string>).detail;
+      switch (action) {
+        case 'new-session':
+          if (activeWorkspace && selectedProvider) void createSession();
+          break;
+        case 'new-chat':
+          if (selectedProvider) void createChatSession();
+          break;
+        case 'open-folder':
+          void openFolder();
+          break;
+        case 'settings':
+          if (!settingsOpenRef.current) openSettings();
+          break;
+        case 'command-palette':
+          openPalette('all');
+          break;
+        case 'toggle-rail':
+          toggleRail();
+          break;
+        case 'toggle-inspector':
+          toggleInspector();
+          break;
+        case 'welcome-tour':
+          openTourFromSettings();
+          break;
+        case 'about':
+          if (!settingsOpenRef.current) openSettings();
+          window.dispatchEvent(
+            new CustomEvent('vibe:settings-section', { detail: { section: 'about' } }),
+          );
+          break;
+      }
+    }
+    window.addEventListener('vibe-native-menu', onNativeMenu);
+    return () => window.removeEventListener('vibe-native-menu', onNativeMenu);
+  }, [
+    activeWorkspace,
+    selectedProvider,
+    createSession,
+    createChatSession,
+    openFolder,
+    openSettings,
+    openPalette,
+    toggleRail,
+    toggleInspector,
+    openTourFromSettings,
+  ]);
+
   return (
     <div className="flex h-dvh w-screen min-w-0 gap-2 overflow-hidden bg-background p-2 pb-[env(safe-area-inset-bottom)]">
       <RailPanel />

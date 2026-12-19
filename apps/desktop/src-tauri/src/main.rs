@@ -4,7 +4,10 @@
 mod bootstrap;
 mod dialogs;
 mod keyring;
+mod menu;
+mod notifications;
 mod supervisor;
+mod tray;
 
 use std::sync::Arc;
 
@@ -59,6 +62,8 @@ fn main() {
     tauri::Builder::default()
         // Native folder picker (xdg-desktop-portal / GTK dialog).
         .plugin(tauri_plugin_dialog::init())
+        // Desktop notifications on run completion / PR created (PRD §5.1 A5).
+        .plugin(tauri_plugin_notification::init())
         // Single-instance lock: a second launch focuses the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -71,7 +76,18 @@ fn main() {
             let supervisor = Supervisor::new(cfg);
             supervisor.start();
             app.manage(supervisor);
+            // Native menu (File/Edit/View/Window/Help) + system tray icon.
+            app.manage(menu::ZoomState::default());
+            if let Ok(menu) = menu::build_menu(app.handle()) {
+                let _ = app.set_menu(menu);
+            }
+            if let Err(error) = tray::build_tray(app.handle()) {
+                eprintln!("[tray] unavailable: {error}");
+            }
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            menu::handle_menu_event(app, event.id().as_ref());
         })
         .invoke_handler(tauri::generate_handler![
             vibe_sidecar_info,
@@ -81,6 +97,7 @@ fn main() {
             window_toggle_maximize,
             window_close,
             dialogs::pick_folder,
+            notifications::vibe_notify,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mothership Vibe")

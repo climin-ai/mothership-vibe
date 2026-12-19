@@ -28,6 +28,7 @@ import {
 } from '@/lib/ship-recovery';
 import { cn, diffCount } from '@/lib/utils';
 import { usePreferences } from '@/lib/preferences';
+import { notifyPRCreated } from '@/lib/notifications';
 import { useInspectorStore } from '@/store/inspector-store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -405,6 +406,8 @@ export function DiffViewerCard() {
       setError(null);
       // P3.3: the new PR should appear in the workspace overview's history.
       bumpPrsVersion();
+      // P3.10 (PRD §5.1 A5): native notification when a PR is opened.
+      void notifyPRCreated(result.pr_number, prTitle.trim() || commitMessage.trim());
       await refreshDiff();
     } catch (caught) {
       if (recoveryWorkspaceRef.current !== startedFor) return;

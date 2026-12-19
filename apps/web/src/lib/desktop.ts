@@ -51,3 +51,13 @@ export async function windowClose(): Promise<void> {
   if (!isTauri()) return;
   await invoke<void>('window_close');
 }
+
+/**
+ * Shows a native desktop notification through the Rust shell
+ * (`vibe_notify`). No-op outside Tauri; rejects when the OS notification
+ * service is unavailable so callers can ignore it.
+ */
+export async function notifyDesktop(title: string, body: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke<void>('vibe_notify', { title, body });
+}

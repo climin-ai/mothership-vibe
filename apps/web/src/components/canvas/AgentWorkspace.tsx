@@ -18,6 +18,7 @@ import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
 import { shellState } from '@/lib/capabilities';
 import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { notifyRunComplete } from '@/lib/notifications';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import { shellSubmissionError } from '@/lib/composer-menus';
 import {
@@ -657,6 +658,18 @@ function AgentCanvas({
     });
     return () => cancelAnimationFrame(frame);
   }, [status, scrollToBottom]);
+
+  // P3.10 (PRD §5.1 A5): native desktop notification when a run settles, so
+  // the user can work elsewhere while the agent runs. No-op outside Tauri.
+  const notificationStatusRef = useRef(status);
+  useEffect(() => {
+    const previous = notificationStatusRef.current;
+    notificationStatusRef.current = status;
+    const wasActive = previous === 'streaming' || previous === 'submitted';
+    const settled = status === 'ready' || status === 'error';
+    if (!wasActive || !settled) return;
+    void notifyRunComplete(activeSession?.title, status === 'error');
+  }, [status, activeSession?.title]);
 
   // G8: height growth from streaming text, expanded tool cards, the activity
   // indicator, image previews and the diff card all trigger sticky follow.

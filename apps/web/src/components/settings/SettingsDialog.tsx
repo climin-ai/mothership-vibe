@@ -51,6 +51,7 @@ type SettingsSection =
   | 'models'
   | 'projects'
   | 'server'
+  | 'security'
   | 'about';
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
@@ -61,6 +62,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'models', label: 'Models' },
   { id: 'projects', label: 'Workspaces' },
   { id: 'server', label: 'Shell & Sandbox' },
+  { id: 'security', label: 'Security' },
   { id: 'about', label: 'About' },
 ];
 
@@ -258,6 +260,20 @@ export function SettingsDialog({
   useEffect(() => {
     if (settingsOpen) setPreference(getThemePreference());
   }, [settingsOpen]);
+
+  // P3.10: the native Help → About menu opens Settings on a specific section.
+  useEffect(() => {
+    function onSection(event: Event): void {
+      const detail = (event as CustomEvent<{ section?: string }>).detail;
+      const section = SECTIONS.find((entry) => entry.id === detail?.section)?.id;
+      if (section) {
+        setSectionQuery('');
+        setActiveSection(section);
+      }
+    }
+    window.addEventListener('vibe:settings-section', onSection);
+    return () => window.removeEventListener('vibe:settings-section', onSection);
+  }, []);
 
   const panelRef = useRef<HTMLElement | null>(null);
   const pendingRestoreRef = useRef<HTMLElement | null>(null);
@@ -843,6 +859,11 @@ export function SettingsDialog({
                       label="Show welcome tour on startup"
                       checked={preferences.showWelcomeTour}
                       onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Desktop notifications"
+                      checked={preferences.notifications}
+                      onChange={(checked) => setPreferences({ notifications: checked })}
                     />
                     <div className="grid gap-2 px-3 py-2 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-ui text-muted-foreground">
@@ -1536,7 +1557,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Shell & Sandbox"
-                    description="Sidecar health, command access, and keyring security."
+                    description="Shell execution, sandbox layers, and sidecar health."
                   />
                   <div className="mb-2 grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
@@ -1743,6 +1764,17 @@ export function SettingsDialog({
                         {shellPolicyHelper(system)}
                       </p>
                     </div>
+                  </div>
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'security' ? (
+                <>
+                  <SectionHeading
+                    title="Security"
+                    description="Keyring status, master key, and secrets encrypted at rest."
+                  />
+                  <div className="mb-2 grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Keyring</p>
                       <p
@@ -1773,6 +1805,15 @@ export function SettingsDialog({
                         {system?.keyring
                           ? `${system.keyring.encrypted_secret_count} encrypted secret(s)`
                           : 'Encrypted secret count unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
+                      <p className="label-micro">Encryption at rest</p>
+                      <p className="mt-1 text-ui text-foreground">AES-256-GCM</p>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        Provider API keys and workspace GitHub tokens are encrypted with the
+                        keyring-backed master key. Plaintext secrets are never written to SQLite or
+                        returned by the API.
                       </p>
                     </div>
                   </div>

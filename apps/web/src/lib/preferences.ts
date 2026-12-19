@@ -26,6 +26,8 @@ export interface Preferences {
   expandDiffViewer: boolean;
   showStatusBar: boolean;
   showWelcomeTour: boolean;
+  /** P3.10: native desktop notifications on run completion / PR created. */
+  notifications: boolean;
   defaultComposerMode: DefaultComposerMode;
   defaultReasoningEffort: ReasoningEffort;
 }
@@ -38,6 +40,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   expandDiffViewer: true,
   showStatusBar: true,
   showWelcomeTour: true,
+  notifications: true,
   defaultComposerMode: 'build',
   defaultReasoningEffort: 'max',
 };
@@ -102,6 +105,7 @@ export function parsePreferences(raw: unknown): Preferences {
     expandDiffViewer: booleanOr(record.expandDiffViewer, DEFAULT_PREFERENCES.expandDiffViewer),
     showStatusBar: booleanOr(record.showStatusBar, DEFAULT_PREFERENCES.showStatusBar),
     showWelcomeTour: booleanOr(record.showWelcomeTour, DEFAULT_PREFERENCES.showWelcomeTour),
+    notifications: booleanOr(record.notifications, DEFAULT_PREFERENCES.notifications),
     defaultComposerMode,
     defaultReasoningEffort,
   };

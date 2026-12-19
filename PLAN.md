@@ -191,7 +191,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; rail session search UI.
   - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/RailPanel.tsx`.
   - Verify: search finds text across sessions; snippets highlight; triggers keep index in sync.
-- [ ] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.11
+- [x] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.11
   - Build: `SettingsDialog` sections (Preferences, Appearance, Shortcuts, Providers, Models, Workspaces, Shell & Sandbox, Security, About), `WelcomeTourDialog`, theme switching, native menu/notifications/tray.
   - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `modals/WelcomeTourDialog.tsx`, `apps/desktop/src-tauri/src/notifications.rs`, `main.rs` (menu/tray).
   - Verify: settings persist; Escape/focus behavior per DESIGN.md §5.4; notification fires on run complete.

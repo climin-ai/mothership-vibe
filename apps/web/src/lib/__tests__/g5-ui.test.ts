@@ -126,7 +126,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('settingsTrigger?.focus()');
   });
 
-  it('has all eight sections and real preference controls', () => {
+  it('has all nine sections and real preference controls', () => {
     for (const label of [
       'Preferences',
       'Appearance',
@@ -135,6 +135,7 @@ describe('G5 full-pane Settings contract', () => {
       'Models',
       'Workspaces',
       'Shell & Sandbox',
+      'Security',
       'About',
     ]) {
       expect(settings).toContain(label);
@@ -147,6 +148,7 @@ describe('G5 full-pane Settings contract', () => {
       'Expand changed files automatically',
       'Show bottom status bar',
       'Show welcome tour on startup',
+      'Desktop notifications',
       'Default message mode',
       'Default reasoning level',
     ]) {
