@@ -1,51 +1,363 @@
 # PRD — Mothership Vibe
 
-**Product:** Mothership Vibe — Linux desktop AI coding agent
+**Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent swarm
 **Sibling:** Mothership Code (self-hosted VPS web app, [climin-ai/mother-ship-code](https://github.com/climin-ai/mother-ship-code))
-**Repo:** [climin-ai/mothership-vibe](https://github.com/climin-ai/mothership-vibe)
+**Repository:** [climin-ai/mothership-vibe](https://github.com/climin-ai/mothership-vibe)
+**Status:** v0.1 — MVP definition
+**Owner:** Product (Climin AI) · **Last updated:** 2026-12-19
 
-## 1. Summary
+---
 
-Mothership Vibe brings the Mothership Code agent to the Linux desktop as a native app (Tauri 2). Instead of cloning repos onto a VPS, the user opens any **local folder** as a workspace and lets the agent read, search, edit, run commands and ship PRs — with the same DESIGN.md UI, the same 7 sandboxed tools, the same dual Code/Chat modes, and BYO OpenAI-compatible providers.
+## 1. Problem Statement
 
-## 2. v1 Scope — parity minus VPS bits
+Linux developers who want an AI coding agent currently choose between:
 
-In scope:
-- Native Tauri 2 window (WebKitGTK) with the full Mothership Code SPA adapted: 5 layout zones, TopWorkspaceBar, LeftSidebar, AgentFeed, drawers (Context/Document/Files), FloatingComposer, WelcomeTour.
-- Dual-mode workspace: **Code Mode** (local folder, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas).
-- Open local folder via native picker (no GitHub-clone flow in v1).
-- 7 tools with identical safety contracts (PRD §4 of Mothership Code): `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch`.
-- Permission modes: Folder Jail (default), Read-Only, Extended Path, Full Disk — approval-gated per docs/API.md §3.6 of the sibling project.
-- Shell execution toggle (default **off**).
-- Providers: Fireworks Nexus, Climin AI Gateway, custom OpenAI-compatible; encrypted keys in system keyring.
-- Diff review → branch/commit/push → GitHub PR.
-- `/next` PLAN.md slice execution via the Python automation sidecar.
-- Attachments (text/code + images with vision-model gating).
-- Native touches: menu bar, desktop notifications, tray icon.
-- Packaging: AppImage, .deb, .rpm (+ PKGBUILD for Arch/CachyOS).
+1. **Terminal-only agents** — powerful but opaque: no structured diffs, no visual context telemetry, no persistent sessions, and approvals are easy to misread.
+2. **Self-hosted web apps (like Mothership Code)** — excellent for a VPS, but they clone repositories into server-side workspaces. Your real projects live on your laptop/workstation, with your local toolchain, your local git credentials and your own files.
+3. **Cloud IDEs / Electron agents** — heavy, subscription-bound, telemetry-heavy, and none of them are built for a Linux desktop-first workflow.
 
-Out of scope (v1): login/auth screen (OS user is the boundary), Docker/Caddy/VPS, multi-user RBAC, GitHub clone-to-workspaces flow, auto-update (post-v1).
+None of them give a Linux developer a **native, local-folder-first desktop agent** that:
 
-## 3. Tech Stack (locked)
+- works directly on any folder on the machine, with real OS-level safety (kernel sandbox, permission rules, per-turn undo),
+- streams a live, inspectable agent canvas (tools, diffs, tokens/s, context ring),
+- ships changes to GitHub PRs in one click,
+- and can **run a team of agents in parallel** on one goal — a coordinator that splits work, workers that execute in isolated git worktrees, and a shared board so the human can watch and steer.
 
-| Layer | Tech |
+**Mothership Vibe** is that app: the desktop sibling of Mothership Code, rebuilt as a polyglot native app (Tauri 2 + Go + Python + React/UI SDK) for Linux, with a multi-agent swarm at the core of the MVP.
+
+---
+
+## 2. Target Users & Personas
+
+### Persona 1 — Maya, the solo indie developer on Arch/CachyOS
+- 27, full-stack, runs a rolling-release Linux desktop, lives in the terminal and VS Code.
+- Wants an agent that opens her project folder directly, edits with visible diffs, and opens a PR on GitHub without leaving the desktop.
+- Cares about: speed, small install footprint, no account/login, BYO API key (Fireworks/OpenRouter/any OpenAI-compatible), keyboard-first UI, clean dark theme.
+- Pain: terminal agents are hard to audit; cloud IDEs want her code on someone else's machine.
+
+### Persona 2 — Arun, the privacy-conscious senior backend engineer
+- 35, works on proprietary repos, self-hosts everything, has a strong opinion on sandboxing.
+- Wants: local-only data, secrets in the system keyring, shell commands confined by bubblewrap/Landlock/seccomp, explicit allow/ask/deny rules, per-turn snapshot + revert before anything touches his working tree.
+- Pain: agents that run arbitrary shell commands as his user with no containment; no way to undo an agent turn.
+
+### Persona 3 — Lena, the tech lead running spec-driven work
+- 31, maintains a multi-package repo with a `PLAN.md` roadmap; she wants the agent to execute the next unchecked slice, and for bigger slices, to fan out a **team of agents** on independent parts and merge the results.
+- Wants: `/next` automation, swarm mode (coordinator + workers in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
+- Pain: single-agent context windows run out; parallel work happens in her head, not in the tool.
+
+---
+
+## 3. Goals & Non-Goals
+
+### Goals (MVP)
+- **G1 — Local-folder-first:** open any directory on the machine as a workspace in ≤ 2 clicks; no clone-into-app flow required.
+- **G2 — Trustworthy agent:** 7 locked tools with the same safety contracts as Mothership Code, plus desktop-grade containment (permission ruleset, kernel sandbox for shell, env scrubbing, per-turn snapshot + revert).
+- **G3 — Multi-agent swarm:** one user prompt can launch a coordinator + N workers executing in parallel in isolated git worktrees with a shared append-only board; the human sees live progress and can message/stop any agent.
+- **G4 — Visual parity with Mothership Code:** the DESIGN.md UI (5 zones, drawers, dual Code/Chat modes, attachments, telemetry) rendered natively via Tauri/WebKitGTK and built on **UI SDK** (`@ui-sdk/react`) components.
+- **G5 — One-click shipping:** review a snapshot-bound diff, commit to a branch, push, open a GitHub PR.
+- **G6 — Automation:** `/next` executes the next unchecked `PLAN.md` slice via the Python automation sidecar.
+- **G7 — No accounts, no telemetry:** single-user desktop app; secrets encrypted at rest, master key in the OS keyring; no data leaves the machine except model API calls and explicit `web_fetch`/git push.
+
+### Non-Goals (MVP)
+- Multi-user, teams, or remote collaboration.
+- Cloud hosting, VPS deployment, Docker/Caddy.
+- Windows/macOS builds (Linux only; keep code portable but don't ship/test other OSes).
+- Browser automation, computer-use / OS actuation.
+- Mobile or web-hosted version.
+- Auto-update infrastructure (manual releases for MVP).
+- Full LSP / autocomplete editor (the agent writes code; the UI reviews it).
+- Non-OpenAI-compatible provider SDKs (no native Anthropic/Bedrock/Vertex clients in MVP; use an OpenAI-compatible gateway).
+
+---
+
+## 4. Locked Constraints (from product decisions)
+
+| Layer | Locked choice |
 | :--- | :--- |
-| Shell | Tauri 2 — Rust (`apps/desktop/src-tauri`) |
-| API/agent | Go (`apps/server-go`), `modernc.org/sqlite` |
-| Automation | Python FastAPI sidecar (`apps/automation-py`), PyInstaller |
-| UI | React + Vite + Tailwind + shadcn/ui + **UI SDK** ([ui-sdk.dev](https://ui-sdk.dev/): `@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` |
+| Shell | **Tauri 2** — Rust native layer (window, lifecycle, dialogs, keyring, sidecar supervision, notifications, tray) |
+| API / agent backend | **Go** sidecar binary (`modernc.org/sqlite`, pure Go) |
+| Automation | **Python** FastAPI sidecar (workflow primitives: `agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`), PyInstaller binary |
+| UI | React + Vite + Tailwind + shadcn-style wrappers over **UI SDK** ([ui-sdk.dev](https://ui-sdk.dev/): `@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`useChat`); DESIGN.md tokens |
+| Contracts | Zod schemas in `packages/shared` (copied from Mothership Code) as the API/tool contract reference |
+| Auth model | No login screen — loopback-only sidecars with per-launch bearer tokens generated by Rust |
+| Tools | Locked 7: `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` |
+| Workspaces | Open local folders (no GitHub clone flow in MVP) |
+| Data | XDG dirs (`~/.local/share/mothership-vibe`, `~/.config/mothership-vibe`) |
 
-> **UI development rule:** every interactive component in `apps/web` is built with **UI SDK** primitives (`@ui-sdk/react/*` — button, dialog, menu, toast, input, separator, … via the shadcn-style wrappers in `src/components/ui/`) styled strictly to `DESIGN.md`. Do not add competing component/behavior libraries (Radix, MUI, Headless UI, etc.); see [AGENTS.md](AGENTS.md).
-| Contracts | Zod schemas in `packages/shared` |
+> **UI development rule:** all interactive components use UI SDK primitives (`@ui-sdk/react/*`) wrapped in `src/components/ui/`; no competing component/behavior libraries.
 
-## 4. UI/UX
+---
 
-Carried over verbatim from Mothership Code's `DESIGN.md` (charcoal `#0a0b0d`, cherry `#8e132d`/`#e85a76`, Geist fonts, 5 zones). See `DESIGN.md`.
+## 5. Core Features
 
-## 5. Security model
+### 5.1 MVP — Must-have (shippable release)
 
-- Sidecars bind `127.0.0.1` on random ports with per-launch bearer tokens (timing-safe compare).
-- Workspace jail by default; `.git/` and `.env` writes blocked through file and shell tools.
-- `run_command` denylist + timeout + 20 KB caps + process-tree kill; shell off by default.
-- `web_fetch` SSRF blocklist with pinned DNS, manual redirect validation, 2 MB/50 KB caps, untrusted-data framing.
-- Secrets AES-256-GCM encrypted; master key in the system keyring.
+#### A. Desktop shell & lifecycle
+- A1. Tauri 2 window loading the SPA; single-instance lock.
+- A2. Rust sidecar supervisor: spawns Go (+ Python) sidecars on random loopback ports, tokens via env/stdin (never argv), health wait, stdin liveness pipe, bounded crash restarts (3 per 60 s), kill on exit.
+- A3. Loopback request triage on every sidecar request: loopback peer + exact `Host` header + timing-safe bearer token.
+- A4. Login-shell environment capture at startup (so `git`, `rg`, `node` resolve when launched from a GUI launcher).
+- A5. Native menu bar (File/Edit/View/Window/Help with Edit/View wrappers and zoom shortcuts), desktop notifications on run completion / PR created, tray icon.
+
+#### B. Workspaces (local folders)
+- B1. "Open Folder" via native picker → registered as a workspace (absolute path, must be an existing directory); workspace tabs in the top bar.
+- B2. Workspace details: path, git branch, changed-file count, `PLAN.md` slice queue, PR history.
+- B3. Remove workspace from the app (does not delete files).
+
+#### C. Agent core (single agent)
+- C1. Streaming agent loop against any OpenAI-compatible provider (Fireworks Nexus, Climin AI Gateway, custom base URL + key), with live text, reasoning, tool-call cards, `tok/s` pill and context ring.
+- C2. The **7 locked tools** with Mothership Code safety contracts:
+  - `list_files` (depth-limited, ignores `.git/`, `node_modules/`)
+  - `read_file` (path-jail, 500 lines / 50 KB cap)
+  - `write_file` (blocks `.git/`, `.env*` outside allowlist)
+  - `search_code` (`rg`, 5 s timeout, 50-match cap)
+  - `run_command` (denylist, configurable timeout, 20 KB caps, process-group kill; **off by default**)
+  - `git_diff` (read-only, 50 KB cap)
+  - `web_fetch` (SSRF blocklist + pinned DNS, hop-by-hop redirect checks, 2 MB raw / 50 KB output caps, untrusted-data framing)
+- C3. System prompt builder: static/dynamic split (prompt-cache friendly), bounded `AGENTS.md` hierarchy injection with live file-watch reload.
+- C4. Context management: prune old bulky tool outputs before summarization; `/compact` handoff; transcript `.md`/`.json` export.
+- C5. Per-turn git snapshot + **Revert this turn**; turn diff display.
+- C6. Session persistence (SQLite, WAL) + FTS5 session search in the sidebar.
+- C7. Attachments: text/code and images (vision-gated by model), session-scoped storage outside the workspace, size caps, magic-byte validation.
+
+#### D. Multi-agent swarm (MVP — coordinator + workers)
+- D1. **Swarm launch:** user picks "Swarm" mode (or invokes `/swarm <goal>`) in a workspace; app spawns a **Coordinator** session that sizes the work into tasks and spawns **N Workers** (configurable 1–8, default 3).
+- D2. **Isolated worktrees:** each worker runs in its own `git worktree` (branch `vibe/swarm-<run>/<worker>`) under the app's XDG state dir; the main working tree is never touched by workers.
+- D3. **Shared board:** append-only `board.jsonl` (`{seq, agent, text, time}`) + `members.json` roster per swarm run; supports `@name` / `@all` mentions, channel filters (ALL / DEFAULT / TOPIC), and a `swarm_wait` tool (wake on MENTIONS / ANYTHING / WORKING).
+- D4. **Worker tools:** the same 7 tools scoped to the worker's worktree + board messaging tools (`board_post`, `board_read`, `swarm_wait`) + task lifecycle (`task_claim`, `task_complete`).
+- D5. **Live swarm panel** in the UI: roster with status (idle/working/waiting/done/failed), per-agent token usage, board feed with `@mention` graph, per-worker diff summary, stop/steer controls (message an agent, stop an agent, stop the swarm).
+- D6. **Budgets & guardrails:** per-worker turn cap, swarm wall-clock timeout, max parallel workers, per-swarm token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
+- D7. **Merge & review:** when workers finish, the coordinator produces a combined summary; the UI shows a per-worker diff + a merged-candidate diff; user can **apply selected worker branches** into the main working tree (as one snapshot) and then use the normal diff → PR flow. Nothing merges automatically.
+- D8. **Persistence:** swarm runs, members, board entries and worker transcripts stored in SQLite; a finished swarm can be re-opened read-only.
+
+#### E. Permissions, safety & policy
+- E1. Four permission modes in the composer: **Folder Jail** (default), **Read-Only**, **Extended Path**, **Full Disk** — with the approval contract from Mothership Code (`docs/API.md` §3.6 pattern).
+- E2. Declarative **ruleset engine**: `allow | ask | deny` wildcard rules per tool/resource, prefix rules for shell (`run_command:git *`), built-in guards (`*.env` / `*.env.*` → ask, `*.env.example` → allow), `external_directory` check, user-visible `doom_loop` prompt.
+- E3. **Shell sandbox layers** (opt-in per workspace, default on where available): bubblewrap + Landlock + seccomp-bpf around `run_command`; child-process env scrubbing (strip API keys, PATs, `MOTHERSHIP_*`, SSH agent vars); report which layer engaged.
+- E4. Lifecycle hooks (shell commands from `hooks.json`, 30 s timeout, JSON stdin/stdout): `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse` (can block/rewrite), `PostToolUse`, `Stop`.
+- E5. Secrets: provider keys and GitHub PAT encrypted at rest (AES-256-GCM); master key in the OS keyring, created on first boot; never exposed to tools.
+
+#### F. Providers & models
+- F1. Provider manager: presets for Fireworks Nexus and Climin AI Gateway + custom OpenAI-compatible base URL/key; live `/models` fetch with safe fallback.
+- F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
+
+#### G. Dual-mode UI (parity with Mothership Code)
+- G1. 5 layout zones per DESIGN.md: top workspace tab bar (tok/s pill, swarm indicator), left sidebar (Code/Chat switcher, sessions, projects, search), full-width agent canvas, slide-over/docked drawers (Context & Telemetry, Files & PLAN.md, Document Canvas), floating bottom composer (chips, modes, provider, permission selector, send/stop).
+- G2. **Code Mode** (workspace, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export).
+- G3. Composer modes: Build, Plan, Run /next, Ask, **Swarm**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
+- G4. All interactive components built on UI SDK primitives, styled to DESIGN.md; light/dark tokens.
+- G5. Welcome tour (desktop copy) + Settings (provider, shell toggle, timeout, extended paths, keyring status).
+
+#### H. Diff & PR shipping
+- H1. Snapshot-bound diff review (`GET /workspaces/:id/diff`, 250 KB preview cap, lockfile collapse, full-hash snapshot binding).
+- H2. Commit to a feature branch, push using keyring-stored PAT, create GitHub PR via REST, show PR history.
+
+#### I. Python automation sidecar (`/next`)
+- I1. FastAPI sidecar on loopback with bearer token; workflow primitives (`agent`, `parallel`, `pipeline`, `phase`, `log`, `call_tool`).
+- I2. `/next` workflow: parse `PLAN.md` checkboxes → first unchecked slice → prompt → run agent turn → mark complete. Attached `PLAN.md` files remain inert.
+- I3. Packaged as a PyInstaller sidecar binary.
+
+#### J. Packaging & distribution
+- J1. `tauri build` artifacts: AppImage, `.deb`, `.rpm`; desktop entry + icons.
+- J2. PKGBUILD for Arch/CachyOS.
+- J3. E2E smoke test of the packaged app driven by the `agent-desktop` CLI.
+
+### 5.2 V2 — Should-have
+
+- V2.1 **Swarm upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per swarm.
+- V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`).
+- V2.3 **Subagent tool** for the single-agent mode (spawn child session with `inherit | branch | share` workspace, `send_message`, wait) — distinct from swarm.
+- V2.4 **Local network proxy** with domain allowlist + credential brokering for sandboxed `run_command`.
+- V2.5 **Guardian-style auto-approval reviewer** (deterministic vetting + LLM judge) to reduce approval fatigue.
+- V2.6 **`models.dev` catalog** for live capabilities, pricing and context windows; per-model request transforms.
+- V2.7 **LSP client tool** (diagnostics, symbols, references) for edit verification.
+- V2.8 **Scheduled automations** (cron/one-shot) running in the Python sidecar; background daemon mode.
+- V2.9 **Cross-session memory** (`MEMORY.md` injection + consolidation of past sessions).
+- V2.10 **Auto-update** (Tauri updater against GitHub Releases).
+- V2.11 **`apply_patch` / `update_plan` tools** (if the 7-tool lock is relaxed) + **`request_user_input`** interactive question tool.
+- V2.12 **Session import** from other agents / Markdown transcripts.
+
+### 5.3 Later — Nice-to-have
+
+- L1. Browser automation / computer-use (OS actuation) for verification flows.
+- L2. Voice input / narration, generative UI widgets, artifact review workflows.
+- L3. Team/remote collaboration RPCs, shared boards across machines, participant presence.
+- L4. Windows/macOS builds.
+- L5. Plugin marketplace (`.mcpb`/DXT-style signed bundles) and sidecar UI panes.
+- L6. Multi-provider native SDKs (Anthropic Messages, Bedrock, Vertex) beyond OpenAI-compatible.
+- L7. Code mode / JS REPL programmatic tool calling (V8 isolate).
+- L8. Usage dashboard & cost analytics across sessions/swarms.
+
+---
+
+## 6. User Stories
+
+### Workspaces & shell
+- As Maya, I want to open any local folder as a workspace from a native dialog, so that I can work on my real project without cloning it anywhere.
+- As Maya, I want my open workspaces as tabs in the top bar, so that I can switch between repos quickly.
+- As Arun, I want the app to capture my login-shell PATH at startup, so that `git`, `rg` and `node` resolve even when I launch it from the app menu.
+- As Maya, I want a desktop notification when a run finishes or a PR is created, so that I can work on something else while the agent runs.
+
+### Single agent & tools
+- As Maya, I want to send a prompt and watch the agent stream text, reasoning and tool calls live with tokens/sec and context usage, so that I always know what it is doing and how much it costs.
+- As Arun, I want `read_file`/`write_file`/`search_code` jailed to the workspace and `.git`/`.env` writes blocked, so that the agent cannot damage sensitive files.
+- As Arun, I want shell execution off by default and, when enabled, confined by bubblewrap/Landlock/seccomp with scrubbed env vars, so that running commands cannot leak secrets or escape my folder.
+- As Lena, I want `/compact` and automatic pruning of old tool output, so that long sessions stay within the context window.
+- As Arun, I want a git snapshot before every agent turn with a "Revert this turn" button, so that I can undo any turn cleanly.
+- As Maya, I want to attach a screenshot or a log file to my prompt and have a vision-capable model read it, so that I can debug visually.
+
+### Permissions & policy
+- As Arun, I want to pick a permission mode (Folder Jail / Read-Only / Extended Path / Full Disk) in the composer, so that access is proportional to the task.
+- As Arun, I want declarative allow/ask/deny rules with `*.env → ask` defaults and remembered approvals, so that I don't re-approve the same safe operation every time.
+- As Arun, I want a clear prompt when a tool call looks like a doom loop, so that I can break out of repeated failures.
+- As Lena, I want shell hooks for `PreToolUse`/`PostToolUse`/`Stop`, so that I can add project-specific checks and audits.
+
+### Multi-agent swarm
+- As Lena, I want to start a swarm with a goal and a worker count, so that independent parts of a large task run in parallel.
+- As Lena, I want each worker to work in its own git worktree and branch, so that parallel edits never collide in my working tree.
+- As Lena, I want a live swarm panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
+- As Lena, I want workers to post updates and `@mention` each other on a shared board, so that the coordinator can hand off and consolidate work.
+- As Lena, I want a per-worker diff and a merged-candidate diff with explicit "apply selected workers", so that I decide what lands and nothing merges automatically.
+- As Arun, I want swarm budgets (worker count, turn cap, wall-clock timeout, token/cost ceiling), so that a swarm cannot run away with time or money.
+- As Maya, I want a completed swarm re-openable read-only with its board and transcripts, so that I can review what happened later.
+
+### Diff, PR & automation
+- As Maya, I want an inline unified diff of changed files bound to a review snapshot, so that I can verify exactly what will be committed.
+- As Maya, I want to commit to a branch, push, and open a GitHub PR in one click, so that my work reaches review without leaving the app.
+- As Lena, I want `/next` to execute the first unchecked slice of my repo's `PLAN.md` and mark it done, so that roadmap work proceeds slice by slice.
+
+### Chat Mode & documents
+- As Maya, I want a repo-free Chat Mode with a docked Markdown Document Canvas, so that I can think, draft `PLAN.md`/`NOTES.md`, and export transcripts without a workspace.
+- As Maya, I want `Send to Document` from assistant replies and code blocks, so that I can assemble documents from chat output.
+
+### Settings & secrets
+- As Arun, I want my provider keys and GitHub PAT encrypted at rest with the master key in my OS keyring, so that a leaked DB file does not leak credentials.
+- As Maya, I want to add a provider with a base URL and key and pick from its live model list, so that I can use Fireworks Nexus, Climin Gateway or any compatible API.
+
+---
+
+## 7. Key User Flows
+
+### Flow 1 — First launch → first answer
+1. User launches Mothership Vibe (single-instance lock; Rust captures login-shell env; spawns Go + Python sidecars on random loopback ports with tokens via env/stdin; health-checks both).
+2. Window loads SPA; bootstrap command returns `{apiBaseUrl, token}`; SPA authenticates its loopback calls.
+3. Welcome tour (desktop copy) appears; user clicks **Set up provider**.
+4. User picks a preset (Fireworks Nexus / Climin AI Gateway) or Custom, enters base URL + API key; key is encrypted with the keyring-backed master key; `/models` is fetched live; user picks model + reasoning effort.
+5. User clicks **Open Folder**, picks a project directory; workspace tab appears; `AGENTS.md`/`PLAN.md` detected.
+6. User types a prompt and sends; agent streams text/tool cards; `tok/s` and context ring update live; turn completes; sidebar shows the session.
+
+### Flow 2 — Tool call needing approval
+1. Agent calls `run_command` (or a write outside the jail / matching an `ask` rule).
+2. Go evaluates: deployment toggle → permission mode → ruleset → approval gate.
+3. If approval needed, the stream pauses and the UI shows the approval card (command, cwd, mode, reason).
+4. User approves (optionally "remember for session") or denies; on deny the tool returns a `blocked` result to the model so it can self-correct.
+5. Tool runs (in sandbox layers when enabled) with timeout + output caps; result streams back into the agent loop.
+
+### Flow 3 — Diff review → PR
+1. Agent finishes edits; `Changed files` card shows the unified diff; the UI fetches a snapshot-bound review (lockfile collapse, 250 KB cap).
+2. User reviews, optionally discards or reverts the turn (git snapshot revert).
+3. User clicks **Commit & Open PR**; server revalidates every path and hash against the snapshot; on mismatch → 409 and a fresh review.
+4. Server creates `vibe/<slug>` branch, commits only the snapshot, pushes with the keyring PAT, calls GitHub REST to open the PR, returns the PR URL; history recorded.
+
+### Flow 4 — `/next` PLAN.md slice
+1. User switches composer to **Run /next** (Code Mode, workspace has `PLAN.md`).
+2. Go calls Python sidecar `POST /automations/next` with the workspace path.
+3. Python parses checkboxes, returns the first unchecked slice (title, line, prompt context).
+4. Go runs an agent turn with the slice prompt (static/dynamic prompt split + bounded `PLAN.md` context).
+5. On success, Python marks the checkbox checked in `PLAN.md`; UI shows the slice complete and the next slice.
+
+### Flow 5 — Swarm run (MVP headline flow)
+1. User selects **Swarm** in the composer, enters a goal and worker count (default 3, max 8), and sends.
+2. Go creates a swarm run: a **Coordinator** session sizes the goal into tasks; it spawns N **Worker** sessions, each with its own `git worktree` + branch under the XDG state dir.
+3. Workers run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `swarm_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
+4. The Swarm panel shows live roster (status, tokens, current tool), board feed, and per-worker diff summary; user can message an agent, stop an agent, or stop the swarm.
+5. Budgets enforce per-worker turn cap, wall-clock timeout and token/cost ceiling (soft warning then hard stop).
+6. When workers finish, the coordinator consolidates a summary; the UI presents per-worker diffs and a merged-candidate diff.
+7. User selects workers to apply → Go applies those branches into the main working tree as a single snapshot → normal Flow 3 diff → PR.
+8. The run (members, board, transcripts) is persisted and re-openable read-only.
+
+### Flow 6 — Chat Mode (no repo)
+1. User switches the sidebar to **Chat Mode**; no workspace is required.
+2. Composer hides coding modes/permissions; only `/compact`, `/clear`, attachments and provider/model remain; `web_fetch` is the only tool.
+3. User chats; assistant replies can be sent to the docked **Document Canvas** (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md` presets; Preview/Edit; Export `.md`).
+
+### Flow 7 — Revert a turn / crash recovery
+1. User clicks **Revert this turn** on a turn card; Go restores the pre-turn git snapshot (working tree + index) after confirmation.
+2. If a sidecar crashes mid-run, Rust restarts it (max 3 per 60 s) and the UI shows a retryable error; session state is intact in SQLite; the user retries the prompt.
+
+---
+
+## 8. Success Metrics
+
+### Activation
+- First launch → provider configured → first successful agent turn in **< 5 minutes** median.
+- Open Folder → first turn in **< 60 seconds** median.
+- ≥ 80% of new users complete provider setup without opening docs.
+
+### Reliability & quality
+- Sidecar crash-restart recovery: **100%** of crashes within 60 s recover with no data loss (session/DB intact).
+- Streaming: first token latency overhead from the Go layer **< 150 ms** over provider latency; SSE chunks delivered incrementally (no buffering).
+- Tool safety: **0** sandbox escapes in security tests (path traversal, denylist, `.git`/`.env` writes, SSRF); 100% of approval-gated calls obey the gate.
+- Swarm: ≥ 90% of swarm runs complete or stop cleanly within budget; 0 automatic merges without explicit user selection.
+
+### Adoption & retention (4 weeks post-release)
+- D7 retention ≥ 30% of installs; ≥ 3 sessions/week for retained users.
+- ≥ 25% of active users run `/next` at least once; ≥ 15% run a swarm at least once.
+- ≥ 40% of sessions that produce edits end in a commit or PR.
+
+### Performance & footprint
+- Idle RAM (shell + both sidecars) **< 250 MB**; cold start to interactive **< 3 s**; install size **< 200 MB**.
+- WebKitGTK parity: all 5 zones and drawers render without visual regressions vs the Chromium reference.
+
+### Satisfaction
+- GitHub stars / issue sentiment as qualitative signal; ≥ 4.5/5 on the in-app first-run feedback prompt (optional, local-only).
+
+---
+
+## 9. Risks, Assumptions & Open Questions
+
+### Risks
+| Risk | Likelihood | Impact | Mitigation |
+| :--- | :--- | :--- | :--- |
+| **Swarm scope in MVP** bloats the release and delays shipping | High | High | Keep swarm MVP narrow: coordinator + workers + board + worktrees + panel + budgets; Narrator/Monitor/battle/remote boards in V2; feature-flag swarm if needed |
+| **WebKitGTK rendering/behavior quirks** (vs Chromium reference) | Medium | High | M0 spike already passed (globe, fonts, shadcn controls, streaming); continue visual regression checks per milestone |
+| **Go re-implementation of the AI SDK UI Message Stream protocol** breaks `useChat` | Medium | High | Dedicated slice with golden-stream tests; fallback: thin custom SSE + hooks |
+| **Kernel sandbox availability varies** (bwrap/Landlock/seccomp on user kernels) | Medium | Medium | Detect capabilities at startup, report which layer engaged, degrade gracefully to ruleset + denylist with a visible warning |
+| **Agent running shell as the desktop user** can still harm data | Medium | High | Shell off by default; sandbox layers; per-turn snapshots + revert; approvals; env scrubbing |
+| **Multi-agent cost runaway** | Medium | Medium | Budgets (turn cap, wall-clock, token/cost ceiling) with soft-warn → hard-stop; per-agent usage in the panel |
+| **Three runtimes (Rust/Go/Python) increase build complexity** | Medium | Medium | Each in its own app dir with own toolchain; CI builds all three; sidecar health checks |
+| **Git worktree edge cases** (dirty main tree, nested worktrees, submodules) | Medium | Medium | Detect and block swarm start on dirty/unsupported repos with a clear message; worktrees live outside the workspace |
+| **Python sidecar size** (~15–30 MB PyInstaller) | Low | Low | Accepted cost; ship as one binary |
+
+### Assumptions
+- Users have a Linux desktop with a modern WebKitGTK (2.40+), git, and `rg` available (or bundled).
+- Users bring their own OpenAI-compatible API key and (for PRs) a GitHub PAT with repo scope.
+- Most target workspaces are git repositories (swarm worktree isolation depends on git).
+- Single-user machine: OS user isolation is an acceptable auth boundary for local sidecars.
+- UI SDK (`@ui-sdk/react` 0.1.0-beta.x) API is stable enough for the MVP; pin exact versions.
+- The Mothership Code contracts (tool schemas, approval contract, DB schema) can be ported to Go without semantic drift.
+
+### Open Questions
+1. **Swarm worker limit:** is 8 parallel workers right for the MVP, or should we start at 4 to cap RAM/cost?
+2. **Apply strategy:** when applying selected workers' branches to the main tree, should conflicts block with a report (recommended) or auto-merge when clean only?
+3. **Swarm trigger UX:** explicit "Swarm" composer mode only, or also auto-suggest swarm when the coordinator estimates > N tasks?
+4. **Skills (`#skills`):** placeholder in MVP composer or fully hidden until V2?
+5. **License/name conflict:** confirm `mothership-vibe` branding vs `Mothership Code` in docs and app IDs.
+6. **Telemetry:** confirm zero analytics in MVP (only local logs) — any opt-in crash reports needed for the beta?
+7. **Provider presets:** which default provider ships first-run (Fireworks Nexus as in Mothership Code, or none until user adds one)?
+8. **Beta channel:** AppImage-first or distro packages (.deb/.rpm/PKGBUILD) for the first release?
+
+---
+
+## 10. Glossary
+
+- **Workspace:** a local folder opened in the app (Code Mode) with its own sessions and permission context.
+- **Swarm:** a multi-agent run — Coordinator + Workers in isolated git worktrees sharing an append-only board.
+- **Board:** `board.jsonl` append-only message log per swarm run.
+- **Worker:** an agent session in a swarm, scoped to its own worktree/branch.
+- **Coordinator:** the agent session that plans, spawns, messages and consolidates a swarm.
+- **Turn:** one user prompt and the agent's full response (including tool calls).
+- **Snapshot:** the pre-turn git tree state used for revert; also the bound review state for diff/PR.
+- **Sidecar:** a supervised loopback service binary (Go API, Python automation).
+- **Ruleset:** declarative allow/ask/deny rules layered over permission modes.
+- **UI SDK:** Vercel Labs behavior/primitive library ([ui-sdk.dev](https://ui-sdk.dev/)) used for all UI components.

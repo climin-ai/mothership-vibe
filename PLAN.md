@@ -10,7 +10,7 @@ Checkbox slices in order. `/next` executes the first unchecked slice.
 ## M2 — Tauri shell + sidecar plumbing
 - [x] M2.1 Tauri 2 shell scaffold (apps/desktop/src-tauri) with devUrl + icon
 - [ ] M2.2 Scaffold apps/server-go: go.mod, config from env, chi router, /api/v1/health, SQLite open (modernc.org/sqlite) + WAL + migrations runner
-- [ ] M2.3 Port SQLite schema from Mothership Code `docs/DATABASE.md` §2 (providers, workspaces, sessions, messages, runs, tool_calls, pull_requests, attachments) as idempotent Go migrations
+- [ ] M2.3 Port SQLite schema from Mothership Code `docs/DATABASE.md` §2 (providers, workspaces, sessions, messages, runs, tool_calls, pull_requests, attachments) as idempotent Go migrations; add swarm tables (swarm_runs, swarm_members, swarm_board, swarm_tasks)
 - [ ] M2.4 Rust sidecar supervisor: spawn Go binary, random port + bearer token, health wait, kill on exit, restart policy; dev path + resources path; tokens via env/stdin (never argv), stdin liveness pipe, bounded crash restarts (3/60s), single-instance lock
 - [ ] M2.5 CSP `connect-src http://127.0.0.1:*` and token bootstrap into the webview
 - [ ] M2.6 Loopback request triage: loopback peer + exact Host header + timing-safe Bearer token; login-shell env capture at startup
@@ -43,10 +43,19 @@ Checkbox slices in order. `/next` executes the first unchecked slice.
 - [ ] M6.4 PKGBUILD for Arch/CachyOS
 - [ ] M6.5 E2E smoke via agent-desktop CLI on the packaged app
 
-## Post-v1 backlog (from docs/ADOPTION.md §2)
+## M7 — Multi-agent swarm (MVP — PRD §5.1 D)
+- [ ] M7.1 Swarm persistence: swarm_runs, swarm_members, swarm_board, swarm_tasks tables + migrations (PRD D8)
+- [ ] M7.2 Worktree manager: per-worker `git worktree` + branch `vibe/swarm-<run>/<worker>` under XDG state dir; dirty/unsupported-repo guard; cleanup on finish
+- [ ] M7.3 Swarm runtime: Coordinator + Worker sessions; shared board service (append-only `board.jsonl` + `members.json`, `@name`/`@all` mentions, channel filters ALL/DEFAULT/TOPIC); worker tools `board_post`, `board_read`, `swarm_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete` scoped to the worker's worktree
+- [ ] M7.4 Budgets & guardrails: max workers 1–8 (default 3), per-worker turn cap, swarm wall-clock timeout, token/cost ceiling (soft-warn → hard-stop), per-agent doom-loop breaker
+- [ ] M7.5 Merge & review: coordinator consolidation summary; per-worker diff + merged-candidate diff; "apply selected workers" into main tree as one snapshot (never auto-merge); persisted read-only run view
+- [ ] M7.6 Swarm UI: composer Swarm mode + `/swarm <goal>`; live swarm panel (roster status/tokens/current tool, board feed + @mention graph, per-worker diff summary); message agent, stop agent, stop swarm
+
+## Post-v1 backlog (from docs/ADOPTION.md §2 and PRD §5.2–5.3)
+- [ ] Swarm V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
+- [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
 - [ ] MCP client + skills (SKILL.md progressive disclosure)
-- [ ] Subagents with worktree isolation
 - [ ] Local network proxy with domain allowlist + credential brokering
 - [ ] Guardian-style auto-approval reviewer
-- [ ] models.dev catalog; LSP client tool; scheduled automations
+- [ ] models.dev catalog; LSP client tool; scheduled automations; auto-update
 - [ ] Cross-session memory (MEMORY.md injection, consolidation)
