@@ -40,6 +40,9 @@ type ChatDeps struct {
 	// Settings, when set, supplies the live shell toggle (Settings → Shell &
 	// Sandbox) instead of the static Policy.ShellEnabled.
 	Settings *services.SettingsService
+	// Snapshots, when set, captures a per-turn git snapshot before each code
+	// turn so the turn can be reverted (POST /workspaces/{id}/revert).
+	Snapshots *services.SnapshotService
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -566,6 +569,19 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Pre-turn snapshot: a code turn in a git workspace captures the working
+	// tree + index before any hook or model call. Capture failures are logged
+	// and never block the run (revert is then simply unavailable for the turn).
+	var onTurnStart func(context.Context)
+	if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo {
+		onTurnStart = func(callCtx context.Context) {
+			if _, serr := h.deps.Snapshots.Capture(callCtx, workspace.ID, session.ID, runID); serr != nil {
+				slog.Warn("turn snapshot could not be captured — revert is unavailable for this turn",
+					"workspace", workspace.ID, "run_id", runID, "error", serr)
+			}
+		}
+	}
+
 	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
 		ProviderBaseURL: provider.BaseURL,
 		APIKey:          apiKey,
@@ -581,6 +597,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		RunID:           runID,
 		Prompt:          promptText,
 		SessionStart:    sessionStart,
+		OnTurnStart:     onTurnStart,
 		OnEvent: func(ev agent.Event) {
 			switch ev.Type {
 			case "step":

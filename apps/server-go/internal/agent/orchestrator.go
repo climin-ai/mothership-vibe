@@ -86,6 +86,10 @@ type RunRequest struct {
 	// SessionStart fires the SessionStart hook at the start of the run (the
 	// first invocation in a session).
 	SessionStart bool
+	// OnTurnStart, when set, is called once at the start of Run before any
+	// hook or model call. The chat route uses it to capture the pre-turn
+	// workspace snapshot so the turn can be reverted.
+	OnTurnStart func(ctx context.Context)
 }
 
 // RunResult is the outcome of one agent turn.
@@ -144,6 +148,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		RunID:         req.RunID,
 		WorkspaceRoot: req.WorkspaceRoot,
 		Prompt:        prompt,
+	}
+	// Pre-turn snapshot capture happens before any hook or model call so the
+	// snapshot reflects the state the turn started from.
+	if req.OnTurnStart != nil {
+		req.OnTurnStart(ctx)
 	}
 	if req.Hooks != nil {
 		if req.SessionStart {

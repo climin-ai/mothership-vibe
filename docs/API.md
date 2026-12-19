@@ -306,7 +306,7 @@ Caps at 500 lines / 50 KB (`truncated: true`).
   "collapsed_files": [ { "path": "pnpm-lock.yaml", "status": "modified", "additions": 120, "deletions": 80, "collapsed": true } ]
 }
 ```
-`snapshot_id` binds the review to workspace + HEAD + full file list + content hashes; shipping requires the same snapshot.
+`snapshot_id` binds the review to workspace + HEAD + full file list + content hashes; shipping requires the same snapshot. When `turn_snapshot_id` is supplied the response echoes it and diffs the working tree since that pre-turn snapshot (P2.9); lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum`, …) are counted in `collapsed_files` without hunks, and the unified diff is capped at 250 KB (`truncated: true`).
 * **Errors:** `400`, `403`, `404`, `409 CONFLICT` (review in progress / stale), `401`, `500`.
 
 ### 5.9 `POST /api/v1/workspaces/{id}/pr`

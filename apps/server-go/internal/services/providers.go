@@ -26,6 +26,7 @@ var (
 	ErrValidation         = errors.New("validation")
 	ErrConflict           = errors.New("conflict")
 	ErrNotFound           = errors.New("not found")
+	ErrUnprocessable      = errors.New("unprocessable")
 	ErrSecretsUnavailable = errors.New("secrets unavailable")
 )
 
@@ -49,6 +50,10 @@ func conflictErr(format string, args ...any) error {
 
 func notFoundErr(format string, args ...any) error {
 	return &ServiceError{Kind: ErrNotFound, Message: fmt.Sprintf(format, args...)}
+}
+
+func unprocessableErr(format string, args ...any) error {
+	return &ServiceError{Kind: ErrUnprocessable, Message: fmt.Sprintf(format, args...)}
 }
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)

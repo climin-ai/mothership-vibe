@@ -42,6 +42,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusNotFound, CodeNotFound, se.Message, se.Details)
 		case errors.Is(se.Kind, services.ErrConflict):
 			writeError(w, http.StatusConflict, CodeConflict, se.Message, se.Details)
+		case errors.Is(se.Kind, services.ErrUnprocessable):
+			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, se.Message, se.Details)
 		case errors.Is(se.Kind, services.ErrSecretsUnavailable):
 			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, se.Message, se.Details)
 		default:

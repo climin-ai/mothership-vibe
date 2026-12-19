@@ -163,6 +163,7 @@ func run() error {
 	}
 
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
+	snapshotSvc := services.NewSnapshotService(queries)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
@@ -172,6 +173,7 @@ func run() error {
 		Approvals:    approvals,
 		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
 		Settings:     settingsSvc,
+		Snapshots:    snapshotSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -206,6 +208,7 @@ func run() error {
 		SandboxAvailable:    sandboxCaps.Names(),
 		Settings:            settingsSvc,
 		Registry:            registry,
+		Snapshots:           snapshotSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

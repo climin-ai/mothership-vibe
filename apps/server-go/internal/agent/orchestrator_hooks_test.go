@@ -409,3 +409,47 @@ func TestHooksTimeoutFailsOpenInOrchestrator(t *testing.T) {
 		t.Fatalf("missing timeout warning in log: %q", logBuf.String())
 	}
 }
+
+func TestOrchestratorOnTurnStartRunsOnceBeforeHooksAndModel(t *testing.T) {
+	root := t.TempDir()
+	srv := newScriptedServer(t, finalScript("Done."))
+	var order []string
+	hooks := policy.NewHookSet(
+		policy.Hook{Event: policy.HookEventSessionStart, Command: `printf 'session-start\n' >> order.log`},
+		policy.Hook{Event: policy.HookEventPreInvocation, Command: `printf 'pre-invocation\n' >> order.log`},
+	)
+	orch := NewOrchestrator(testClient(), tools.NewRegistry())
+	_, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: srv.baseURL(), APIKey: "k", Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Hooks:    hooks, SessionStart: true,
+		OnTurnStart: func(context.Context) {
+			order = append(order, "turn-start")
+			f, ferr := os.OpenFile(filepath.Join(root, "order.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+			if ferr != nil {
+				t.Errorf("open order.log: %v", ferr)
+				return
+			}
+			_, _ = f.WriteString("turn-start\n")
+			_ = f.Close()
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(order) != 1 || order[0] != "turn-start" {
+		t.Fatalf("OnTurnStart calls = %v, want one call", order)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "order.log"))
+	if err != nil {
+		t.Fatalf("order.log: %v", err)
+	}
+	// The pre-turn snapshot callback runs before any hook or model call.
+	want := "turn-start\nsession-start\npre-invocation\n"
+	if string(raw) != want {
+		t.Fatalf("order = %q, want %q", raw, want)
+	}
+	if srv.count() != 1 {
+		t.Fatalf("provider requests = %d", srv.count())
+	}
+}

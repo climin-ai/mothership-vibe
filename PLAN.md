@@ -132,7 +132,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: shell-command hooks for `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse` (block/rewrite), `PostToolUse`, `Stop`; 30 s timeout, JSON stdin/stdout.
   - Files: `internal/policy/hooks.go`, `internal/agent/orchestrator.go`, tests.
   - Verify: a `PreToolUse` hook returning `block: true` stops the tool; a rewrite changes args; timeouts fail open with a logged warning.
-- [ ] **P2.9 — Per-turn snapshots + revert** · Deps: P1.8
+- [x] **P2.9 — Per-turn snapshots + revert** · Deps: P1.8
   - Build: migration `011` `turn_snapshots`; capture tree snapshot before each turn; `POST /workspaces/{id}/revert`; turn diff via `turn_snapshot_id`.
   - Files: `internal/services/snapshots.go`, `internal/httpapi/diff.routes.go` (revert), `internal/db/migrations.go`, `internal/agent/orchestrator.go`.
   - Verify: make edits via agent → revert restores working tree + index; snapshot row marked `reverted_at`; diff-since-snapshot works.

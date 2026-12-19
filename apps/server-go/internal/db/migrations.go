@@ -196,6 +196,27 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );`,
 	},
+	{
+		ID: "011_create_turn_snapshots",
+		SQL: `
+CREATE TABLE IF NOT EXISTS turn_snapshots (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+  snapshot_ref TEXT NOT NULL,
+  base_head TEXT NOT NULL,
+  reverted_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_turn_snapshots_session_created
+  ON turn_snapshots(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_turn_snapshots_run
+  ON turn_snapshots(run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_turn_snapshots_workspace_created
+  ON turn_snapshots(workspace_id, created_at DESC);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

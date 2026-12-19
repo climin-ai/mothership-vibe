@@ -1014,6 +1014,126 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// TurnSnapshot is one per-turn git snapshot (docs/DATABASE.md §2.10). It
+// records the pre-turn working tree (snapshot_ref, a stash-style commit) and
+// index, so a turn can be reverted and its diff reviewed.
+type TurnSnapshot struct {
+	ID          string
+	WorkspaceID string
+	SessionID   string
+	RunID       *string
+	SnapshotRef string
+	BaseHead    string
+	RevertedAt  *string
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+const turnSnapshotCols = `id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at`
+
+func scanTurnSnapshot(row interface{ Scan(...any) error }) (*TurnSnapshot, error) {
+	var t TurnSnapshot
+	var runID, revertedAt sql.NullString
+	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.SessionID, &runID, &t.SnapshotRef, &t.BaseHead, &revertedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	t.RunID = fromNullString(runID)
+	t.RevertedAt = fromNullString(revertedAt)
+	return &t, nil
+}
+
+// CreateTurnSnapshot inserts a snapshot row, assigning an ID and timestamps
+// when the caller left them empty.
+func (q *Queries) CreateTurnSnapshot(ctx context.Context, t *TurnSnapshot) error {
+	now := nowUTC()
+	if t.ID == "" {
+		t.ID = "ts_" + randomHex(12)
+	}
+	if t.CreatedAt == "" {
+		t.CreatedAt = now
+	}
+	if t.UpdatedAt == "" {
+		t.UpdatedAt = t.CreatedAt
+	}
+	var runID any
+	if t.RunID != nil {
+		runID = *t.RunID
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO turn_snapshots (id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+		t.ID, t.WorkspaceID, t.SessionID, runID, t.SnapshotRef, t.BaseHead, t.CreatedAt, t.UpdatedAt)
+	return err
+}
+
+// GetTurnSnapshot loads one snapshot by ID.
+func (q *Queries) GetTurnSnapshot(ctx context.Context, id string) (*TurnSnapshot, error) {
+	return scanTurnSnapshot(q.db.QueryRowContext(ctx,
+		`SELECT `+turnSnapshotCols+` FROM turn_snapshots WHERE id = ?`, id))
+}
+
+// ListTurnSnapshots returns a session's snapshots, newest first.
+func (q *Queries) ListTurnSnapshots(ctx context.Context, sessionID string) ([]TurnSnapshot, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+turnSnapshotCols+` FROM turn_snapshots WHERE session_id = ? ORDER BY created_at DESC, id DESC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TurnSnapshot
+	for rows.Next() {
+		var t TurnSnapshot
+		var runID, revertedAt sql.NullString
+		if err := rows.Scan(&t.ID, &t.WorkspaceID, &t.SessionID, &runID, &t.SnapshotRef, &t.BaseHead, &revertedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		t.RunID = fromNullString(runID)
+		t.RevertedAt = fromNullString(revertedAt)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// MarkTurnSnapshotReverted stamps reverted_at on a snapshot row.
+func (q *Queries) MarkTurnSnapshotReverted(ctx context.Context, id, revertedAt string) error {
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE turn_snapshots SET reverted_at = ?, updated_at = ? WHERE id = ? AND reverted_at IS NULL`,
+		revertedAt, revertedAt, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// HasNewerTurnSnapshot reports whether the workspace has a snapshot created
+// after (createdAt, id) that has not been reverted — i.e. a later turn whose
+// edits reverting this snapshot would silently discard.
+func (q *Queries) HasNewerTurnSnapshot(ctx context.Context, workspaceID, createdAt, id string) (bool, error) {
+	var exists int
+	err := q.db.QueryRowContext(ctx, `
+		SELECT 1 FROM turn_snapshots
+		WHERE workspace_id = ? AND id <> ? AND reverted_at IS NULL
+		  AND (created_at > ? OR (created_at = ? AND id > ?))
+		LIMIT 1`, workspaceID, id, createdAt, createdAt, id).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // GetSetting returns the raw JSON value of one app_settings key.
 func (q *Queries) GetSetting(ctx context.Context, key string) (string, bool, error) {
 	var value string

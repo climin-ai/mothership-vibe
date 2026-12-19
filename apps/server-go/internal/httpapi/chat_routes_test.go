@@ -85,9 +85,10 @@ func newFakeLLM(t *testing.T, scripts ...[]string) *fakeLLM {
 func (f *fakeLLM) baseURL() string { return f.srv.URL + "/v1" }
 
 type chatTestEnv struct {
-	router http.Handler
-	q      *db.Queries
-	chat   *ChatHandler
+	router    http.Handler
+	q         *db.Queries
+	chat      *ChatHandler
+	snapshots *services.SnapshotService
 }
 
 func newChatTestEnv(t *testing.T) *chatTestEnv {
@@ -128,7 +129,8 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 	sessionSvc := services.NewSessionService(q)
 	chatDeps := ChatDeps{
 		Queries: q, Secrets: store, Providers: providerSvc, Orchestrator: orch, Registry: registry,
-		Policy: policy.Config{ShellEnabled: true},
+		Policy:    policy.Config{ShellEnabled: true},
+		Snapshots: services.NewSnapshotService(q),
 	}
 	if mutate != nil {
 		mutate(&chatDeps)
@@ -138,8 +140,9 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc, Chat: chat,
+		Snapshots: chatDeps.Snapshots,
 	})
-	return &chatTestEnv{router: router, q: q, chat: chat}
+	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: chatDeps.Snapshots}
 }
 
 func (e *chatTestEnv) setupSession(t *testing.T, baseURL string, kind string) (sessionID, workspaceID string) {

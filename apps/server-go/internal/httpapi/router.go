@@ -51,6 +51,8 @@ type Deps struct {
 	Settings *services.SettingsService
 	// Registry provides the live run_command sandbox plan for GET /system.
 	Registry *tools.Registry
+	// Snapshots serves GET /workspaces/{id}/diff and POST /workspaces/{id}/revert.
+	Snapshots *services.SnapshotService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -91,6 +93,8 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/workspaces/{id}", getWorkspaceHandler(deps))
 		api.Patch("/workspaces/{id}", updateWorkspaceHandler(deps))
 		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
+		api.Get("/workspaces/{id}/diff", workspaceDiffHandler(deps))
+		api.Post("/workspaces/{id}/revert", revertWorkspaceHandler(deps))
 
 		api.Get("/sessions", listSessionsHandler(deps))
 		api.Post("/sessions", createSessionHandler(deps))
