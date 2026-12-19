@@ -2,18 +2,39 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
 
+const testPort = 47613
+
 func newTestRouter() http.Handler {
-	return NewRouter(Deps{Version: "0.1.0-test", StartedAt: time.Now().Add(-5 * time.Second)})
+	return newTestRouterWithToken("")
+}
+
+func newTestRouterWithToken(token string) http.Handler {
+	return NewRouter(Deps{
+		Version:      "0.1.0-test",
+		StartedAt:    time.Now().Add(-5 * time.Second),
+		Token:        token,
+		AllowedHosts: AllowedHostsForPort(testPort),
+	})
+}
+
+// loopbackRequest builds a request that looks like a call from the local
+// webview: loopback peer and an exact loopback Host header.
+func loopbackRequest(method, path string) *http.Request {
+	req := httptest.NewRequest(method, path, nil)
+	req.Host = fmt.Sprintf("127.0.0.1:%d", testPort)
+	req.RemoteAddr = "127.0.0.1:54321"
+	return req
 }
 
 func TestHealth(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := loopbackRequest(http.MethodGet, "/api/v1/health")
 	rec := httptest.NewRecorder()
 	newTestRouter().ServeHTTP(rec, req)
 
@@ -40,7 +61,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestUnknownRouteReturnsStandardEnvelope(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/nope", nil)
+	req := loopbackRequest(http.MethodGet, "/api/v1/nope")
 	rec := httptest.NewRecorder()
 	newTestRouter().ServeHTTP(rec, req)
 
@@ -60,7 +81,7 @@ func TestUnknownRouteReturnsStandardEnvelope(t *testing.T) {
 }
 
 func TestWrongMethodReturnsStandardEnvelope(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/health", nil)
+	req := loopbackRequest(http.MethodPost, "/api/v1/health")
 	rec := httptest.NewRecorder()
 	newTestRouter().ServeHTTP(rec, req)
 
@@ -76,9 +97,63 @@ func TestWrongMethodReturnsStandardEnvelope(t *testing.T) {
 	}
 }
 
+func TestLoopbackGuard(t *testing.T) {
+	router := newTestRouter()
+
+	cases := []struct {
+		name       string
+		remoteAddr string
+		host       string
+		wantStatus int
+	}{
+		{"loopback + 127.0.0.1 host", "127.0.0.1:54321", fmt.Sprintf("127.0.0.1:%d", testPort), http.StatusOK},
+		{"loopback + localhost host", "127.0.0.1:54321", fmt.Sprintf("localhost:%d", testPort), http.StatusOK},
+		{"loopback + [::1] host", "[::1]:54321", fmt.Sprintf("[::1]:%d", testPort), http.StatusOK},
+		{"non-loopback peer (LAN)", "192.168.1.50:54321", fmt.Sprintf("127.0.0.1:%d", testPort), http.StatusUnauthorized},
+		{"non-loopback peer (test-net)", "192.0.2.1:1234", fmt.Sprintf("127.0.0.1:%d", testPort), http.StatusUnauthorized},
+		{"DNS rebinding Host", "127.0.0.1:54321", "evil.example", http.StatusUnauthorized},
+		{"wrong port in Host", "127.0.0.1:54321", "127.0.0.1:1", http.StatusUnauthorized},
+		{"bare Host without port", "127.0.0.1:54321", "127.0.0.1", http.StatusUnauthorized},
+		{"empty Host", "127.0.0.1:54321", "", http.StatusUnauthorized},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+			req.RemoteAddr = tc.remoteAddr
+			req.Host = tc.host
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantStatus == http.StatusUnauthorized {
+				var env errorEnvelope
+				if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if env.Error.Code != CodeUnauthorized {
+					t.Fatalf("code = %q, want UNAUTHORIZED", env.Error.Code)
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyAllowedHostsFailsClosed(t *testing.T) {
+	router := NewRouter(Deps{Version: "t", StartedAt: time.Now()})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = fmt.Sprintf("127.0.0.1:%d", testPort)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (no allowed hosts configured)", rec.Code)
+	}
+}
+
 func TestBearerAuth(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef"
-	router := NewRouter(Deps{Version: "t", StartedAt: time.Now(), Token: token})
+	router := newTestRouterWithToken(token)
 
 	cases := []struct {
 		name       string
@@ -96,7 +171,7 @@ func TestBearerAuth(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req := loopbackRequest(tc.method, tc.path)
 			if tc.authHeader != "" {
 				req.Header.Set("Authorization", tc.authHeader)
 			}
@@ -119,9 +194,9 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestCORSAllowedOriginAndPreflight(t *testing.T) {
-	router := NewRouter(Deps{Version: "t", Token: "0123456789abcdef0123456789abcdef"})
+	router := newTestRouterWithToken("0123456789abcdef0123456789abcdef")
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/health", nil)
+	req := loopbackRequest(http.MethodOptions, "/api/v1/health")
 	req.Header.Set("Origin", "http://localhost:5173")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -136,7 +211,7 @@ func TestCORSAllowedOriginAndPreflight(t *testing.T) {
 	}
 
 	// Disallowed origin gets no CORS header.
-	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req2 := loopbackRequest(http.MethodGet, "/api/v1/health")
 	req2.Header.Set("Origin", "https://evil.example")
 	rec2 := httptest.NewRecorder()
 	router.ServeHTTP(rec2, req2)

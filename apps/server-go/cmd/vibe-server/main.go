@@ -79,7 +79,16 @@ func run() error {
 	addr := listener.Addr().String()
 	logger.Info("vibe-server listening", "addr", addr, "db", cfg.DBPath(), "version", version)
 
-	router := httpapi.NewRouter(httpapi.Deps{Version: version, StartedAt: time.Now(), Token: cfg.Token})
+	port := 0
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok {
+		port = tcpAddr.Port
+	}
+	router := httpapi.NewRouter(httpapi.Deps{
+		Version:      version,
+		StartedAt:    time.Now(),
+		Token:        cfg.Token,
+		AllowedHosts: httpapi.AllowedHostsForPort(port),
+	})
 	server := &http.Server{
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,

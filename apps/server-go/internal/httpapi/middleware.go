@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"crypto/subtle"
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 )
@@ -15,6 +17,47 @@ var allowedOrigins = map[string]bool{
 	"tauri://localhost":       true,
 	"http://tauri.localhost":  true,
 	"https://tauri.localhost": true,
+}
+
+// AllowedHostsForPort returns the exact Host header values the sidecar accepts
+// for a listener bound to 127.0.0.1:<port>. Requiring an exact match defeats
+// DNS-rebinding: a page on evil.example that resolves to 127.0.0.1 still sends
+// `Host: evil.example`, which is rejected.
+func AllowedHostsForPort(port int) []string {
+	return []string{
+		fmt.Sprintf("127.0.0.1:%d", port),
+		fmt.Sprintf("localhost:%d", port),
+		fmt.Sprintf("[::1]:%d", port),
+	}
+}
+
+// loopbackGuardMiddleware rejects any request that does not come from the
+// loopback interface or whose Host header is not an allowed loopback host.
+// It runs before CORS and auth so nothing else is reachable from outside the
+// machine or through a rebinding trick.
+func loopbackGuardMiddleware(allowedHosts []string) func(http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(allowedHosts))
+	for _, h := range allowedHosts {
+		allowed[strings.ToLower(h)] = true
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				host = r.RemoteAddr
+			}
+			ip := net.ParseIP(host)
+			if ip == nil || !ip.IsLoopback() {
+				writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Requests must come from loopback", nil)
+				return
+			}
+			if !allowed[strings.ToLower(r.Host)] {
+				writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Invalid Host header", nil)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // corsMiddleware answers preflight requests and adds CORS headers for the

@@ -16,12 +16,15 @@ type Deps struct {
 	StartedAt time.Time
 	// Token is the per-launch bearer token. Empty disables the check (dev).
 	Token string
+	// AllowedHosts are the exact Host header values accepted (see
+	// AllowedHostsForPort). Empty rejects every request (fail closed).
+	AllowedHosts []string
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
-// Middleware: panic recovery, standard headers, CORS for webview origins and
-// the bearer-token check (public: GET /api/v1/health). Loopback-peer and Host
-// header checks are added in P0.6.
+// Middleware: panic recovery, standard headers, loopback-peer + exact Host
+// guard, CORS for webview origins and the bearer-token check (public:
+// GET /api/v1/health).
 func NewRouter(deps Deps) http.Handler {
 	if deps.StartedAt.IsZero() {
 		deps.StartedAt = time.Now()
@@ -33,6 +36,7 @@ func NewRouter(deps Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(recoverer)
 	r.Use(standardHeaders)
+	r.Use(loopbackGuardMiddleware(deps.AllowedHosts))
 	r.Use(corsMiddleware)
 	r.Use(bearerAuthMiddleware(deps.Token))
 

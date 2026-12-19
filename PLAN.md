@@ -30,7 +30,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `vibe_bootstrap` Tauri command returning `{ apiBaseUrl, token, dataDir }`; SPA `lib/bootstrap.ts` + `lib/api.ts` sending `Authorization: Bearer`; CSP `connect-src http://127.0.0.1:*`.
   - Files: `apps/desktop/src-tauri/src/bootstrap.rs`, `capabilities/default.json`, `apps/web/src/lib/bootstrap.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/App.tsx`, `apps/desktop/src-tauri/tauri.conf.json`.
   - Verify: SPA loads in the Tauri window and `GET /api/v1/health` from the SPA returns 200; a request without the token returns 401.
-- [ ] **P0.6 — Loopback request triage + login-shell env** · Deps: P0.4
+- [x] **P0.6 — Loopback request triage + login-shell env** · Deps: P0.4
   - Build: Go middleware checking loopback peer + exact `Host` header + timing-safe bearer token; Rust captures login-shell `PATH` at startup and passes it to sidecars.
   - Files: `apps/server-go/internal/httpapi/middleware.go`, `apps/desktop/src-tauri/src/supervisor.rs`.
   - Verify: tests for wrong Host / wrong token / non-loopback peer → 401; `git`/`rg` resolve when the app is launched from the desktop launcher.

@@ -34,6 +34,10 @@ pub struct SidecarConfig {
     /// First-boot provider defaults. Climin AI Gateway is the default provider.
     pub default_provider_url: String,
     pub default_model: String,
+    /// PATH captured from the user's login shell at startup, so tools such as
+    /// `git` and `rg` resolve even when the app is launched from a desktop
+    /// launcher (which does not inherit the interactive shell environment).
+    pub login_path: Option<String>,
 }
 
 pub const DEFAULT_PROVIDER_URL: &str = "https://api.climin.ai/v1";
@@ -71,6 +75,8 @@ impl SidecarConfig {
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_MODEL.to_string());
 
+        let login_path = capture_login_shell_path();
+
         Self {
             binary: resolve_binary(resource_dir),
             data_dir,
@@ -78,6 +84,7 @@ impl SidecarConfig {
             log_level,
             default_provider_url,
             default_model,
+            login_path,
         }
     }
 }
@@ -235,6 +242,9 @@ impl Supervisor {
         let token = generate_token();
 
         let mut cmd = Command::new(&self.cfg.binary);
+        if let Some(path) = &self.cfg.login_path {
+            cmd.env("PATH", path);
+        }
         cmd.env("VIBE_API_HOST", "127.0.0.1")
             .env("VIBE_API_PORT", port.to_string())
             .env("VIBE_API_TOKEN", &token)
@@ -359,6 +369,65 @@ impl Supervisor {
     }
 }
 
+/// Capture PATH from the user's login shell (`$SHELL -ilc`), so tools such as
+/// `git` and `rg` resolve when the app is launched from a desktop launcher
+/// that did not inherit the interactive shell environment. Returns None on
+/// timeout or when the shell prints no usable PATH; the supervisor then keeps
+/// the inherited PATH.
+fn capture_login_shell_path() -> Option<String> {
+    let shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/bin/sh".to_string());
+    let marker = "__VIBE_LOGIN_PATH__";
+    let script = format!("printf '%s%s%s' '{marker}' \"$PATH\" '{marker}'");
+
+    let mut child = Command::new(&shell)
+        .args(["-ilc", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = String::new();
+        let mut reader = std::io::BufReader::new(stdout);
+        let _ = reader.read_to_string(&mut buf);
+        let _ = tx.send(buf);
+    });
+
+    match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(output) => {
+            let _ = child.wait();
+            parse_login_path(&output, marker)
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
+/// Extract the PATH between the last pair of markers in the shell output.
+fn parse_login_path(output: &str, marker: &str) -> Option<String> {
+    let indices: Vec<usize> = output.match_indices(marker).map(|(i, _)| i).collect();
+    if indices.len() < 2 {
+        return None;
+    }
+    let start = indices[indices.len() - 2] + marker.len();
+    let end = indices[indices.len() - 1];
+    let path = output.get(start..end)?.trim();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path.to_string())
+    }
+}
+
 /// Ask the OS for a free loopback port.
 fn pick_free_port() -> std::io::Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -444,11 +513,38 @@ mod tests {
             log_level: "info".into(),
             default_provider_url: DEFAULT_PROVIDER_URL.into(),
             default_model: DEFAULT_MODEL.into(),
+            login_path: None,
         });
         assert!(sup.allow_restart());
         assert!(sup.allow_restart());
         assert!(sup.allow_restart());
         assert!(!sup.allow_restart());
         assert_eq!(sup.restarts.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn parse_login_path_extracts_last_marker_pair() {
+        let marker = "__M__";
+        assert_eq!(
+            parse_login_path("noise__M__/usr/bin:/bin__M__trailing", marker).as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        // rc-file output before the real answer is ignored (last pair wins).
+        assert_eq!(
+            parse_login_path("__M__bogus__M__more__M__/home/u/.local/bin:/usr/bin__M__", marker).as_deref(),
+            Some("/home/u/.local/bin:/usr/bin")
+        );
+        assert_eq!(parse_login_path("__M____M__", marker), None);
+        assert_eq!(parse_login_path("__M__   __M__", marker), None);
+        assert_eq!(parse_login_path("no markers at all", marker), None);
+        assert_eq!(parse_login_path("__M__/only-one", marker), None);
+    }
+
+    #[test]
+    fn capture_login_shell_path_returns_path_when_available() {
+        // On a normal desktop login shell this returns the user's PATH.
+        if let Some(path) = capture_login_shell_path() {
+            assert!(path.contains('/'), "PATH should contain directories: {path}");
+        }
     }
 }
