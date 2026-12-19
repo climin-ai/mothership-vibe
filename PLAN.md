@@ -140,7 +140,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `Revert this turn` quiet button + `RevertTurnDialog`; turn diff card.
   - Files: `apps/web/src/components/modals/RevertTurnDialog.tsx`, `AgentFeed.tsx`, `apps/web/src/lib/diff-review.ts`.
   - Verify: revert restores files; dialog loading/error states per DESIGN.md §5.4.
-- [ ] **P2.11 — Security spot-check tests** · Deps: P2.1–P2.4
+- [x] **P2.11 — Security spot-check tests** · Deps: P2.1–P2.4
   - Build: consolidated security test suite (traversal, denylist, `.git`/`.env`, SSRF, untokened/Host checks, env scrub).
   - Files: `apps/server-go/internal/__tests__/security_test.go`.
   - Verify: `go test ./... -run Security` green.
