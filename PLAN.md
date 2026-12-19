@@ -63,7 +63,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `GET/POST/PATCH/DELETE /sessions` (code/chat kinds), `GET /sessions/{id}`, `GET /sessions/{id}/messages`.
   - Files: `internal/httpapi/sessions.routes.go`, `internal/services/sessions.go`.
   - Verify: create Code session with workspace + provider; chat session with `workspace_id: null`; list sorted by `last_activity_at`.
-- [ ] **P1.6 — Tool base: path-jail + read-only tools** · Deps: P1.2
+- [x] **P1.6 — Tool base: path-jail + read-only tools** · Deps: P1.2
   - Build: canonical path resolution (symlinks), protected paths (`.git/`, `.env*`), `list_files`, `read_file` (500 lines/50 KB), `search_code` (`rg`, 5 s/50 matches) with table-driven tests.
   - Files: `internal/tools/sandbox.go`, `internal/tools/registry.go`, `list_files.go`, `read_file.go`, `search_code.go`, `internal/tools/__tests__/*_test.go`.
   - Verify: `go test ./internal/tools` — traversal blocked, `.git`/`.env` writes blocked, caps applied.

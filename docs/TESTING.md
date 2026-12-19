@@ -329,7 +329,7 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 | :-: | :--- | :--- | :--- | :--- |
 | 1 | **F1 — Shared contracts** (`tools.schema`, `errors.schema`) | Vitest (`packages/shared`) | **Done** | 32/32 passing (`pnpm test:shared`) — `packages/shared/src/__tests__/contracts.test.ts` |
 | 2 | F2 — Loopback auth gate | Go | Blocked on P0.3 (Go sidecar scaffold) | — |
-| 3 | F3 — Sandbox path-jail + read-only tools | Go | Blocked on P1.6 | — |
+| 3 | F3 — Sandbox path-jail + read-only tools | Go | Done (P1.6) | `internal/tools/*_test.go` passing: protected segments, traversal, symlink escape, read/list caps, search exclusions/cap/cancel |
 | 4 | F4 — `run_command` + sandbox layers | Go | Blocked on P2.2 | — |
 | 5 | F5 — Permission modes, ruleset, approvals | Go | Blocked on P2.5 | — |
 | 6 | F6 — Agent loop + UI Message Stream | Go | Blocked on P1.7/P1.8 | — |

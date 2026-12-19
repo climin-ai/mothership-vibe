@@ -1,0 +1,173 @@
+// Package tools implements the agent's locked tool surface with the shared
+// safety contracts (PRD §5.1 C2, docs/DATABASE.md). Every path is resolved
+// inside the workspace root (path-jail), symlinks are canonicalized, and
+// protected paths (.git, .env*) are blocked for reads and writes.
+package tools
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Hard caps (mirror packages/shared/src/tools.schema.ts TOOL_LIMITS).
+const (
+	ReadFileMaxLines     = 500
+	ReadFileMaxBytes     = 50 * 1024
+	SearchCodeTimeoutSec = 5
+	SearchCodeMaxMatches = 50
+	ListFilesMaxDepth    = 10
+	ListFilesMaxEntries  = 2000
+)
+
+// IgnoredSegments are never traversed or listed.
+var IgnoredSegments = []string{".git", "node_modules"}
+
+// ProtectedSegments can never be read or written through the tools.
+var ProtectedSegments = []string{".git", ".env"}
+
+// EnvTemplateNames stay readable/writable (templates hold no credentials).
+var EnvTemplateNames = []string{".env.example", ".env.sample"}
+
+// Sentinel errors mapped to ToolResult.blocked reasons.
+var (
+	ErrSandboxViolation = errors.New("sandbox_violation")
+	ErrProtectedPath    = errors.New("protected_path")
+)
+
+// IsProtectedSegment reports whether one path segment is off limits:
+// `.git`, `.env` and their dotted variants are protected; `.env.example` and
+// `.env.sample` are not.
+func IsProtectedSegment(segment string) bool {
+	for _, tpl := range EnvTemplateNames {
+		if segment == tpl {
+			return false
+		}
+	}
+	for _, p := range ProtectedSegments {
+		if segment == p || strings.HasPrefix(segment, p+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// IsIgnoredSegment reports whether a directory segment is skipped in traversal.
+func IsIgnoredSegment(segment string) bool {
+	for _, s := range IgnoredSegments {
+		if segment == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ContainsProtectedSegment reports whether any segment of a relative path is
+// protected.
+func ContainsProtectedSegment(rel string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if IsProtectedSegment(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanonicalRoot resolves the workspace root to its real path.
+func CanonicalRoot(root string) (string, error) {
+	if strings.TrimSpace(root) == "" {
+		return "", fmt.Errorf("%w: empty workspace root", ErrSandboxViolation)
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("%w: workspace root cannot be resolved", ErrSandboxViolation)
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("%w: workspace root is not a directory", ErrSandboxViolation)
+	}
+	return filepath.Clean(real), nil
+}
+
+// ResolvePath resolves a tool-supplied relative path inside root.
+//
+//   - absolute paths are rejected (sandbox violation);
+//   - `..` traversal outside root is rejected;
+//   - symlinks are canonicalized, and a symlink pointing outside root is
+//     rejected;
+//   - a protected segment (.git, .env*) is rejected with ErrProtectedPath.
+//
+// The returned path is canonical when it exists. For a path that does not
+// exist yet (future write), the parent directory is canonicalized and the
+// final segment appended, so the result is still jail-checked.
+func ResolvePath(root, rel string) (string, error) {
+	canonRoot, err := CanonicalRoot(root)
+	if err != nil {
+		return "", err
+	}
+	raw := strings.TrimSpace(rel)
+	if raw == "" {
+		return canonRoot, nil
+	}
+	raw = filepath.FromSlash(raw)
+	if filepath.IsAbs(raw) {
+		return "", fmt.Errorf("%w: absolute paths are not allowed", ErrSandboxViolation)
+	}
+	if strings.ContainsRune(raw, 0) {
+		return "", fmt.Errorf("%w: invalid path", ErrSandboxViolation)
+	}
+	if ContainsProtectedSegment(raw) {
+		return "", fmt.Errorf("%w: %s is a protected path", ErrProtectedPath, rel)
+	}
+
+	joined := filepath.Join(canonRoot, filepath.Clean(raw))
+	if !isInside(canonRoot, joined) {
+		return "", fmt.Errorf("%w: path escapes the workspace", ErrSandboxViolation)
+	}
+
+	if real, err := filepath.EvalSymlinks(joined); err == nil {
+		real = filepath.Clean(real)
+		if !isInside(canonRoot, real) {
+			return "", fmt.Errorf("%w: path escapes the workspace through a symlink", ErrSandboxViolation)
+		}
+		// A symlink may resolve onto a protected file even if its own name is
+		// innocuous; check the canonical relative path too.
+		if relToRoot, rerr := filepath.Rel(canonRoot, real); rerr == nil && ContainsProtectedSegment(relToRoot) {
+			return "", fmt.Errorf("%w: %s resolves to a protected path", ErrProtectedPath, rel)
+		}
+		return real, nil
+	}
+
+	// Target does not exist: resolve the deepest existing ancestor.
+	parent := filepath.Dir(joined)
+	realParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", fmt.Errorf("%w: parent directory does not exist", ErrSandboxViolation)
+	}
+	realParent = filepath.Clean(realParent)
+	if !isInside(canonRoot, realParent) {
+		return "", fmt.Errorf("%w: path escapes the workspace", ErrSandboxViolation)
+	}
+	resolved := filepath.Join(realParent, filepath.Base(joined))
+	if !isInside(canonRoot, resolved) {
+		return "", fmt.Errorf("%w: path escapes the workspace", ErrSandboxViolation)
+	}
+	return resolved, nil
+}
+
+// isInside reports whether candidate is root or a descendant of root.
+func isInside(root, candidate string) bool {
+	if candidate == root {
+		return true
+	}
+	prefix := root
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	return strings.HasPrefix(candidate, prefix)
+}
