@@ -180,6 +180,32 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 					"additionalProperties": false,
 				},
 			}})
+		case "write_file":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "write_file",
+				Description: "Write a file inside the workspace (creates or replaces it). The parent directory must exist. .git and .env* are blocked.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"path":    map[string]any{"type": "string", "description": "File path relative to the workspace root."},
+						"content": map[string]any{"type": "string", "description": "Full file content to write."},
+					},
+					"required":             []string{"path", "content"},
+					"additionalProperties": false,
+				},
+			}})
+		case "git_diff":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "git_diff",
+				Description: "Show the workspace git diff against HEAD (read-only, 50 KB cap). Set staged to diff the index instead of the working tree.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"staged": map[string]any{"type": "boolean", "description": "Show the staged (index) diff instead of the working tree."},
+					},
+					"additionalProperties": false,
+				},
+			}})
 		default:
 			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
 				Name:        name,

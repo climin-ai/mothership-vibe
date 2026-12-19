@@ -94,8 +94,8 @@ func TestLoadAgentsMDBounded(t *testing.T) {
 }
 
 func TestDefaultToolSpecs(t *testing.T) {
-	specs := DefaultToolSpecs([]string{"list_files", "read_file", "search_code"})
-	if len(specs) != 3 {
+	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "git_diff"})
+	if len(specs) != 5 {
 		t.Fatalf("specs = %d", len(specs))
 	}
 	byName := map[string]ToolSpec{}
@@ -117,5 +117,25 @@ func TestDefaultToolSpecs(t *testing.T) {
 	req, _ = search["required"].([]string)
 	if len(req) != 1 || req[0] != "query" {
 		t.Fatalf("search_code required = %v", search["required"])
+	}
+	write := byName["write_file"].Function.Parameters
+	req, _ = write["required"].([]string)
+	if len(req) != 2 || req[0] != "path" || req[1] != "content" {
+		t.Fatalf("write_file required = %v", write["required"])
+	}
+	props, _ := write["properties"].(map[string]any)
+	if _, ok := props["path"]; !ok {
+		t.Fatalf("write_file properties = %v", write["properties"])
+	}
+	if _, ok := props["content"]; !ok {
+		t.Fatalf("write_file properties = %v", write["properties"])
+	}
+	diff := byName["git_diff"].Function.Parameters
+	if _, ok := diff["required"]; ok {
+		t.Fatal("git_diff should have no required args")
+	}
+	diffProps, _ := diff["properties"].(map[string]any)
+	if _, ok := diffProps["staged"]; !ok {
+		t.Fatalf("git_diff properties = %v", diff["properties"])
 	}
 }

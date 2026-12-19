@@ -100,7 +100,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: the agent can edit, diff, run commands safely, ask for approval, and any turn can be reverted.*
 
-- [ ] **P2.1 — `write_file` + `git_diff` tools** · Deps: P1.6
+- [x] **P2.1 — `write_file` + `git_diff` tools** · Deps: P1.6
   - Build: `write_file` (blocks `.git/`, `.env*`, outside-jail), `git_diff` (read-only, 50 KB cap) + tests.
   - Files: `internal/tools/write_file.go`, `internal/tools/git_diff.go`, `internal/tools/__tests__/write-containment_test.go`.
   - Verify: writes inside jail succeed; protected paths blocked; `git_diff` truncates at 50 KB.

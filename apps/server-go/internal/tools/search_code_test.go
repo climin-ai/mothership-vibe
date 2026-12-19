@@ -112,7 +112,13 @@ func TestSearchCodeCancelledContext(t *testing.T) {
 func TestRegistry(t *testing.T) {
 	reg := tools.NewRegistry()
 	names := reg.Names()
-	want := map[string]bool{"list_files": true, "read_file": true, "search_code": true}
+	want := map[string]bool{
+		"list_files":  true,
+		"read_file":   true,
+		"write_file":  true,
+		"search_code": true,
+		"git_diff":    true,
+	}
 	if len(names) != len(want) {
 		t.Fatalf("names = %v", names)
 	}

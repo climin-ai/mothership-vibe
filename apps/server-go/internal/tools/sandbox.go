@@ -20,6 +20,8 @@ const (
 	SearchCodeMaxMatches = 50
 	ListFilesMaxDepth    = 10
 	ListFilesMaxEntries  = 2000
+	GitDiffMaxBytes      = 50 * 1024
+	GitDiffTimeoutSec    = 30
 )
 
 // IgnoredSegments are never traversed or listed.
@@ -94,6 +96,32 @@ func CanonicalRoot(root string) (string, error) {
 	return filepath.Clean(real), nil
 }
 
+// cleanRelativePath validates a tool-supplied relative path lexically and
+// joins it under canonRoot (which must already be canonical). Absolute paths,
+// NUL bytes, protected segments and `..` escapes are rejected. Symlinks are
+// not followed here — callers that read or write decide how to treat them.
+func cleanRelativePath(canonRoot, rel string) (string, error) {
+	raw := strings.TrimSpace(rel)
+	if raw == "" {
+		return canonRoot, nil
+	}
+	raw = filepath.FromSlash(raw)
+	if filepath.IsAbs(raw) {
+		return "", fmt.Errorf("%w: absolute paths are not allowed", ErrSandboxViolation)
+	}
+	if strings.ContainsRune(raw, 0) {
+		return "", fmt.Errorf("%w: invalid path", ErrSandboxViolation)
+	}
+	if ContainsProtectedSegment(raw) {
+		return "", fmt.Errorf("%w: %s is a protected path", ErrProtectedPath, rel)
+	}
+	joined := filepath.Join(canonRoot, filepath.Clean(raw))
+	if !isInside(canonRoot, joined) {
+		return "", fmt.Errorf("%w: path escapes the workspace", ErrSandboxViolation)
+	}
+	return joined, nil
+}
+
 // ResolvePath resolves a tool-supplied relative path inside root.
 //
 //   - absolute paths are rejected (sandbox violation);
@@ -110,24 +138,12 @@ func ResolvePath(root, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw := strings.TrimSpace(rel)
-	if raw == "" {
+	joined, err := cleanRelativePath(canonRoot, rel)
+	if err != nil {
+		return "", err
+	}
+	if joined == canonRoot {
 		return canonRoot, nil
-	}
-	raw = filepath.FromSlash(raw)
-	if filepath.IsAbs(raw) {
-		return "", fmt.Errorf("%w: absolute paths are not allowed", ErrSandboxViolation)
-	}
-	if strings.ContainsRune(raw, 0) {
-		return "", fmt.Errorf("%w: invalid path", ErrSandboxViolation)
-	}
-	if ContainsProtectedSegment(raw) {
-		return "", fmt.Errorf("%w: %s is a protected path", ErrProtectedPath, rel)
-	}
-
-	joined := filepath.Join(canonRoot, filepath.Clean(raw))
-	if !isInside(canonRoot, joined) {
-		return "", fmt.Errorf("%w: path escapes the workspace", ErrSandboxViolation)
 	}
 
 	if real, err := filepath.EvalSymlinks(joined); err == nil {

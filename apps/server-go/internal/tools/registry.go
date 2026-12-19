@@ -34,12 +34,15 @@ type Registry struct {
 }
 
 // NewRegistry builds the registry with the tools implemented so far
-// (list_files, read_file, search_code). Write/command tools arrive in Phase 2.
+// (list_files, read_file, write_file, search_code, git_diff), in the locked
+// PRD tool order. run_command and web_fetch arrive later in Phase 2/3.
 func NewRegistry() *Registry {
 	r := &Registry{tools: make(map[string]Tool)}
 	r.Register(&listFilesTool{})
 	r.Register(&readFileTool{})
+	r.Register(&writeFileTool{})
 	r.Register(newSearchCodeTool(SearchCodeTimeoutSec * time.Second))
+	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
 	return r
 }
 
