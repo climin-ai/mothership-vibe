@@ -69,7 +69,7 @@ Per-provider API keys are **not** env vars: they are entered in Settings → Pro
 - No webhooks (client → server SSE only).
 - Retries: `429` and `5xx` are retried with exponential backoff + jitter (max 3 attempts, honoring `Retry-After`); a retry only happens **before** any tool has executed in that step, so a tool is never double-run.
 - Idempotency: each turn is a `run` row; tool calls are recorded by `run_id` + `tool_call_id`. Re-sending a prompt after a failed stream starts a new run (safe — no side effects outside tools).
-- Errors: provider unreachable → `503 SERVICE_UNAVAILABLE` before the stream starts, or an SSE `error` chunk mid-stream; the UI shows a crimson toast and keeps the prompt for retry.
+- Errors: provider unreachable → `503 SERVICE_UNAVAILABLE` before the stream starts, or an SSE `error` chunk mid-stream; the UI shows an error toast and keeps the prompt for retry.
 
 **Cost & rate limits.** Usage (`input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`) is recorded per run in `runs`; `cost_usd` stays `0.0` until a pricing table exists. Rate limits are provider-side; the local limiter caps `POST /api/v1/chat` at 30/min and one active run per session. Force runs carry their own `token_ceiling` (soft-warn 80% → hard-stop). Prompt-cache-friendly static/dynamic system prompt split lowers cost.
 

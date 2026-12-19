@@ -61,7 +61,7 @@
 <p align="center">
   <img src=".github/assets/screenshots/hero-placeholder.svg" alt="Mothership Vibe main workspace preview placeholder" width="100%" />
   <br />
-  <sub><b>Screenshot placeholder.</b> Main Agent Workspace — the Vibe Shell: titlebar with the Ctrl+K command palette, session tabs, left rail, live agent canvas, right inspector and floating composer dock.</sub>
+  <sub><b>Screenshot placeholder.</b> Main Agent Workspace — the Vibe Shell: floating rail panel with the Ctrl+K command palette, floating main panel with session tabs, live agent canvas, right inspector and composer dock.</sub>
 </p>
 
 ---
@@ -127,7 +127,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
-- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: dark-first near-black surfaces, one Iris accent, subtle spotlight/mesh gradients, Inter + JetBrains Mono, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (titlebar, session tabs, left rail, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
+- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: dark-first near-black surfaces, one Iris accent, subtle spotlight/mesh gradients, Inter + JetBrains Mono, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (floating rail panel with badge-rich nav, main header, session tabs, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
 
 ### How a turn flows
 
@@ -169,7 +169,7 @@ flowchart LR
 | **Desktop Shell** | Tauri 2 (Rust) | Native Linux window, lifecycle, dialogs, keyring, notifications, sidecar supervision |
 | **API / Agent Backend** | Go 1.27 + `chi` + `modernc.org/sqlite` | Agent loop, 7 locked tools, diff/PR, Force runtime, AI SDK UI Message Stream SSE |
 | **Automation** | Python 3.12+ FastAPI (PyInstaller) | `/next` PLAN.md workflows and future automations |
-| **Frontend UI** | React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` | DESIGN.md Vibe Shell — titlebar, tabs, rail, canvas, inspector, composer dock, command palette, `useChat` streaming |
+| **Frontend UI** | React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` | DESIGN.md Vibe Shell — floating rail + main panels, tabs, canvas, inspector, composer dock, command palette, `useChat` streaming |
 | **Database** | SQLite (pure-Go driver, WAL + FTS5) | Embedded storage: providers, workspaces, sessions, messages, runs, tool calls, Force tables |
 | **Secrets** | OS keyring (`keyring` crate) + AES-256-GCM | Master key in the keyring; provider keys and PATs encrypted at rest |
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |

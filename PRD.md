@@ -100,7 +100,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - A5. Native menu bar (File/Edit/View/Window/Help with Edit/View wrappers and zoom shortcuts), desktop notifications on run completion / PR created, tray icon.
 
 #### B. Workspaces (local folders)
-- B1. "Open Folder" via native picker → registered as a workspace (absolute path, must be an existing directory); workspace switcher in the titlebar and workspace list in the left rail.
+- B1. "Open Folder" via native picker → registered as a workspace (absolute path, must be an existing directory); workspace switcher at the top of the rail panel and the workspace list below it.
 - B2. Workspace details: path, git branch, changed-file count, `PLAN.md` slice queue, PR history.
 - B3. Remove workspace from the app (does not delete files).
 
@@ -117,7 +117,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - C3. System prompt builder: static/dynamic split (prompt-cache friendly), bounded `AGENTS.md` hierarchy injection with live file-watch reload.
 - C4. Context management: prune old bulky tool outputs before summarization; `/compact` handoff; transcript `.md`/`.json` export.
 - C5. Per-turn git snapshot + **Revert this turn**; turn diff display.
-- C6. Session persistence (SQLite, WAL) + FTS5 session search in the left rail.
+- C6. Session persistence (SQLite, WAL) + FTS5 session search in the rail panel.
 - C7. Attachments: text/code and images (vision-gated by model), session-scoped storage outside the workspace, size caps, magic-byte validation.
 
 #### D. Multi-agent force (MVP — coordinator + workers)
@@ -142,7 +142,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
 
 #### G. Dual-mode UI (Code Mode + Chat Mode)
-- G1. **Vibe Shell** per DESIGN.md: titlebar (Vibe glyph, workspace switcher, `Ctrl+K` command palette trigger, streaming `tok/s` waveform, Force indicator, API health dot, window controls), session tab strip, left rail (workspaces, sessions with live search, Forces, Code/Chat switcher, Settings), full-width agent canvas (session header with context ring, feed, activity strip), unified right inspector with tabs (Context, Files, Document, Force), floating composer dock (chips, modes, provider, permission selector, send/stop) and a bottom status strip.
+- G1. **Vibe Shell** per DESIGN.md: two floating rounded panels — the rail panel (Vibe glyph, workspace switcher, search/palette trigger, count-badged nav for Sessions/Chat/Forces/Automations, workspaces with collapsible session trees and live search, usage card, Settings, provider card) and the main panel (main header with breadcrumb, streaming `tok/s` waveform, Force indicator, context ring, API health dot, window controls; session tab strip; full-width agent canvas with activity strip; unified right inspector with tabs Context, Files, Document, Force; floating composer dock; bottom status strip) — plus the `Ctrl+K` command palette overlay.
 - G2. **Code Mode** (workspace, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export).
 - G3. Composer modes: Build, Plan, Run /next, Ask, **Force**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
 - G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": dark-first with light + system themes, Inter + JetBrains Mono, one Iris accent).
@@ -195,7 +195,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### Workspaces & shell
 - As Maya, I want to open any local folder as a workspace from a native dialog, so that I can work on my real project without cloning it anywhere.
-- As Maya, I want my open workspaces in the titlebar switcher and left rail, and my sessions as tabs, so that I can switch between repos and sessions quickly.
+- As Maya, I want my open workspaces in the rail panel's switcher and list, and my sessions as tabs, so that I can switch between repos and sessions quickly.
 - As Arun, I want the app to capture my login-shell PATH at startup, so that `git`, `rg` and `node` resolve even when I launch it from the app menu.
 - As Maya, I want a desktop notification when a run finishes or a PR is created, so that I can work on something else while the agent runs.
 
@@ -245,7 +245,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 3. Welcome tour (desktop copy) appears; user clicks **Set up provider**.
 4. **Climin AI Gateway is preselected as the default preset** (`https://api.climin.ai/v1`); the user pastes a `clm_live_…` API key (or picks another preset / Custom with base URL + key); the key is encrypted with the keyring-backed master key; `/models` is fetched live (showing the profiles their plan allows); user picks a profile (`climin/code-fast` default) + reasoning effort.
 5. User clicks **Open Folder**, picks a project directory; workspace tab appears; `AGENTS.md`/`PLAN.md` detected.
-6. User types a prompt and sends; agent streams text/tool cards; `tok/s` and context ring update live; turn completes; left rail shows the session.
+6. User types a prompt and sends; agent streams text/tool cards; `tok/s` and context ring update live; turn completes; the rail panel shows the session.
 
 ### Flow 2 — Tool call needing approval
 1. Agent calls `run_command` (or a write outside the jail / matching an `ask` rule).
@@ -278,7 +278,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 8. The run (members, board, transcripts) is persisted and re-openable read-only.
 
 ### Flow 6 — Chat Mode (no repo)
-1. User switches the left rail to **Chat Mode**; no workspace is required.
+1. User switches the rail panel to **Chat Mode**; no workspace is required.
 2. Composer hides coding modes/permissions; only `/compact`, `/clear`, attachments and provider/model remain; `web_fetch` is the only tool.
 3. User chats; assistant replies can be sent to the docked **Document Canvas** (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md` presets; Preview/Edit; Export `.md`).
 
@@ -308,7 +308,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### Performance & footprint
 - Idle RAM (shell + both sidecars) **< 250 MB**; cold start to interactive **< 3 s**; install size **< 200 MB**.
-- WebKitGTK fidelity: every Vibe Shell region (titlebar, session tabs, rail, canvas, inspector, composer dock, command palette) renders without visual regressions vs the Chromium reference.
+- WebKitGTK fidelity: every Vibe Shell region (rail panel, main header, session tabs, canvas, inspector, composer dock, status strip, command palette) renders without visual regressions vs the Chromium reference.
 
 ### Satisfaction
 - GitHub stars / issue sentiment as qualitative signal; ≥ 4.5/5 on the in-app first-run feedback prompt (optional, local-only).
@@ -361,6 +361,6 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - **Snapshot:** the pre-turn git tree state used for revert; also the bound review state for diff/PR.
 - **Sidecar:** a supervised loopback service binary (Go API, Python automation).
 - **Ruleset:** declarative allow/ask/deny rules layered over permission modes.
-- **Vibe Shell:** the desktop window layout defined in DESIGN.md §6 — titlebar, session tab strip, left rail, agent canvas, right inspector, composer dock, status strip and command palette overlay.
+- **Vibe Shell:** the desktop window layout defined in DESIGN.md §6 — a floating rail panel, a floating main panel (main header, session tab strip, agent canvas, right inspector, composer dock, status strip) and the command palette overlay.
 - **Command palette:** the `Ctrl+K` keyboard overlay for running commands and jumping to sessions, workspaces and files (DESIGN.md §5.3).
 - **UI SDK:** Vercel Labs behavior/primitive library ([ui-sdk.dev](https://ui-sdk.dev/)) used for all UI components.

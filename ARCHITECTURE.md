@@ -239,14 +239,13 @@ mothership-vibe/
 │           │   ├── force-store.tsx     # Force run state, roster, board feed, budgets
 │           │   └── command-store.tsx   # Command palette / quick open state
 │           ├── pages/
-│           │   └── WorkspacePage.tsx   # Vibe Shell: titlebar, tabs, rail, canvas, inspector, composer dock, status strip
+│           │   └── WorkspacePage.tsx   # Vibe Shell: floating rail + main panels (header, tabs, canvas, inspector, composer dock, status strip)
 │           └── components/
 │               ├── ui/                 # UI SDK wrappers (button, dialog, menu, toast, input, separator, badge)
 │               ├── layout/
-│               │   ├── Titlebar.tsx          # Vibe glyph, workspace switcher, palette trigger, window controls
+│               │   ├── RailPanel.tsx         # Brand row, workspace switcher, palette trigger, nav, workspace tree, usage + provider cards
+│               │   ├── MainHeader.tsx        # Breadcrumb, tok/s waveform, Force, context ring, window controls
 │               │   ├── SessionTabs.tsx
-│               │   ├── LeftRail.tsx
-│               │   ├── SessionHeader.tsx     # Breadcrumb, context ring, export, inspector toggle
 │               │   └── StatusStrip.tsx
 │               ├── command/
 │               │   ├── CommandPalette.tsx    # Ctrl+K commands / sessions / workspaces
@@ -387,7 +386,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
   ```
   Codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `NOT_FOUND` (404), `CONFLICT` (409), `SANDBOX_VIOLATION` (403), `POLICY_BLOCKED` (403), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500).
 - **Tool-level resilience:** a failing shell command, timeout, denylist hit or sandbox denial never crashes the stream — it returns a structured `blocked`/`error` tool result to the model so it can self-correct; the UI renders `EXIT n` / `BLOCKED` / `TRUNCATED` badges.
-- **Stream recovery:** mid-stream provider errors emit an SSE `error` chunk; the UI shows a crimson toast (`role="alert"`), preserves the prompt in the composer for retry, and keeps session state in SQLite. Sidecar crash → Rust restarts (max 3 per 60 s) and the UI shows a retryable banner.
+- **Stream recovery:** mid-stream provider errors emit an SSE `error` chunk; the UI shows an error toast (`role="alert"`), preserves the prompt in the composer for retry, and keeps session state in SQLite. Sidecar crash → Rust restarts (max 3 per 60 s) and the UI shows a retryable banner.
 - **Diff/PR recovery:** stale or truncated reviews disable shipping; `409` triggers a fresh review; incomplete rollback is a distinct checkout-safety state that never fabricates identity or permits retry.
 - **Force errors:** worker failure marks its card `failed` with `Retry worker`; budget hard-stop keeps partial results reviewable; apply conflicts return a conflict report and never leave a half-merged tree.
 - **UI errors:** one live owner per failure (toast **or** inline alert, never both); field errors linked via `aria-describedby`; loading states reserve final size (no layout shift).

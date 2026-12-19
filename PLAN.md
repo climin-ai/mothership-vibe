@@ -83,9 +83,9 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: replace the copied Mothership Code token layer with DESIGN.md §2 (dark default + light, Vibe aliases, gradient/overlay tokens) in `index.css`; swap fonts to `@fontsource-variable/inter` + `@fontsource-variable/jetbrains-mono` (drop Geist); remove old palette aliases and Mothership Code styling; rewrite `theme-tokens.test.ts` to assert every DESIGN.md §2.7 contrast pair in both themes; set the Tauri window to `decorations: false`, `minWidth: 1024`, `minHeight: 680` with window control commands.
   - Files: `apps/web/src/index.css`, `apps/web/src/main.tsx`, `apps/web/package.json`, `apps/web/src/lib/__tests__/theme-tokens.test.ts`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/src/main.rs`.
   - Verify: `pnpm test:web` + `pnpm typecheck`; the Tauri window opens dark-first with Inter + JetBrains Mono; every contrast assertion passes.
-- [ ] **P1.11 — Vibe Shell: titlebar, tabs, rail, inspector, command palette, Open Folder wiring** · Deps: P1.10, P1.4, P1.5, P1.9
-  - Build: build the Vibe Shell per DESIGN.md §5.6 / §6.2 — `Titlebar` (Vibe glyph, workspace switcher, `Ctrl+K` palette trigger, streaming waveform + `tok/s`, Force indicator, API dot, window controls), `SessionTabs`, `LeftRail` (workspaces, sessions + live search, Forces, Code/Chat switcher, Settings), `SessionHeader` (context ring, export, inspector toggle), `Inspector` with Context/Files tabs (Document/Force shells), `FloatingComposer` dock + `ActivityStrip`, `StatusStrip`, `CommandPalette` (`Ctrl+K`) + `QuickOpen` (`Ctrl+P`) with the §6.7 shortcut map; `Open Folder` → `pick_folder` → `POST /workspaces` → rail workspace + session tab; remove VPS/domain bits.
-  - Files: `apps/web/src/components/layout/{Titlebar,SessionTabs,LeftRail,SessionHeader,StatusStrip}.tsx`, `components/command/{CommandPalette,QuickOpen}.tsx`, `components/inspector/{Inspector,ContextPanel,FilesPanel}.tsx`, `components/composer/ActivityStrip.tsx`, `pages/WorkspacePage.tsx`, `store/{workspace-store,command-store}.tsx`, `lib/shortcuts.ts`.
+- [ ] **P1.11 — Vibe Shell: floating rail + main panels, tabs, inspector, command palette, Open Folder wiring** · Deps: P1.10, P1.4, P1.5, P1.9
+  - Build: build the Vibe Shell per DESIGN.md §5.6 / §6.2 — two floating panels (`p-2 gap-2`, `rounded-xl`): `RailPanel` (brand row with Vibe glyph + workspace switcher + Search/Collapse, palette trigger, count-badged nav, `Workspaces` section with identity tiles + collapsible session tree + live search, `Forces`, usage card, Settings, provider card) and the main panel: `MainHeader` (breadcrumb, `…` menu, streaming waveform + `tok/s`, Force indicator, context ring, Export, API dot, inspector toggle, window controls), `SessionTabs`, `Inspector` with Context/Files tabs (Document/Force shells), `FloatingComposer` dock + `ActivityStrip`, `StatusStrip`, `CommandPalette` (`Ctrl+K`) + `QuickOpen` (`Ctrl+P`) with the §6.7 shortcut map, and the §5.14 data widgets (ring meter, heatmap, sparkline, usage card); `Open Folder` → `pick_folder` → `POST /workspaces` → rail workspace + session tab; remove VPS/domain bits.
+  - Files: `apps/web/src/components/layout/{RailPanel,MainHeader,SessionTabs,StatusStrip}.tsx`, `components/command/{CommandPalette,QuickOpen}.tsx`, `components/inspector/{Inspector,ContextPanel,FilesPanel}.tsx`, `components/composer/ActivityStrip.tsx`, `components/widgets/{RingMeter,Heatmap,Sparkline,UsageCard}.tsx`, `pages/WorkspacePage.tsx`, `store/{workspace-store,command-store}.tsx`, `lib/shortcuts.ts`.
   - Verify: click `Open Folder`, pick a repo → workspace appears in the rail and a session tab opens, sessions listed; `Ctrl+K` runs commands, `Ctrl+P` opens files, `Ctrl+B` / `Ctrl+Shift+I` toggle rail/inspector; reopen app → workspace persists.
 - [ ] **P1.12 — Phase 1 E2E smoke** · Deps: P1.9, P1.11
   - Build: scripted smoke: set provider key → open folder → send prompt → expect streamed reply + tool call.
@@ -187,7 +187,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Verify: long session prunes; compact creates continuation; telemetry matches runs.
 - [ ] **P3.9 — FTS5 session search** · Deps: P1.5
   - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; rail session search UI.
-  - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/LeftRail.tsx`.
+  - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/RailPanel.tsx`.
   - Verify: search finds text across sessions; snippets highlight; triggers keep index in sync.
 - [ ] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.11
   - Build: `SettingsDialog` sections (Preferences, Appearance, Shortcuts, Providers, Models, Workspaces, Shell & Sandbox, Security, About), `WelcomeTourDialog`, theme switching, native menu/notifications/tray.
@@ -260,12 +260,12 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Files: `internal/force/apply.go`, `internal/httpapi/force.routes.go`, tests.
   - Verify: apply 2 clean workers → main tree updated + snapshot_id; conflicting edits → 409 with paths, tree untouched.
 - [ ] **P5.7 — UI: Force launch + Force panel** · Deps: P5.5, P5.6, P3.3
-  - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), inspector `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, titlebar Force indicator.
+  - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), inspector `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, main-header Force indicator.
   - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `inspector/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
   - Verify: launch from UI → panel streams roster/board; message worker; stop run; apply selected → diff card → PR flow.
 - [ ] **P5.8 — Force history + read-only view** · Deps: P5.7
   - Build: finished runs listed in the rail, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
-  - Files: `apps/web/src/components/layout/LeftRail.tsx`, `inspector/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
+  - Files: `apps/web/src/components/layout/RailPanel.tsx`, `inspector/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
   - Verify: reopen a completed run → read-only badge, data intact; delete soft-hides it and cleans worktrees.
 - [ ] **P5.9 — Phase 5 E2E smoke** · Deps: P5.7
   - Build: scripted smoke: launch Force with 2 workers on a scratch repo → wait → review diffs → apply → PR.

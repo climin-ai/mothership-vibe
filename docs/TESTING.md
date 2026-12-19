@@ -206,7 +206,7 @@ No test ever calls a real third-party API: the LLM is a fake SSE server, GitHub 
 | API masking | `GET /providers` | `has_api_key: true`, never the key |
 
 ### F15 — UI components & stores (`apps/web`) — P1/P2
-Suite (498 tests in 41 files) covers stores, diff-review state machine, composer menus, attachments, preferences and the P1.9 api adapter. The **Sleek Pro** design system (DESIGN.md) is implemented in **P1.10**: rewrite `theme-tokens.test.ts` to assert every contrast pair in DESIGN.md §2.7 in both themes (dark + light) and add tests for the Vibe Shell — command palette filtering/selection, quick open, shortcut map (`lib/shortcuts.ts`), rail/inspector toggles, titlebar window controls. Add when touched: ApprovalCard states, ForcePanel roster/board rendering, ApplyWorkersDialog, Settings sections, keyboard/Escape stack.
+Suite (498 tests in 41 files) covers stores, diff-review state machine, composer menus, attachments, preferences and the P1.9 api adapter. The **Sleek Pro** design system (DESIGN.md) is implemented in **P1.10**: rewrite `theme-tokens.test.ts` to assert every contrast pair in DESIGN.md §2.7 in both themes (dark + light) and add tests for the Vibe Shell — command palette filtering/selection, quick open, shortcut map (`lib/shortcuts.ts`), rail/inspector toggles, main-header window controls, heatmap/sparkline/ring-meter widgets. Add when touched: ApprovalCard states, ForcePanel roster/board rendering, ApplyWorkersDialog, Settings sections, keyboard/Escape stack.
 
 ---
 
@@ -314,7 +314,7 @@ Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage)
 
 **Polish & accessibility**
 - [ ] Keyboard-only pass: Tab order, Enter/Shift+Enter, Escape closes topmost overlay, Ctrl+K command palette, Ctrl+P quick open, focus rings visible
-- [ ] Vibe Shell: titlebar drags the window and window controls minimize/maximize/close; session tabs switch and close (Ctrl+W); rail collapses (Ctrl+B); inspector toggles (Ctrl+Shift+I); Ctrl+1…9 switches workspace
+- [ ] Vibe Shell: the main header drags the window and window controls minimize/maximize/close; the rail panel shows count badges, workspace identity tiles, collapsible session tree, usage card and provider card; session tabs switch and close (Ctrl+W); rail collapses (Ctrl+B); inspector toggles (Ctrl+Shift+I); Ctrl+1…9 switches workspace
 - [ ] Reduced motion: Vibe waveform, streaming caret, ring easing, palette/panel transitions and toasts stop animating
 - [ ] Light/Dark/System themes readable; contrast per DESIGN.md §2.7
 - [ ] Notifications fire on run complete / PR created / Force finished; tray menu works

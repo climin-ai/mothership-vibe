@@ -51,7 +51,7 @@ Internal Go interface stays extensible; do not expose all 35 Agent Two events in
 - Complements the existing snapshot-bound diff/PR shipper; makes desktop work on local folders safe to experiment with.
 
 ### 1.7 Session full-text search (M3.1) — from Agent Four (`session_search_document`)
-- SQLite FTS5 index over messages; powers the left rail session search already in the UI.
+- SQLite FTS5 index over messages; powers the rail panel session search already in the UI.
 
 ### 1.8 Python workflow primitives (M5) — from Agent Five (`run_workflow`)
 Design the automation sidecar's registry around a workflow model:

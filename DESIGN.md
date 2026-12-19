@@ -16,6 +16,8 @@
 
 The signature motif is the **Vibe line**: a small Iris waveform that appears in the brand glyph, in the streaming activity strip and as the composer's live indicator.
 
+The window itself is **two floating rounded panels** — a rail panel and a main panel — separated by a hairline `8px` gutter, so the shell reads as a native desktop object rather than a web page. The rail is dense and badge-rich: brand and workspace switcher on top, count-badged nav rows, collapsible workspace trees, a usage card and a provider card at the bottom.
+
 ### 5 Core Design Principles
 1. **Dark first, light respected.** Dark is the default first paint. Light is a first-class twin with every token defined and every contrast pair passing — never an afterthought.
 2. **One accent, zero decoration.** Iris (`--primary`) is the only brand colour. It marks the primary action, focus, the active tab, the streaming state and selection — once or twice per screen. Semantic colour (green / amber / red) appears only where it carries meaning. Everything else is the neutral ramp.
@@ -34,6 +36,7 @@ The palette is **Sleek Pro**: a near-black neutral ramp (`#0A0A0B` base, `#12121
 * **Chrome stays neutral.** Backgrounds, surfaces, borders and text are the near-black / grey ramp. A screen whose *surfaces* read Iris, green or red has gone too far.
 * **Iris is the only brand accent.** It marks the primary action (`Send`, `Stop`, `Open Folder`, `Commit & Open PR`, `Apply selected`), the focus ring, the active session tab, the streaming state and selected rows. It is never a card background or a general decoration colour.
 * **Semantic colour carries meaning only:** green for success / done / passing check, amber for warning / waiting / truncation, red for failure / error / blocked. Never decoration.
+* **Identity tiles are the only colour outside meaning.** Small `20px`/`24px` rounded-square tiles (workspace initial, provider glyph, agent avatar) may use the Iris, success, warning or error wash + text pair (§2.4) as their fill and glyph — never a new hue, and never outside a tile.
 * **Icons take a text role** (`--muted-foreground`), never the accent, unless the colour carries meaning (a diff line, a passing check, a failed command, a running tool). An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
 * **Gradients are atmosphere, never paint.** Only two gradient tokens exist — `--gradient-spotlight` and `--gradient-mesh` — both low-alpha Iris/cool radial washes. They may appear **only** on the window backdrop, the welcome/onboarding surface and empty-canvas states, always behind content. Never on buttons, cards, inputs, headers or text backgrounds.
 * **Translucency only when floating.** Translucent surfaces are reserved for floating layers: the command palette, popovers, menus and toasts (`--overlay-surface` + `backdrop-blur-xl`), plus the translucent `--border` hairlines and `--primary-surface` washes anywhere. In-flow surfaces — cards, panels, the rail, the inspector, the composer — are opaque. `backdrop-blur` never appears on an in-flow surface.
@@ -45,7 +48,7 @@ The palette is **Sleek Pro**: a near-black neutral ramp (`#0A0A0B` base, `#12121
 | Role | Token | Value | Measured | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | Background (base) | `--background` | `#0A0A0B` | — | Window canvas, terminal output, diff base |
-| Chrome | `--sidebar` | `#0D0D0F` | — | Titlebar, session tab strip, left rail, inspector frame, status strip |
+| Chrome | `--sidebar` | `#0D0D0F` | — | Rail panel, inspector frame, dialog footer, status strip |
 | Panel / card | `--card` | `#121214` | — | Composer, tool cards, panels, inputs surface, modals body |
 | Elevated | `--muted` / `--secondary` / `--accent` | `#1A1A1D` | — | Hover rows, secondary buttons, active tabs, skeletons |
 | Input fill | `--input` | `#161618` | — | Fill behind text inputs and the palette trigger |
@@ -144,6 +147,7 @@ shadcn's variable names are canonical, so generated UI SDK primitives resolve un
 | `--diff-add-bg` / `--diff-add-text`, `--diff-del-bg` / `--diff-del-text`, `--diff-hunk-bg` / `--diff-hunk-text` | diff roles above |
 | `--status-idle` / `--status-working` / `--status-waiting` / `--status-done` / `--status-failed` / `--status-stopped` | muted-foreground / primary-text / warning-text / success-text / error-text / text-muted |
 | `--sidebar-foreground`, `--sidebar-primary`, `--sidebar-primary-foreground`, `--sidebar-accent`, `--sidebar-border`, `--sidebar-ring` | shadcn sidebar set (`--sidebar-primary` = `--primary`, ring = `--ring`) |
+| `--heat-0` … `--heat-4` | heatmap intensity steps: `--heat-0` = `--muted`; dark `--heat-1` `rgba(124, 124, 255, 0.26)`, `--heat-2` `rgba(124, 124, 255, 0.48)`, `--heat-3` `rgba(124, 124, 255, 0.72)`, `--heat-4` = `--primary-text`; light `--heat-1` `rgba(84, 87, 229, 0.22)`, `--heat-2` `rgba(84, 87, 229, 0.42)`, `--heat-3` `rgba(84, 87, 229, 0.66)`, `--heat-4` = `--primary` |
 
 No other aliases exist. In particular, no legacy names from any other product's palette are carried forward.
 
@@ -229,10 +233,11 @@ Tailwind's standard scale, strictly: `1, 1.5, 2, 2.5, 3, 4, 5, 6, 8`. Fixed stru
 | Element | Size |
 | :--- | :--- |
 | Window default / minimum | `1440 × 900` / `1024 × 680` (Tauri `tauri.conf.json`) |
-| Titlebar | `h-10` (`40px`) — drag region, window controls |
-| Session tab strip | `h-9` (`36px`) |
-| Left rail | expanded `248px` default, resizable `200px–360px` (persisted), collapsed icon rail `52px`; off-canvas overlay below `lg` |
-| Right inspector | `360px` default (`440px` when the Document tab is active), resizable `300px–560px`; docked in-flow at `xl` (≥ 1280px), overlay below `xl` |
+| Shell gutter | `8px` around and between the floating panels (`p-2 gap-2`) |
+| Rail panel | floating `rounded-xl` panel — expanded `256px` default, resizable `200px–360px` (persisted), collapsed icon rail `56px`; off-canvas overlay below `lg` |
+| Main panel | floating `rounded-xl` panel filling the rest; top **main header** `h-11` (`44px`) — drag region, window controls |
+| Session tab strip | `h-9` (`36px`) inside the main panel |
+| Right inspector | `360px` default (`440px` when the Document tab is active), resizable `300px–560px`; docked inside the main panel at `xl` (≥ 1280px), overlay below `xl` |
 | Agent canvas | `max-w-[860px]` Comfortable / `max-w-[1080px]` Wide, centered with `px-6 sm:px-8` |
 | Composer dock | `max-w-[860px]` / `max-w-[1080px]` matching the canvas width, `px-6 sm:px-8` |
 | Command palette | `max-w-[640px]`, top offset `88px`, results `max-h-[380px]` |
@@ -245,9 +250,9 @@ Derived from `--radius: 0.5rem` (`8px`):
 | Token | Size | Usage |
 | :--- | :--- | :--- |
 | `rounded-sm` | `4px` | Badges, inline code, `kbd` chips |
-| `rounded-md` | `6px` | Buttons, inputs, menu items, session tabs, rail rows |
-| `rounded-lg` | `8px` | Tool cards, diff cards, alerts, tables, empty-state icon tiles |
-| `rounded-xl` | `12px` | Composer, command palette, popovers |
+| `rounded-md` | `6px` | Buttons, inputs, menu items, session tabs, nav rows, identity tiles |
+| `rounded-lg` | `8px` | Tool cards, diff cards, alerts, tables, usage card, provider card, palette trigger, empty-state icon tiles |
+| `rounded-xl` | `12px` | Floating rail and main panels, composer, command palette, popovers |
 | `rounded-2xl` | `16px` | Dialogs, welcome overlay |
 | `rounded-full` | — | Status dots, context ring, pills, switches |
 
@@ -259,6 +264,7 @@ Resting cards use a hairline and `--highlight`, never a shadow. Shadows are neut
 * **Popover / menu / toast:** `0 12px 32px rgba(0, 0, 0, 0.50)` + hairline (`0 12px 32px rgba(9, 9, 11, 0.14)` light)
 * **Dialog / palette:** `0 24px 64px rgba(0, 0, 0, 0.60)` + hairline (`0 24px 64px rgba(9, 9, 11, 0.18)` light)
 * **Raised card / active tab / dialog surface:** `--highlight` inner top sheen
+* **Floating panels (rail, main):** `rounded-xl`, `1px --border` hairline and `--highlight`, no shadow — the `8px` gutter separates them from the window base
 
 Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: window backdrop, welcome surface and empty-canvas states only, behind content.
 
@@ -269,7 +275,8 @@ Ambient gradients (`--gradient-spotlight`, `--gradient-mesh`) follow §2.1: wind
 * **Durations:** `90ms` hover / press; `140ms` popover, palette, tab indicator and menu enter; `200ms` inspector and rail slide.
 * **Easing:** `cubic-bezier(0.16, 1, 0.3, 1)` (snappy out) for enters; `ease-out` at `90ms` for exits.
 * **Micro-animations:** palette and popovers fade + rise `4px` and scale `0.98 → 1`; the active-tab Iris bar slides between tabs; the Vibe waveform bars oscillate while a run streams; the streaming caret blinks; the context ring eases its arc over `200ms`.
-* **Reduced motion:** under `prefers-reduced-motion: reduce` every duration collapses to `0ms` and the waveform, caret and ring become static.
+* **Reduced motion:** under `prefers-reduced-motion: reduce` every duration collapses to `0ms` and the waveform, caret, ring and heatmap pulse become static.
+* **Reduced transparency:** under `prefers-reduced-transparency: reduce`, `--overlay-surface` resolves to solid `--popover` and `backdrop-blur` drops to none.
 
 ---
 
@@ -320,7 +327,7 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **Footer (`h-8 px-4 border-t border-border font-mono text-micro text-muted-foreground`):** `↑↓ navigate · ↵ select · esc close`.
 * **States:** Default (open, focus trapped, selection on first item); Loading (sessions/files still loading — inline spinner + `Loading…`); Empty (`No commands match "<query>"`, with a quiet `Clear search` action); Error (inline error family row + `Retry`); Disabled (items whose precondition is unmet — e.g. `Run /next` without `PLAN.md` — show the reason in the description).
 * **Behaviour:** opens with `Ctrl+K` (commands, sessions, workspaces) or `Ctrl+P` (files in the active workspace); typing filters all sections; `↑`/`↓`/`Home`/`End` move; `Enter` runs; `Esc` closes and returns focus to the previously focused control. Commands: `New session`, `New chat`, `Open folder`, `Toggle sidebar`, `Toggle inspector`, `Switch theme`, `Run /next`, `Launch Force`, `Compact session`, `Export .md`, `Open settings`, plus the open workspaces and recent sessions. Quick open with no workspace shows `Open a folder to search files`.
-* **Entry points:** the Titlebar trigger (§5.6) and the `Ctrl+K` shortcut.
+* **Entry points:** the rail palette trigger (§5.6) and the `Ctrl+K` shortcut.
 
 ### 5.4 Modals, popovers & overlays
 
@@ -330,7 +337,7 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **States:** Default (open, focus trapped), Hover (menu item `bg-muted`), Focus (ring on items), Disabled (disabled confirm while loading), Loading (confirm button spinner; repeat submits blocked), Error (`role="alert"` inline in the body; the dialog stays open so the user can retry), Selected (radio menu item closes on selection; checked marker non-colour).
 * **Behaviour:** Escape closes; focus is trapped inside and returns to the control that opened it. Overlays register Escape handlers on a shared priority stack so the visually topmost active layer closes first (inspector overlay < mobile rail < command palette < Settings), while visible native/UI-SDK dialogs and menus own Escape themselves so lower layers stay open. Confirm buttons are disabled while loading.
 * **Inspector — Document panel:** the inspector's Document tab (`lg:w-[440px]`, overlay below `xl`) with presets (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`), editable filename, `Preview` / `Edit` toggle, monospace `Textarea`, safe `MarkdownText` preview, and `Copy` (`Copied ✓`) / `Export .md` / `Clear` actions; empty preview copy reads `Click Send to Document on any reply or code block, or switch to Edit to write Markdown.`
-* **Full-pane Settings & About:** viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`), a `48px` header with `← Back to app`, a left rail (`w-56`, `bg-sidebar`, search + categories) on desktop, a search + section picker below `sm`, and a scrollable content pane. Escape closes it (unless a nested confirm dialog is open; an open inline form or provider-removal confirmation closes first, returning focus to that provider's Remove trigger); focus is trapped in real tab order and returns after close to the opening trigger or the visible rail trigger. API-key/PAT drafts are cleared from memory when Settings closes.
+* **Full-pane Settings & About:** viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`), a `48px` header with `← Back to app`, a settings rail (`w-56`, `bg-sidebar`, search + categories) on desktop, a search + section picker below `sm`, and a scrollable content pane. Escape closes it (unless a nested confirm dialog is open; an open inline form or provider-removal confirmation closes first, returning focus to that provider's Remove trigger); focus is trapped in real tab order and returns after close to the opening trigger or the visible rail trigger. API-key/PAT drafts are cleared from memory when Settings closes.
 
 ### 5.5 Cards (Tool Execution, Diff, Telemetry, Force)
 
@@ -347,22 +354,25 @@ The command palette is the keyboard-first entry point to every action; quick ope
 * **Telemetry cards** (inspector Context panel): `bg-card border border-border rounded-lg p-3 shadow-highlight`, label `text-micro uppercase text-muted-foreground`, value `font-mono text-body tabular-nums text-foreground`. Missing values render `—`, never `0`.
 * **Force roster card** (inspector Force panel): `bg-card border border-border rounded-lg p-3 shadow-highlight`; header row = status dot (§5.7) + agent name (`text-ui font-medium text-foreground`) + role badge (`Coordinator` = Iris badge, `Worker` = neutral badge); body = current tool (mono `text-code text-muted-foreground`), tokens used (`font-mono text-micro tabular-nums`), and a 1-line diff summary (`N files +a −d`, additions `--success-text`, deletions `--error-text`); footer = quiet actions `Message` and `Stop`. Selected row: `border-primary-border bg-primary-surface` (Iris selected state). States: idle/working/waiting/done/failed/stopped per §2.4; loading skeleton rows at final size; error = error-family border + `Retry` quiet action.
 
-### 5.6 Navigation — Titlebar, Session tabs, Left rail, Inspector, Status strip
+### 5.6 Navigation — Rail panel, Main header, Session tabs, Inspector, Status strip
 
-* **Titlebar (`h-10`, `bg-sidebar border-b border-border`, Tauri `decorations: false` + `data-tauri-drag-region`):**
-  * Left: the **Vibe glyph** (20px Iris rounded-[6px] tile with a white 3-stroke waveform, §1), then the **workspace switcher** (`h-7 rounded-md px-2 text-ui`: folder glyph + workspace name + branch in mono micro + chevron; opens the workspace menu; in Chat Mode it reads `Chat Mode · no repo`).
-  * Center: the **command palette trigger** (`h-7 max-w-[420px] flex-1 bg-input border border-border rounded-md px-2.5 text-ui text-muted-foreground`, search glyph + `Search or run a command…` + trailing `Ctrl K` `kbd` chips; hover `bg-accent text-foreground`; focus ring; click opens the palette).
-  * Right: the streaming **Vibe waveform** + `tok/s` readout while a run streams (plain mono text, `--primary-text`), the **Force indicator** when a Force run is active (Iris badge `Force · 2 working` + status dot, toggles the inspector Force tab), the **API health dot** (`● API OK` / `● API checking…` / `● API DOWN`), and the **window controls** (`minimize`, `maximize/restore`, `close`, each `40×40`; close hover `bg-destructive-fill text-white`).
-  * When the Tauri native menu is shown, it renders as the GTK menubar above the Titlebar.
-* **Session tabs (`h-9`, `bg-sidebar border-b border-border px-1.5`):** horizontally scrollable pills `h-7 rounded-md px-2.5 text-ui` with a kind glyph (Code = `Code`, Chat = `ChatsCircle`, Force = `Broadcast`), truncated title (`max-w-[160px]`), close `×` on hover/active. Default `text-muted-foreground`; hover `bg-card text-foreground`; active `bg-card text-foreground shadow-highlight` with a `2px` Iris bottom bar. Trailing `+` button (`New session`, `Ctrl+N`) and a `…` overflow for closed tabs. Tabs are non-destructive: closing a tab removes it from the strip while the workspace stays in the rail and reopens on selection. The active tab scrolls into view. With every tab closed, the canvas distinguishes **No open workspace** from **No workspaces yet**.
-* **Left rail (`w-[248px]` expanded / `w-[52px]` collapsed, `bg-sidebar border-e border-border`, resizable `200–360px` via a trailing-edge `role="separator"` — pointer drag, keyboard arrows `±16px`, `Home`/`End`, double-click resets to `248px`, persisted; toggle `Ctrl+B`):**
-  * `Workspaces` section (uppercase `text-micro` label + `Open folder` icon button): workspace rows `h-8 rounded-md px-2 text-ui` with folder glyph, name, and mono micro branch/changed summary. Active row `bg-muted text-foreground` + `2px` Iris leading bar; hover `bg-muted`.
-  * `Sessions` section: live search field (`Search sessions…`, `Ctrl+F` focuses it), then session rows with title, relative time, model micro badge, and a sibling `Trash` delete button (`aria-label="Delete <title>"`, hover/focus reveal on desktop, always visible below `lg`) opening the `Delete session?` confirm dialog. Active row `bg-muted` + Iris leading bar. Empty copy: `No sessions yet. Start one below.` / `No chats match that search.`
-  * `Forces` section (when any run exists): run rows with status dot + title + relative time; finished runs open read-only.
-  * Footer: the two-button **Code Mode / Chat Mode** segmented switcher (`aria-pressed`), `Settings` (`Ctrl+,`) and the keyring status dot + data directory tooltip.
-  * Collapsed rail: icon-only workspace glyphs, sessions glyph, Forces glyph, mode toggle and Settings; each with `aria-label` and a tooltip.
-* **Inspector (right, `w-[360px]` default, `w-[440px]` on Document, `bg-sidebar border-s border-border`, resizable `300–560px`, toggle `Ctrl+Shift+I`; docked in-flow at `xl`, overlay below `xl`):** tab bar (`h-9 border-b border-border px-2`, tabs `h-7 rounded-md px-2.5 text-ui`, active `bg-muted text-foreground` with `2px` Iris bottom bar): **Context** (telemetry, raw message log, `Export JSON`, **Compact**), **Files** (collapsible file tree + read-only line-numbered preview, `Changed files`, `Attachments`, `/next` PLAN queue), **Document** (Chat Mode only), **Force** (when a Force run is active or selected). Switching to Chat Mode closes the Files tab; switching to Code Mode closes the Document tab.
-* **Status strip (`h-6`, `border-t border-border bg-sidebar px-2.5 font-mono text-micro text-muted-foreground`):** left: `● live` (`--primary-text`) or `● ready`, `workspace@branch` (truncated), and a `N changed` quiet button that opens the inspector Files tab. Right: shell status from the effective composer mode + confirmed permission (`Shell disabled`, `Shell unavailable`, `Shell off in Plan`, `Shell read-only`, `Shell sandboxed: bwrap+landlock`), the active permission label, the Force status (`Force: 2 working · 1 done`) when active, `tok/s`, `API OK` / `API checking…` / `API DOWN`, and a quiet `Settings / About` trigger. In **Chat Mode** it shows `● ready` / `● live`, `Chat Mode (no repo)`, `tok/s`, `API OK` and `Settings / About`. All controls are real buttons with the §7 focus ring; status is text plus a `6px` dot, never a filled chip.
+The shell is two floating rounded panels separated by an `8px` gutter (§6.2): the **rail panel** on the start side and the **main panel** holding the main header, session tabs, canvas, inspector and status strip.
+
+* **Rail panel (`w-64` expanded / `w-14` collapsed, `bg-sidebar border border-border rounded-xl shadow-highlight`, inset `8px`, resizable `200–360px` via a trailing-edge `role="separator"` — pointer drag, keyboard arrows `±16px`, `Home`/`End`, double-click resets to `256px`, persisted; toggle `Ctrl+B`):**
+  * **Brand row (`h-12 px-3`):** the **Vibe glyph** (24px Iris rounded-[6px] tile with a white 3-stroke waveform, §1) + the **workspace switcher** (`min-w-0 flex-1 text-start`: workspace name `text-ui font-medium text-foreground truncate` + chevron; opens the workspace menu; in Chat Mode it reads `Chat Mode`), then two icon buttons: **Search** (opens the command palette, `Ctrl+K`) and **Collapse rail** (`Ctrl+B`).
+  * **Palette trigger (`mx-2 h-8 rounded-lg bg-muted border border-border px-2 text-ui text-muted-foreground`):** search glyph + `Search or run a command…` + trailing `Ctrl K` `kbd` chips; hover `bg-accent text-foreground`; focus ring; click opens the palette (§5.3).
+  * **Primary nav rows (`h-8 rounded-lg px-2.5 text-ui`):** `Sessions`, `Chat`, `Forces`, `Automations` — leading glyph (`text-muted-foreground`), label, right-aligned **count badge** (§5.7). Hover `bg-muted`; selected `bg-muted text-foreground font-medium` with the leading glyph in `--primary-text` (weight + glyph tint are the non-colour markers; no bar). `Sessions` is selected in Code Mode, `Chat` in Chat Mode.
+  * **Workspaces section** (uppercase `text-micro text-muted-foreground` section header with a trailing `+` icon button, `Open folder`): workspace rows (`h-8 rounded-lg px-2 text-ui`) with a 20px **identity tile** (first letter, §5.7), name, and a trailing **status text** — mono micro `--success-text` `/main` branch for a git repo, `--muted-foreground` `no git`, or `N changed` — plus a chevron on the active workspace's collapsible session tree. Active workspace `bg-muted text-foreground`. Each workspace expands into nested session rows (tree guide line `border-s border-border ms-3 ps-2`), with title, relative time, model micro badge, and a sibling `Trash` delete button (`aria-label="Delete <title>"`, hover/focus reveal on desktop, always visible below `lg`) opening the `Delete session?` confirm dialog; the active session is `bg-muted text-foreground font-medium` with the glyph in `--primary-text`. Empty copy: `No sessions yet. Start one below.` / `No chats match that search.` A live search field (`Search sessions…`, `Ctrl+F` focuses it) filters the tree.
+  * **Forces section** (when any run exists; section header with a collapse chevron): run rows with status dot + title + relative time; finished runs open read-only.
+  * **Footer (`p-2 border-t border-border`):** a compact **usage card** (`rounded-lg border border-border bg-card p-2.5 shadow-highlight`): 16px ring meter + label (`Context · session` or `Tokens · today`) + mono percentage (opens the inspector Context tab); then a `Settings` row (`Ctrl+,`), the keyring status dot + data directory tooltip, and the **provider card** (`rounded-lg border border-border bg-card p-2 shadow-highlight`: 24px identity tile with the provider glyph + provider name + model in mono micro + chevron; opens the Provider & Model Selector).
+  * Collapsed rail (`56px`): glyph-only brand mark, Search, `Sessions`, `Chat`, `Forces`, workspace identity tiles, Settings and the provider tile; each with `aria-label` and a tooltip.
+* **Main header (`h-11 px-3`, `bg-background`, Tauri `decorations: false` + `data-tauri-drag-region`):**
+  * Left: breadcrumb `Workspace / Session` (`text-ui`, muted parent, foreground current) and the `…` session actions menu.
+  * Right: the streaming **Vibe waveform** + `tok/s` readout while a run streams (plain mono text, `--primary-text`), the **Force indicator** when a Force run is active (Iris badge `Force · 2 working` + status dot, toggles the inspector Force tab), the **Context Usage Ring** (Iris arc on a `--border` track, `--primary-text` percentage, opens the inspector Context tab), `Export .md`, the **API health dot** (`● API OK` / `● API checking…` / `● API DOWN`), the **inspector toggle** (`Ctrl+Shift+I`), and the **window controls** (`minimize`, `maximize/restore`, `close`, each `40×40`; close hover `bg-destructive-fill text-white`).
+  * When the Tauri native menu is shown, it renders as the GTK menubar above the shell.
+* **Session tabs (`h-9`, `border-b border-border px-1.5`):** horizontally scrollable pills `h-7 rounded-md px-2.5 text-ui` with a kind glyph (Code = `Code`, Chat = `ChatsCircle`, Force = `Broadcast`), truncated title (`max-w-[160px]`), close `×` on hover/active. Default `text-muted-foreground`; hover `bg-muted text-foreground`; active `bg-muted text-foreground font-medium` with a `2px` Iris bottom bar. Trailing `+` button (`New session`, `Ctrl+N`) and a `…` overflow for closed tabs. Tabs are non-destructive: closing a tab removes it from the strip while the workspace stays in the rail and reopens on selection. The active tab scrolls into view. With every tab closed, the canvas distinguishes **No open workspace** from **No workspaces yet**.
+* **Inspector (right, docked inside the main panel, `w-[360px]` default, `w-[440px]` on Document, `bg-sidebar border-s border-border`, resizable `300–560px`, toggle `Ctrl+Shift+I`; docked in-flow at `xl`, overlay below `xl`):** tab bar (`h-9 border-b border-border px-2`, tabs `h-7 rounded-md px-2.5 text-ui`, active `bg-muted text-foreground font-medium` with `2px` Iris bottom bar): **Context** (telemetry, activity heatmap, sparkline rows, raw message log, `Export JSON`, **Compact**), **Files** (collapsible file tree + read-only line-numbered preview, `Changed files`, `Attachments`, `/next` PLAN queue), **Document** (Chat Mode only), **Force** (when a Force run is active or selected). Switching to Chat Mode closes the Files tab; switching to Code Mode closes the Document tab.
+* **Status strip (`h-6`, `border-t border-border px-2.5 font-mono text-micro text-muted-foreground`):** left: `● live` (`--primary-text`) or `● ready`, `workspace@branch` (truncated), and a `N changed` quiet button that opens the inspector Files tab. Right: shell status from the effective composer mode + confirmed permission (`Shell disabled`, `Shell unavailable`, `Shell off in Plan`, `Shell read-only`, `Shell sandboxed: bwrap+landlock`), the active permission label, the Force status (`Force: 2 working · 1 done`) when active, `tok/s`, `API OK` / `API checking…` / `API DOWN`, and a quiet `Settings / About` trigger. In **Chat Mode** it shows `● ready` / `● live`, `Chat Mode (no repo)`, `tok/s`, `API OK` and `Settings / About`. All controls are real buttons with the §7 focus ring; status is text plus a `6px` dot, never a filled chip.
 
 ### 5.7 Status indicators, badges & chips
 
@@ -371,6 +381,10 @@ The command palette is the keyboard-first entry point to every action; quick ope
   * **Neutral:** `border-border bg-muted text-muted-foreground`.
   * **Iris** (tool, permission, `/next`, plan, `Coordinator`, `ACTIVE`): `border-primary-border bg-primary-surface text-primary-text`.
   * **Semantic:** success / warning / error families (`RUNNING` neutral; `BLOCKED` / `ERROR` / `EXIT n` error; `TRUNCATED` warning; `DONE` success; `NEEDS APPROVAL` warning).
+* **Count badge:** `min-w-5 h-5 rounded-full bg-muted px-1.5 text-center font-mono text-micro tabular-nums text-muted-foreground` (inline, no border) — right-aligned in nav rows and section rows; selected/attention state `bg-primary-surface text-primary-text`.
+* **Identity tile:** `h-5 w-5` (20px) or `h-6 w-6` (24px) `rounded-md` tile with a centred letter or glyph (`text-[10px] font-semibold`); fill + text come from one token family — neutral (`bg-muted text-muted-foreground`), Iris (`bg-primary-surface text-primary-text`), or the success / warning / error washes (§2.4). Used only for workspace initials, provider glyphs and agent avatars — never as a surface.
+* **Status text:** mono `text-micro` trailing value on a row — `/main` (`--success-text`) for a git branch, `no git` (`--muted-foreground`), `N changed`, `/LIVE` (`--success-text`) while streaming. Literal values, not badges.
+* **Section header:** uppercase `text-micro text-muted-foreground` label (`h-7 px-2.5`) with an optional trailing quiet icon button (`+`) or collapse chevron.
 * **`kbd` chip:** `rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-muted-foreground` (`Ctrl K`, `Esc`, `↵`).
 * **Vibe waveform:** five `2px`-wide Iris bars (`rounded-full bg-primary-text`, heights `6/10/14/10/6px`) animating with a staggered scaleY loop while streaming; static under reduced motion. Paired with the text `Thinking…` / `Working…` / `Writing…`.
 * A command (like `/next` or `/force`) is plain mono text. Telemetry readouts are plain mono text, not bordered pills.
@@ -427,6 +441,14 @@ Tables are used for PR history, model browser rows, the Force roster summary and
 * **Loading:** skeletons (`bg-muted`, subtle pulse; static under reduced motion) at final size for lists/tables/cards; spinners inline for buttons; `diff loading…` / `attachments loading…` plain text where the surface is small. Never a layout shift.
 * **Error:** error-family surface + explicit message + `Retry` (or the documented recovery action). Never a silent blank panel.
 
+### 5.14 Data widgets (heatmap, sparkline, ring meter, usage card)
+Data widgets show telemetry only — they never carry actions other than opening the panel they summarise.
+
+* **Ring meter:** SVG circle, `2px` stroke, `--border` track, `--primary` arc starting at 12 o'clock, eases over `200ms`; used at `16px` inside the rail usage card and at `20px` in the Context Usage Ring (main header). The value is always also written as mono `tabular-nums` text beside it.
+* **Heatmap:** 7 rows (days) × 24 columns (hours) grid of `6px` cells (`rounded-[2px]`, `2px` gap) coloured by intensity with `--heat-0` … `--heat-4`; axis labels `text-micro font-mono text-muted-foreground` (`00 06 12 18 23`, `UTC`) and a `Low ▢▢▢▢ High` legend. Every cell carries an `aria-label` / `title` with its exact value (`Tue 14:00 · 12.4k tokens`). Empty series shows `No activity yet`. Used in the inspector Context panel (tokens per hour, last 7 days) and the Force panel (worker activity).
+* **Sparkline:** inline SVG polyline `56×16`, `1.5px` stroke (`--primary-text`, or a semantic text colour when the metric has a status), no fill, `vector-effect="non-scaling-stroke"`; paired with a label and a mono value (`74.8%`). A flat or empty series draws a hairline baseline. Used in Context panel rows (tok/s trend, tokens per run).
+* **Usage card:** `rounded-lg border border-border bg-card p-2.5 shadow-highlight` — ring meter + label (`Context · session`) + mono percentage; hover `bg-muted`; click opens the inspector Context tab. Missing values render `—`, never `0`.
+
 ---
 
 ## 6. Page Layouts
@@ -440,24 +462,24 @@ Every screen in `PRD.md` maps to one of these layouts. All screens are inside th
 4. **Empty main workspace:** the Vibe Shell (§6.2) renders with `No open workspace` / `Open a folder to start.` + primary `Open Folder` centred in the canvas over `--gradient-spotlight`.
 
 ### 6.2 Main Agent Workspace — Code Mode (PRD §5.1 G, Flow 2/3/4)
-Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell**:
-1. **Titlebar (`40px`):** Vibe glyph, workspace switcher, command palette trigger, streaming waveform + `tok/s`, Force indicator, API health dot, window controls (§5.6).
-2. **Session tab strip (`36px`):** open sessions of the active workspace with kind glyph, title, close; `+` new session; overflow menu (§5.6).
-3. **Left rail (`248px` default, `200–360px`):** `Workspaces` (Open folder), `Sessions` (live search + rows + delete), `Forces`, footer Code/Chat switcher + Settings + keyring status (§5.6).
-4. **Agent canvas (`flex-1`, `bg-background` with `--gradient-spotlight` at the top):**
-   * **Session header row (`h-11 px-4 border-b border-border`):** breadcrumb `Workspace / Session`, `…` session actions menu, the Context Usage Ring (`ContextRing` — an Iris arc on a `--border` track, `--primary-text` percentage label, opens the inspector Context tab), `Export .md`, and the inspector toggle (`Ctrl+Shift+I`).
-   * **Feed:** scrollable, centred at `max-w-[860px]` (Comfortable) or `max-w-[1080px]` (Wide) with symmetric `px-6 sm:px-8` spacing — quiet read-only tool rows, collapsed grouped exploration batches, collapsible Shell cards, `Edit File` badges, approval cards, summaries, long assistant messages collapsed with `Show full message` when the preference is on, collapsible `Changed files` diff cards (auto-expanded per preference) with `Commit & Open PR`.
-   * **Activity strip:** while streaming, the Vibe waveform + `Thinking…` / `Working…` / `Writing…` + live `tok/s` sits above the composer; it vanishes when the run completes.
-   * **Sticky auto-scroll:** pinned during streaming, disengages when the user scrolls more than `80px` from the bottom; a centred floating pill (`rounded-full border border-border bg-overlay-surface backdrop-blur-xl px-3 py-1.5 text-ui text-foreground shadow-popover`, `ArrowDown`, `aria-label="Scroll to latest response"`) jumps back.
-5. **Right inspector (`360px`, closed by default, toggle `Ctrl+Shift+I`):** tabs Context · Files · Document (Chat) · Force (§5.6).
-6. **Composer dock (floating, `max-w-[860px]` / `max-w-[1080px]` centred, `px-6 sm:px-8`, `@container/composer`):** removable context chips, auto-growing textarea with keyboard-navigable `@file` and `/` command palettes (`bg-overlay-surface backdrop-blur-xl border border-border rounded-xl` above the composer), `#` skills placeholder, honest `! shell (disabled)` hint, bottom toolbar with mode selector (`Build`, `Plan`, `Run /next`, `Ask`, `Force`), Provider/Model/Reasoning Effort trigger, bordered Permission selector pill, Attach files, and the Iris Send/Stop button.
-7. **Status strip (`24px`, toggleable):** per §5.6.
-8. **Command palette / quick open overlay** (`Ctrl+K` / `Ctrl+P`): §5.3.
-9. **Full-pane Settings & About:** §6.5.
+Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two floating `rounded-xl` panels on `--background` with an `8px` gutter (`p-2 gap-2`):
+1. **Rail panel (`256px` default, `200–360px`, floating):** brand row (Vibe glyph, workspace switcher, Search, Collapse), palette trigger, primary nav (`Sessions`, `Chat`, `Forces`, `Automations` with count badges), `Workspaces` section with identity tiles + collapsible session tree + delete, `Forces`, footer usage card, `Settings`, provider card (§5.6).
+2. **Main panel (floating, `flex-1`):**
+   * **Main header (`44px`):** breadcrumb `Workspace / Session`, `…` session actions menu; right cluster: streaming waveform + `tok/s`, Force indicator, Context Usage Ring, `Export .md`, API health dot, inspector toggle, window controls (§5.6).
+   * **Session tab strip (`36px`):** open sessions of the active workspace with kind glyph, title, close; `+` new session; overflow menu (§5.6).
+   * **Agent canvas (`flex-1`, `bg-background` with `--gradient-spotlight` at the top):**
+     * **Feed:** scrollable, centred at `max-w-[860px]` (Comfortable) or `max-w-[1080px]` (Wide) with symmetric `px-6 sm:px-8` spacing — quiet read-only tool rows, collapsed grouped exploration batches, collapsible Shell cards, `Edit File` badges, approval cards, summaries, long assistant messages collapsed with `Show full message` when the preference is on, collapsible `Changed files` diff cards (auto-expanded per preference) with `Commit & Open PR`.
+     * **Activity strip:** while streaming, the Vibe waveform + `Thinking…` / `Working…` / `Writing…` + live `tok/s` sits above the composer; it vanishes when the run completes.
+     * **Sticky auto-scroll:** pinned during streaming, disengages when the user scrolls more than `80px` from the bottom; a centred floating pill (`rounded-full border border-border bg-overlay-surface backdrop-blur-xl px-3 py-1.5 text-ui text-foreground shadow-popover`, `ArrowDown`, `aria-label="Scroll to latest response"`) jumps back.
+   * **Right inspector (`360px`, closed by default, toggle `Ctrl+Shift+I`):** tabs Context · Files · Document (Chat) · Force (§5.6).
+   * **Composer dock (floating, `max-w-[860px]` / `max-w-[1080px]` centred, `px-6 sm:px-8`, `@container/composer`):** removable context chips, auto-growing textarea with keyboard-navigable `@file` and `/` command palettes (`bg-overlay-surface backdrop-blur-xl border border-border rounded-xl` above the composer), `#` skills placeholder, honest `! shell (disabled)` hint, bottom toolbar with mode selector (`Build`, `Plan`, `Run /next`, `Ask`, `Force`), Provider/Model/Reasoning Effort trigger, bordered Permission selector pill, Attach files, and the Iris Send/Stop button.
+   * **Status strip (`24px`, toggleable):** per §5.6.
+3. **Command palette / quick open overlay** (`Ctrl+K` / `Ctrl+P`): §5.3.
+4. **Full-pane Settings & About:** §6.5.
 
 ### 6.3 Chat Mode + Document Canvas (PRD Flow 6)
-1. Left rail switches to Chat Mode: `+ New chat` (works with zero workspaces) and the flat chat session list.
-2. Titlebar workspace switcher shows the quiet `Chat Mode · no repo` label while `Open folder` stays available.
+1. Rail panel switches to Chat Mode: `+ New chat` (works with zero workspaces) and the flat chat session list.
+2. Rail workspace switcher shows the quiet `Chat Mode` label while `Open folder` stays available in the Workspaces section header.
 3. Canvas: active chat renders the `web_fetch`-only streaming canvas with no `DiffViewerCard`; otherwise `ChatModeWelcome` shows `Start New Chat`, `Open Document Canvas`, and quick starts (`Draft a PLAN.md`, `Draft an AGENTS.md`, `Compare reasoning`) over `--gradient-mesh`.
 4. **Document panel** in the inspector (`440px` on `lg+`, overlay below `xl`): presets `PLAN.md` / `AGENTS.md` / `README.md` / `NOTES.md`, editable filename, `Preview` / `Edit` toggle, monospace `Textarea`, safe `MarkdownText` preview, and `Copy` (`Copied ✓`) / `Export .md` / `Clear` actions. Assistant replies and Markdown code blocks expose `Send to Document`.
 5. Composer: Chat Mode contract per §5.2.
@@ -465,7 +487,7 @@ Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell**:
 
 ### 6.4 Force mode — multi-agent force (PRD §5.1 D, Flow 5)
 1. **Launch:** user picks **Force** in the composer mode selector (or types `/force <goal>`). The composer shows an inline Force config row: worker count stepper `1–8` (default `3`), max turns per worker, and the active budgets readout (`wall-clock`, `token ceiling`). Primary button becomes `Launch force` (loading → `Launching…`, disabled if the workspace is not a git repo or the tree is dirty, with the reason shown inline).
-2. **Force panel** (inspector **Force** tab, auto-opened on launch, `@container/force`): header `Force · <run title>` + status dot + `Stop force` destructive button; roster cards (§5.5) or roster table (§5.11) when > 4 workers; board feed (§5.12) with channel filter tabs (`ALL` / `DEFAULT` / `TOPIC`) and the mention graph line; budgets readout (`tokens used / ceiling`, `elapsed / timeout`) as mono text; `Message` / `Stop` per agent. The Titlebar Force indicator (`Force · 2 working` Iris badge) toggles the panel.
+2. **Force panel** (inspector **Force** tab, auto-opened on launch, `@container/force`): header `Force · <run title>` + status dot + `Stop force` destructive button; roster cards (§5.5) or roster table (§5.11) when > 4 workers; board feed (§5.12) with channel filter tabs (`ALL` / `DEFAULT` / `TOPIC`) and the mention graph line; budgets readout (`tokens used / ceiling`, `elapsed / timeout`) as mono text; `Message` / `Stop` per agent. The main-header Force indicator (`Force · 2 working` Iris badge) toggles the panel.
 3. **Coordinator and worker sessions** appear in the rail under the workspace as indented sessions with a small `Coordinator` / `Worker n` badge; opening one shows its own streaming canvas with the standard feed (tool cards, diffs) scoped to its worktree.
 4. **Completion & apply:** when the coordinator consolidates, the canvas shows a `Force complete` summary card with per-worker diff summaries and a primary `Review & apply` action opening the Apply selected workers dialog (§5.12). Applying produces a single snapshot in the main workspace; the normal diff card then offers `Commit & Open PR`. Nothing merges automatically.
 5. **Read-only history:** a finished Force run re-opens from the rail with a `Read-only · finished <relative time>` mono badge; the panel shows roster, board and per-worker diffs with no action buttons.
@@ -474,7 +496,7 @@ Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell**:
 ### 6.5 Full-Pane Settings & About (PRD §5.1 G5)
 Viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`):
 * `48px` header with `← Back to app`.
-* Left rail (`w-56`, `bg-sidebar`, search + categories): **Preferences** (timeline width Comfortable/Wide, sidebar width reset, wrap code blocks, collapse long assistant messages, expand diff viewer automatically, show bottom status strip, show Welcome tour on startup, default composer mode, default reasoning effort), **Appearance** (Dark / Light / System radio-group with roving tab stop and immediate switch), **Shortcuts** (the §6.7 map), **Providers** (connected keys + `+ Connect` presets), **Models** (live browser with Search / All / Free / Paid / Refresh / badges / default), **Workspaces** (search, PLAN badge, `Open Folder`, remove), **Shell & Sandbox** (shell execution toggle default off, timeout seconds, sandbox layer status `bwrap · landlock · seccomp` with which engaged, extended paths, approval rules), **Security** (keyring status, master key created date, encrypted secret count), **About** (Vibe glyph, Version, stack, GitHub/Docs links, Replay Welcome tour, Maintainer & Agentic AI Builder card, Native AI Gateway card, Fireworks Nexus attribution note).
+* Settings rail (`w-56`, `bg-sidebar`, search + categories): **Preferences** (timeline width Comfortable/Wide, sidebar width reset, wrap code blocks, collapse long assistant messages, expand diff viewer automatically, show bottom status strip, show Welcome tour on startup, default composer mode, default reasoning effort), **Appearance** (Dark / Light / System radio-group with roving tab stop and immediate switch), **Shortcuts** (the §6.7 map), **Providers** (connected keys + `+ Connect` presets), **Models** (live browser with Search / All / Free / Paid / Refresh / badges / default), **Workspaces** (search, PLAN badge, `Open Folder`, remove), **Shell & Sandbox** (shell execution toggle default off, timeout seconds, sandbox layer status `bwrap · landlock · seccomp` with which engaged, extended paths, approval rules), **Security** (keyring status, master key created date, encrypted secret count), **About** (Vibe glyph, Version, stack, GitHub/Docs links, Replay Welcome tour, Maintainer & Agentic AI Builder card, Native AI Gateway card, Fireworks Nexus attribution note).
 * Below `sm`: search + section picker instead of the rail; the section picker mirrors the current search filter; when the filter excludes the active section the content pane shows a matching-section fallback; search clears on close.
 * Inline confirmations (provider removal, workspace removal) close first on Escape and return focus to their trigger.
 
@@ -484,10 +506,10 @@ Viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`
 | Welcome overlay | `max-w-xl` | 3 steps, `1 / 3`, Skip, Get Started, mesh header band |
 | Set up Provider / Add Provider | `max-w-2xl` | preset cards + form, `Test & Save`, collapsible `+ Add provider` |
 | Provider & Model Selector | `max-w-2xl` | search + grouped providers, `All` / `Free` / `Paid` counts, Refresh, `208px` right column for Reasoning Effort + capabilities (`Supported` / `Model-managed` / `Unverified`, context capacity, `Text` / `Image` / `Tools` pills), collapsible `+ Add provider` |
-| Remove Workspace | `max-w-md` | names the workspace, explains sessions/history are soft-deleted, checkbox `Also delete workspace files` (default off), `Cancel`, crimson `Remove workspace` |
-| Delete Session | `max-w-md` | names the session, soft-delete + attachment purge, `Cancel`, crimson `Delete session` |
-| Revert Turn | `max-w-md` | names the turn, explains working tree + index return to the pre-turn snapshot, `Cancel`, crimson `Revert turn` |
-| Stop Force | `max-w-md` | names the run, lists running workers, `Cancel`, crimson `Stop force` |
+| Remove Workspace | `max-w-md` | names the workspace, explains sessions/history are soft-deleted, checkbox `Also delete workspace files` (default off), `Cancel`, destructive `Remove workspace` |
+| Delete Session | `max-w-md` | names the session, soft-delete + attachment purge, `Cancel`, destructive `Delete session` |
+| Revert Turn | `max-w-md` | names the turn, explains working tree + index return to the pre-turn snapshot, `Cancel`, destructive `Revert turn` |
+| Stop Force | `max-w-md` | names the run, lists running workers, `Cancel`, destructive `Stop force` |
 | Apply Selected Workers | `max-w-lg` | worker checklist, branch names, files count, `Cancel`, primary `Apply selected` |
 | Open Folder (native) | OS | Tauri dialog plugin |
 
@@ -499,7 +521,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 | :--- | :--- |
 | `Ctrl+K` | Command palette (§5.3) |
 | `Ctrl+P` | Quick open files in the active workspace |
-| `Ctrl+B` | Toggle left rail (expanded / icon rail) |
+| `Ctrl+B` | Toggle rail panel (expanded / icon rail) |
 | `Ctrl+Shift+I` | Toggle right inspector |
 | `Ctrl+N` / `Ctrl+Shift+N` | New Code session / new chat |
 | `Ctrl+W` | Close active session tab |
@@ -522,10 +544,11 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 * **Contrast (WCAG AA minimum):** `4.5:1` for body and UI text, `3:1` for large text, icons, interactive borders and focus rings. Verified numerically, not by eye: every token pair in §2.7 is asserted by the theme-token tests, which resolve the declared HEX/RGBA values and composite alpha in sRGB the way the browser does. `--text-muted` is decorative only and is never used for text that carries information.
 * **Token-level vs component-level.** The token contract is verified. A component that renders a token below its threshold is a component defect and must be fixed, not re-tokened.
 * **Focus Rings:** always visible, `2px` with a `2px` offset, `--ring` colour. Never `outline: none` without a replacement. Focus rings are never clipped by `overflow: hidden` parents.
-* **Keyboard Navigation:** `Tab` moves Titlebar → Session tabs → Left rail → Canvas → Inspector (when open) → Composer → Status strip. `Ctrl+K` / `Ctrl+P` open the palette from anywhere; `Ctrl+B`, `Ctrl+Shift+I`, `Ctrl+N`, `Ctrl+W`, `Ctrl+,` and `Ctrl+1…9` work globally (§6.7). `Enter` submits the composer; `Shift+Enter` inserts a newline. `Escape` closes the visually topmost overlay (palette, native menu/dialog, Settings, inspector overlay, rail overlay) and restores focus appropriately; IME composition never submits. All dialogs and the Force panel trap focus while open and return focus to their trigger on close. Every control has a visible focus state.
+* **Keyboard Navigation:** `Tab` moves Rail panel → Main header → Session tabs → Canvas → Inspector (when open) → Composer → Status strip. `Ctrl+K` / `Ctrl+P` open the palette from anywhere; `Ctrl+B`, `Ctrl+Shift+I`, `Ctrl+N`, `Ctrl+W`, `Ctrl+,` and `Ctrl+1…9` work globally (§6.7). `Enter` submits the composer; `Shift+Enter` inserts a newline. `Escape` closes the visually topmost overlay (palette, native menu/dialog, Settings, inspector overlay, rail overlay) and restores focus appropriately; IME composition never submits. All dialogs and the Force panel trap focus while open and return focus to their trigger on close. Every control has a visible focus state.
 * **Screen Readers & Semantics:** native `<button>`, `<details>/<summary>`, `<aside>`, `<main>`, `<nav>`, `<table>` for tables, `role="separator"` with `aria-orientation` for the rail and inspector resize handles, `aria-pressed` for toggles, `aria-selected` in the command palette and tabs, `aria-live="polite"` for streaming output and Force roster status changes, `role="alert"` for error toasts and inline errors. Only **one** element announces a given failure. Icon-only controls have `aria-label`; decorative icons are `aria-hidden="true"`.
 * **Colour is never the only signal:** every status dot is paired with a text label; every selected row carries a weight/border/check marker; diff additions/deletions carry `+`/`−` and line numbers.
-* **Reduced motion:** `prefers-reduced-motion: reduce` disables the Vibe waveform, streaming caret, context-ring easing, palette/popover scale-and-rise, tab indicator slide, inspector/rail slides and toast fades.
+* **Reduced motion:** `prefers-reduced-motion: reduce` disables the Vibe waveform, streaming caret, context-ring and ring-meter easing, heatmap pulse, palette/popover scale-and-rise, tab indicator slide, inspector/rail slides and toast fades.
+* **Reduced transparency:** `prefers-reduced-transparency: reduce` makes `--overlay-surface` solid `--popover` and removes `backdrop-blur` from the palette, popovers, menus and toasts.
 * **Touch / zoom:** text resizes to 200% and reflows at 320px without horizontal scrolling; interactive targets are at least `24×24` CSS px (primary actions `32px` high).
 * **Right-to-Left:** use logical properties (`ps-*`/`pe-*`, `ms-*`/`me-*`, `start-*`/`end-*`, `text-start`, `border-s`/`border-e`). Never `ml-*`, `mr-*`, `pl-*`, `pr-*`, `left-*`, `right-*`, `text-left`, `text-right`, except a direction-neutral centring pair (`left-1/2 -translate-x-1/2`). Mirror directional icons only.
 
@@ -535,14 +558,15 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 
 1. Colours come only from §2 tokens — no new HEX, no opacity hacks outside the declared translucent tokens, no ad-hoc gradients or glows.
 2. Gradients appear only via `--gradient-spotlight` / `--gradient-mesh` on the window backdrop, welcome surface and empty-canvas states, behind content.
-3. Translucency and `backdrop-blur` appear only on floating layers (command palette, popovers, menus, toasts) and in the declared translucent border/wash tokens — never on in-flow surfaces.
+3. Translucency and `backdrop-blur` appear only on floating layers (command palette, popovers, menus, toasts) and in the declared translucent border/wash tokens — never on in-flow surfaces; the floating rail and main panels are opaque panels with hairlines and the `8px` gutter.
 4. Fonts are only Inter Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
 5. Spacing uses the 4px grid; radii, shadows and motion come from §4; breakpoints/container queries from §4.
 6. Every component implements its §5 states: default, hover, focus, disabled, loading, error (+ selected/empty where applicable).
 7. Interactive components are built on UI SDK primitives wrapped in `src/components/ui/`.
 8. Every screen matches its §6 layout and every PRD screen has a layout here; keyboard shortcuts match §6.7.
 9. §7 accessibility rules pass (contrast, focus ring, keyboard, screen reader, reduced motion, logical properties).
-10. If a PRD requirement needs a token that does not exist, stop and add it here first — never inline a raw value.
+10. Identity tiles and data widgets (heatmap, sparkline, ring meter, usage card) use only the §2.4/§2.5 tokens — no new hues; count badges, status text and section headers follow §5.7.
+11. If a PRD requirement needs a token that does not exist, stop and add it here first — never inline a raw value.
 
 ---
 
@@ -551,7 +575,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 * **Tokens:** declared once in `apps/web/src/index.css` as CSS custom properties (`:root` = light, `.dark` = dark) and mapped into Tailwind 4 with `@theme inline` (`--color-background: var(--background)`, …) plus the Vibe aliases of §2.5. No component references raw values.
 * **Primitives:** shadcn/ui components generated on the `ui-sdk-luma` style over **UI SDK** (`@ui-sdk/react/*`) live in `apps/web/src/components/ui/` and consume the shadcn variable vocabulary unchanged.
 * **Fonts:** `@fontsource-variable/inter` + `@fontsource-variable/jetbrains-mono` imported in `apps/web/src/main.tsx`; no CDN.
-* **Window chrome:** Tauri `tauri.conf.json` sets `decorations: false`, window `minWidth: 1024`, `minHeight: 680`; the Titlebar (§5.6) carries `data-tauri-drag-region` and calls the Tauri window API for minimize / maximize / close.
+* **Window chrome:** Tauri `tauri.conf.json` sets `decorations: false`, window `minWidth: 1024`, `minHeight: 680`; the Main header (§5.6) carries `data-tauri-drag-region` and the window controls call the Tauri window API for minimize / maximize / close. The shell is two floating panels (`p-2 gap-2`) — rail (`bg-sidebar`) and main (`bg-background`) — each `rounded-xl border border-border shadow-highlight`.
 * **Theme tests:** `apps/web/src/lib/__tests__/theme-tokens.test.ts` resolves the tokens and asserts every pair in §2.7 in both themes; it is rewritten alongside the token layer in **P1.10**.
 * **Migration:** `apps/web` currently still contains the copied Mothership Code scaffold (old palette, Geist fonts, 5-zone layout). **P1.10** replaces its tokens, fonts and theme tests, and **P1.11** replaces its shell, with the Sleek Pro system in this file; later UI tasks (P2.7, P3.x, P5.7) build only against this design system.
 
