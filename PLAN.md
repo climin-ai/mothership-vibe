@@ -1,61 +1,337 @@
-# PLAN.md — Mothership Vibe execution roadmap (/next compatible)
+# PLAN.md — Mothership Vibe implementation roadmap
 
-Checkbox slices in order. `/next` executes the first unchecked slice.
+Checkbox slices in order; `/next` executes the first unchecked task. Each task is sized for **1–2 hours** and lists what to build, the files it touches and how to verify it. `Deps:` names the tasks that must be done first. Phases are **vertical slices** — the app runs and does something useful after every phase.
 
-## M1 — Scaffold
-- [x] M1.1 Copy `packages/shared`, DESIGN.md, lint/format configs, LICENSE, `apps/web` source into the new repo
-- [x] M1.2 Root package.json + pnpm-workspace.yaml + .gitignore (Rust/Tauri/Python entries)
-- [x] M1.3 README, PLAN.md, PRD.md, ARCHITECTURE.md, AGENTS.md
+Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
-## M2 — Tauri shell + sidecar plumbing
-- [x] M2.1 Tauri 2 shell scaffold (apps/desktop/src-tauri) with devUrl + icon
-- [ ] M2.2 Scaffold apps/server-go: go.mod, config from env, chi router, /api/v1/health, SQLite open (modernc.org/sqlite) + WAL + migrations runner
-- [ ] M2.3 Port SQLite schema from Mothership Code `docs/DATABASE.md` §2 (providers, workspaces, sessions, messages, runs, tool_calls, pull_requests, attachments) as idempotent Go migrations; add force tables (force_runs, force_members, force_board, force_tasks)
-- [ ] M2.4 Rust sidecar supervisor: spawn Go binary, random port + bearer token, health wait, kill on exit, restart policy; dev path + resources path; tokens via env/stdin (never argv), stdin liveness pipe, bounded crash restarts (3/60s), single-instance lock
-- [ ] M2.5 CSP `connect-src http://127.0.0.1:*` and token bootstrap into the webview
-- [ ] M2.6 Loopback request triage: loopback peer + exact Host header + timing-safe Bearer token; login-shell env capture at startup
-## M3 — Go backend: agent core
-- [ ] M3.1 CRUD routes: workspaces (register local folder, validate real directory), sessions (code/chat kinds), providers (AES-256-GCM encrypted keys), messages/runs/tool_calls persistence; SQLite FTS5 session search index
-- [ ] M3.2 Tool layer: port sandbox-core path-jail + denylist + all 7 tools (list_files, read_file, write_file, search_code, run_command, git_diff, web_fetch) with caps; table-driven tests; run_command env scrubbing + optional bwrap/Landlock/seccomp layers (report which engaged)
-- [ ] M3.3 Agent loop: OpenAI-compatible streaming client, tool-call round-trips, step limits, pruning + doom-loop breaker, system prompt builder (static/dynamic split for prompt caching, bounded AGENTS.md hierarchy injection + live reload)
-- [ ] M3.4 UI Message Stream SSE emitter in Go + golden tests against @ai-sdk/react; tok/s + usage telemetry
-- [ ] M3.5 Diff/PR: GET /workspaces/:id/diff (250 KB preview, lockfile collapse, snapshot binding) + PR shipper (branch/commit/push via PAT, GitHub REST); per-turn git snapshot + "Revert this turn"
-- [ ] M3.6 Approvals + permission modes (folder jail / read-only / extended path / full disk) + declarative ruleset (allow/ask/deny wildcards, *.env ask guard, external_directory, doom_loop prompt) + lifecycle hooks (SessionStart, PreInvocation, PostInvocation, PreToolUse, PostToolUse, Stop); shell-execution toggle default off
-- [ ] M3.7 Attachments flow (F0 spec: multipart, magic-byte validation, size caps, session-scoped storage outside workspaces)
-- [ ] M3.8 /compact + transcript export endpoints
+---
 
-## M4 — Web app adaptation
-- [ ] M4.1 Token bootstrap replaces auth gate; API base URL from Tauri bootstrap
-- [ ] M4.2 "+ Clone Repo" → "Open Folder" native picker → register workspace; remove VPS SSD indicator/domain panel
-- [ ] M4.3 Keep all 5 zones, Chat Mode + Document Canvas, attachments UI, telemetry drawers; rewrite welcome tour for desktop — all UI on UI SDK primitives (`@ui-sdk/react/*`, ui-sdk.dev) wrapped in `src/components/ui/`
-- [ ] M4.4 Native touches: Tauri menu bar, desktop notification on run completion/PR, tray icon
+## Phase 0 — Foundation (sidecars, tokens, shell)
 
-## M5 — Python automation sidecar
-- [ ] M5.1 FastAPI service scaffold: env config, bearer token, /health, registry pattern; workflow primitives (agent, parallel, pipeline, phase, log, call_tool) per docs/ADOPTION.md §1.8
-- [ ] M5.2 Port PLAN.md checkbox parser as the first workflow: POST /automations/next (slice parse + prompt + mark-complete)
-- [ ] M5.3 Go → Python client with timeouts; wire "Run /next" composer mode end-to-end
-- [ ] M5.4 PyInstaller sidecar binary + packaging into Tauri resources
+*Goal: the desktop app boots, spawns the Go sidecar, hands the SPA a token, and the SPA can talk to the sidecar.*
 
-## M6 — Secrets, packaging, distribution
-- [ ] M6.1 Keyring integration (Rust `keyring` crate): master encryption key + PATs; first-boot key creation
-- [ ] M6.2 Settings: shell-execution toggle, timeout, extended-path config, default provider
-- [ ] M6.3 `tauri build` → AppImage + .deb + .rpm; desktop entry + icons
-- [ ] M6.4 PKGBUILD for Arch/CachyOS
-- [ ] M6.5 E2E smoke via agent-desktop CLI on the packaged app
+- [x] **P0.1 — WebKitGTK render + streaming spike** · Deps: none
+  - Build: minimal Tauri 2 window loading the existing SPA; probe that `ReadableStream` delivers SSE chunks incrementally.
+  - Files: `apps/desktop/src-tauri/*` (probe removed after).
+  - Verify: window renders the SPA (fonts, shadcn controls, globe) and SSE chunks arrive incrementally (passed, M0).
+- [x] **P0.2 — Repo scaffold + docs** · Deps: none
+  - Build: pnpm workspace, `packages/shared` copied, `apps/web` copied, Tauri shell scaffold, configs, `.gitignore`, LICENSE, README/PRD/DESIGN/ARCHITECTURE/AGENTS/PLAN, `docs/{API,DATABASE,ADOPTION}.md`.
+  - Files: `package.json`, `pnpm-workspace.yaml`, `packages/shared/**`, `apps/web/**`, `apps/desktop/**`, `docs/*`, `*.md`.
+  - Verify: `pnpm install`, `pnpm typecheck`, repo pushed to GitHub (passed, M1).
+- [ ] **P0.3 — Go sidecar skeleton** · Deps: P0.2
+  - Build: `go.mod`, env config parsing (fail closed), `chi` router under `/api/v1`, `GET /api/v1/health`, SQLite open (`modernc.org/sqlite`) with WAL + pragmas, `schema_migrations` runner, loopback bind.
+  - Files: `apps/server-go/go.mod`, `cmd/vibe-server/main.go`, `internal/config/`, `internal/httpapi/router.go`, `internal/httpapi/system.routes.go`, `internal/db/db.go`, `internal/db/migrations.go`.
+  - Verify: `go run ./cmd/vibe-server` serves `GET /api/v1/health` → 200; non-loopback bind fails; `go test ./...` passes.
+- [ ] **P0.4 — Rust sidecar supervisor** · Deps: P0.3
+  - Build: spawn Go binary on a random port with `VIBE_API_TOKEN` via env + stdin, stdin liveness pipe, health-poll `/health`, kill on exit, bounded restarts (3/60s), single-instance lock.
+  - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `main.rs`, `tauri.conf.json` (`externalBin`).
+  - Verify: launching the app spawns the sidecar (`pgrep vibe-server`), killing it restarts ≤3 times; closing the app kills it (no orphan).
+- [ ] **P0.5 — Token bootstrap into the SPA** · Deps: P0.4
+  - Build: `vibe_bootstrap` Tauri command returning `{ apiBaseUrl, token, dataDir }`; SPA `lib/bootstrap.ts` + `lib/api.ts` sending `Authorization: Bearer`; CSP `connect-src http://127.0.0.1:*`.
+  - Files: `apps/desktop/src-tauri/src/bootstrap.rs`, `capabilities/default.json`, `apps/web/src/lib/bootstrap.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/App.tsx`, `apps/desktop/src-tauri/tauri.conf.json`.
+  - Verify: SPA loads in the Tauri window and `GET /api/v1/health` from the SPA returns 200; a request without the token returns 401.
+- [ ] **P0.6 — Loopback request triage + login-shell env** · Deps: P0.4
+  - Build: Go middleware checking loopback peer + exact `Host` header + timing-safe bearer token; Rust captures login-shell `PATH` at startup and passes it to sidecars.
+  - Files: `apps/server-go/internal/httpapi/middleware.go`, `apps/desktop/src-tauri/src/supervisor.rs`.
+  - Verify: tests for wrong Host / wrong token / non-loopback peer → 401; `git`/`rg` resolve when the app is launched from the desktop launcher.
 
-## M7 — Multi-agent force (MVP — PRD §5.1 D)
-- [ ] M7.1 Force persistence: force_runs, force_members, force_board, force_tasks tables + migrations (PRD D8)
-- [ ] M7.2 Worktree manager: per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under XDG state dir; dirty/unsupported-repo guard; cleanup on finish
-- [ ] M7.3 Force runtime: Coordinator + Worker sessions; shared board service (append-only `board.jsonl` + `members.json`, `@name`/`@all` mentions, channel filters ALL/DEFAULT/TOPIC); worker tools `board_post`, `board_read`, `force_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete` scoped to the worker's worktree
-- [ ] M7.4 Budgets & guardrails: max workers 1–8 (default 3), per-worker turn cap, force wall-clock timeout, token/cost ceiling (soft-warn → hard-stop), per-agent doom-loop breaker
-- [ ] M7.5 Merge & review: coordinator consolidation summary; per-worker diff + merged-candidate diff; "apply selected workers" into main tree as one snapshot (never auto-merge); persisted read-only run view
-- [ ] M7.6 Force UI: composer Force mode + `/force <goal>`; live force panel (roster status/tokens/current tool, board feed + @mention graph, per-worker diff summary); message agent, stop agent, stop force
+**Definition of Done — Phase 0:** `pnpm dev:desktop` opens the window; Rust spawns the Go sidecar; the SPA authenticates via `vibe_bootstrap` and shows a live status dot from `GET /api/v1/health`; SQLite file + `schema_migrations` exist under `VIBE_DATA_DIR`.
 
-## Post-v1 backlog (from docs/ADOPTION.md §2 and PRD §5.2–5.3)
+---
+
+## Phase 1 — First vertical slice: provider → open folder → first streaming turn
+
+*Goal: a user adds a provider, opens a folder, sends a prompt and watches the agent stream text + tool calls.*
+
+- [ ] **P1.1 — Master key + crypto** · Deps: P0.4
+  - Build: Rust `keyring` command creating/reading the 32-byte master key (service `ai.climin.mothership-vibe`) and passing it to Go over stdin; Go AES-256-GCM encrypt/decrypt helpers.
+  - Files: `apps/desktop/src-tauri/src/keyring.rs`, `apps/server-go/internal/secrets/crypto.go`, `internal/secrets/keyring.go`.
+  - Verify: unit tests round-trip encrypt/decrypt; key never appears in env/argv/logs; `GET /api/v1/system` reports `keyring.available: true`.
+- [ ] **P1.2 — Core migrations + queries** · Deps: P0.3
+  - Build: migrations `001`–`004` (`providers`, `workspaces`, `sessions`, `messages`) + indexes + prepared queries; `schema_migrations` skip logic.
+  - Files: `apps/server-go/internal/db/migrations.go`, `internal/db/queries.go`.
+  - Verify: `go test ./internal/db` — migrate twice is idempotent; `PRAGMA foreign_key_check` clean.
+- [ ] **P1.3 — Providers routes + live `/models`** · Deps: P1.1, P1.2
+  - Build: `GET/POST /providers`, `GET/PATCH/DELETE /providers/{id}`, `GET /providers/{id}/models` (live fetch + 5-min cache + catalog fallback); seed 3 built-in providers.
+  - Files: `internal/httpapi/providers.routes.go`, `internal/services/providers.go`, `internal/db/migrations.go` (seed).
+  - Verify: `go test` + `curl` create provider → `has_api_key: true`; `GET /models` returns live or fallback; key never returned.
+- [ ] **P1.4 — Workspaces: register local folder** · Deps: P1.2
+  - Build: `POST /workspaces` (absolute real dir, symlink-resolved, detects git/branch/remote/`PLAN.md`), `GET/PATCH/DELETE /workspaces`; Tauri `pick_folder` command.
+  - Files: `internal/httpapi/workspaces.routes.go`, `internal/services/workspaces.go`, `apps/desktop/src-tauri/src/dialogs.rs`.
+  - Verify: register a folder → 201 with detected fields; duplicate path → 409; non-directory → 400; delete does not touch files.
+- [ ] **P1.5 — Sessions CRUD + list** · Deps: P1.4, P1.3
+  - Build: `GET/POST/PATCH/DELETE /sessions` (code/chat kinds), `GET /sessions/{id}`, `GET /sessions/{id}/messages`.
+  - Files: `internal/httpapi/sessions.routes.go`, `internal/services/sessions.go`.
+  - Verify: create Code session with workspace + provider; chat session with `workspace_id: null`; list sorted by `last_activity_at`.
+- [ ] **P1.6 — Tool base: path-jail + read-only tools** · Deps: P1.2
+  - Build: canonical path resolution (symlinks), protected paths (`.git/`, `.env*`), `list_files`, `read_file` (500 lines/50 KB), `search_code` (`rg`, 5 s/50 matches) with table-driven tests.
+  - Files: `internal/tools/sandbox.go`, `internal/tools/registry.go`, `list_files.go`, `read_file.go`, `search_code.go`, `internal/tools/__tests__/*_test.go`.
+  - Verify: `go test ./internal/tools` — traversal blocked, `.git`/`.env` writes blocked, caps applied.
+- [ ] **P1.7 — Agent loop: OpenAI-compatible client** · Deps: P1.3, P1.6
+  - Build: streaming chat-completions client (SSE parse, tool-call deltas, usage), orchestrator loop with step limits, static/dynamic system prompt builder, bounded `AGENTS.md` injection.
+  - Files: `internal/agent/llm.go`, `internal/agent/orchestrator.go`, `internal/agent/prompts.go`.
+  - Verify: `go test` against a fake SSE server — text + tool-call round-trip completes; prompt split asserted.
+- [ ] **P1.8 — AI SDK UI Message Stream emitter** · Deps: P1.7
+  - Build: Go SSE emitter for `text-*`, `reasoning-*`, `tool-input-*`, `tool-output-*`, `data-run`, `data-telemetry`, `finish`, `error` chunks; golden-file tests; persist messages/runs/tool_calls.
+  - Files: `internal/agent/stream.go`, `internal/httpapi/chat.routes.go`, `internal/agent/__tests__/stream_golden_test.go`.
+  - Verify: golden tests pass; `curl -N POST /api/v1/chat` streams valid chunks and rows appear in SQLite.
+- [ ] **P1.9 — Web: wire `useChat` to the Go stream** · Deps: P1.8, P1.5
+  - Build: `AgentWorkspace` posts to `/api/v1/chat` with token; render streaming text, tool cards, `tok/s` pill, ContextRing; provider/model selector modal works.
+  - Files: `apps/web/src/components/canvas/AgentWorkspace.tsx`, `AgentFeed.tsx`, `ToolCallCard.tsx`, `apps/web/src/store/session-store.tsx`, `apps/web/src/lib/api.ts`.
+  - Verify: in the Tauri window, send a prompt → text streams, tool card renders, tok/s updates; reload restores the session.
+- [ ] **P1.10 — Open Folder + sidebar wiring** · Deps: P1.4, P1.5
+  - Build: `Open Folder` button → `pick_folder` → `POST /workspaces` → workspace tab + sidebar accordion; Code/Chat switcher shell; remove VPS/domain bits.
+  - Files: `apps/web/src/components/layout/TopWorkspaceBar.tsx`, `LeftSidebar.tsx`, `WorkspacePage.tsx`.
+  - Verify: click `Open Folder`, pick a repo → tab appears, sessions listed; reopen app → workspace persists.
+- [ ] **P1.11 — Phase 1 E2E smoke** · Deps: P1.9, P1.10
+  - Build: scripted smoke: set provider key → open folder → send prompt → expect streamed reply + tool call.
+  - Files: `docs/TESTING.md` (smoke steps).
+  - Verify: passes manually and via `agent-desktop` CLI in a fresh profile.
+
+**Definition of Done — Phase 1:** a fresh profile can add a provider (key encrypted), open a local folder, start a Code session, send a prompt and receive a streamed reply with at least one tool call; messages/runs/tool_calls are persisted; restart restores the workspace and session.
+
+---
+
+## Phase 2 — Full toolset, permissions, approvals, snapshots
+
+*Goal: the agent can edit, diff, run commands safely, ask for approval, and any turn can be reverted.*
+
+- [ ] **P2.1 — `write_file` + `git_diff` tools** · Deps: P1.6
+  - Build: `write_file` (blocks `.git/`, `.env*`, outside-jail), `git_diff` (read-only, 50 KB cap) + tests.
+  - Files: `internal/tools/write_file.go`, `internal/tools/git_diff.go`, `internal/tools/__tests__/write-containment_test.go`.
+  - Verify: writes inside jail succeed; protected paths blocked; `git_diff` truncates at 50 KB.
+- [ ] **P2.2 — `run_command` core** · Deps: P1.6
+  - Build: exec in workspace cwd, denylist (`rm -rf /`, `sudo`, fork bombs, `chmod 777`), configurable timeout, 20 KB caps, process-group kill, child env scrubbing (strip `VIBE_*`, keys, PATs, SSH agent).
+  - Files: `internal/tools/run_command.go`, `internal/tools/__tests__/run_command_test.go`.
+  - Verify: tests for denylist, timeout kill (no orphan processes), output caps, scrubbed env; shell off → `blocked` result.
+- [ ] **P2.3 — Kernel sandbox layers** · Deps: P2.2
+  - Build: detect `bwrap`/Landlock/seccomp; wrap `run_command` when `VIBE_SANDBOX_MODE=auto|bwrap`; report `sandbox_layer` on `tool_calls`.
+  - Files: `internal/tools/sandbox_linux.go`, `internal/tools/run_command.go`, `internal/httpapi/system.routes.go`.
+  - Verify: `GET /system` lists engaged layers; a command writing outside the jail fails under `bwrap`; `tool_calls.sandbox_layer` recorded.
+- [ ] **P2.4 — `web_fetch` tool** · Deps: P1.6
+  - Build: HTTP/HTTPS only, SSRF blocklist (private/loopback/link-local/metadata, IPv4-mapped), pinned DNS lookup, hop-by-hop redirect validation (max 5), 10 s timeout, 2 MB raw / 50 KB output caps, untrusted-data framing.
+  - Files: `internal/tools/web_fetch.go`, `internal/tools/__tests__/web_fetch_test.go`.
+  - Verify: tests reject `localhost`, `169.254.169.254`, redirects to private IPs; HTML stripped; output capped.
+- [ ] **P2.5 — Permission modes + ruleset engine** · Deps: P1.8
+  - Build: 4 modes (`folder_jail`/`read_only`/`extended_path`/`full_disk`), allow/ask/deny wildcard rules, `*.env → ask` guard, `external_directory`, `doom_loop` prompt; policy order (deployment toggle → mode → ruleset → approval).
+  - Files: `internal/policy/modes.go`, `internal/policy/ruleset.go`, `internal/policy/approvals.go`, tests.
+  - Verify: table tests: read-only blocks `write_file`; `folder_jail` denies outside path; `.env` asks; shell toggle outranks all.
+- [ ] **P2.6 — Approval gate over SSE** · Deps: P2.5
+  - Build: emit `data-approval`, pause stream on a channel, `POST /runs/{id}/approvals` resumes/denies; `tool_calls.approval_status`; remember-for-session → `approval_grants`.
+  - Files: `internal/httpapi/chat.routes.go`, `internal/policy/approvals.go`, `internal/httpapi/sessions.routes.go` (grants).
+  - Verify: `curl -N` stream pauses on approval, resumes on approve, returns `blocked` on deny; grant persisted and reused.
+- [ ] **P2.7 — UI: ApprovalCard + PermissionSelector** · Deps: P2.6
+  - Build: ApprovalCard (Approve/Deny/Remember), PermissionSelector pill in composer, Settings → Shell & Sandbox toggle + timeout + sandbox status.
+  - Files: `apps/web/src/components/canvas/ApprovalCard.tsx`, `apps/web/src/components/composer/PermissionSelector.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/store/workspace-store.tsx`.
+  - Verify: tool call needing approval renders the card; Approve continues the stream; Deny shows BLOCKED card; Settings persists `shell_enabled`.
+- [ ] **P2.8 — Lifecycle hooks (`hooks.json`)** · Deps: P1.7
+  - Build: shell-command hooks for `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse` (block/rewrite), `PostToolUse`, `Stop`; 30 s timeout, JSON stdin/stdout.
+  - Files: `internal/policy/hooks.go`, `internal/agent/orchestrator.go`, tests.
+  - Verify: a `PreToolUse` hook returning `block: true` stops the tool; a rewrite changes args; timeouts fail open with a logged warning.
+- [ ] **P2.9 — Per-turn snapshots + revert** · Deps: P1.8
+  - Build: migration `011` `turn_snapshots`; capture tree snapshot before each turn; `POST /workspaces/{id}/revert`; turn diff via `turn_snapshot_id`.
+  - Files: `internal/services/snapshots.go`, `internal/httpapi/diff.routes.go` (revert), `internal/db/migrations.go`, `internal/agent/orchestrator.go`.
+  - Verify: make edits via agent → revert restores working tree + index; snapshot row marked `reverted_at`; diff-since-snapshot works.
+- [ ] **P2.10 — UI: Revert turn + turn diff** · Deps: P2.9
+  - Build: `Revert this turn` quiet button + `RevertTurnDialog`; turn diff card.
+  - Files: `apps/web/src/components/modals/RevertTurnDialog.tsx`, `AgentFeed.tsx`, `apps/web/src/lib/diff-review.ts`.
+  - Verify: revert restores files; dialog loading/error states per DESIGN.md §5.4.
+- [ ] **P2.11 — Security spot-check tests** · Deps: P2.1–P2.4
+  - Build: consolidated security test suite (traversal, denylist, `.git`/`.env`, SSRF, untokened/Host checks, env scrub).
+  - Files: `apps/server-go/internal/__tests__/security_test.go`.
+  - Verify: `go test ./... -run Security` green.
+
+**Definition of Done — Phase 2:** all 7 tools work with caps and jail; shell execution is off by default and sandboxed when on; approvals pause/resume the stream and can be remembered; hooks run; any turn can be reverted; security suite green.
+
+---
+
+## Phase 3 — Diff → PR, Chat Mode, attachments, context & polish
+
+*Goal: full Code/Chat parity — review diffs, ship PRs, chat without a repo, attach files, compact, search, settings.*
+
+- [ ] **P3.1 — Diff review endpoint** · Deps: P2.9
+  - Build: `GET /workspaces/{id}/diff` — staged/unstaged/new, lockfile collapse, 250 KB cap, `snapshot_id` binding (workspace + HEAD + file list + hashes).
+  - Files: `internal/services/diff.go`, `internal/httpapi/diff.routes.go`, tests.
+  - Verify: `snapshot_id` stable for same tree, changes when files change; lockfile collapsed but counted; >250 KB → `truncated: true`.
+- [ ] **P3.2 — PR shipper** · Deps: P3.1
+  - Build: `POST /workspaces/{id}/pr` (revalidate snapshot, branch `vibe/<slug>`, commit snapshot only, push with PAT, GitHub REST PR), `GET /workspaces/{id}/prs`; `pull_requests` row with recovery fields.
+  - Files: `internal/services/pr.go`, `internal/httpapi/diff.routes.go`, `internal/db/migrations.go` (`007`).
+  - Verify: against a scratch repo — PR created and URL returned; stale snapshot → 409; pending PR row when GitHub fails.
+- [ ] **P3.3 — UI: DiffViewerCard + Commit & Open PR + PR history** · Deps: P3.1, P3.2
+  - Build: `DiffViewerCard` (changed files, unified diff, loading/clean/truncated/error states), `Commit & Open PR` button, PR history table.
+  - Files: `apps/web/src/components/canvas/DiffViewerCard.tsx`, `WorkspaceDetails.tsx`, `apps/web/src/lib/diff-review.ts`, `apps/web/src/store/inspector-store.tsx`.
+  - Verify: review → ship → PR link opens; stale review disabled; history lists PR.
+- [ ] **P3.4 — Chat Mode** · Deps: P1.9
+  - Build: `kind: 'chat'` session flow (no workspace, `web_fetch` only, 5-step limit, chat prompt), `ChatModeWelcome`, composer Chat contract.
+  - Files: `internal/agent/orchestrator.go`, `internal/agent/prompts.go`, `internal/httpapi/chat.routes.go`, `apps/web/src/components/canvas/ChatModeWelcome.tsx`, `AgentWorkspace.tsx`, `FloatingComposer.tsx`.
+  - Verify: Chat session streams with only `web_fetch`; coding tools absent; mode/permission hidden.
+- [ ] **P3.5 — Document Canvas + export** · Deps: P3.4
+  - Build: docked `DocumentDrawer` (presets, Preview/Edit, Copy, Export `.md`, Clear), `Send to Document` from replies/code blocks, `GET /sessions/{id}/export`.
+  - Files: `apps/web/src/components/drawers/DocumentDrawer.tsx`, `apps/web/src/lib/document-draft.ts`, `apps/web/src/lib/chat-export.ts`, `internal/httpapi/sessions.routes.go`.
+  - Verify: `Send to Document` fills the canvas; Export `.md` downloads; drafts survive reload.
+- [ ] **P3.6 — Attachments backend** · Deps: P1.5
+  - Build: migration `008` `attachments`; multipart upload (magic-byte check, size/count/quota caps, UTF-8 text decode, image downscale ≤1568 px + EXIF strip), `GET /attachments/{id}/raw`, `DELETE`, session-scoped storage; boot recovery + 24 h abandoned sweep.
+  - Files: `internal/services/attachments.go`, `internal/httpapi/attachments.routes.go`, `internal/db/migrations.go`.
+  - Verify: valid text/image → `ready`; binary-as-text → 400; oversized → 413; wrong type → 415; raw bytes match.
+- [ ] **P3.7 — Attachments in chat + UI** · Deps: P3.6, P1.9
+  - Build: resolve attachment refs in `POST /chat` (text parts; image parts only for vision models; vision-disabled → 422), composer chips/drag/paste, feed cards.
+  - Files: `internal/agent/orchestrator.go`, `apps/web/src/components/composer/AttachmentBar.tsx`, `AttachmentCard.tsx`.
+  - Verify: attach text + image to a vision model → model sees them; text-only model → clear error; attachments never in diff/PR.
+- [ ] **P3.8 — Context pruning + `/compact` + telemetry drawer** · Deps: P1.8
+  - Build: prune bulky old read-only tool outputs; `POST /sessions/{id}/compact` (continuation session); `GET /sessions/{id}/runs`; `ContextDrawer` (metrics, raw log, Export JSON, Compact).
+  - Files: `internal/agent/prune.go`, `internal/agent/compact.go`, `apps/web/src/components/drawers/ContextDrawer.tsx`.
+  - Verify: long session prunes; compact creates continuation; telemetry matches runs.
+- [ ] **P3.9 — FTS5 session search** · Deps: P1.5
+  - Build: migration `013` `messages_fts` + triggers + rebuild; `GET /sessions/{id}/search`, `GET /search/messages`; sidebar search UI.
+  - Files: `internal/db/migrations.go`, `internal/httpapi/sessions.routes.go`, `apps/web/src/components/layout/LeftSidebar.tsx`.
+  - Verify: search finds text across sessions; snippets highlight; triggers keep index in sync.
+- [ ] **P3.10 — Settings full-pane + Welcome tour + About + native touches** · Deps: P1.10
+  - Build: `SettingsDialog` sections (Preferences, Appearance, Shortcuts, Providers, Models, Workspaces, Shell & Sandbox, Security, About), `WelcomeTourDialog`, theme switching, native menu/notifications/tray.
+  - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `modals/WelcomeTourDialog.tsx`, `apps/desktop/src-tauri/src/notifications.rs`, `main.rs` (menu/tray).
+  - Verify: settings persist; Escape/focus behavior per DESIGN.md §5.4; notification fires on run complete.
+
+**Definition of Done — Phase 3:** a Code session can edit, review a snapshot-bound diff and open a GitHub PR; Chat Mode works without a repo with Document Canvas and export; attachments work with vision gating; `/compact`, pruning, FTS search, Settings and the welcome tour are live.
+
+---
+
+## Phase 4 — Python automation sidecar (`/next`)
+
+*Goal: `/next` executes the first unchecked `PLAN.md` slice end-to-end.*
+
+- [ ] **P4.1 — FastAPI scaffold** · Deps: P0.4
+  - Build: `apps/automation-py` — env config (`VIBE_AUTOMATION_PORT`, `VIBE_AUTOMATION_TOKEN`), bearer middleware, `GET /health`, registry pattern.
+  - Files: `apps/automation-py/pyproject.toml`, `vibe_automation/__main__.py`, `app.py`, `registry.py`.
+  - Verify: `pytest`; `curl` with token → 200, without → 401.
+- [ ] **P4.2 — PLAN.md parser workflow** · Deps: P4.1
+  - Build: `POST /automations/next` (parse checkboxes → first unchecked slice + prompt context), `POST /automations/next/complete` (mark checkbox), pytest against real `PLAN.md` fixtures.
+  - Files: `vibe_automation/workflows/next.py`, `tests/test_next.py`.
+  - Verify: returns the first unchecked slice from a fixture; complete flips `- [ ]` → `- [x]` idempotently.
+- [ ] **P4.3 — Go automation client + routes** · Deps: P4.2
+  - Build: loopback HTTP client with timeouts/token; `POST /api/v1/automations/next`, `POST /api/v1/automations/next/complete`, `GET /api/v1/workspaces/{id}/plan`.
+  - Files: `internal/automation/client.go`, `internal/httpapi/workspaces.routes.go`.
+  - Verify: routes proxy to Python; sidecar down → 503; plan queue matches file.
+- [ ] **P4.4 — UI: `Run /next` composer mode + PLAN queue** · Deps: P4.3
+  - Build: composer mode `Run /next` (visible in Code Mode when `has_plan_md`), Files drawer `PLAN.md` queue card, refresh after completion.
+  - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `drawers/FilesDrawer.tsx`, `apps/web/src/store/session-store.tsx`.
+  - Verify: clicking Run `/next` starts a turn with the slice prompt and checks the box on success; queue shows next slice.
+- [ ] **P4.5 — Rust spawns Python sidecar + PyInstaller** · Deps: P4.1
+  - Build: supervisor spawns both sidecars with their own port/token; PyInstaller spec + build script; `externalBin` entry.
+  - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `tauri.conf.json`, `apps/automation-py/automation-py.spec`.
+  - Verify: packaged run starts both sidecars; `/system` reports `automation.reachable: true`; killing Python restarts it.
+- [ ] **P4.6 — Workflow primitives** · Deps: P4.1
+  - Build: `agent()`, `parallel()`, `pipeline()`, `phase()`, `log()`, `call_tool()` in `workflows/primitives.py` + `POST /workflows/run` registry entry (not wired to UI yet).
+  - Files: `vibe_automation/workflows/primitives.py`, `app.py`, `tests/test_primitives.py`.
+  - Verify: pytest runs a 2-step parallel workflow against a fake Go callback.
+
+**Definition of Done — Phase 4:** with a repo containing `PLAN.md`, `Run /next` asks the Python sidecar for the next slice, runs an agent turn, marks the slice checked on success and shows the next one; the Python sidecar is bundled and supervised like the Go one.
+
+---
+
+## Phase 5 — Multi-agent Force
+
+*Goal: launch a Force (Coordinator + Workers in isolated worktrees), watch it live, steer/stop it, review and apply selected workers.*
+
+- [ ] **P5.1 — Force schema + migrations** · Deps: P1.2
+  - Build: migration `010` — `force_runs`, `force_members`, `force_board`, `force_tasks` + session/run/tool_calls extensions (`force_run_id`, `force_role`, `branch_name`, `worktree_path`, Force tool names, `approval_status`, `sandbox_layer`).
+  - Files: `internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/force.schema.ts`.
+  - Verify: migrations idempotent; `foreign_key_check` clean; CHECK constraints reject bad roles.
+- [ ] **P5.2 — Worktree manager** · Deps: P5.1
+  - Build: create/remove per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under `VIBE_DATA_DIR/force/<run>/worktrees`; dirty-tree / non-git guard; cleanup on finish.
+  - Files: `internal/force/worktree.go`, `internal/services/git.go`, tests.
+  - Verify: unit test creates 3 worktrees on a temp repo; dirty tree → 422; cleanup removes dirs, keeps branches.
+- [ ] **P5.3 — Board service + Force tools** · Deps: P5.1
+  - Build: append-only `board.jsonl` + `members.json` mirror and `force_board` rows; `@name`/`@all` mentions, channels `ALL|DEFAULT|TOPIC`; tools `board_post`, `board_read`, `force_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete`.
+  - Files: `internal/force/board.go`, `internal/tools/force_tools.go`, tests.
+  - Verify: seq monotonic; mention wake-up unblocks `force_wait`; tasks claimable once.
+- [ ] **P5.4 — Force runtime + budgets** · Deps: P5.2, P5.3
+  - Build: run lifecycle (`planning → running → completed/stopped/failed`), Coordinator session spawns N workers (1–8), worker loop scoped to its worktree, per-worker turn cap, wall-clock timeout, token/cost ceiling (soft-warn 80% → hard-stop), per-agent doom-loop breaker.
+  - Files: `internal/force/runtime.go`, `internal/force/budgets.go`, `internal/agent/orchestrator.go`.
+  - Verify: fake-LLM test: 2 workers run, board messages flow, ceiling stops the run; statuses recorded.
+- [ ] **P5.5 — Force routes + SSE stream** · Deps: P5.4
+  - Build: `POST /force`, `GET /force`, `GET /force/{id}`, `GET /force/{id}/stream` (member/board/task/budget/run events), `POST /force/{id}/message`, `POST /force/{id}/stop`, `DELETE /force/{id}`.
+  - Files: `internal/httpapi/force.routes.go`, tests.
+  - Verify: `curl -N` stream shows member status changes; message appends to board; stop marks run `stopped`.
+- [ ] **P5.6 — Per-worker diffs + apply selected** · Deps: P5.4
+  - Build: `GET /force/{id}/diffs`; `POST /force/{id}/apply` applies selected branches into main tree as one snapshot (no auto-merge; conflicts → 409 report), records `turn_snapshots`.
+  - Files: `internal/force/apply.go`, `internal/httpapi/force.routes.go`, tests.
+  - Verify: apply 2 clean workers → main tree updated + snapshot_id; conflicting edits → 409 with paths, tree untouched.
+- [ ] **P5.7 — UI: Force launch + Force panel** · Deps: P5.5, P5.6, P3.3
+  - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, top-bar Force indicator.
+  - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `drawers/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
+  - Verify: launch from UI → panel streams roster/board; message worker; stop run; apply selected → diff card → PR flow.
+- [ ] **P5.8 — Force history + read-only view** · Deps: P5.7
+  - Build: finished runs listed in sidebar, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
+  - Files: `apps/web/src/components/layout/LeftSidebar.tsx`, `drawers/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
+  - Verify: reopen a completed run → read-only badge, data intact; delete soft-hides it and cleans worktrees.
+- [ ] **P5.9 — Phase 5 E2E smoke** · Deps: P5.7
+  - Build: scripted smoke: launch Force with 2 workers on a scratch repo → wait → review diffs → apply → PR.
+  - Files: `docs/TESTING.md`.
+  - Verify: passes via `agent-desktop` CLI; nothing merged without Apply.
+
+**Definition of Done — Phase 5:** a Force run launches from the composer, Coordinator + Workers execute in isolated worktrees over the shared board, the panel shows live status/tokens/budgets, workers can be messaged/stopped, the run obeys budgets, and selected workers can be applied as one snapshot into the normal diff → PR flow; runs persist and reopen read-only.
+
+---
+
+## Phase 6 — Polish, packaging, launch
+
+*Goal: a packaged, installable Linux app with complete docs.*
+
+- [ ] **P6.1 — Settings polish** · Deps: P2.3, P5.5
+  - Build: Shell & Sandbox section (toggle, timeout, sandbox mode, engaged layers), Security section (keyring status, encrypted secret count), default provider selection.
+  - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `internal/httpapi/system.routes.go`.
+  - Verify: changes persist in `app_settings`; `/system` reflects them.
+- [ ] **P6.2 — Native menu, tray, notifications polish** · Deps: P3.10
+  - Build: Edit/View wrappers, zoom shortcuts, tray (`Open`, `Open Folder…`, `Quit`), notification copy (`Run complete`, `PR created`, `Force finished`).
+  - Files: `apps/desktop/src-tauri/src/main.rs`, `notifications.rs`.
+  - Verify: menu shortcuts work in the window; tray shows menu; notifications appear on completion.
+- [ ] **P6.3 — Tauri packaging** · Deps: P4.5, P5.7
+  - Build: `tauri build` → AppImage, `.deb`, `.rpm`; icons, desktop entry, `externalBin` for Go + Python binaries.
+  - Files: `apps/desktop/src-tauri/tauri.conf.json`, `icons/`, `apps/desktop/package.json`.
+  - Verify: install the `.deb` in a clean user profile → app launches, both sidecars start, a chat turn works.
+- [ ] **P6.4 — PKGBUILD (Arch/CachyOS)** · Deps: P6.3
+  - Build: `PKGBUILD` installing the release binaries + desktop entry.
+  - Files: `packaging/PKGBUILD`.
+  - Verify: `makepkg -si` builds and installs; `mothership-vibe` launches.
+- [ ] **P6.5 — Packaged E2E smoke via `agent-desktop`** · Deps: P6.3
+  - Build: drive the installed app over AT-SPI: open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence; screenshots.
+  - Files: `docs/TESTING.md`.
+  - Verify: full checklist green; screenshots captured for README.
+- [ ] **P6.6 — Final docs** · Deps: P6.5
+  - Build: `docs/TESTING.md`, `docs/SECURITY.md`, `docs/ENVIRONMENT.md`; README screenshots replace placeholders; update PLAN checkboxes.
+  - Files: `docs/*.md`, `README.md`, `PLAN.md`.
+  - Verify: links valid; every checkbox reflects reality.
+- [ ] **P6.7 — v0.1.0 release** · Deps: P6.3–P6.6
+  - Build: tag, GitHub Release with `.deb`/`.rpm`/AppImage + `SHA256SUMS`.
+  - Files: release assets.
+  - Verify: fresh download → install → run checklist.
+
+**Definition of Done — Phase 6:** packaged artifacts install and pass the full E2E checklist on a clean profile; docs are complete and accurate; v0.1.0 is tagged and released.
+
+---
+
+## Critical path & dependency summary
+
+```text
+P0.3 → P0.4 → P0.5 → P1.1 → P1.3 ─┐
+P0.3 → P1.2 → P1.4 → P1.5 ────────┼→ P1.7 → P1.8 → P1.9 → P1.11
+P1.2 → P1.6 ──────────────────────┘
+P1.8 → P2.5 → P2.6 → P2.7
+P2.9 → P3.1 → P3.2 → P3.3
+P1.5 → P3.6 → P3.7
+P1.8 → P3.4 → P3.5
+P1.2 → P5.1 → P5.2/P5.3 → P5.4 → P5.5 → P5.6 → P5.7 → P5.9
+P4.1 → P4.2 → P4.3 → P4.4
+P4.1 → P4.5
+P3.10 → P6.2 ; P4.5 + P5.7 → P6.3 → P6.4/P6.5 → P6.6 → P6.7
+```
+
+**Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (PKGBUILD) is independent of P6.5.
+
+## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
 - [ ] Force V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
 - [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
-- [ ] MCP client + skills (SKILL.md progressive disclosure)
+- [ ] MCP client + skills (`SKILL.md` progressive disclosure)
 - [ ] Local network proxy with domain allowlist + credential brokering
 - [ ] Guardian-style auto-approval reviewer
-- [ ] models.dev catalog; LSP client tool; scheduled automations; auto-update
-- [ ] Cross-session memory (MEMORY.md injection, consolidation)
+- [ ] `models.dev` catalog; LSP client tool; scheduled automations; auto-update
+- [ ] Cross-session memory (`MEMORY.md` injection, consolidation)
