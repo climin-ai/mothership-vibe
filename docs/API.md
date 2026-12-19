@@ -293,7 +293,7 @@ Caps at 500 lines / 50 KB (`truncated: true`).
 ### 5.8 `GET /api/v1/workspaces/{id}/diff`
 * **Purpose:** Snapshot-bound diff review for the `DiffViewerCard` (250 KB preview cap; lockfiles collapsed).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 H1 · `workspaces` (git state), `turn_snapshots` (per-turn diff context).
-* **Query:** `staged` (default false), `turn_snapshot_id` (optional — diff since that snapshot).
+* **Query:** `staged` (default false), `turn_snapshot_id` (optional — diff since that snapshot). Without `turn_snapshot_id`, `staged=true` diffs the index against HEAD, while the default diffs the working tree against HEAD — staged changes, unstaged changes and new untracked (non-ignored) files together. `turn_snapshot_id` always diffs the working tree since that pre-turn snapshot.
 * **200 response:**
 ```json
 {

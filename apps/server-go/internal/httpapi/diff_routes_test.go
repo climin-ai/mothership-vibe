@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -390,5 +391,117 @@ func TestWorkspaceRevertForeignSnapshotConflict(t *testing.T) {
 	row, err := env.q.GetTurnSnapshot(context.Background(), snapB.ID)
 	if err != nil || row.RevertedAt != nil {
 		t.Fatalf("snapB = %+v (err=%v)", row, err)
+	}
+}
+
+func TestWorkspaceDiffReviewEndpoint(t *testing.T) {
+	dir := initGitWorkspace(t)
+	env := newChatTestEnv(t)
+	llm := newFakeLLM(t, []string{`{"choices":[{"delta":{},"finish_reason":"stop"}]}`})
+	_, workspaceID := setupGitSession(t, env, llm.baseURL(), dir)
+
+	getDiff := func(query string) services.DiffResult {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		env.router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+workspaceID+"/diff"+query, ""))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET diff%s = %d (%s)", query, rec.Code, rec.Body.String())
+		}
+		var out services.DiffResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("diff JSON: %v", err)
+		}
+		return out
+	}
+	paths := func(files []services.DiffFile) string {
+		out := make([]string, 0, len(files))
+		for _, f := range files {
+			out = append(out, f.Path+":"+f.Status)
+		}
+		return strings.Join(out, ",")
+	}
+
+	// Clean tree.
+	clean := getDiff("")
+	if !clean.Clean || len(clean.Files) != 0 || len(clean.CollapsedFiles) != 0 || clean.Truncated ||
+		!strings.HasPrefix(clean.SnapshotID, "snap_") || clean.Head == "" || clean.Branch != "main" {
+		t.Fatalf("clean diff = %+v", clean)
+	}
+
+	// Unstaged modification + a new untracked file.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatalf("write a.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("brand new\n"), 0o644); err != nil {
+		t.Fatalf("write new.txt: %v", err)
+	}
+	first := getDiff("")
+	if first.Clean || paths(first.Files) != "a.txt:modified,new.txt:added" {
+		t.Fatalf("working diff files = %q", paths(first.Files))
+	}
+	if first.Files[0].Additions != 1 || first.Files[0].Deletions != 1 || len(first.Files[0].Hunks) != 1 {
+		t.Fatalf("a.txt = %+v", first.Files[0])
+	}
+	// snapshot_id is stable for the same tree and changes when a file changes.
+	if second := getDiff(""); second.SnapshotID != first.SnapshotID {
+		t.Fatalf("snapshot_id changed for the same tree: %q vs %q", first.SnapshotID, second.SnapshotID)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("edited again\n"), 0o644); err != nil {
+		t.Fatalf("write new.txt: %v", err)
+	}
+	edited := getDiff("")
+	if edited.SnapshotID == first.SnapshotID {
+		t.Fatalf("snapshot_id did not change after an edit: %q", edited.SnapshotID)
+	}
+
+	// Staged diff shows only the index (a.txt), never untracked new.txt.
+	runGitHTTP(t, dir, "add", "a.txt")
+	staged := getDiff("?staged=true")
+	if paths(staged.Files) != "a.txt:modified" {
+		t.Fatalf("staged diff files = %q, want only a.txt", paths(staged.Files))
+	}
+	if staged.SnapshotID == edited.SnapshotID {
+		t.Fatal("staged review shares the working-tree snapshot_id")
+	}
+	// The default diff still covers staged + unstaged + new.
+	if working := getDiff(""); paths(working.Files) != "a.txt:modified,new.txt:added" {
+		t.Fatalf("working diff after staging = %q", paths(working.Files))
+	}
+
+	// Lockfiles are collapsed but counted (additions/deletions kept, no hunks).
+	if err := os.WriteFile(filepath.Join(dir, "pnpm-lock.yaml"), []byte("lockfileVersion: 9\npackages:\n  a: 1\n  b: 2\n"), 0o644); err != nil {
+		t.Fatalf("write lockfile: %v", err)
+	}
+	withLock := getDiff("")
+	if len(withLock.CollapsedFiles) != 1 {
+		t.Fatalf("collapsed_files = %+v", withLock.CollapsedFiles)
+	}
+	lock := withLock.CollapsedFiles[0]
+	if lock.Path != "pnpm-lock.yaml" || lock.Status != "added" || !lock.Collapsed || lock.Additions != 4 || len(lock.Hunks) != 0 {
+		t.Fatalf("collapsed lockfile = %+v", lock)
+	}
+	for _, f := range withLock.Files {
+		if f.Path == "pnpm-lock.yaml" {
+			t.Fatalf("lockfile leaked into files: %+v", f)
+		}
+	}
+	if withLock.SnapshotID == edited.SnapshotID {
+		t.Fatal("snapshot_id ignored the lockfile change")
+	}
+
+	// A diff over 250 KB is capped and flagged truncated.
+	var big strings.Builder
+	for i := 0; i < 20000; i++ {
+		fmt.Fprintf(&big, "line %05d padding to push the diff past the 250 KB preview cap\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), []byte(big.String()), 0o644); err != nil {
+		t.Fatalf("write big.txt: %v", err)
+	}
+	huge := getDiff("")
+	if !huge.Truncated || huge.Bytes <= services.DiffPreviewCapBytes {
+		t.Fatalf("big diff truncated=%v bytes=%d, want > %d", huge.Truncated, huge.Bytes, services.DiffPreviewCapBytes)
+	}
+	if huge.Clean {
+		t.Fatal("big diff should not be clean")
 	}
 }

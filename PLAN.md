@@ -153,7 +153,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: full Code/Chat parity — review diffs, ship PRs, chat without a repo, attach files, compact, search, settings.*
 
-- [ ] **P3.1 — Diff review endpoint** · Deps: P2.9
+- [x] **P3.1 — Diff review endpoint** · Deps: P2.9
   - Build: `GET /workspaces/{id}/diff` — staged/unstaged/new, lockfile collapse, 250 KB cap, `snapshot_id` binding (workspace + HEAD + file list + hashes).
   - Files: `internal/services/diff.go`, `internal/httpapi/diff.routes.go`, tests.
   - Verify: `snapshot_id` stable for same tree, changes when files change; lockfile collapsed but counted; >250 KB → `truncated: true`.
