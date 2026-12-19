@@ -30,7 +30,7 @@ Tauri 2 (Rust main process)
 - Streaming: emits the **Vercel AI SDK UI Message Stream** SSE format so `@ai-sdk/react` `useChat` works unchanged.
 - Diff/PR: snapshot-bound diff review (250 KB preview, lockfile collapse) + git branch/commit/push + GitHub REST PR.
 - Workspaces: register local folder (absolute, real directory); no clone flow.
-- **Swarm runtime (MVP, PRD §5.1 D):** Coordinator session plans and spawns N Worker sessions (1–8, default 3); each worker gets its own `git worktree` + branch `vibe/swarm-<run>/<worker>` under the XDG state dir; shared append-only `board.jsonl` + `members.json` roster with `@mention` routing, channel filters, and a `swarm_wait` wake tool; worker tools `board_post`/`board_read`/`swarm_wait`/`task_claim`/`task_complete` layered on the 7 locked tools scoped to the worker's worktree; budgets (turn cap, wall-clock timeout, token/cost ceiling); per-worker diffs + merged-candidate diff with explicit "apply selected workers" (never auto-merge); runs persisted in SQLite (swarm_runs, swarm_members, swarm_board, swarm_tasks).
+- **Force runtime (MVP, PRD §5.1 D):** Coordinator session plans and spawns N Worker sessions (1–8, default 3); each worker gets its own `git worktree` + branch `vibe/force-<run>/<worker>` under the XDG state dir; shared append-only `board.jsonl` + `members.json` roster with `@mention` routing, channel filters, and a `force_wait` wake tool; worker tools `board_post`/`board_read`/`force_wait`/`task_claim`/`task_complete` layered on the 7 locked tools scoped to the worker's worktree; budgets (turn cap, wall-clock timeout, token/cost ceiling); per-worker diffs + merged-candidate diff with explicit "apply selected workers" (never auto-merge); runs persisted in SQLite (force_runs, force_members, force_board, force_tasks).
 
 ### `apps/automation-py` (Python)
 - FastAPI on loopback with bearer token; `/health`, `/automations/next`.
@@ -47,7 +47,7 @@ Zod schemas copied from Mothership Code — the contract reference for Go struct
 
 ## 3. Data locations (XDG)
 
-- `~/.local/share/mothership-vibe/` — SQLite DB, attachments, swarm state (`swarm/<run>/worktrees`, `board.jsonl`, `members.json`)
+- `~/.local/share/mothership-vibe/` — SQLite DB, attachments, force state (`force/<run>/worktrees`, `board.jsonl`, `members.json`)
 - `~/.config/mothership-vibe/` — preferences
 - Secrets: system keyring (master key, provider keys encrypted at rest with AES-256-GCM)
 

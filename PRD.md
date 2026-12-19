@@ -42,7 +42,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### Persona 3 — Lena, the tech lead running spec-driven work
 - 31, maintains a multi-package repo with a `PLAN.md` roadmap; she wants the agent to execute the next unchecked slice, and for bigger slices, to fan out a **team of agents** on independent parts and merge the results.
-- Wants: `/next` automation, swarm mode (coordinator + workers in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
+- Wants: `/next` automation, force mode (coordinator + workers in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
 - Pain: single-agent context windows run out; parallel work happens in her head, not in the tool.
 
 ---
@@ -121,14 +121,14 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - C7. Attachments: text/code and images (vision-gated by model), session-scoped storage outside the workspace, size caps, magic-byte validation.
 
 #### D. Multi-agent force (MVP — coordinator + workers)
-- D1. **Swarm launch:** user picks "Swarm" mode (or invokes `/swarm <goal>`) in a workspace; app spawns a **Coordinator** session that sizes the work into tasks and spawns **N Workers** (configurable 1–8, default 3).
-- D2. **Isolated worktrees:** each worker runs in its own `git worktree` (branch `vibe/swarm-<run>/<worker>`) under the app's XDG state dir; the main working tree is never touched by workers.
-- D3. **Shared board:** append-only `board.jsonl` (`{seq, agent, text, time}`) + `members.json` roster per swarm run; supports `@name` / `@all` mentions, channel filters (ALL / DEFAULT / TOPIC), and a `swarm_wait` tool (wake on MENTIONS / ANYTHING / WORKING).
-- D4. **Worker tools:** the same 7 tools scoped to the worker's worktree + board messaging tools (`board_post`, `board_read`, `swarm_wait`) + task lifecycle (`task_claim`, `task_complete`).
-- D5. **Live swarm panel** in the UI: roster with status (idle/working/waiting/done/failed), per-agent token usage, board feed with `@mention` graph, per-worker diff summary, stop/steer controls (message an agent, stop an agent, stop the swarm).
-- D6. **Budgets & guardrails:** per-worker turn cap, swarm wall-clock timeout, max parallel workers, per-swarm token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
+- D1. **Force launch:** user picks "Force" mode (or invokes `/force <goal>`) in a workspace; app spawns a **Coordinator** session that sizes the work into tasks and spawns **N Workers** (configurable 1–8, default 3).
+- D2. **Isolated worktrees:** each worker runs in its own `git worktree` (branch `vibe/force-<run>/<worker>`) under the app's XDG state dir; the main working tree is never touched by workers.
+- D3. **Shared board:** append-only `board.jsonl` (`{seq, agent, text, time}`) + `members.json` roster per force run; supports `@name` / `@all` mentions, channel filters (ALL / DEFAULT / TOPIC), and a `force_wait` tool (wake on MENTIONS / ANYTHING / WORKING).
+- D4. **Worker tools:** the same 7 tools scoped to the worker's worktree + board messaging tools (`board_post`, `board_read`, `force_wait`) + task lifecycle (`task_claim`, `task_complete`).
+- D5. **Live force panel** in the UI: roster with status (idle/working/waiting/done/failed), per-agent token usage, board feed with `@mention` graph, per-worker diff summary, stop/steer controls (message an agent, stop an agent, stop the force).
+- D6. **Budgets & guardrails:** per-worker turn cap, force wall-clock timeout, max parallel workers, per-force token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
 - D7. **Merge & review:** when workers finish, the coordinator produces a combined summary; the UI shows a per-worker diff + a merged-candidate diff; user can **apply selected worker branches** into the main working tree (as one snapshot) and then use the normal diff → PR flow. Nothing merges automatically.
-- D8. **Persistence:** swarm runs, members, board entries and worker transcripts stored in SQLite; a finished swarm can be re-opened read-only.
+- D8. **Persistence:** force runs, members, board entries and worker transcripts stored in SQLite; a finished force can be re-opened read-only.
 
 #### E. Permissions, safety & policy
 - E1. Four permission modes in the composer: **Folder Jail** (default), **Read-Only**, **Extended Path**, **Full Disk** — with the approval contract from Mothership Code (`docs/API.md` §3.6 pattern).
@@ -142,9 +142,9 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
 
 #### G. Dual-mode UI (parity with Mothership Code)
-- G1. 5 layout zones per DESIGN.md: top workspace tab bar (tok/s pill, swarm indicator), left sidebar (Code/Chat switcher, sessions, projects, search), full-width agent canvas, slide-over/docked drawers (Context & Telemetry, Files & PLAN.md, Document Canvas), floating bottom composer (chips, modes, provider, permission selector, send/stop).
+- G1. 5 layout zones per DESIGN.md: top workspace tab bar (tok/s pill, force indicator), left sidebar (Code/Chat switcher, sessions, projects, search), full-width agent canvas, slide-over/docked drawers (Context & Telemetry, Files & PLAN.md, Document Canvas), floating bottom composer (chips, modes, provider, permission selector, send/stop).
 - G2. **Code Mode** (workspace, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export).
-- G3. Composer modes: Build, Plan, Run /next, Ask, **Swarm**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
+- G3. Composer modes: Build, Plan, Run /next, Ask, **Force**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
 - G4. All interactive components built on UI SDK primitives, styled to DESIGN.md; light/dark tokens.
 - G5. Welcome tour (desktop copy) + Settings (provider, shell toggle, timeout, extended paths, keyring status).
 
@@ -164,9 +164,9 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### 5.2 V2 — Should-have
 
-- V2.1 **Swarm upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per swarm.
+- V2.1 **Force upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per force.
 - V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`).
-- V2.3 **Subagent tool** for the single-agent mode (spawn child session with `inherit | branch | share` workspace, `send_message`, wait) — distinct from swarm.
+- V2.3 **Subagent tool** for the single-agent mode (spawn child session with `inherit | branch | share` workspace, `send_message`, wait) — distinct from force.
 - V2.4 **Local network proxy** with domain allowlist + credential brokering for sandboxed `run_command`.
 - V2.5 **Guardian-style auto-approval reviewer** (deterministic vetting + LLM judge) to reduce approval fatigue.
 - V2.6 **`models.dev` catalog** for live capabilities, pricing and context windows; per-model request transforms.
@@ -186,7 +186,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - L5. Plugin marketplace (`.mcpb`/DXT-style signed bundles) and sidecar UI panes.
 - L6. Multi-provider native SDKs (Anthropic Messages, Bedrock, Vertex) beyond OpenAI-compatible.
 - L7. Code mode / JS REPL programmatic tool calling (V8 isolate).
-- L8. Usage dashboard & cost analytics across sessions/swarms.
+- L8. Usage dashboard & cost analytics across sessions/forces.
 
 ---
 
@@ -213,13 +213,13 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - As Lena, I want shell hooks for `PreToolUse`/`PostToolUse`/`Stop`, so that I can add project-specific checks and audits.
 
 ### Multi-agent force
-- As Lena, I want to start a swarm with a goal and a worker count, so that independent parts of a large task run in parallel.
+- As Lena, I want to start a force with a goal and a worker count, so that independent parts of a large task run in parallel.
 - As Lena, I want each worker to work in its own git worktree and branch, so that parallel edits never collide in my working tree.
-- As Lena, I want a live swarm panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
+- As Lena, I want a live force panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
 - As Lena, I want workers to post updates and `@mention` each other on a shared board, so that the coordinator can hand off and consolidate work.
 - As Lena, I want a per-worker diff and a merged-candidate diff with explicit "apply selected workers", so that I decide what lands and nothing merges automatically.
-- As Arun, I want swarm budgets (worker count, turn cap, wall-clock timeout, token/cost ceiling), so that a swarm cannot run away with time or money.
-- As Maya, I want a completed swarm re-openable read-only with its board and transcripts, so that I can review what happened later.
+- As Arun, I want force budgets (worker count, turn cap, wall-clock timeout, token/cost ceiling), so that a force cannot run away with time or money.
+- As Maya, I want a completed force re-openable read-only with its board and transcripts, so that I can review what happened later.
 
 ### Diff, PR & automation
 - As Maya, I want an inline unified diff of changed files bound to a review snapshot, so that I can verify exactly what will be committed.
@@ -266,11 +266,11 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 4. Go runs an agent turn with the slice prompt (static/dynamic prompt split + bounded `PLAN.md` context).
 5. On success, Python marks the checkbox checked in `PLAN.md`; UI shows the slice complete and the next slice.
 
-### Flow 5 — Swarm run (MVP headline flow)
-1. User selects **Swarm** in the composer, enters a goal and worker count (default 3, max 8), and sends.
-2. Go creates a swarm run: a **Coordinator** session sizes the goal into tasks; it spawns N **Worker** sessions, each with its own `git worktree` + branch under the XDG state dir.
-3. Workers run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `swarm_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
-4. The Swarm panel shows live roster (status, tokens, current tool), board feed, and per-worker diff summary; user can message an agent, stop an agent, or stop the swarm.
+### Flow 5 — Force run (MVP headline flow)
+1. User selects **Force** in the composer, enters a goal and worker count (default 3, max 8), and sends.
+2. Go creates a force run: a **Coordinator** session sizes the goal into tasks; it spawns N **Worker** sessions, each with its own `git worktree` + branch under the XDG state dir.
+3. Workers run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `force_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
+4. The Force panel shows live roster (status, tokens, current tool), board feed, and per-worker diff summary; user can message an agent, stop an agent, or stop the force.
 5. Budgets enforce per-worker turn cap, wall-clock timeout and token/cost ceiling (soft warning then hard stop).
 6. When workers finish, the coordinator consolidates a summary; the UI presents per-worker diffs and a merged-candidate diff.
 7. User selects workers to apply → Go applies those branches into the main working tree as a single snapshot → normal Flow 3 diff → PR.
@@ -298,11 +298,11 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - Sidecar crash-restart recovery: **100%** of crashes within 60 s recover with no data loss (session/DB intact).
 - Streaming: first token latency overhead from the Go layer **< 150 ms** over provider latency; SSE chunks delivered incrementally (no buffering).
 - Tool safety: **0** sandbox escapes in security tests (path traversal, denylist, `.git`/`.env` writes, SSRF); 100% of approval-gated calls obey the gate.
-- Swarm: ≥ 90% of swarm runs complete or stop cleanly within budget; 0 automatic merges without explicit user selection.
+- Force: ≥ 90% of force runs complete or stop cleanly within budget; 0 automatic merges without explicit user selection.
 
 ### Adoption & retention (4 weeks post-release)
 - D7 retention ≥ 30% of installs; ≥ 3 sessions/week for retained users.
-- ≥ 25% of active users run `/next` at least once; ≥ 15% run a swarm at least once.
+- ≥ 25% of active users run `/next` at least once; ≥ 15% run a force at least once.
 - ≥ 40% of sessions that produce edits end in a commit or PR.
 
 ### Performance & footprint
@@ -319,28 +319,28 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Risks
 | Risk | Likelihood | Impact | Mitigation |
 | :--- | :--- | :--- | :--- |
-| **Swarm scope in MVP** bloats the release and delays shipping | High | High | Keep swarm MVP narrow: coordinator + workers + board + worktrees + panel + budgets; Narrator/Monitor/battle/remote boards in V2; feature-flag swarm if needed |
+| **Force scope in MVP** bloats the release and delays shipping | High | High | Keep force MVP narrow: coordinator + workers + board + worktrees + panel + budgets; Narrator/Monitor/battle/remote boards in V2; feature-flag force if needed |
 | **WebKitGTK rendering/behavior quirks** (vs Chromium reference) | Medium | High | M0 spike already passed (globe, fonts, shadcn controls, streaming); continue visual regression checks per milestone |
 | **Go re-implementation of the AI SDK UI Message Stream protocol** breaks `useChat` | Medium | High | Dedicated slice with golden-stream tests; fallback: thin custom SSE + hooks |
 | **Kernel sandbox availability varies** (bwrap/Landlock/seccomp on user kernels) | Medium | Medium | Detect capabilities at startup, report which layer engaged, degrade gracefully to ruleset + denylist with a visible warning |
 | **Agent running shell as the desktop user** can still harm data | Medium | High | Shell off by default; sandbox layers; per-turn snapshots + revert; approvals; env scrubbing |
 | **Multi-agent cost runaway** | Medium | Medium | Budgets (turn cap, wall-clock, token/cost ceiling) with soft-warn → hard-stop; per-agent usage in the panel |
 | **Three runtimes (Rust/Go/Python) increase build complexity** | Medium | Medium | Each in its own app dir with own toolchain; CI builds all three; sidecar health checks |
-| **Git worktree edge cases** (dirty main tree, nested worktrees, submodules) | Medium | Medium | Detect and block swarm start on dirty/unsupported repos with a clear message; worktrees live outside the workspace |
+| **Git worktree edge cases** (dirty main tree, nested worktrees, submodules) | Medium | Medium | Detect and block force start on dirty/unsupported repos with a clear message; worktrees live outside the workspace |
 | **Python sidecar size** (~15–30 MB PyInstaller) | Low | Low | Accepted cost; ship as one binary |
 
 ### Assumptions
 - Users have a Linux desktop with a modern WebKitGTK (2.40+), git, and `rg` available (or bundled).
 - Users bring their own OpenAI-compatible API key and (for PRs) a GitHub PAT with repo scope.
-- Most target workspaces are git repositories (swarm worktree isolation depends on git).
+- Most target workspaces are git repositories (force worktree isolation depends on git).
 - Single-user machine: OS user isolation is an acceptable auth boundary for local sidecars.
 - UI SDK (`@ui-sdk/react` 0.1.0-beta.x) API is stable enough for the MVP; pin exact versions.
 - The Mothership Code contracts (tool schemas, approval contract, DB schema) can be ported to Go without semantic drift.
 
 ### Open Questions
-1. **Swarm worker limit:** is 8 parallel workers right for the MVP, or should we start at 4 to cap RAM/cost?
+1. **Force worker limit:** is 8 parallel workers right for the MVP, or should we start at 4 to cap RAM/cost?
 2. **Apply strategy:** when applying selected workers' branches to the main tree, should conflicts block with a report (recommended) or auto-merge when clean only?
-3. **Swarm trigger UX:** explicit "Swarm" composer mode only, or also auto-suggest swarm when the coordinator estimates > N tasks?
+3. **Force trigger UX:** explicit "Force" composer mode only, or also auto-suggest force when the coordinator estimates > N tasks?
 4. **Skills (`#skills`):** placeholder in MVP composer or fully hidden until V2?
 5. **License/name conflict:** confirm `mothership-vibe` branding vs `Mothership Code` in docs and app IDs.
 6. **Telemetry:** confirm zero analytics in MVP (only local logs) — any opt-in crash reports needed for the beta?
@@ -352,10 +352,10 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ## 10. Glossary
 
 - **Workspace:** a local folder opened in the app (Code Mode) with its own sessions and permission context.
-- **Swarm:** a multi-agent run — Coordinator + Workers in isolated git worktrees sharing an append-only board.
-- **Board:** `board.jsonl` append-only message log per swarm run.
-- **Worker:** an agent session in a swarm, scoped to its own worktree/branch.
-- **Coordinator:** the agent session that plans, spawns, messages and consolidates a swarm.
+- **Force:** a multi-agent run — Coordinator + Workers in isolated git worktrees sharing an append-only board.
+- **Board:** `board.jsonl` append-only message log per force run.
+- **Worker:** an agent session in a force, scoped to its own worktree/branch.
+- **Coordinator:** the agent session that plans, spawns, messages and consolidates a force.
 - **Turn:** one user prompt and the agent's full response (including tool calls).
 - **Snapshot:** the pre-turn git tree state used for revert; also the bound review state for diff/PR.
 - **Sidecar:** a supervised loopback service binary (Go API, Python automation).

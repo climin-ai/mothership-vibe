@@ -1,6 +1,6 @@
 # Mothership Vibe
 
-Linux desktop AI coding agent with a multi-agent force — the sibling of [Mothership Code](https://github.com/climin-ai/mother-ship-code). Opens local folders as workspaces, runs a 7-tool agent loop against any OpenAI-compatible API, fans out a Coordinator + Workers swarm in isolated git worktrees, streams live into a native window, and ships diffs to GitHub PRs.
+Linux desktop AI coding agent with a multi-agent force — the sibling of [Mothership Code](https://github.com/climin-ai/mother-ship-code). Opens local folders as workspaces, runs a 7-tool agent loop against any OpenAI-compatible API, fans out a Coordinator + Workers force in isolated git worktrees, streams live into a native window, and ships diffs to GitHub PRs.
 
 ## Architecture (polyglot)
 
