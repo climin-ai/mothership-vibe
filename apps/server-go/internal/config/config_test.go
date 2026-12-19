@@ -1,0 +1,153 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func lookupFrom(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	tmp := t.TempDir()
+	cfg, err := Load(lookupFrom(map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Host != "127.0.0.1" {
+		t.Fatalf("host = %q, want 127.0.0.1", cfg.Host)
+	}
+	if cfg.Port != 0 {
+		t.Fatalf("port = %d, want 0 (random)", cfg.Port)
+	}
+	if cfg.LogLevel != "info" {
+		t.Fatalf("log level = %q, want info", cfg.LogLevel)
+	}
+	if cfg.DBPath() != filepath.Join(tmp, "data", "mothership.db") {
+		t.Fatalf("db path = %q", cfg.DBPath())
+	}
+}
+
+func TestLoadRejectsNonLoopbackHost(t *testing.T) {
+	tmp := t.TempDir()
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.10", "example.com"} {
+		_, err := Load(lookupFrom(map[string]string{
+			"VIBE_API_HOST":   host,
+			"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+			"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+		}))
+		if err == nil {
+			t.Fatalf("host %q: expected error", host)
+		}
+		if !strings.Contains(err.Error(), "loopback") {
+			t.Fatalf("host %q: error %v does not mention loopback", host, err)
+		}
+	}
+}
+
+func TestLoadAcceptsLoopbackHosts(t *testing.T) {
+	tmp := t.TempDir()
+	for _, host := range []string{"127.0.0.1", "::1", "localhost"} {
+		if _, err := Load(lookupFrom(map[string]string{
+			"VIBE_API_HOST":   host,
+			"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+			"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+		})); err != nil {
+			t.Fatalf("host %q: unexpected error: %v", host, err)
+		}
+	}
+}
+
+func TestLoadValidatesPort(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	base["VIBE_API_PORT"] = "not-a-port"
+	if _, err := Load(lookupFrom(base)); err == nil {
+		t.Fatal("expected error for non-numeric port")
+	}
+	base["VIBE_API_PORT"] = "70000"
+	if _, err := Load(lookupFrom(base)); err == nil {
+		t.Fatal("expected error for port above 65535")
+	}
+	base["VIBE_API_PORT"] = "-1"
+	if _, err := Load(lookupFrom(base)); err == nil {
+		t.Fatal("expected error for negative port")
+	}
+	base["VIBE_API_PORT"] = "47613"
+	cfg, err := Load(lookupFrom(base))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Port != 47613 {
+		t.Fatalf("port = %d, want 47613", cfg.Port)
+	}
+}
+
+func TestLoadValidatesToken(t *testing.T) {
+	tmp := t.TempDir()
+	env := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+		"VIBE_API_TOKEN":  "short",
+	}
+	if _, err := Load(lookupFrom(env)); err == nil {
+		t.Fatal("expected error for short token")
+	}
+	env["VIBE_API_TOKEN"] = "0123456789abcdef"
+	cfg, err := Load(lookupFrom(env))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Token != "0123456789abcdef" {
+		t.Fatalf("token = %q", cfg.Token)
+	}
+}
+
+func TestLoadValidatesLogLevel(t *testing.T) {
+	tmp := t.TempDir()
+	env := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+		"VIBE_LOG_LEVEL":  "verbose",
+	}
+	if _, err := Load(lookupFrom(env)); err == nil {
+		t.Fatal("expected error for unknown log level")
+	}
+	env["VIBE_LOG_LEVEL"] = "DEBUG"
+	cfg, err := Load(lookupFrom(env))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.LogLevel != "debug" {
+		t.Fatalf("log level = %q, want debug", cfg.LogLevel)
+	}
+}
+
+func TestLoadExpandsTilde(t *testing.T) {
+	cfg, err := Load(lookupFrom(map[string]string{
+		"VIBE_DATA_DIR":   "~/mv-data-test",
+		"VIBE_CONFIG_DIR": "~/mv-config-test",
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	home, _ := os.UserHomeDir()
+	if cfg.DataDir != filepath.Join(home, "mv-data-test") {
+		t.Fatalf("data dir = %q", cfg.DataDir)
+	}
+	// cleanup
+	_ = os.RemoveAll(cfg.DataDir)
+	_ = os.RemoveAll(cfg.ConfigDir)
+}

@@ -18,7 +18,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: pnpm workspace, `packages/shared` copied, `apps/web` copied, Tauri shell scaffold, configs, `.gitignore`, LICENSE, README/PRD/DESIGN/ARCHITECTURE/AGENTS/PLAN, `docs/{API,DATABASE,ADOPTION}.md`.
   - Files: `package.json`, `pnpm-workspace.yaml`, `packages/shared/**`, `apps/web/**`, `apps/desktop/**`, `docs/*`, `*.md`.
   - Verify: `pnpm install`, `pnpm typecheck`, repo pushed to GitHub (passed, M1).
-- [ ] **P0.3 — Go sidecar skeleton** · Deps: P0.2
+- [x] **P0.3 — Go sidecar skeleton** · Deps: P0.2
   - Build: `go.mod`, env config parsing (fail closed), `chi` router under `/api/v1`, `GET /api/v1/health`, SQLite open (`modernc.org/sqlite`) with WAL + pragmas, `schema_migrations` runner, loopback bind.
   - Files: `apps/server-go/go.mod`, `cmd/vibe-server/main.go`, `internal/config/`, `internal/httpapi/router.go`, `internal/httpapi/system.routes.go`, `internal/db/db.go`, `internal/db/migrations.go`.
   - Verify: `go run ./cmd/vibe-server` serves `GET /api/v1/health` → 200; non-loopback bind fails; `go test ./...` passes.

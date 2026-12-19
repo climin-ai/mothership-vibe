@@ -1,0 +1,147 @@
+// Package config parses and validates the Go sidecar's environment.
+//
+// Every value is validated at startup and invalid input fails closed: the
+// process refuses to boot with a clear error instead of guessing. The Rust
+// shell (apps/desktop/src-tauri/src/supervisor.rs) injects these variables at
+// launch; developers may override them when running the sidecar directly.
+package config
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Config is the validated runtime configuration for the Go API sidecar.
+type Config struct {
+	// Host is the bind address. It is always loopback: the sidecar is a local
+	// service and must never be reachable from another machine.
+	Host string
+	// Port is the loopback TCP port. 0 asks the OS for a random free port.
+	Port int
+	// Token is the per-launch bearer token. Empty only in direct dev runs
+	// (the auth middleware lands in P0.6 and will require it).
+	Token string
+	// DataDir holds the SQLite database, attachments and Force state.
+	DataDir string
+	// ConfigDir holds user preferences.
+	ConfigDir string
+	// LogLevel is one of debug, info, warn, error.
+	LogLevel string
+}
+
+const (
+	DefaultHost      = "127.0.0.1"
+	DefaultDataDir   = ".local/share/mothership-vibe"
+	DefaultConfigDir = ".config/mothership-vibe"
+	DefaultLogLevel  = "info"
+	// MinTokenLength is the shortest bearer token the sidecar accepts when one
+	// is configured.
+	MinTokenLength = 16
+)
+
+// Load reads the configuration from the given environment lookup function
+// (usually os.LookupEnv). It returns an error for any invalid value.
+func Load(lookup func(string) (string, bool)) (*Config, error) {
+	cfg := &Config{
+		Host:     DefaultHost,
+		Port:     0,
+		LogLevel: DefaultLogLevel,
+	}
+
+	if v, ok := lookup("VIBE_API_HOST"); ok && strings.TrimSpace(v) != "" {
+		cfg.Host = strings.TrimSpace(v)
+	}
+	if err := ValidateLoopbackHost(cfg.Host); err != nil {
+		return nil, fmt.Errorf("VIBE_API_HOST: %w", err)
+	}
+
+	if v, ok := lookup("VIBE_API_PORT"); ok && strings.TrimSpace(v) != "" {
+		p, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || p < 0 || p > 65535 {
+			return nil, fmt.Errorf("VIBE_API_PORT: must be an integer between 0 and 65535, got %q", v)
+		}
+		cfg.Port = p
+	}
+
+	if v, ok := lookup("VIBE_API_TOKEN"); ok {
+		cfg.Token = v
+	}
+	if cfg.Token != "" && len(cfg.Token) < MinTokenLength {
+		return nil, fmt.Errorf("VIBE_API_TOKEN: must be at least %d characters when set", MinTokenLength)
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil, fmt.Errorf("cannot resolve home directory: %w", err)
+	}
+
+	cfg.DataDir = expandHome(defaultIfEmpty(getEnv(lookup, "VIBE_DATA_DIR"), filepath.Join(home, DefaultDataDir)), home)
+	cfg.ConfigDir = expandHome(defaultIfEmpty(getEnv(lookup, "VIBE_CONFIG_DIR"), filepath.Join(home, DefaultConfigDir)), home)
+
+	if v, ok := lookup("VIBE_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
+		cfg.LogLevel = strings.ToLower(strings.TrimSpace(v))
+	}
+	switch cfg.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return nil, fmt.Errorf("VIBE_LOG_LEVEL: must be one of debug, info, warn, error; got %q", cfg.LogLevel)
+	}
+
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("VIBE_DATA_DIR: cannot create %s: %w", cfg.DataDir, err)
+	}
+	if err := os.MkdirAll(cfg.ConfigDir, 0o700); err != nil {
+		return nil, fmt.Errorf("VIBE_CONFIG_DIR: cannot create %s: %w", cfg.ConfigDir, err)
+	}
+
+	return cfg, nil
+}
+
+// ListenAddr returns the host:port string to bind. A zero port becomes :0 and
+// the caller reads the chosen port back from the listener.
+func (c *Config) ListenAddr() string {
+	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+}
+
+// DBPath returns the SQLite database file path inside DataDir.
+func (c *Config) DBPath() string {
+	return filepath.Join(c.DataDir, "mothership.db")
+}
+
+// ValidateLoopbackHost rejects anything that is not a loopback address.
+func ValidateLoopbackHost(host string) error {
+	switch strings.ToLower(host) {
+	case "127.0.0.1", "::1", "localhost":
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("host %q is not a loopback address (only 127.0.0.1, ::1 or localhost are allowed)", host)
+}
+
+func defaultIfEmpty(v string, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(v)
+}
+
+func getEnv(lookup func(string) (string, bool), key string) string {
+	v, _ := lookup(key)
+	return v
+}
+
+func expandHome(path string, home string) string {
+	if path == "~" {
+		return home
+	}
+	if strings.HasPrefix(path, "~/") {
+		return filepath.Join(home, path[2:])
+	}
+	return path
+}
