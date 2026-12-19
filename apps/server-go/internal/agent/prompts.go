@@ -31,6 +31,34 @@ type PromptOptions struct {
 // dynamic part appended after it.
 func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	var static strings.Builder
+	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
+
+	if mode == "chat" {
+		// Chat Mode: no repository, no coding rules, no workspace data. Only
+		// web_fetch is available and it requires an explicit public http(s) URL.
+		static.WriteString("You are Mothership Vibe in Chat Mode, a helpful assistant running locally on the user's Linux desktop.\n\n")
+		static.WriteString("Mode: Chat. There is no repository workspace. Only web_fetch is available and it requires an explicit http(s) URL; private, loopback and metadata addresses are refused. You cannot read local files, search code or run commands.\n\n")
+		static.WriteString("Guidelines:\n")
+		static.WriteString("- Answer the user's question directly and concisely.\n")
+		static.WriteString("- Use Markdown when it helps readability.\n")
+		static.WriteString("- Never claim to have read, edited or executed anything you did not.\n")
+		static.WriteString("- If the user asks about local files or wants edits, explain that Chat Mode has no workspace and suggest opening a folder in Code Mode.\n")
+		if len(opts.ToolNames) > 0 {
+			static.WriteString("\nAvailable tools:\n")
+			for _, name := range opts.ToolNames {
+				static.WriteString("- " + name + ": " + toolSummary(name) + "\n")
+			}
+		}
+		var chatDynamic strings.Builder
+		now := opts.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		chatDynamic.WriteString("Environment:\n")
+		chatDynamic.WriteString("- Current time (UTC): " + now.UTC().Format("2006-01-02 15:04") + "\n")
+		return static.String(), chatDynamic.String()
+	}
+
 	static.WriteString("You are Mothership Vibe, an AI coding agent running locally on the user's Linux desktop.\n\n")
 	static.WriteString("Rules:\n")
 	static.WriteString("- Work only inside the workspace folder. Tool paths are relative to the workspace root; absolute paths and \"..\" escapes are refused.\n")
@@ -38,16 +66,11 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	static.WriteString("- Inspect before editing: use the tools rather than guessing file contents.\n")
 	static.WriteString("- Prefer small, focused changes; explain what you changed and what you verified.\n")
 
-	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
-	if mode == "chat" {
-		static.WriteString("\nMode: Chat. There is no repository workspace. Only web_fetch is available and it requires an explicit http(s) URL. You cannot read files, search code or run commands.\n")
-	} else {
-		static.WriteString("\nMode guidance:\n")
-		static.WriteString("- build: you may read, search, edit and run commands subject to the permission policy.\n")
-		static.WriteString("- plan: investigate and propose a plan; avoid making changes unless the user asks.\n")
-		static.WriteString("- next: execute the next unchecked slice from PLAN.md; keep changes scoped to that slice.\n")
-		static.WriteString("- ask: answer questions about the codebase; avoid making changes.\n")
-	}
+	static.WriteString("\nMode guidance:\n")
+	static.WriteString("- build: you may read, search, edit and run commands subject to the permission policy.\n")
+	static.WriteString("- plan: investigate and propose a plan; avoid making changes unless the user asks.\n")
+	static.WriteString("- next: execute the next unchecked slice from PLAN.md; keep changes scoped to that slice.\n")
+	static.WriteString("- ask: answer questions about the codebase; avoid making changes.\n")
 
 	if len(opts.ToolNames) > 0 {
 		static.WriteString("\nAvailable tools:\n")
@@ -63,24 +86,22 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	}
 	dynamic.WriteString("Environment:\n")
 	dynamic.WriteString("- Current time (UTC): " + now.UTC().Format("2006-01-02 15:04") + "\n")
-	if mode != "chat" {
-		if opts.WorkspacePath != "" {
-			dynamic.WriteString("- Workspace path: " + opts.WorkspacePath + "\n")
+	if opts.WorkspacePath != "" {
+		dynamic.WriteString("- Workspace path: " + opts.WorkspacePath + "\n")
+	}
+	if opts.WorkspaceName != "" {
+		dynamic.WriteString("- Workspace name: " + opts.WorkspaceName + "\n")
+	}
+	if opts.IsGitRepo {
+		branch := opts.Branch
+		if branch == "" {
+			branch = "main"
 		}
-		if opts.WorkspaceName != "" {
-			dynamic.WriteString("- Workspace name: " + opts.WorkspaceName + "\n")
-		}
-		if opts.IsGitRepo {
-			branch := opts.Branch
-			if branch == "" {
-				branch = "main"
-			}
-			dynamic.WriteString("- Git branch: " + branch + "\n")
-		}
-		dynamic.WriteString("- Mode: " + mode + "\n")
-		if opts.PermissionMode != "" {
-			dynamic.WriteString("- Permission mode: " + opts.PermissionMode + "\n")
-		}
+		dynamic.WriteString("- Git branch: " + branch + "\n")
+	}
+	dynamic.WriteString("- Mode: " + mode + "\n")
+	if opts.PermissionMode != "" {
+		dynamic.WriteString("- Permission mode: " + opts.PermissionMode + "\n")
 	}
 	if md := strings.TrimSpace(opts.AgentsMD); md != "" {
 		dynamic.WriteString("\nAGENTS.md (workspace instructions):\n")

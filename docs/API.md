@@ -552,6 +552,8 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 }
 ```
 `workspace_id` must be `null` for Chat Mode sessions (and non-null for Code/Force); `mode` is `build|plan|next|ask|chat` (not `force`); `permission_mode` must be allowed by the session/workspace.
+
+**Chat Mode (`kind: "chat"`):** `workspace_id` must be omitted/`null` and `mode` must be `chat`; the model is advertised exactly one tool (`web_fetch`) and the tool loop is bounded to **5 model calls** (`finishReason: "max_steps"`); the system prompt is the Chat Mode prompt (no workspace, git or permission data, no coding rules); `permission_mode` is ignored (chat turns always evaluate as read-only, so `web_fetch` never prompts and a stored/requested `full_disk` cannot widen a chat turn); no turn snapshot is captured and workspace hooks do not run.
 * **200 response:** `Content-Type: text/event-stream; charset=utf-8` (chunked). The stream emits UI Message Stream chunks (data lines prefixed `data: `):
   - `text-start` / `text-delta` / `text-end` — assistant text deltas
   - `reasoning-start` / `reasoning-delta` / `reasoning-end` — reasoning deltas

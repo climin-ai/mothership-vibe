@@ -293,6 +293,12 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeValidationError, "permission_mode must be folder_jail, read_only, extended_path or full_disk", nil)
 		return
 	}
+	if session.Kind == "chat" {
+		// Chat Mode has no workspace and hides the permission selector; the only
+		// tool (web_fetch) is read-only, so no permission mode ever widens or
+		// prompts a chat turn.
+		permission = string(policy.ModeReadOnly)
+	}
 	effort := session.ReasoningEffort
 	if body.ReasoningEffort != nil && strings.TrimSpace(*body.ReasoningEffort) != "" {
 		effort = strings.TrimSpace(*body.ReasoningEffort)
@@ -425,8 +431,15 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	systemPrompt := agent.CombinedSystemPrompt(staticPrompt, dynamicPrompt)
 
 	var toolSpecs []agent.ToolSpec
-	if session.Kind == "code" {
+	maxSteps := 0
+	switch session.Kind {
+	case "code":
 		toolSpecs = agent.DefaultToolSpecs(h.deps.Registry.Names())
+	case "chat":
+		// Chat Mode: only web_fetch is advertised and the loop is bounded to
+		// ChatMaxSteps (5) model calls.
+		toolSpecs = agent.DefaultToolSpecs([]string{"web_fetch"})
+		maxSteps = agent.ChatMaxSteps
 	}
 
 	// --- Persist the user message + create the run ----------------------------
@@ -591,6 +604,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Messages:        history,
 		WorkspaceRoot:   workspaceRoot,
 		Tools:           toolSpecs,
+		MaxSteps:        maxSteps,
 		OnApproval:      onApproval,
 		Hooks:           hooks,
 		SessionID:       session.ID,

@@ -14,6 +14,10 @@ import (
 // DefaultMaxSteps bounds the tool loop for Code sessions.
 const DefaultMaxSteps = 20
 
+// ChatMaxSteps bounds the tool loop for Chat Mode sessions (PRD.md §5.1 F3:
+// chat mode stops after 5 steps).
+const ChatMaxSteps = 5
+
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
 	Type         string // step | text | reasoning | tool_call_start | tool_call_delta | tool_result

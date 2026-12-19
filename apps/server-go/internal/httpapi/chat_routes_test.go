@@ -28,8 +28,9 @@ type fakeLLM struct {
 	mu       sync.Mutex
 	scripts  [][]string
 	requests []struct {
-		Messages []agent.Message `json:"messages"`
-		Model    string          `json:"model"`
+		Messages []agent.Message  `json:"messages"`
+		Model    string           `json:"model"`
+		Tools    []agent.ToolSpec `json:"tools"`
 	}
 	block   chan struct{} // when non-nil the first response waits for close
 	entered chan struct{}
@@ -47,8 +48,9 @@ func newFakeLLM(t *testing.T, scripts ...[]string) *fakeLLM {
 			return
 		}
 		var req struct {
-			Messages []agent.Message `json:"messages"`
-			Model    string          `json:"model"`
+			Messages []agent.Message  `json:"messages"`
+			Model    string           `json:"model"`
+			Tools    []agent.ToolSpec `json:"tools"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.mu.Lock()

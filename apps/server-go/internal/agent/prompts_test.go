@@ -67,8 +67,20 @@ func TestPromptListsToolsAndChatMode(t *testing.T) {
 	if !strings.Contains(chatStatic, "Mode: Chat") || !strings.Contains(chatStatic, "web_fetch") || !strings.Contains(chatStatic, "no repository workspace") {
 		t.Fatalf("chat static prompt = %s", chatStatic)
 	}
-	if strings.Contains(chatDynamic, "Workspace path") || strings.Contains(chatDynamic, "Git branch") {
-		t.Fatalf("chat dynamic prompt must not include workspace data:\n%s", chatDynamic)
+	if strings.Contains(chatDynamic, "Workspace path") || strings.Contains(chatDynamic, "Git branch") ||
+		strings.Contains(chatDynamic, "Permission mode") || strings.Contains(chatDynamic, "Mode:") {
+		t.Fatalf("chat dynamic prompt must not include workspace/permission/mode data:\n%s", chatDynamic)
+	}
+	// Chat Mode is not the coding prompt: no workspace jail or edit rules.
+	for _, unwanted := range []string{"Work only inside the workspace folder", "Inspect before editing", "Never read or write .git/", "Mode guidance"} {
+		if strings.Contains(chatStatic, unwanted) {
+			t.Errorf("chat static prompt must not contain coding rule %q:\n%s", unwanted, chatStatic)
+		}
+	}
+	for _, want := range []string{"Chat Mode", "Never claim to have read", "Code Mode", "- web_fetch:"} {
+		if !strings.Contains(chatStatic, want) {
+			t.Errorf("chat static prompt missing %q:\n%s", want, chatStatic)
+		}
 	}
 }
 

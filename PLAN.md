@@ -165,7 +165,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `DiffViewerCard` (changed files, unified diff, loading/clean/truncated/error states), `Commit & Open PR` button, PR history table.
   - Files: `apps/web/src/components/canvas/DiffViewerCard.tsx`, `WorkspaceDetails.tsx`, `apps/web/src/lib/diff-review.ts`, `apps/web/src/store/inspector-store.tsx`.
   - Verify: review → ship → PR link opens; stale review disabled; history lists PR.
-- [ ] **P3.4 — Chat Mode** · Deps: P1.9
+- [x] **P3.4 — Chat Mode** · Deps: P1.9
   - Build: `kind: 'chat'` session flow (no workspace, `web_fetch` only, 5-step limit, chat prompt), `ChatModeWelcome`, composer Chat contract.
   - Files: `internal/agent/orchestrator.go`, `internal/agent/prompts.go`, `internal/httpapi/chat.routes.go`, `apps/web/src/components/canvas/ChatModeWelcome.tsx`, `AgentWorkspace.tsx`, `FloatingComposer.tsx`.
   - Verify: Chat session streams with only `web_fetch`; coding tools absent; mode/permission hidden.
