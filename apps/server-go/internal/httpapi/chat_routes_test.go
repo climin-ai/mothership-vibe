@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -89,6 +90,11 @@ type chatTestEnv struct {
 
 func newChatTestEnv(t *testing.T) *chatTestEnv {
 	t.Helper()
+	return newChatTestEnvWithRegistry(t, tools.NewRegistry())
+}
+
+func newChatTestEnvWithRegistry(t *testing.T, registry *tools.Registry) *chatTestEnv {
+	t.Helper()
 	conn, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -106,7 +112,6 @@ func newChatTestEnv(t *testing.T) *chatTestEnv {
 		t.Fatalf("NewStore: %v", err)
 	}
 	q := db.NewQueries(conn)
-	registry := tools.NewRegistry()
 	orch := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
 	providerSvc := services.NewProviderService(q, store, nil)
 	workspaceSvc := services.NewWorkspaceService(q, store)
@@ -311,6 +316,72 @@ func TestChatStreamsToolRoundTripAndPersists(t *testing.T) {
 	}
 	if llm.requests[2].Messages[0].Role != "system" || !strings.Contains(llm.requests[2].Messages[0].Content, "Mothership Vibe") {
 		t.Fatalf("system prompt = %q", llm.requests[2].Messages[0].Content)
+	}
+}
+
+func TestChatPersistsRunCommandSandboxLayer(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap not installed")
+	}
+	llm := newFakeLLM(t,
+		// Step 1: run_command tool call.
+		[]string{
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_cmd","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"echo sandboxed\"}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":6}}`,
+		},
+		// Step 2: final answer.
+		[]string{
+			`{"choices":[{"delta":{"content":"Ran it."}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":4}}`,
+		},
+	)
+	registry := tools.NewRegistryWithOptions(tools.Options{
+		ShellEnabled: true,
+		SandboxMode:  "auto",
+		SandboxCaps:  &tools.SandboxCapabilities{Bwrap: true, Seccomp: true},
+	})
+	env := newChatTestEnvWithRegistry(t, registry)
+	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
+
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, "Run echo")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("chat status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "sandboxed") {
+		t.Fatalf("stream missing tool output: %s", rec.Body.String())
+	}
+
+	ctx := context.Background()
+	msgs, _, err := env.q.ListMessages(ctx, sessionID, db.ListParams{Limit: 50})
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	if len(msgs) != 3 || msgs[1].RunID == nil {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	runID := *msgs[1].RunID
+	tcs, err := env.q.ListToolCalls(ctx, runID)
+	if err != nil {
+		t.Fatalf("ListToolCalls: %v", err)
+	}
+	if len(tcs) != 1 {
+		t.Fatalf("tool calls = %d, want 1", len(tcs))
+	}
+	tc := tcs[0]
+	if tc.ToolName != "run_command" || tc.Status != "success" {
+		t.Fatalf("tool call = %+v", tc)
+	}
+	if tc.SandboxLayer == nil || *tc.SandboxLayer != "bwrap+seccomp" {
+		t.Fatalf("sandbox_layer = %v, want bwrap+seccomp", tc.SandboxLayer)
+	}
+	if tc.ExitCode == nil || *tc.ExitCode != 0 {
+		t.Fatalf("exit_code = %v, want 0", tc.ExitCode)
+	}
+	if tc.OutputPreview == nil || !strings.Contains(*tc.OutputPreview, "sandboxed") {
+		t.Fatalf("output_preview = %v", tc.OutputPreview)
 	}
 }
 

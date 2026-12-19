@@ -108,7 +108,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: exec in workspace cwd, denylist (`rm -rf /`, `sudo`, fork bombs, `chmod 777`), configurable timeout, 20 KB caps, process-group kill, child env scrubbing (strip `VIBE_*`, keys, PATs, SSH agent).
   - Files: `internal/tools/run_command.go`, `internal/tools/__tests__/run_command_test.go`.
   - Verify: tests for denylist, timeout kill (no orphan processes), output caps, scrubbed env; shell off → `blocked` result.
-- [ ] **P2.3 — Kernel sandbox layers** · Deps: P2.2
+- [x] **P2.3 — Kernel sandbox layers** · Deps: P2.2
   - Build: detect `bwrap`/Landlock/seccomp; wrap `run_command` when `VIBE_SANDBOX_MODE=auto|bwrap`; report `sandbox_layer` on `tool_calls`.
   - Files: `internal/tools/sandbox_linux.go`, `internal/tools/run_command.go`, `internal/httpapi/system.routes.go`.
   - Verify: `GET /system` lists engaged layers; a command writing outside the jail fails under `bwrap`; `tool_calls.sandbox_layer` recorded.

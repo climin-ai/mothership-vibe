@@ -15,17 +15,19 @@ const DefaultMaxSteps = 20
 
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
-	Type       string // step | text | reasoning | tool_call_start | tool_call_delta | tool_result
-	Step       int
-	Text       string
-	ToolCallID string
-	ToolName   string
-	Arguments  string
-	Output     string
-	OK         *bool
-	Blocked    string
-	Truncated  bool
-	DurationMS int
+	Type         string // step | text | reasoning | tool_call_start | tool_call_delta | tool_result
+	Step         int
+	Text         string
+	ToolCallID   string
+	ToolName     string
+	Arguments    string
+	Output       string
+	OK           *bool
+	Blocked      string
+	Truncated    bool
+	SandboxLayer string
+	ExitCode     *int
+	DurationMS   int
 }
 
 // RunRequest is one agent turn.
@@ -151,16 +153,18 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 			durationMS := int(time.Since(started).Milliseconds())
 			ok := tr.OK
 			emit(Event{
-				Type:       "tool_result",
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Arguments:  tc.Function.Arguments,
-				Output:     tr.Output,
-				OK:         &ok,
-				Blocked:    tr.Blocked,
-				Truncated:  tr.Truncated,
-				DurationMS: durationMS,
-				Step:       step,
+				Type:         "tool_result",
+				ToolCallID:   tc.ID,
+				ToolName:     tc.Function.Name,
+				Arguments:    tc.Function.Arguments,
+				Output:       tr.Output,
+				OK:           &ok,
+				Blocked:      tr.Blocked,
+				Truncated:    tr.Truncated,
+				SandboxLayer: tr.SandboxLayer,
+				ExitCode:     tr.ExitCode,
+				DurationMS:   durationMS,
+				Step:         step,
 			})
 			toolMsg := Message{
 				Role:       "tool",

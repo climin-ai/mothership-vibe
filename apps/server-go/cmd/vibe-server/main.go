@@ -128,9 +128,18 @@ func run() error {
 	providerSvc := services.NewProviderService(queries, secretStore, nil)
 	workspaceSvc := services.NewWorkspaceService(queries, secretStore)
 	sessionSvc := services.NewSessionService(queries)
+	sandboxCaps := tools.DetectSandboxCapabilities()
+	sandboxPlan := tools.ResolveSandboxPlan(cfg.SandboxMode, sandboxCaps)
+	logger.Info("sandbox",
+		"mode", cfg.SandboxMode,
+		"layers", sandboxPlan.Layers,
+		"available", sandboxCaps.Names(),
+	)
 	registry := tools.NewRegistryWithOptions(tools.Options{
 		ShellEnabled: cfg.ShellEnabled,
 		ShellTimeout: time.Duration(cfg.ShellTimeoutSeconds) * time.Second,
+		SandboxMode:  cfg.SandboxMode,
+		SandboxCaps:  &sandboxCaps,
 	})
 	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
@@ -155,18 +164,22 @@ func run() error {
 		port = tcpAddr.Port
 	}
 	router := httpapi.NewRouter(httpapi.Deps{
-		Version:           version,
-		StartedAt:         time.Now(),
-		Token:             cfg.Token,
-		AllowedHosts:      httpapi.AllowedHostsForPort(port),
-		Secrets:           secretStore,
-		DataDir:           cfg.DataDir,
-		ConfigDir:         cfg.ConfigDir,
-		Providers:         providerSvc,
-		Workspaces:        workspaceSvc,
-		Sessions:          sessionSvc,
-		Chat:              chatHandler,
-		RunCommandEnabled: cfg.ShellEnabled,
+		Version:             version,
+		StartedAt:           time.Now(),
+		Token:               cfg.Token,
+		AllowedHosts:        httpapi.AllowedHostsForPort(port),
+		Secrets:             secretStore,
+		DataDir:             cfg.DataDir,
+		ConfigDir:           cfg.ConfigDir,
+		Providers:           providerSvc,
+		Workspaces:          workspaceSvc,
+		Sessions:            sessionSvc,
+		Chat:                chatHandler,
+		RunCommandEnabled:   cfg.ShellEnabled,
+		ShellTimeoutSeconds: cfg.ShellTimeoutSeconds,
+		SandboxMode:         cfg.SandboxMode,
+		SandboxLayers:       sandboxPlan.Layers,
+		SandboxAvailable:    sandboxCaps.Names(),
 	})
 	server := &http.Server{
 		Handler:           router,

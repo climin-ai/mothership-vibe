@@ -31,12 +31,26 @@ type keyringStatus struct {
 	EncryptedSecretCount int    `json:"encrypted_secret_count"`
 }
 
+// shellStatus is the shell-policy and sandbox block of GET /api/v1/system
+// (docs/API.md §3.2).
+type shellStatus struct {
+	Enabled        bool   `json:"enabled"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	SandboxMode    string `json:"sandbox_mode"`
+	// Layers are the kernel sandbox layers engaged for run_command on this
+	// host (e.g. ["bwrap","landlock","seccomp"]); empty when none.
+	Layers []string `json:"layers"`
+	// Available lists the sandbox capabilities detected on this host.
+	Available []string `json:"available"`
+}
+
 // systemResponse is the authenticated capability report.
 type systemResponse struct {
 	Version           string        `json:"version"`
 	DataDir           string        `json:"data_dir"`
 	ConfigDir         string        `json:"config_dir"`
 	RunCommandEnabled bool          `json:"run_command_enabled"`
+	Shell             shellStatus   `json:"shell"`
 	Keyring           keyringStatus `json:"keyring"`
 }
 
@@ -49,12 +63,35 @@ func systemHandler(deps Deps) http.HandlerFunc {
 			ks.MasterKeyCreatedAt = deps.Secrets.MasterKeyCreatedAt()
 			ks.EncryptedSecretCount = deps.Secrets.SecretCount()
 		}
+		layers := deps.SandboxLayers
+		if layers == nil {
+			layers = []string{}
+		}
+		available := deps.SandboxAvailable
+		if available == nil {
+			available = []string{}
+		}
+		mode := deps.SandboxMode
+		if mode == "" {
+			mode = "auto"
+		}
+		timeout := deps.ShellTimeoutSeconds
+		if timeout <= 0 {
+			timeout = 60
+		}
 		writeJSON(w, http.StatusOK, systemResponse{
 			Version:           deps.Version,
 			DataDir:           deps.DataDir,
 			ConfigDir:         deps.ConfigDir,
 			RunCommandEnabled: deps.RunCommandEnabled,
-			Keyring:           ks,
+			Shell: shellStatus{
+				Enabled:        deps.RunCommandEnabled,
+				TimeoutSeconds: timeout,
+				SandboxMode:    mode,
+				Layers:         layers,
+				Available:      available,
+			},
+			Keyring: ks,
 		})
 	}
 }

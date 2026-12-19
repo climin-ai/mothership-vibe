@@ -423,7 +423,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_MASTER_KEY` | Rust (stdin) | keyring-created | 32-byte AES-256-GCM master key, stdin only, never env/argv/disk |
 | `VIBE_SHELL_ENABLED` | Go (inherited env) / Settings | `false` | Deployment toggle for `run_command`; strict `true`/`false`; default off; reported by `GET /system` as `run_command_enabled` |
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Go (inherited env) / Settings | `60` | Per-call shell timeout (1–600) |
-| `VIBE_SANDBOX_MODE` | Rust / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap` |
+| `VIBE_SANDBOX_MODE` | Go (inherited env) / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap`; engaged layers reported by `GET /system` as `shell.layers` |
 | `VIBE_FORCE_MAX_WORKERS` | Rust | `8` | Upper bound on parallel Force workers |
 | `VIBE_FORCE_DEFAULT_WORKERS` | Rust | `3` | Default worker count in the composer |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Rust | `1800` | Force run wall-clock timeout |

@@ -253,3 +253,39 @@ func TestLoadShellConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSandboxMode(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	cfg, err := Load(lookupFrom(base))
+	if err != nil {
+		t.Fatalf("defaults: %v", err)
+	}
+	if cfg.SandboxMode != "auto" {
+		t.Fatalf("default sandbox mode = %q, want auto", cfg.SandboxMode)
+	}
+	for _, mode := range []string{"auto", "off", "bwrap"} {
+		cfg, err = Load(lookupFrom(with(map[string]string{"VIBE_SANDBOX_MODE": mode})))
+		if err != nil || cfg.SandboxMode != mode {
+			t.Fatalf("VIBE_SANDBOX_MODE=%q: mode=%q err=%v", mode, cfg.SandboxMode, err)
+		}
+	}
+	for _, bad := range []string{"invalid", "AUTO", "1", "bwrap+landlock"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_SANDBOX_MODE": bad}))); err == nil {
+			t.Fatalf("VIBE_SANDBOX_MODE=%q: expected error", bad)
+		}
+	}
+}

@@ -37,6 +37,14 @@ type Deps struct {
 	Chat *ChatHandler
 	// RunCommandEnabled mirrors VIBE_SHELL_ENABLED for GET /api/v1/system.
 	RunCommandEnabled bool
+	// ShellTimeoutSeconds mirrors VIBE_SHELL_TIMEOUT_SECONDS.
+	ShellTimeoutSeconds int
+	// SandboxMode mirrors VIBE_SANDBOX_MODE (auto | off | bwrap).
+	SandboxMode string
+	// SandboxLayers are the layers engaged for run_command on this host.
+	SandboxLayers []string
+	// SandboxAvailable are the sandbox capabilities detected on this host.
+	SandboxAvailable []string
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.

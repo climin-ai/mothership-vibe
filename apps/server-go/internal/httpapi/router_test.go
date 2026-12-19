@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -278,15 +279,28 @@ func TestSystemReportsKeyring(t *testing.T) {
 	if body.RunCommandEnabled {
 		t.Fatal("run_command_enabled = true, want false by default")
 	}
+	if body.Shell.Enabled || body.Shell.TimeoutSeconds != 60 || body.Shell.SandboxMode != "auto" {
+		t.Fatalf("shell block = %+v, want disabled / 60s / auto", body.Shell)
+	}
+	if body.Shell.Layers == nil || len(body.Shell.Layers) != 0 {
+		t.Fatalf("shell.layers = %#v, want an empty array", body.Shell.Layers)
+	}
+	if body.Shell.Available == nil {
+		t.Fatal("shell.available = nil, want an array")
+	}
 
 	// The deployment toggle is reported verbatim.
 	routerShell := NewRouter(Deps{
-		Version:           "t",
-		StartedAt:         time.Now(),
-		Token:             token,
-		AllowedHosts:      AllowedHostsForPort(testPort),
-		Secrets:           store,
-		RunCommandEnabled: true,
+		Version:             "t",
+		StartedAt:           time.Now(),
+		Token:               token,
+		AllowedHosts:        AllowedHostsForPort(testPort),
+		Secrets:             store,
+		RunCommandEnabled:   true,
+		ShellTimeoutSeconds: 120,
+		SandboxMode:         "bwrap",
+		SandboxLayers:       []string{"bwrap", "landlock", "seccomp"},
+		SandboxAvailable:    []string{"bwrap", "landlock", "seccomp"},
 	})
 	reqShell := loopbackRequest(http.MethodGet, "/api/v1/system")
 	reqShell.Header.Set("Authorization", "Bearer "+token)
@@ -298,6 +312,18 @@ func TestSystemReportsKeyring(t *testing.T) {
 	}
 	if !bodyShell.RunCommandEnabled {
 		t.Fatal("run_command_enabled = false, want true when configured")
+	}
+	if !bodyShell.Shell.Enabled || bodyShell.Shell.TimeoutSeconds != 120 || bodyShell.Shell.SandboxMode != "bwrap" {
+		t.Fatalf("shell block = %+v", bodyShell.Shell)
+	}
+	if got := strings.Join(bodyShell.Shell.Layers, "+"); got != "bwrap+landlock+seccomp" {
+		t.Fatalf("shell.layers = %q", got)
+	}
+	if got := strings.Join(bodyShell.Shell.Available, "+"); got != "bwrap+landlock+seccomp" {
+		t.Fatalf("shell.available = %q", got)
+	}
+	if !strings.Contains(recShell.Body.String(), `"layers":["bwrap","landlock","seccomp"]`) {
+		t.Fatalf("/system body missing layers array: %s", recShell.Body.String())
 	}
 
 	// Unavailable keyring fails closed (available: false, no key material).

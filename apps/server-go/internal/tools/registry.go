@@ -16,6 +16,10 @@ type ToolResult struct {
 	Output    string `json:"output"`
 	Truncated bool   `json:"truncated,omitempty"`
 	ExitCode  *int   `json:"exit_code,omitempty"`
+	// SandboxLayer is the kernel containment engaged for run_command:
+	// none | bwrap | bwrap+landlock | bwrap+seccomp | bwrap+landlock+seccomp.
+	// Empty for tools that do not spawn processes.
+	SandboxLayer string `json:"sandbox_layer,omitempty"`
 	// Blocked is the machine-readable refusal reason:
 	// sandbox_violation | protected_path | read_only | approval_required | doom_loop.
 	Blocked string `json:"blocked,omitempty"`
@@ -40,6 +44,11 @@ type Options struct {
 	ShellEnabled bool
 	// ShellTimeout is the per-call run_command timeout (default 60 s, max 600 s).
 	ShellTimeout time.Duration
+	// SandboxMode is VIBE_SANDBOX_MODE: "" (auto), auto, off or bwrap.
+	SandboxMode string
+	// SandboxCaps overrides host capability detection (tests). Nil detects
+	// bwrap/Landlock/seccomp at construction time.
+	SandboxCaps *SandboxCapabilities
 }
 
 // NewRegistry builds the registry with the tools implemented so far
@@ -52,12 +61,17 @@ func NewRegistry() *Registry {
 
 // NewRegistryWithOptions is NewRegistry with explicit run_command settings.
 func NewRegistryWithOptions(opts Options) *Registry {
+	caps := DetectSandboxCapabilities()
+	if opts.SandboxCaps != nil {
+		caps = *opts.SandboxCaps
+	}
+	plan := ResolveSandboxPlan(opts.SandboxMode, caps)
 	r := &Registry{tools: make(map[string]Tool)}
 	r.Register(&listFilesTool{})
 	r.Register(&readFileTool{})
 	r.Register(&writeFileTool{})
 	r.Register(newSearchCodeTool(SearchCodeTimeoutSec * time.Second))
-	r.Register(newRunCommandTool(opts.ShellEnabled, opts.ShellTimeout))
+	r.Register(newRunCommandTool(opts.ShellEnabled, opts.ShellTimeout, plan))
 	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
 	return r
 }

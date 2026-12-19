@@ -42,6 +42,9 @@ type Config struct {
 	// ShellTimeoutSeconds is the per-call shell timeout in seconds
 	// (VIBE_SHELL_TIMEOUT_SECONDS, 1–600, default 60).
 	ShellTimeoutSeconds int
+	// SandboxMode is the kernel sandbox mode for run_command
+	// (VIBE_SANDBOX_MODE: auto | off | bwrap, default auto).
+	SandboxMode string
 }
 
 const (
@@ -60,6 +63,8 @@ const (
 	DefaultShellTimeoutSeconds = 60
 	MinShellTimeoutSeconds     = 1
 	MaxShellTimeoutSeconds     = 600
+	// DefaultSandboxMode wraps run_command with every available kernel layer.
+	DefaultSandboxMode = "auto"
 )
 
 // Load reads the configuration from the given environment lookup function
@@ -146,6 +151,16 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			)
 		}
 		cfg.ShellTimeoutSeconds = n
+	}
+
+	cfg.SandboxMode = DefaultSandboxMode
+	if v, ok := lookup("VIBE_SANDBOX_MODE"); ok && strings.TrimSpace(v) != "" {
+		switch strings.TrimSpace(v) {
+		case "auto", "off", "bwrap":
+			cfg.SandboxMode = strings.TrimSpace(v)
+		default:
+			return nil, fmt.Errorf("VIBE_SANDBOX_MODE: must be one of auto, off, bwrap; got %q", v)
+		}
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

@@ -17,6 +17,7 @@ import (
 type runCommandTool struct {
 	enabled bool
 	timeout time.Duration
+	sandbox SandboxPlan
 }
 
 type runCommandArgs struct {
@@ -24,14 +25,14 @@ type runCommandArgs struct {
 	Cwd     string `json:"cwd"`
 }
 
-func newRunCommandTool(enabled bool, timeout time.Duration) *runCommandTool {
+func newRunCommandTool(enabled bool, timeout time.Duration, plan SandboxPlan) *runCommandTool {
 	if timeout <= 0 {
 		timeout = RunCommandDefaultTimeout
 	}
 	if timeout > RunCommandMaxTimeout {
 		timeout = RunCommandMaxTimeout
 	}
-	return &runCommandTool{enabled: enabled, timeout: timeout}
+	return &runCommandTool{enabled: enabled, timeout: timeout, sandbox: plan}
 }
 
 func (t *runCommandTool) Name() string { return "run_command" }
@@ -54,57 +55,100 @@ const ShellDisabledMessage = "Command execution is disabled on this deployment b
 //   - stdout and stderr share a 20 KB cap (`truncated` is flagged and the
 //     output ends with a note);
 //   - the child gets a scrubbed allowlist environment (no VIBE_* variables, API
-//     keys, PATs or SSH agent sockets).
+//     keys, PATs or SSH agent sockets);
+//   - when VIBE_SANDBOX_MODE is auto|bwrap and bubblewrap is available, the
+//     command runs inside bwrap (read-only system view, only the workspace
+//     writable, /tmp read-only) with optional Landlock and seccomp layers; the
+//     engaged layers are reported in SandboxLayer and recorded on tool_calls.
 func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.RawMessage) ToolResult {
 	// Deployment policy outranks every argument, permission mode and approval.
 	if !t.enabled {
-		return ToolResult{OK: false, Output: ShellDisabledMessage, Blocked: "sandbox_violation"}
+		return ToolResult{OK: false, Output: ShellDisabledMessage, Blocked: "sandbox_violation", SandboxLayer: SandboxLayerNone}
+	}
+	// Fail closed when the requested sandbox mode cannot be satisfied.
+	if t.sandbox.Err != "" {
+		return ToolResult{OK: false, Output: t.sandbox.Err, SandboxLayer: SandboxLayerNone}
+	}
+	// Early refusals never spawn a process, so no layer engaged.
+	noRun := func(res ToolResult) ToolResult {
+		res.SandboxLayer = SandboxLayerNone
+		return res
 	}
 
 	var args runCommandArgs
 	if err := decodeArgs(rawArgs, &args); err != nil {
-		return errorResult(err.Error())
+		return noRun(errorResult(err.Error()))
 	}
 	command := strings.TrimSpace(args.Command)
 	if command == "" {
-		return errorResult("invalid arguments: command is required")
+		return noRun(errorResult("invalid arguments: command is required"))
 	}
 	if reason := checkCommand(command); reason != "" {
-		return ToolResult{OK: false, Output: reason, Blocked: "sandbox_violation"}
+		return noRun(ToolResult{OK: false, Output: reason, Blocked: "sandbox_violation"})
 	}
 
 	canonRoot, err := CanonicalRoot(root)
 	if err != nil {
-		return sandboxErrorResult(err)
+		return noRun(sandboxErrorResult(err))
 	}
 	cwd := canonRoot
 	if strings.TrimSpace(args.Cwd) != "" {
 		resolved, err := ResolvePath(canonRoot, args.Cwd)
 		if err != nil {
-			return sandboxErrorResult(err)
+			return noRun(sandboxErrorResult(err))
 		}
 		info, statErr := os.Stat(resolved)
 		if statErr != nil {
-			return errorResult("cwd does not exist inside the workspace")
+			return noRun(errorResult("cwd does not exist inside the workspace"))
 		}
 		if !info.IsDir() {
-			return errorResult("cwd is not a directory")
+			return noRun(errorResult("cwd is not a directory"))
 		}
 		cwd = resolved
 	}
 
 	if ctx.Err() != nil {
-		return ToolResult{OK: false, Output: "Aborted by operator"}
+		return noRun(ToolResult{OK: false, Output: "Aborted by operator"})
 	}
 
 	shPath, err := exec.LookPath("sh")
 	if err != nil {
-		return errorResult("sh is not available")
+		return noRun(errorResult("sh is not available"))
 	}
 
-	cmd := exec.Command(shPath, "-c", command)
-	cmd.Dir = cwd
-	cmd.Env = scrubbedShellEnv()
+	env := scrubbedShellEnv()
+	var cmd *exec.Cmd
+	var extraFiles []*os.File
+	cmdDir := cwd
+	if t.sandbox.Bwrap {
+		bwrapPath, lookErr := exec.LookPath("bwrap")
+		if lookErr != nil {
+			return noRun(errorResult("bubblewrap (bwrap) is not available"))
+		}
+		exePath := ""
+		if t.sandbox.Landlock {
+			exePath, lookErr = os.Executable()
+			if lookErr != nil {
+				return noRun(errorResult("Failed to prepare sandbox helper"))
+			}
+			env = append(env, sandboxHelperEnv+"=1", sandboxHelperRWEnv+"="+canonRoot)
+		}
+		bwrapArgv, files, buildErr := bwrapArgs(shPath, command, cwd, canonRoot, t.sandbox, exePath)
+		if buildErr != nil {
+			for _, f := range files {
+				_ = f.Close()
+			}
+			return noRun(errorResult("Failed to prepare sandbox"))
+		}
+		cmd = exec.Command(bwrapPath, bwrapArgv...)
+		cmd.ExtraFiles = files
+		extraFiles = files
+		cmdDir = canonRoot
+	} else {
+		cmd = exec.Command(shPath, "-c", command)
+	}
+	cmd.Dir = cmdDir
+	cmd.Env = env
 	buf := &cappedBuffer{limit: RunCommandMaxOutputBytes}
 	cmd.Stdout = buf
 	cmd.Stderr = buf
@@ -113,7 +157,13 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := cmd.Start(); err != nil {
-		return errorResult("Failed to start command")
+		for _, f := range extraFiles {
+			_ = f.Close()
+		}
+		return noRun(errorResult("Failed to start command"))
+	}
+	for _, f := range extraFiles {
+		_ = f.Close()
 	}
 	pgid := cmd.Process.Pid
 	waitCh := make(chan error, 1)
@@ -122,20 +172,23 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 	timer := time.NewTimer(t.timeout)
 	defer timer.Stop()
 
+	var res ToolResult
 	select {
 	case waitErr := <-waitCh:
-		return finishRunCommand(waitErr, buf)
+		res = finishRunCommand(waitErr, buf)
 	case <-timer.C:
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		<-waitCh
 		waitProcessGroupGone(pgid)
-		return timeoutResult(t.timeout, buf)
+		res = timeoutResult(t.timeout, buf)
 	case <-ctx.Done():
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		<-waitCh
 		waitProcessGroupGone(pgid)
-		return ToolResult{OK: false, Output: "Aborted by operator"}
+		res = ToolResult{OK: false, Output: "Aborted by operator"}
 	}
+	res.SandboxLayer = t.sandbox.Layer
+	return res
 }
 
 // finishRunCommand maps a completed process to a ToolResult. A non-zero exit

@@ -117,12 +117,14 @@ Response envelope for every list:
   "version": "0.1.0",
   "data_dir": "/home/zvirox/.local/share/mothership-vibe",
   "config_dir": "/home/zvirox/.config/mothership-vibe",
-  "shell": { "enabled": false, "timeout_seconds": 60, "sandbox_mode": "auto", "layers": ["bwrap", "landlock", "seccomp"] },
+  "run_command_enabled": false,
+  "shell": { "enabled": false, "timeout_seconds": 60, "sandbox_mode": "auto", "layers": ["bwrap", "landlock", "seccomp"], "available": ["bwrap", "landlock", "seccomp"] },
   "keyring": { "available": true, "master_key_created_at": "2026-12-19T09:50:00.000Z", "encrypted_secret_count": 2 },
   "force": { "max_workers": 8, "default_workers": 3, "wall_clock_seconds": 1800, "token_ceiling": 2000000 },
   "automation": { "reachable": true }
 }
 ```
+* `shell.layers` lists the sandbox layers engaged for `run_command` on this host (`bwrap`, `landlock`, `seccomp`; empty when `sandbox_mode` is `off` or bubblewrap is unavailable); `shell.available` lists the capabilities detected at startup. `run_command_enabled` mirrors `shell.enabled` for the web client.
 * **Errors:** `401`, `500`, `503`.
 
 ---

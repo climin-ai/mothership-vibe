@@ -482,7 +482,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					status = "error"
 					errText = "error: " + ev.Output
 				}
-				tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked}
+				tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked, SandboxLayer: ev.SandboxLayer, ExitCode: ev.ExitCode}
 				if ev.Blocked != "" {
 					// A blocked call is a normal tool result carrying the
 					// blocked reason, so the UI renders the BLOCKED badge.
@@ -509,12 +509,19 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if len(preview) > 4096 {
 					preview = preview[:4096]
 				}
+				var layer *string
+				if ev.SandboxLayer != "" {
+					l := ev.SandboxLayer
+					layer = &l
+				}
 				_ = h.deps.Queries.CreateToolCall(ctx, &db.ToolCallRecord{
 					ID:            newMessageID("tc"),
 					RunID:         runID,
 					ToolName:      ev.ToolName,
 					ArgsJSON:      ev.Arguments,
 					Status:        status,
+					SandboxLayer:  layer,
+					ExitCode:      ev.ExitCode,
 					OutputPreview: ptr(preview),
 					DurationMS:    ev.DurationMS,
 				})
