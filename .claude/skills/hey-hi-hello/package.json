@@ -5,5 +5,7 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "bin": { "hey-hi-hello": "./dist/cli.js" }
+  "bin": {
+    "hey-hi-hello": "./dist/cli.js"
+  }
 }

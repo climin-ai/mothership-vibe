@@ -23,8 +23,10 @@ let cached: BootstrapInfo | null = null;
 /** True when running inside the Tauri webview. */
 export function isTauri(): boolean {
   if (typeof window === 'undefined') return false;
-  return typeof (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__
-    ?.invoke === 'function';
+  return (
+    typeof (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__
+      ?.invoke === 'function'
+  );
 }
 
 /** Load (once) and cache the bootstrap info from the Tauri shell. */

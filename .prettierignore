@@ -11,3 +11,6 @@ pnpm-lock.yaml
 # whitespace noise, so Prettier only governs code.
 *.md
 *.html
+
+# Vendored skill build output
+.claude/skills/hey-hi-hello/dist/
