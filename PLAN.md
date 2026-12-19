@@ -116,7 +116,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: HTTP/HTTPS only, SSRF blocklist (private/loopback/link-local/metadata, IPv4-mapped), pinned DNS lookup, hop-by-hop redirect validation (max 5), 10 s timeout, 2 MB raw / 50 KB output caps, untrusted-data framing.
   - Files: `internal/tools/web_fetch.go`, `internal/tools/__tests__/web_fetch_test.go`.
   - Verify: tests reject `localhost`, `169.254.169.254`, redirects to private IPs; HTML stripped; output capped.
-- [ ] **P2.5 — Permission modes + ruleset engine** · Deps: P1.8
+- [x] **P2.5 — Permission modes + ruleset engine** · Deps: P1.8
   - Build: 4 modes (`folder_jail`/`read_only`/`extended_path`/`full_disk`), allow/ask/deny wildcard rules, `*.env → ask` guard, `external_directory`, `doom_loop` prompt; policy order (deployment toggle → mode → ruleset → approval).
   - Files: `internal/policy/modes.go`, `internal/policy/ruleset.go`, `internal/policy/approvals.go`, tests.
   - Verify: table tests: read-only blocks `write_file`; `folder_jail` denies outside path; `.env` asks; shell toggle outranks all.
