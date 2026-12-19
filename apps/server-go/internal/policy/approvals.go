@@ -24,8 +24,11 @@ const (
 // PendingApproval describes one tool call waiting for the user's decision
 // (docs/API.md §3.6 pattern, §7.3 data-approval payload).
 type PendingApproval struct {
-	ID             string         `json:"id"`
-	RunID          string         `json:"run_id"`
+	ID    string `json:"id"`
+	RunID string `json:"run_id"`
+	// ToolCallID is the model's tool_call id (the identifier POST
+	// /runs/{id}/approvals uses together with run_id).
+	ToolCallID     string         `json:"tool_call_id,omitempty"`
 	SessionID      string         `json:"session_id"`
 	Tool           string         `json:"tool_name"`
 	PermissionMode PermissionMode `json:"permission_mode"`
@@ -45,9 +48,12 @@ type ResolveOutcome string
 const (
 	// ResolveAccepted means the decision was delivered to the waiting call.
 	ResolveAccepted ResolveOutcome = "accepted"
-	// ResolveNotFound means no pending approval matches the id/run (unknown,
-	// already decided, timed out or discarded).
+	// ResolveNotFound means no approval matches the id/run (unknown run or
+	// tool call).
 	ResolveNotFound ResolveOutcome = "not_found"
+	// ResolveConflict means the approval existed but was already decided,
+	// timed out or discarded (the stream is no longer waiting).
+	ResolveConflict ResolveOutcome = "conflict"
 )
 
 type pendingEntry struct {
@@ -76,6 +82,10 @@ type ApprovalManager struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingEntry
+	// decided records (run_id, tool_call_id) pairs whose approval is no
+	// longer pending, so a late answer can be told apart from an unknown call
+	// (409 vs 404).
+	decided map[string]bool
 }
 
 // NewApprovalManager creates a manager with the given pending timeout
@@ -84,17 +94,38 @@ func NewApprovalManager(timeout time.Duration) *ApprovalManager {
 	if timeout <= 0 {
 		timeout = DefaultApprovalTimeout
 	}
-	return &ApprovalManager{timeout: timeout, now: time.Now, pending: make(map[string]*pendingEntry)}
+	return &ApprovalManager{
+		timeout: timeout,
+		now:     time.Now,
+		pending: make(map[string]*pendingEntry),
+		decided: make(map[string]bool),
+	}
+}
+
+func callKey(runID, toolCallID string) string {
+	return runID + "\x00" + toolCallID
 }
 
 // Request registers a pending approval and returns it plus a channel that
 // receives exactly one decision (approve or deny). The timeout resolves to
 // deny; the channel is closed after the decision.
 func (m *ApprovalManager) Request(runID, sessionID, tool string, mode PermissionMode, resource, summary string) (PendingApproval, <-chan ApprovalDecision) {
+	return m.request(runID, sessionID, "", tool, mode, resource, summary)
+}
+
+// RequestForCall is Request for a specific model tool call; the approval can
+// then be answered through ResolveCall by (run_id, tool_call_id), which is how
+// POST /runs/{id}/approvals addresses it.
+func (m *ApprovalManager) RequestForCall(runID, sessionID, toolCallID, tool string, mode PermissionMode, resource, summary string) (PendingApproval, <-chan ApprovalDecision) {
+	return m.request(runID, sessionID, toolCallID, tool, mode, resource, summary)
+}
+
+func (m *ApprovalManager) request(runID, sessionID, toolCallID, tool string, mode PermissionMode, resource, summary string) (PendingApproval, <-chan ApprovalDecision) {
 	entry := &pendingEntry{decision: make(chan ApprovalDecision, 1)}
 	entry.approval = PendingApproval{
 		ID:             newApprovalID(),
 		RunID:          runID,
+		ToolCallID:     toolCallID,
 		SessionID:      sessionID,
 		Tool:           tool,
 		PermissionMode: mode,
@@ -113,6 +144,9 @@ func (m *ApprovalManager) Request(runID, sessionID, tool string, mode Permission
 		current, ok := m.pending[id]
 		if ok {
 			delete(m.pending, id)
+			if current.approval.ToolCallID != "" {
+				m.decided[callKey(current.approval.RunID, current.approval.ToolCallID)] = true
+			}
 		}
 		m.mu.Unlock()
 		if ok {
@@ -135,9 +169,70 @@ func (m *ApprovalManager) Resolve(id, runID string, decision ApprovalDecision) (
 		return ResolveNotFound, nil
 	}
 	delete(m.pending, id)
+	if entry.approval.ToolCallID != "" {
+		m.decided[callKey(runID, entry.approval.ToolCallID)] = true
+	}
 	m.mu.Unlock()
 	entry.settle(decision)
 	return ResolveAccepted, nil
+}
+
+// FindPending returns the approval waiting for (runID, toolCallID) without
+// consuming it. The caller can inspect SessionID/Tool/Pattern before deciding.
+func (m *ApprovalManager) FindPending(runID, toolCallID string) (PendingApproval, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, entry := range m.pending {
+		if entry.approval.RunID == runID && entry.approval.ToolCallID == toolCallID && toolCallID != "" {
+			return entry.approval, true
+		}
+	}
+	return PendingApproval{}, false
+}
+
+// WasDecided reports whether an approval for (runID, toolCallID) was pending
+// and has already been decided, timed out or discarded.
+func (m *ApprovalManager) WasDecided(runID, toolCallID string) bool {
+	if toolCallID == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.decided[callKey(runID, toolCallID)]
+}
+
+// ResolveCall consumes the pending approval of one model tool call. It returns
+// the approval (for grant creation), an outcome and an error for an invalid
+// decision. ResolveNotFound means no approval ever existed for that run/tool
+// call; ResolveConflict means it was already decided, timed out or discarded.
+func (m *ApprovalManager) ResolveCall(runID, toolCallID string, decision ApprovalDecision) (PendingApproval, ResolveOutcome, error) {
+	if decision != DecisionApprove && decision != DecisionDeny {
+		return PendingApproval{}, "", fmt.Errorf("decision must be %q or %q", DecisionApprove, DecisionDeny)
+	}
+	if toolCallID == "" {
+		return PendingApproval{}, ResolveNotFound, nil
+	}
+	m.mu.Lock()
+	var entry *pendingEntry
+	for id, candidate := range m.pending {
+		if candidate.approval.RunID == runID && candidate.approval.ToolCallID == toolCallID {
+			entry = candidate
+			delete(m.pending, id)
+			break
+		}
+	}
+	if entry == nil {
+		conflict := m.decided[callKey(runID, toolCallID)]
+		m.mu.Unlock()
+		if conflict {
+			return PendingApproval{}, ResolveConflict, nil
+		}
+		return PendingApproval{}, ResolveNotFound, nil
+	}
+	m.decided[callKey(runID, toolCallID)] = true
+	m.mu.Unlock()
+	entry.settle(decision)
+	return entry.approval, ResolveAccepted, nil
 }
 
 // DiscardRun denies every pending approval of a run; called when the run ends
@@ -148,6 +243,9 @@ func (m *ApprovalManager) DiscardRun(runID string) {
 	for id, entry := range m.pending {
 		if entry.approval.RunID == runID {
 			delete(m.pending, id)
+			if entry.approval.ToolCallID != "" {
+				m.decided[callKey(runID, entry.approval.ToolCallID)] = true
+			}
 			entries = append(entries, entry)
 		}
 	}

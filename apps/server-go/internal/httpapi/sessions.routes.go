@@ -158,3 +158,35 @@ func listSessionRunsHandler(deps Deps) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, newListResponse(items, next))
 	}
 }
+
+// GET /api/v1/sessions/{id}/grants
+func listSessionGrantsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		items, err := svc.Grants(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newListResponse(items, nil))
+	}
+}
+
+// DELETE /api/v1/sessions/{id}/grants/{grant_id}
+func deleteSessionGrantHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		grantID := chi.URLParam(r, "grant_id")
+		if err := svc.DeleteGrant(r.Context(), chi.URLParam(r, "id"), grantID); err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": grantID, "deleted": true})
+	}
+}

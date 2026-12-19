@@ -170,6 +170,22 @@ CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created ON tool_calls(run_id, crea
 ALTER TABLE messages ADD COLUMN run_id TEXT REFERENCES runs(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_run ON messages(run_id) WHERE run_id IS NOT NULL;`,
 	},
+	{
+		ID: "009_create_approval_grants",
+		SQL: `
+CREATE TABLE IF NOT EXISTS approval_grants (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL CHECK (tool_name IN ('list_files','read_file','write_file','search_code','run_command','git_diff','web_fetch')),
+  resource_pattern TEXT NOT NULL,
+  effect TEXT NOT NULL DEFAULT 'allow' CHECK (effect IN ('allow')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_grants_unique
+  ON approval_grants(session_id, tool_name, resource_pattern);
+CREATE INDEX IF NOT EXISTS idx_approval_grants_session ON approval_grants(session_id, created_at ASC);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

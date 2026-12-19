@@ -27,6 +27,7 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/config"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
@@ -142,12 +143,15 @@ func run() error {
 		SandboxCaps:  &sandboxCaps,
 	})
 	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
+	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
 		Providers:    providerSvc,
 		Orchestrator: orchestrator,
 		Registry:     registry,
+		Approvals:    approvals,
+		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;

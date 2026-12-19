@@ -8,12 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
@@ -26,17 +30,30 @@ type ChatDeps struct {
 	Providers    *services.ProviderService
 	Orchestrator *agent.Orchestrator
 	Registry     *tools.Registry
+	// Approvals is the approval gate (nil → a default manager).
+	Approvals *policy.ApprovalManager
+	// Policy is the deployment policy configuration (shell toggle, …).
+	Policy policy.Config
+	// Rules is the ruleset applied to every tool call (optional).
+	Rules policy.RuleSet
 }
 
-// ChatHandler serves POST /api/v1/chat: one streaming agent turn.
+// ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
+// POST /api/v1/runs/{id}/approvals: answers to the approval gate.
 type ChatHandler struct {
 	deps ChatDeps
 	mu   sync.Mutex
 	// active guards one running turn per session (409 CONFLICT otherwise).
 	active map[string]bool
+	// approvalMu serializes approval decisions (find → remember grant →
+	// resolve) so a grant is persisted before the waiting run continues.
+	approvalMu sync.Mutex
 }
 
 func NewChatHandler(deps ChatDeps) *ChatHandler {
+	if deps.Approvals == nil {
+		deps.Approvals = policy.NewApprovalManager(policy.DefaultApprovalTimeout)
+	}
 	return &ChatHandler{deps: deps, active: make(map[string]bool)}
 }
 
@@ -444,6 +461,87 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	pending := map[string]*pendingTool{}
 	order := []string{}
+	// pendingRows maps a tool_call id to the tool_calls row created while its
+	// approval was pending; the tool_result event finishes that row.
+	pendingRows := map[string]string{}
+	// repeatCounts tracks consecutive identical failures per tool+args for the
+	// doom-loop prompt.
+	repeatCounts := map[string]int{}
+	approvalMode := policy.PermissionMode(permission)
+
+	// onApproval is the approval gate: policy order deployment toggle → mode →
+	// ruleset/guards → doom loop → grants → user approval (data-approval).
+	onApproval := func(callCtx context.Context, call agent.ApprovalRequest) agent.ApprovalResult {
+		resource, callPath := policyCall(call.ToolName, call.Arguments, workspaceRoot)
+		sig := call.ToolName + "\x00" + call.Arguments
+		decision := policy.Evaluate(h.deps.Policy, policy.Request{
+			Mode:        approvalMode,
+			Tool:        call.ToolName,
+			Resource:    resource,
+			Path:        callPath,
+			Workspace:   workspaceRoot,
+			Rules:       h.deps.Rules,
+			Grants:      h.sessionGrants(ctx, session.ID),
+			RepeatCount: repeatCounts[sig],
+		})
+		switch decision.Effect {
+		case policy.EffectDeny:
+			return agent.ApprovalResult{
+				Approved:       false,
+				ApprovalStatus: "not_required",
+				Blocked:        decision.Blocked,
+				Reason:         decision.Reason,
+			}
+		case policy.EffectAsk:
+			approval, decisionCh := h.deps.Approvals.RequestForCall(
+				runID, session.ID, call.ToolCallID, call.ToolName, approvalMode, resource, decision.Reason,
+			)
+			rowID := newMessageID("tc")
+			pendingRows[call.ToolCallID] = rowID
+			_ = h.deps.Queries.CreateToolCall(ctx, &db.ToolCallRecord{
+				ID:             rowID,
+				RunID:          runID,
+				ToolName:       call.ToolName,
+				ArgsJSON:       call.Arguments,
+				Status:         "running",
+				ApprovalStatus: "pending",
+			})
+			argsPayload := json.RawMessage(call.Arguments)
+			if !json.Valid(argsPayload) {
+				argsPayload = json.RawMessage("{}")
+			}
+			emitter.DataApproval(map[string]any{
+				"run_id":           runID,
+				"tool_call_id":     call.ToolCallID,
+				"tool_name":        call.ToolName,
+				"args":             argsPayload,
+				"reason":           decision.Reason,
+				"resource_pattern": approval.Pattern,
+			})
+			select {
+			case d, ok := <-decisionCh:
+				if ok && d == policy.DecisionApprove {
+					return agent.ApprovalResult{Approved: true, ApprovalStatus: "approved"}
+				}
+				return agent.ApprovalResult{
+					Approved:       false,
+					ApprovalStatus: "denied",
+					Blocked:        "approval_required",
+					Reason:         "Approval denied by the user",
+				}
+			case <-callCtx.Done():
+				h.deps.Approvals.DiscardRun(runID)
+				return agent.ApprovalResult{
+					Approved:       false,
+					ApprovalStatus: "denied",
+					Blocked:        "approval_required",
+					Reason:         "Run aborted while waiting for approval",
+				}
+			}
+		default:
+			return agent.ApprovalResult{Approved: true, ApprovalStatus: "not_required"}
+		}
+	}
 
 	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
 		ProviderBaseURL: provider.BaseURL,
@@ -454,6 +552,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Messages:        history,
 		WorkspaceRoot:   workspaceRoot,
 		Tools:           toolSpecs,
+		OnApproval:      onApproval,
 		OnEvent: func(ev agent.Event) {
 			switch ev.Type {
 			case "step":
@@ -514,20 +613,50 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					l := ev.SandboxLayer
 					layer = &l
 				}
-				_ = h.deps.Queries.CreateToolCall(ctx, &db.ToolCallRecord{
-					ID:            newMessageID("tc"),
-					RunID:         runID,
-					ToolName:      ev.ToolName,
-					ArgsJSON:      ev.Arguments,
-					Status:        status,
-					SandboxLayer:  layer,
-					ExitCode:      ev.ExitCode,
-					OutputPreview: ptr(preview),
-					DurationMS:    ev.DurationMS,
-				})
+				approvalStatus := ev.ApprovalStatus
+				if approvalStatus == "" {
+					approvalStatus = "not_required"
+				}
+				record := &db.ToolCallRecord{
+					ID:             newMessageID("tc"),
+					RunID:          runID,
+					ToolName:       ev.ToolName,
+					ArgsJSON:       ev.Arguments,
+					Status:         status,
+					ApprovalStatus: approvalStatus,
+					SandboxLayer:   layer,
+					ExitCode:       ev.ExitCode,
+					OutputPreview:  ptr(preview),
+					DurationMS:     ev.DurationMS,
+				}
+				if rowID, exists := pendingRows[ev.ToolCallID]; exists {
+					record.ID = rowID
+					delete(pendingRows, ev.ToolCallID)
+					_ = h.deps.Queries.FinishToolCall(ctx, record)
+				} else {
+					_ = h.deps.Queries.CreateToolCall(ctx, record)
+				}
+				// Consecutive identical failures drive the doom-loop prompt.
+				sig := ev.ToolName + "\x00" + ev.Arguments
+				if ok {
+					repeatCounts[sig] = 0
+				} else {
+					repeatCounts[sig]++
+				}
 			}
 		},
 	})
+	// The run is over: nothing may stay pending (aborted/undecided approvals
+	// become denied rows, and the manager forgets the run).
+	for _, rowID := range pendingRows {
+		_ = h.deps.Queries.FinishToolCall(context.Background(), &db.ToolCallRecord{
+			ID:             rowID,
+			Status:         "blocked",
+			ApprovalStatus: "denied",
+			OutputPreview:  ptr("Run ended before the approval was decided"),
+		})
+	}
+	h.deps.Approvals.DiscardRun(runID)
 
 	durationMS := int(time.Since(started).Milliseconds())
 	tokensPerSec := 0.0
@@ -682,4 +811,157 @@ func (h *ChatHandler) resolveContextLimit(providerID, modelID string) *int {
 		}
 	}
 	return nil
+}
+
+// policyCall extracts the resource (what rules match) and the path (what the
+// jail check evaluates) from a tool call's raw arguments.
+func policyCall(tool, argsJSON, workspaceRoot string) (resource, callPath string) {
+	var args struct {
+		Path    string `json:"path"`
+		Cwd     string `json:"cwd"`
+		Command string `json:"command"`
+		URL     string `json:"url"`
+	}
+	_ = json.Unmarshal([]byte(argsJSON), &args)
+	resolve := func(p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		if filepath.IsAbs(p) || workspaceRoot == "" {
+			return filepath.Clean(p)
+		}
+		return filepath.Join(workspaceRoot, p)
+	}
+	switch tool {
+	case "read_file", "write_file":
+		return args.Path, resolve(args.Path)
+	case "list_files", "search_code":
+		p := strings.TrimSpace(args.Path)
+		if p == "" {
+			p = "."
+		}
+		return p, resolve(p)
+	case "run_command":
+		cwd := resolve(args.Cwd)
+		if cwd == "" {
+			cwd = workspaceRoot
+		}
+		return args.Command, cwd
+	case "web_fetch":
+		return strings.TrimSpace(args.URL), ""
+	case "git_diff":
+		return "", ""
+	default:
+		return "", ""
+	}
+}
+
+// sessionGrants loads the session's remembered approvals as policy grants.
+func (h *ChatHandler) sessionGrants(ctx context.Context, sessionID string) []policy.Grant {
+	rows, err := h.deps.Queries.ListApprovalGrants(ctx, sessionID)
+	if err != nil {
+		return nil
+	}
+	grants := make([]policy.Grant, 0, len(rows))
+	for _, g := range rows {
+		grants = append(grants, policy.Grant{
+			SessionID: g.SessionID,
+			Tool:      g.ToolName,
+			Pattern:   g.ResourcePattern,
+			Effect:    policy.EffectAllow,
+		})
+	}
+	return grants
+}
+
+type approvalRequestBody struct {
+	ToolCallID string `json:"tool_call_id"`
+	Decision   string `json:"decision"`
+	Remember   bool   `json:"remember"`
+}
+
+// ResolveApproval serves POST /api/v1/runs/{id}/approvals (docs/API.md §7.3):
+// it answers a pending data-approval request. approve resumes the paused
+// stream; deny makes the tool result blocked (approval_required). remember:true
+// on approve persists a session-scoped approval_grants row before the stream
+// resumes, so the very next matching call is auto-approved.
+func (h *ChatHandler) ResolveApproval(w http.ResponseWriter, r *http.Request) {
+	runID := chi.URLParam(r, "id")
+	var body approvalRequestBody
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+		return
+	}
+	toolCallID := strings.TrimSpace(body.ToolCallID)
+	if toolCallID == "" {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "tool_call_id is required", nil)
+		return
+	}
+	var decision policy.ApprovalDecision
+	switch strings.TrimSpace(body.Decision) {
+	case string(policy.DecisionApprove):
+		decision = policy.DecisionApprove
+	case string(policy.DecisionDeny):
+		decision = policy.DecisionDeny
+	default:
+		writeError(w, http.StatusBadRequest, CodeValidationError, "decision must be approve or deny", nil)
+		return
+	}
+	if _, err := h.deps.Queries.GetRun(r.Context(), runID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(w, http.StatusNotFound, CodeNotFound, "Run not found", nil)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+		return
+	}
+
+	h.approvalMu.Lock()
+	defer h.approvalMu.Unlock()
+
+	approval, pending := h.deps.Approvals.FindPending(runID, toolCallID)
+	if !pending {
+		if h.deps.Approvals.WasDecided(runID, toolCallID) {
+			writeError(w, http.StatusConflict, CodeConflict, "Approval already decided or the stream is no longer waiting", nil)
+			return
+		}
+		writeError(w, http.StatusNotFound, CodeNotFound, "Approval not found for this run and tool call", nil)
+		return
+	}
+
+	var grantID *string
+	if decision == policy.DecisionApprove && body.Remember {
+		grant, gerr := h.deps.Queries.EnsureApprovalGrant(r.Context(), approval.SessionID, approval.Tool, approval.Pattern)
+		if gerr != nil {
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+			return
+		}
+		grantID = &grant.ID
+	}
+
+	_, outcome, rerr := h.deps.Approvals.ResolveCall(runID, toolCallID, decision)
+	if rerr != nil {
+		writeError(w, http.StatusBadRequest, CodeValidationError, rerr.Error(), nil)
+		return
+	}
+	if outcome != policy.ResolveAccepted {
+		writeError(w, http.StatusConflict, CodeConflict, "Approval already decided or the stream is no longer waiting", nil)
+		return
+	}
+
+	approvalStatus := "denied"
+	if decision == policy.DecisionApprove {
+		approvalStatus = "approved"
+	}
+	resp := map[string]any{
+		"run_id":          runID,
+		"tool_call_id":    toolCallID,
+		"decision":        string(decision),
+		"approval_status": approvalStatus,
+	}
+	if grantID != nil {
+		resp["grant_id"] = *grantID
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

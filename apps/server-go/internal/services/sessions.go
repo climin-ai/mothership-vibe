@@ -459,3 +459,55 @@ func (s *SessionService) Runs(ctx context.Context, sessionID string, params db.L
 	}
 	return out, next, nil
 }
+
+// ApprovalGrantDTO is one session-scoped remembered approval (docs/API.md §6.16).
+type ApprovalGrantDTO struct {
+	ID              string `json:"id"`
+	ToolName        string `json:"tool_name"`
+	ResourcePattern string `json:"resource_pattern"`
+	Effect          string `json:"effect"`
+	CreatedAt       string `json:"created_at"`
+}
+
+// Grants lists a session's "remember for session" approval grants.
+func (s *SessionService) Grants(ctx context.Context, sessionID string) ([]ApprovalGrantDTO, error) {
+	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Session not found")
+		}
+		return nil, err
+	}
+	rows, err := s.q.ListApprovalGrants(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ApprovalGrantDTO, 0, len(rows))
+	for _, g := range rows {
+		out = append(out, ApprovalGrantDTO{
+			ID:              g.ID,
+			ToolName:        g.ToolName,
+			ResourcePattern: g.ResourcePattern,
+			Effect:          g.Effect,
+			CreatedAt:       g.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// DeleteGrant removes one remembered approval grant of a session.
+func (s *SessionService) DeleteGrant(ctx context.Context, sessionID, grantID string) error {
+	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return notFoundErr("Session not found")
+		}
+		return err
+	}
+	deleted, err := s.q.DeleteApprovalGrant(ctx, sessionID, grantID)
+	if err != nil {
+		return err
+	}
+	if !deleted {
+		return notFoundErr("Grant not found")
+	}
+	return nil
+}

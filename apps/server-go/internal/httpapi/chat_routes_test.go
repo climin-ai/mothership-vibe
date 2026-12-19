@@ -18,6 +18,7 @@ import (
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
@@ -95,6 +96,14 @@ func newChatTestEnv(t *testing.T) *chatTestEnv {
 
 func newChatTestEnvWithRegistry(t *testing.T, registry *tools.Registry) *chatTestEnv {
 	t.Helper()
+	return newChatTestEnvWithDeps(t, registry, nil)
+}
+
+// newChatTestEnvWithDeps builds the chat test env; mutate (optional) adjusts
+// the ChatDeps (policy config, ruleset, approval manager) before the handler
+// and router are built.
+func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(*ChatDeps)) *chatTestEnv {
+	t.Helper()
 	conn, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -116,9 +125,14 @@ func newChatTestEnvWithRegistry(t *testing.T, registry *tools.Registry) *chatTes
 	providerSvc := services.NewProviderService(q, store, nil)
 	workspaceSvc := services.NewWorkspaceService(q, store)
 	sessionSvc := services.NewSessionService(q)
-	chat := NewChatHandler(ChatDeps{
+	chatDeps := ChatDeps{
 		Queries: q, Secrets: store, Providers: providerSvc, Orchestrator: orch, Registry: registry,
-	})
+		Policy: policy.Config{ShellEnabled: true},
+	}
+	if mutate != nil {
+		mutate(&chatDeps)
+	}
+	chat := NewChatHandler(chatDeps)
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),

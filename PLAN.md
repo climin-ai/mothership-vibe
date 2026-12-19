@@ -120,7 +120,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: 4 modes (`folder_jail`/`read_only`/`extended_path`/`full_disk`), allow/ask/deny wildcard rules, `*.env → ask` guard, `external_directory`, `doom_loop` prompt; policy order (deployment toggle → mode → ruleset → approval).
   - Files: `internal/policy/modes.go`, `internal/policy/ruleset.go`, `internal/policy/approvals.go`, tests.
   - Verify: table tests: read-only blocks `write_file`; `folder_jail` denies outside path; `.env` asks; shell toggle outranks all.
-- [ ] **P2.6 — Approval gate over SSE** · Deps: P2.5
+- [x] **P2.6 — Approval gate over SSE** · Deps: P2.5
   - Build: emit `data-approval`, pause stream on a channel, `POST /runs/{id}/approvals` resumes/denies; `tool_calls.approval_status`; remember-for-session → `approval_grants`.
   - Files: `internal/httpapi/chat.routes.go`, `internal/policy/approvals.go`, `internal/httpapi/sessions.routes.go` (grants).
   - Verify: `curl -N` stream pauses on approval, resumes on approve, returns `blocked` on deny; grant persisted and reused.

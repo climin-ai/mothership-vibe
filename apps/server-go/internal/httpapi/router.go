@@ -90,6 +90,8 @@ func NewRouter(deps Deps) http.Handler {
 		api.Delete("/sessions/{id}", deleteSessionHandler(deps))
 		api.Get("/sessions/{id}/messages", listSessionMessagesHandler(deps))
 		api.Get("/sessions/{id}/runs", listSessionRunsHandler(deps))
+		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
+		api.Delete("/sessions/{id}/grants/{grant_id}", deleteSessionGrantHandler(deps))
 
 		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {
@@ -97,6 +99,13 @@ func NewRouter(deps Deps) http.Handler {
 				return
 			}
 			deps.Chat.ServeHTTP(w, r)
+		})
+		api.Post("/runs/{id}/approvals", func(w http.ResponseWriter, r *http.Request) {
+			if deps.Chat == nil {
+				writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Chat service unavailable", nil)
+				return
+			}
+			deps.Chat.ResolveApproval(w, r)
 		})
 	})
 

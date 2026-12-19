@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -903,4 +905,111 @@ func (q *Queries) ListToolCalls(ctx context.Context, runID string) ([]ToolCallRe
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// ApprovalGrant is one session-scoped "remember for session" approval
+// (docs/DATABASE.md §2.7). Only allow grants are persisted.
+type ApprovalGrant struct {
+	ID              string
+	SessionID       string
+	ToolName        string
+	ResourcePattern string
+	Effect          string
+	CreatedAt       string
+	UpdatedAt       string
+}
+
+const approvalGrantCols = `id, session_id, tool_name, resource_pattern, effect, created_at, updated_at`
+
+func scanApprovalGrant(row interface{ Scan(...any) error }) (*ApprovalGrant, error) {
+	var g ApprovalGrant
+	if err := row.Scan(&g.ID, &g.SessionID, &g.ToolName, &g.ResourcePattern, &g.Effect, &g.CreatedAt, &g.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &g, nil
+}
+
+// EnsureApprovalGrant returns the existing allow grant for
+// (session, tool, pattern) or creates one. The unique index guarantees a
+// single row per pattern.
+func (q *Queries) EnsureApprovalGrant(ctx context.Context, sessionID, toolName, pattern string) (*ApprovalGrant, error) {
+	existing, err := scanApprovalGrant(q.db.QueryRowContext(ctx,
+		`SELECT `+approvalGrantCols+` FROM approval_grants WHERE session_id = ? AND tool_name = ? AND resource_pattern = ?`,
+		sessionID, toolName, pattern))
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	now := nowUTC()
+	g := &ApprovalGrant{
+		ID:              "gr_" + randomHex(12),
+		SessionID:       sessionID,
+		ToolName:        toolName,
+		ResourcePattern: pattern,
+		Effect:          "allow",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	_, err = q.db.ExecContext(ctx, `
+		INSERT INTO approval_grants (id, session_id, tool_name, resource_pattern, effect, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		g.ID, g.SessionID, g.ToolName, g.ResourcePattern, g.Effect, g.CreatedAt, g.UpdatedAt)
+	if err != nil {
+		// A concurrent request may have created the same grant; return it.
+		if again, rerr := scanApprovalGrant(q.db.QueryRowContext(ctx,
+			`SELECT `+approvalGrantCols+` FROM approval_grants WHERE session_id = ? AND tool_name = ? AND resource_pattern = ?`,
+			sessionID, toolName, pattern)); rerr == nil {
+			return again, nil
+		}
+		return nil, err
+	}
+	return g, nil
+}
+
+// ListApprovalGrants returns a session's grants in creation order.
+func (q *Queries) ListApprovalGrants(ctx context.Context, sessionID string) ([]ApprovalGrant, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+approvalGrantCols+` FROM approval_grants WHERE session_id = ? ORDER BY created_at ASC, id ASC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ApprovalGrant
+	for rows.Next() {
+		var g ApprovalGrant
+		if err := rows.Scan(&g.ID, &g.SessionID, &g.ToolName, &g.ResourcePattern, &g.Effect, &g.CreatedAt, &g.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// DeleteApprovalGrant removes one grant of a session; it reports whether a row
+// was deleted.
+func (q *Queries) DeleteApprovalGrant(ctx context.Context, sessionID, grantID string) (bool, error) {
+	res, err := q.db.ExecContext(ctx, `DELETE FROM approval_grants WHERE id = ? AND session_id = ?`, grantID, sessionID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// randomHex returns n random bytes as lowercase hex (or a time-based fallback
+// when the OS entropy source is unavailable).
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
 }

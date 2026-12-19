@@ -27,7 +27,33 @@ type Event struct {
 	Truncated    bool
 	SandboxLayer string
 	ExitCode     *int
-	DurationMS   int
+	// ApprovalStatus is the tool_calls.approval_status value:
+	// not_required | approved | denied.
+	ApprovalStatus string
+	DurationMS     int
+}
+
+// ApprovalRequest is one tool call presented to the approval gate before it
+// executes.
+type ApprovalRequest struct {
+	ToolCallID string
+	ToolName   string
+	Arguments  string
+}
+
+// ApprovalResult is the approval gate's verdict.
+type ApprovalResult struct {
+	// Approved is true when the tool may execute.
+	Approved bool
+	// ApprovalStatus is recorded on the tool_calls row: not_required (the
+	// call was allowed without a prompt), approved (the user approved it) or
+	// denied.
+	ApprovalStatus string
+	// Blocked is the ToolResult.blocked reason when not approved; defaults to
+	// "approval_required".
+	Blocked string
+	// Reason becomes the tool result output when not approved.
+	Reason string
 }
 
 // RunRequest is one agent turn.
@@ -43,7 +69,10 @@ type RunRequest struct {
 	Tools         []ToolSpec
 	// MaxSteps bounds the tool-call loop (default DefaultMaxSteps).
 	MaxSteps int
-	OnEvent  func(Event)
+	// OnApproval is the approval gate, called before every tool call. Nil
+	// means every tool call executes without asking.
+	OnApproval func(ctx context.Context, req ApprovalRequest) ApprovalResult
+	OnEvent    func(Event)
 }
 
 // RunResult is the outcome of one agent turn.
@@ -144,27 +173,54 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (RunResult, erro
 		for _, tc := range chatRes.ToolCalls {
 			var tr tools.ToolResult
 			started := time.Now()
-			if o.registry == nil {
-				tr = tools.ToolResult{OK: false, Output: "tool registry unavailable"}
-			} else {
-				args := json.RawMessage(tc.Function.Arguments)
-				tr = o.registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
+			approvalStatus := "not_required"
+			approved := true
+			if req.OnApproval != nil {
+				result := req.OnApproval(ctx, ApprovalRequest{
+					ToolCallID: tc.ID,
+					ToolName:   tc.Function.Name,
+					Arguments:  tc.Function.Arguments,
+				})
+				if result.ApprovalStatus != "" {
+					approvalStatus = result.ApprovalStatus
+				}
+				if !result.Approved {
+					approved = false
+					blocked := result.Blocked
+					if blocked == "" {
+						blocked = "approval_required"
+					}
+					reason := result.Reason
+					if reason == "" {
+						reason = "Approval denied"
+					}
+					tr = tools.ToolResult{OK: false, Output: reason, Blocked: blocked}
+				}
+			}
+			if approved {
+				if o.registry == nil {
+					tr = tools.ToolResult{OK: false, Output: "tool registry unavailable"}
+				} else {
+					args := json.RawMessage(tc.Function.Arguments)
+					tr = o.registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
+				}
 			}
 			durationMS := int(time.Since(started).Milliseconds())
 			ok := tr.OK
 			emit(Event{
-				Type:         "tool_result",
-				ToolCallID:   tc.ID,
-				ToolName:     tc.Function.Name,
-				Arguments:    tc.Function.Arguments,
-				Output:       tr.Output,
-				OK:           &ok,
-				Blocked:      tr.Blocked,
-				Truncated:    tr.Truncated,
-				SandboxLayer: tr.SandboxLayer,
-				ExitCode:     tr.ExitCode,
-				DurationMS:   durationMS,
-				Step:         step,
+				Type:           "tool_result",
+				ToolCallID:     tc.ID,
+				ToolName:       tc.Function.Name,
+				Arguments:      tc.Function.Arguments,
+				Output:         tr.Output,
+				OK:             &ok,
+				Blocked:        tr.Blocked,
+				Truncated:      tr.Truncated,
+				SandboxLayer:   tr.SandboxLayer,
+				ExitCode:       tr.ExitCode,
+				ApprovalStatus: approvalStatus,
+				DurationMS:     durationMS,
+				Step:           step,
 			})
 			toolMsg := Message{
 				Role:       "tool",

@@ -544,7 +544,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   - `text-start` / `text-delta` / `text-end` — assistant text deltas
   - `reasoning-start` / `reasoning-delta` / `reasoning-end` — reasoning deltas
   - `tool-input-start` / `tool-input-delta` / `tool-input-available` / `tool-output-available` / `tool-output-error` — tool calls and results (tool names from the locked 7)
-  - `data-approval` — `{ "run_id": "...", "tool_call_id": "...", "tool_name": "run_command", "args": {...}, "reason": "..." }`; stream pauses until §7.3 is called
+  - `data-approval` — `{ "run_id": "...", "tool_call_id": "...", "tool_name": "run_command", "args": {...}, "reason": "...", "resource_pattern": "git *" }`; stream pauses until §7.3 is called (`resource_pattern` is the pattern offered for `remember: true`)
   - `data-telemetry` — `{ "tokens_per_sec": 142.5, "input_tokens": 4200, "output_tokens": 880, "context_tokens": 5080 }`
   - `data-run` — `{ "run_id": "run_...", "status": "running" | "completed" | "aborted" | "failed", "error_code": null }`
   - `error` — `{ "code": "...", "message": "..." }` then stream closes

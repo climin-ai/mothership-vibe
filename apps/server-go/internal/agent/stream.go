@@ -186,6 +186,12 @@ func (e *Emitter) DataTelemetry(data any) {
 	e.write(map[string]any{"type": "data-telemetry", "data": data})
 }
 
+// DataApproval emits an approval request chunk (docs/API.md §7.1): the stream
+// stays open and paused until POST /runs/{id}/approvals answers it.
+func (e *Emitter) DataApproval(data any) {
+	e.write(map[string]any{"type": "data-approval", "data": data})
+}
+
 // Error emits an error chunk (kept compatible with both the AI SDK errorText
 // shape and the API's code/message fields).
 func (e *Emitter) Error(code, message string) {
