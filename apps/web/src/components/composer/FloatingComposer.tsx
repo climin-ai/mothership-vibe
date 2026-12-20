@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ArrowUp, ChevronDown, Sparkles, Attachment, Stop } from '@neaticons/react';
+import { BorderBeam } from 'border-beam';
 import {
   REASONING_EFFORT_LABELS,
   SESSION_MODE_LABELS,
@@ -122,6 +123,46 @@ interface FloatingComposerProps {
   force?: ComposerForceConfig;
 }
 
+/** Resolved appearance ('dark' | 'light') observed from the document root class. */
+function useResolvedTheme(): 'dark' | 'light' {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light',
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const read = () => setTheme(root.classList.contains('dark') ? 'dark' : 'light');
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  return theme;
+}
+
+/** Rotate-family beams do not honour reduced motion, so turn them off ourselves. */
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReduced(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  return reduced;
+}
+
 export function FloatingComposer({
   value,
   onChange,
@@ -156,6 +197,8 @@ export function FloatingComposer({
   force,
 }: FloatingComposerProps) {
   const preferences = usePreferences();
+  const beamTheme = useResolvedTheme();
+  const reducedMotion = usePrefersReducedMotion();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -581,6 +624,15 @@ export function FloatingComposer({
               ))}
         </div>
       ) : null}
+      <BorderBeam
+        size="md"
+        colorVariant="colorful"
+        strength={0.8}
+        theme={beamTheme}
+        active={streaming && !reducedMotion}
+        borderRadius={15}
+        className="-m-[3px] p-[3px]"
+      >
       <form
         onSubmit={handleSubmit}
         onDragEnter={handleDragEnter}
@@ -812,6 +864,7 @@ export function FloatingComposer({
           </div>
         </div>
       </form>
+      </BorderBeam>
     </div>
   );
 }
