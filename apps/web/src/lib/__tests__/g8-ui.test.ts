@@ -17,12 +17,37 @@ describe('G8 brand assets', () => {
     expect(pngDimensions('public/climin-logo.png')).toEqual({ width: 256, height: 256 });
   });
 
-  it('renders the Vibe glyph as a primary tile with a three-stroke white waveform', () => {
+  it('serves the official Mothership Vibe logo at every required size', () => {
+    expect(pngDimensions('public/mothership-logo.png')).toEqual({ width: 512, height: 512 });
+    expect(pngDimensions('public/mothership-logo-dark.png')).toEqual({ width: 512, height: 512 });
+    expect(pngDimensions('public/mothership-192.png')).toEqual({ width: 192, height: 192 });
+    expect(pngDimensions('public/favicon.png')).toEqual({ width: 64, height: 64 });
+    expect(pngDimensions('public/apple-touch-icon.png')).toEqual({ width: 180, height: 180 });
+    const repo = path.resolve(webRoot, '../..');
+    const png = (relative: string) => {
+      const buffer = fs.readFileSync(path.join(repo, relative));
+      return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+    };
+    // Desktop icon (Tauri) + packaging icons (deb/rpm/pkg.tar.zst) use the same logo.
+    expect(png('apps/desktop/src-tauri/icons/icon.png')).toEqual({ width: 1024, height: 1024 });
+    for (const size of [32, 64, 128, 256, 512]) {
+      expect(png(`packaging/icons/hicolor/${size}x${size}/apps/mothership-vibe.png`)).toEqual({
+        width: size,
+        height: size,
+      });
+    }
+  });
+
+  it('renders the official logo through VibeGlyph and keeps the Vibe waveform', () => {
     const glyph = source('components/brand/VibeGlyph.tsx');
     expect(glyph).toContain('export function VibeGlyph');
-    expect(glyph).toContain('fill-primary');
-    expect(glyph).toContain('stroke-primary-foreground');
-    expect(glyph.match(/<line /g)?.length).toBe(3);
+    expect(glyph).toContain('src="/mothership-logo.png"');
+    expect(glyph).toContain("alt={title ?? ''}");
+    expect(glyph).toContain('draggable={false}');
+    expect(glyph).not.toContain('fill-primary');
+    expect(glyph).not.toContain('stroke-primary-foreground');
+    expect(glyph).not.toContain('<line ');
+    expect(glyph).not.toContain('<svg');
     expect(glyph).toContain('export function VibeWaveform');
     expect(glyph).toContain('const heights = [6, 10, 14, 10, 6]');
     expect(glyph).toContain('vibe-wave-bar');

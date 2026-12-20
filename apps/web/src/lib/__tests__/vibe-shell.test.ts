@@ -317,7 +317,13 @@ describe('Vibe Shell data widgets (DESIGN.md §5.14)', () => {
 
     const glyph = renderToStaticMarkup(createElement(VibeGlyph));
     expect(glyph).toContain('aria-hidden="true"');
-    expect(glyph.match(/<line /g)?.length).toBe(3);
+    expect(glyph).toContain('src="/mothership-logo.png"');
+    expect(glyph).toContain('alt=""');
+    expect(glyph).not.toContain('<line');
+    const titled = renderToStaticMarkup(createElement(VibeGlyph, { title: 'Mothership Vibe' }));
+    expect(titled).toContain('role="img"');
+    expect(titled).toContain('aria-label="Mothership Vibe"');
+    expect(titled).toContain('alt="Mothership Vibe"');
     const wave = renderToStaticMarkup(createElement(VibeWaveform));
     expect(wave).toContain('data-vibe-waveform');
     expect(wave.match(/vibe-wave-bar/g)?.length).toBe(5);
