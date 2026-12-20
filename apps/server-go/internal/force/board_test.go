@@ -764,6 +764,47 @@ func TestTasksClaimOnceAndComplete(t *testing.T) {
 	}
 }
 
+func TestClaimTaskWithoutIDHandlesConcurrentClaims(t *testing.T) {
+	env := newBoardTestEnv(t)
+	ctx := context.Background()
+	for _, title := range []string{"Task A", "Task B"} {
+		if _, err := env.board.CreateTask(ctx, TaskInput{RunID: env.runID, Title: title}); err != nil {
+			t.Fatalf("CreateTask: %v", err)
+		}
+	}
+	// worker-1 and worker-2 claim "the oldest open task" at the same moment:
+	// both must get a task, and the two tasks must be distinct.
+	type result struct {
+		task tools.ForceTask
+		err  error
+	}
+	results := make(chan result, 2)
+	start := make(chan struct{})
+	for _, member := range []string{"worker-1", "worker-2"} {
+		go func(member string) {
+			<-start
+			task, err := env.board.ClaimTask(ctx, env.runID, member, "")
+			results <- result{task: task, err: err}
+		}(member)
+	}
+	close(start)
+	seen := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		r := <-results
+		if r.err != nil {
+			t.Fatalf("concurrent claim: %v", r.err)
+		}
+		seen[r.task.ID] = true
+	}
+	if len(seen) != 2 {
+		t.Fatalf("claims = %v, want two distinct tasks", seen)
+	}
+	// A third claim finds nothing open.
+	if _, err := env.board.ClaimTask(ctx, env.runID, "coordinator", ""); !errors.Is(err, tools.ErrNoOpenTasks) {
+		t.Fatalf("third claim err = %v, want tools.ErrNoOpenTasks", err)
+	}
+}
+
 func TestForceToolsThroughRegistry(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()

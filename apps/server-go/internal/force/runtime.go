@@ -147,14 +147,14 @@ type (
 // LaunchInput is the body of POST /api/v1/force (docs/API.md §9.1). Zero
 // budgets and worker_count fall back to app settings / defaults.
 type LaunchInput struct {
-	WorkspaceID       string
-	Goal              string
-	WorkerCount       int
-	MaxTurnsPerWorker int
-	WallClockSeconds  int
-	TokenCeiling      int
-	ProviderID        string
-	ModelID           string
+	WorkspaceID       string `json:"workspace_id"`
+	Goal              string `json:"goal"`
+	WorkerCount       int    `json:"worker_count"`
+	MaxTurnsPerWorker int    `json:"max_turns_per_worker"`
+	WallClockSeconds  int    `json:"wall_clock_seconds"`
+	TokenCeiling      int    `json:"token_ceiling"`
+	ProviderID        string `json:"provider_id"`
+	ModelID           string `json:"model_id"`
 }
 
 // RuntimeDeps are the collaborators of the Force runtime.
@@ -196,11 +196,14 @@ type activeRun struct {
 	ctrl   *runControl
 }
 
-// runControl records why a run stopped and cancels its context.
+// runControl records why a run stopped and cancels its context (or one
+// member's context for a single-member stop).
 type runControl struct {
-	mu     sync.Mutex
-	reason string
-	cancel context.CancelFunc
+	mu            sync.Mutex
+	reason        string
+	cancel        context.CancelFunc
+	coordinatorID string
+	memberCancels map[string]context.CancelFunc
 }
 
 func (c *runControl) stop(reason string) {
@@ -216,6 +219,37 @@ func (c *runControl) stopReason() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.reason
+}
+
+// registerMember records one member's cancel func so it can be stopped alone.
+func (c *runControl) registerMember(memberID string, cancel context.CancelFunc, coordinator bool) {
+	c.mu.Lock()
+	if c.memberCancels == nil {
+		c.memberCancels = make(map[string]context.CancelFunc)
+	}
+	c.memberCancels[memberID] = cancel
+	if coordinator {
+		c.coordinatorID = memberID
+	}
+	c.mu.Unlock()
+}
+
+// stopMember cancels one member's context. Stopping the coordinator stops the
+// whole run (nothing else can finish the run).
+func (c *runControl) stopMember(memberID string) bool {
+	c.mu.Lock()
+	cancel, ok := c.memberCancels[memberID]
+	coordinator := memberID == c.coordinatorID
+	c.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if coordinator {
+		c.stop(StopStopped)
+		return true
+	}
+	cancel()
+	return true
 }
 
 type memberSeed struct {
@@ -579,6 +613,51 @@ func (r *Runtime) Stop(runID string) bool {
 	return true
 }
 
+// StopMember stops one member of an active run (its context is cancelled and
+// the member finishes as stopped). Stopping the coordinator stops the whole
+// run. It reports whether the member was active.
+func (r *Runtime) StopMember(runID, memberID string) bool {
+	r.mu.Lock()
+	ar := r.active[runID]
+	r.mu.Unlock()
+	if ar == nil {
+		return false
+	}
+	return ar.ctrl.stopMember(memberID)
+}
+
+// Delete soft-deletes a finished Force run, removes its worktrees (branches are
+// kept) and returns the deletion timestamp and the number of worktrees
+// removed. An active run cannot be deleted (409 conflict).
+func (r *Runtime) Delete(ctx context.Context, runID string) (string, int, error) {
+	row, err := r.deps.Queries.GetForceRun(ctx, runID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return "", 0, services.NotFoundErr("Force run not found")
+		}
+		return "", 0, err
+	}
+	if row.Status == "planning" || row.Status == "running" || r.Active(runID) {
+		return "", 0, services.ConflictErr("Force run is still active")
+	}
+	workspacePath := ""
+	if ws, werr := r.deps.Queries.GetWorkspace(ctx, row.WorkspaceID); werr == nil {
+		workspacePath = ws.LocalPath
+	}
+	removed, rerr := r.deps.Worktrees.RemoveRun(ctx, workspacePath, runID)
+	if rerr != nil {
+		slog.Warn("force: worktrees could not be removed", "run", runID, "error", rerr)
+	}
+	deletedAt, err := r.deps.Queries.SoftDeleteForceRun(ctx, runID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return "", 0, services.NotFoundErr("Force run not found")
+		}
+		return "", 0, err
+	}
+	return deletedAt, removed, nil
+}
+
 // Active reports whether a run is currently executing.
 func (r *Runtime) Active(runID string) bool {
 	r.mu.Lock()
@@ -791,13 +870,16 @@ func (r *Runtime) execute(ctx context.Context, plan *runPlan, ctrl *runControl) 
 	defer wallTimer.Stop()
 
 	coord := newMemberCtx(ctx, plan.coordinator, "coordinator", plan.workspacePath, policy.ModeReadOnly)
+	ctrl.registerMember(coord.row.ID, coord.cancel, true)
 	workers := make([]*memberCtx, 0, len(plan.workers))
 	for _, seed := range plan.workers {
 		root := ""
 		if seed.row.WorktreePath != nil {
 			root = *seed.row.WorktreePath
 		}
-		workers = append(workers, newMemberCtx(ctx, seed, "worker", root, policy.ModeFolderJail))
+		w := newMemberCtx(ctx, seed, "worker", root, policy.ModeFolderJail)
+		ctrl.registerMember(w.row.ID, w.cancel, false)
+		workers = append(workers, w)
 	}
 	defer run.finalize()
 	defer func() {

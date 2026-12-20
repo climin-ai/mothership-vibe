@@ -243,11 +243,13 @@ func (m *WorktreeManager) RemoveRun(ctx context.Context, workspacePath, runID st
 		}
 		return 0, err
 	}
-	// The workspace may be gone or no longer a repo; then only the directories
-	// are removed (best effort).
-	repoRoot, err := services.RepoRoot(ctx, m.gitBinary, workspacePath)
-	if err != nil {
-		repoRoot = ""
+	// The workspace may be gone, blank or no longer a repo; then only the
+	// directories are removed (best effort).
+	repoRoot := ""
+	if strings.TrimSpace(workspacePath) != "" {
+		if root, rerr := services.RepoRoot(ctx, m.gitBinary, workspacePath); rerr == nil {
+			repoRoot = root
+		}
 	}
 	removed := 0
 	for _, entry := range entries {
@@ -280,11 +282,18 @@ func (m *WorktreeManager) RemoveWorker(ctx context.Context, workspacePath, runID
 		return err
 	}
 	path := m.WorktreePath(runID, workerName)
-	repoRoot, err := services.RepoRoot(ctx, m.gitBinary, workspacePath)
-	if err != nil {
-		if !errors.Is(err, services.ErrNotGitRepository) {
-			return err
+	repoRoot := ""
+	if strings.TrimSpace(workspacePath) != "" {
+		root, err := services.RepoRoot(ctx, m.gitBinary, workspacePath)
+		if err != nil {
+			if !errors.Is(err, services.ErrNotGitRepository) {
+				return err
+			}
+		} else {
+			repoRoot = root
 		}
+	}
+	if repoRoot == "" {
 		if rmErr := os.RemoveAll(path); rmErr != nil {
 			return rmErr
 		}

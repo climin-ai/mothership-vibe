@@ -737,30 +737,38 @@ func (s *BoardService) ClaimTask(ctx context.Context, runID, member, taskID stri
 	}
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
+		// Claim the oldest open task. Concurrent workers race for the same
+		// oldest row; the loser moves on to the next open task instead of
+		// failing, so two workers claiming at once still get distinct tasks.
 		tasks, err := s.q.ListForceTasks(ctx, runID)
 		if err != nil {
 			return tools.ForceTask{}, err
 		}
 		for _, task := range tasks {
-			if task.Status == "open" {
-				taskID = task.ID
-				break
+			if task.Status != "open" {
+				continue
 			}
-		}
-		if taskID == "" {
-			return tools.ForceTask{}, tools.ErrNoOpenTasks
-		}
-	} else {
-		task, err := s.q.GetForceTask(ctx, taskID)
-		if err != nil {
-			if errors.Is(err, db.ErrNotFound) {
-				return tools.ForceTask{}, services.NotFoundErr("task %s not found", taskID)
+			claimed, cerr := s.q.ClaimForceTask(ctx, task.ID, m.ID)
+			if cerr == nil {
+				s.fireTask(runID, *claimed)
+				return toToolsTask(claimed), nil
 			}
-			return tools.ForceTask{}, err
+			if errors.Is(cerr, db.ErrConflict) || errors.Is(cerr, db.ErrNotFound) {
+				continue // another worker claimed it first
+			}
+			return tools.ForceTask{}, cerr
 		}
-		if task.ForceRunID != runID {
-			return tools.ForceTask{}, services.NotFoundErr("task %s not found in this run", taskID)
+		return tools.ForceTask{}, tools.ErrNoOpenTasks
+	}
+	task, err := s.q.GetForceTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return tools.ForceTask{}, services.NotFoundErr("task %s not found", taskID)
 		}
+		return tools.ForceTask{}, err
+	}
+	if task.ForceRunID != runID {
+		return tools.ForceTask{}, services.NotFoundErr("task %s not found in this run", taskID)
 	}
 	claimed, err := s.q.ClaimForceTask(ctx, taskID, m.ID)
 	if err != nil {

@@ -61,6 +61,8 @@ type Deps struct {
 	// Automation is the loopback client for the Python automation sidecar
 	// (nil → /automations/* and /workspaces/{id}/plan return 503).
 	Automation *automation.Client
+	// Force serves the Force routes (nil → /force/* return 503).
+	Force *ForceHandler
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -149,6 +151,8 @@ func NewRouter(deps Deps) http.Handler {
 			}
 			deps.Chat.ResolveApproval(w, r)
 		})
+
+		mountForceRoutes(api, deps)
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -179,4 +183,29 @@ func standardHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// mountForceRoutes registers the Force routes (docs/API.md §9) under /api/v1.
+// When the Force handler is not configured every route answers 503.
+func mountForceRoutes(api chi.Router, deps Deps) {
+	if deps.Force == nil {
+		unavailable := func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Force runtime unavailable", nil)
+		}
+		api.Post("/force", unavailable)
+		api.Get("/force", unavailable)
+		api.Get("/force/{id}", unavailable)
+		api.Get("/force/{id}/stream", unavailable)
+		api.Post("/force/{id}/message", unavailable)
+		api.Post("/force/{id}/stop", unavailable)
+		api.Delete("/force/{id}", unavailable)
+		return
+	}
+	api.Post("/force", deps.Force.Launch)
+	api.Get("/force", deps.Force.List)
+	api.Get("/force/{id}", deps.Force.Get)
+	api.Get("/force/{id}/stream", deps.Force.Stream)
+	api.Post("/force/{id}/message", deps.Force.Message)
+	api.Post("/force/{id}/stop", deps.Force.Stop)
+	api.Delete("/force/{id}", deps.Force.Delete)
 }

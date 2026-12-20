@@ -27,6 +27,7 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/automation"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/config"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/force"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
@@ -201,6 +202,23 @@ func run() error {
 		logger.Warn("automation sidecar not configured — /next and PLAN.md routes are unavailable")
 	}
 
+	// Force runtime: worktrees, shared board, coordinator + worker loops and
+	// budgets (docs/API.md §9). The HTTP handler installs the live-event sink
+	// for the SSE stream.
+	forceBoard := force.NewBoardService(queries, cfg.DataDir)
+	forceWorktrees := force.NewWorktreeManager(cfg.DataDir)
+	forceRuntime := force.NewRuntime(force.RuntimeDeps{
+		Queries:      queries,
+		Board:        forceBoard,
+		Worktrees:    forceWorktrees,
+		Orchestrator: orchestrator,
+		Secrets:      secretStore,
+		Settings:     settingsSvc,
+		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
+		Registry:     registry,
+	})
+	forceHandler := httpapi.NewForceHandler(forceRuntime, forceBoard)
+
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
@@ -251,6 +269,7 @@ func run() error {
 		PRs:                 prSvc,
 		Attachments:         attachmentSvc,
 		Automation:          automationClient,
+		Force:               forceHandler,
 	})
 	server := &http.Server{
 		Handler:           router,
@@ -274,6 +293,9 @@ func run() error {
 		}
 	}
 
+	// Stop any active Force runs before closing the HTTP server so their
+	// goroutines and worktrees settle.
+	forceRuntime.Shutdown()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)

@@ -789,6 +789,8 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 * **200 response:** `{ "id": "fr_...", "deleted_at": "2026-12-19T12:10:00.000Z", "worktrees_removed": 3 }`
 * **Errors:** `404`, `409 CONFLICT` (run still active), `401`.
 
+* **Implementation (P5.5):** `internal/httpapi/force.routes.go` serves §9.1–§9.8 (board/tasks/diffs endpoints §9.9–§9.11 arrive with P5.8/P5.6). `GET /force/{id}/stream` writes `event: run|member|board|task|budget` frames (each `data:` is the JSON payload shown above), first sends a snapshot (`run`, every `member`, every `task`, then the board entries), sends `: ping` heartbeats every 15 s, and closes after the terminal `run` event (a finished run streams its snapshot and closes). `POST /force/{id}/message` defaults `to` to `coordinator`, validates the member (404), and answers `409` when the run is no longer active; `@name`/`@all` tokens in the text are parsed as mentions too. `POST /force/{id}/stop` without `member_id` stops the whole run and waits up to 5 s for it to settle (`stopped_members` lists the members that were still active); with `member_id` only that member is cancelled and finishes `stopped` (the coordinator cannot be stopped alone — stopping it stops the run). `DELETE /force/{id}` refuses active runs (`409`), removes the worktree directories (branches kept) and soft-deletes the row; it still cleans worktrees when the workspace row was removed. All routes answer `503 SERVICE_UNAVAILABLE` when the Force runtime is not configured.
+
 ### 9.9 `GET /api/v1/force/{id}/board`
 * **Purpose:** Board feed with filtering (Force panel).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D3/D5 · `force_board`.

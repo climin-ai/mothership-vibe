@@ -253,7 +253,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: run lifecycle (`planning → running → completed/stopped/failed`), Coordinator session spawns N workers (1–8), worker loop scoped to its worktree, per-worker turn cap, wall-clock timeout, token/cost ceiling (soft-warn 80% → hard-stop), per-agent doom-loop breaker.
   - Files: `internal/force/runtime.go`, `internal/force/budgets.go`, `internal/agent/orchestrator.go`.
   - Verify: fake-LLM test: 2 workers run, board messages flow, ceiling stops the run; statuses recorded.
-- [ ] **P5.5 — Force routes + SSE stream** · Deps: P5.4
+- [x] **P5.5 — Force routes + SSE stream** · Deps: P5.4
   - Build: `POST /force`, `GET /force`, `GET /force/{id}`, `GET /force/{id}/stream` (member/board/task/budget/run events), `POST /force/{id}/message`, `POST /force/{id}/stop`, `DELETE /force/{id}`.
   - Files: `internal/httpapi/force.routes.go`, tests.
   - Verify: `curl -N` stream shows member status changes; message appends to board; stop marks run `stopped`.
