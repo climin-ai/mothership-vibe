@@ -192,6 +192,23 @@ func (e *Emitter) DataApproval(data any) {
 	e.write(map[string]any{"type": "data-approval", "data": data})
 }
 
+// KeepAlive writes an SSE comment frame while the stream is paused on a
+// pending approval. Comment frames carry no event for the SDK's parser — they
+// exist to push bytes through the wire so intermediaries and browser network
+// stacks (WebKitGTK can hold the last flushed event back when the connection
+// goes quiet) release the pending data-approval chunk to the page.
+func (e *Emitter) KeepAlive() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	fmt.Fprintf(e.w, ": keep-alive\n\n")
+	if e.flusher != nil {
+		e.flusher.Flush()
+	}
+}
+
 // Error emits an error chunk (kept compatible with both the AI SDK errorText
 // shape and the API's code/message fields).
 func (e *Emitter) Error(code, message string) {

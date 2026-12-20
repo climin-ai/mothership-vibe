@@ -279,7 +279,7 @@ class ForceSmoke(p1.Phase1Smoke):
                 "VIBE_GITHUB_API_BASE": f"http://127.0.0.1:{self.gh_port}",
                 "VIBE_GITHUB_PUSH_URL": f"file://{self.bare}",
                 "GDK_BACKEND": "x11",
-                "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+
             }
         )
         # The smoke must exercise the supervisor's own automation wiring.
@@ -291,9 +291,16 @@ class ForceSmoke(p1.Phase1Smoke):
             "VIBE_API_BIN",
         ):
             env.pop(key, None)
-        self.tauri_proc = self._spawn(
-            ["pnpm", "dev"], cwd=REPO_ROOT / "apps" / "desktop", env=env, log_path=self.tauri_log_path
-        )
+        if self.args.app_bin:
+            # Packaged smoke (P6.5): launch the installed binary directly —
+            # the supervisor resolves its own packaged sidecars.
+            self.tauri_proc = self._spawn(
+                [self.args.app_bin], cwd=self.workdir, env=env, log_path=self.tauri_log_path
+            )
+        else:
+            self.tauri_proc = self._spawn(
+                ["pnpm", "dev"], cwd=REPO_ROOT / "apps" / "desktop", env=env, log_path=self.tauri_log_path
+            )
         self.wait_for(
             lambda: self.app_root() is not None,
             timeout=240,
@@ -313,6 +320,7 @@ class ForceSmoke(p1.Phase1Smoke):
             interval=0.3,
             description="app shell (rail + SQLite)",
         )
+        self.force_first_paint()
         self.log("Tauri app launched on the fresh profile" if first else "Tauri app relaunched")
 
     def close_app(self) -> None:
@@ -671,6 +679,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--github-port", type=int, default=0, help="Port for the fake GitHub API")
     parser.add_argument("--key", default=p1.API_KEY, help="API key saved for the fake provider")
     parser.add_argument("--vite-url", default="http://localhost:5173", help="Vite dev server URL")
+    parser.add_argument(
+        "--app-bin",
+        help="Launch this packaged binary directly (P6.5 packaged smoke) instead of `pnpm dev` + vite",
+    )
     parser.add_argument(
         "--keep-workdir",
         action="store_true",

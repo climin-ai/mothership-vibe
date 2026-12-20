@@ -304,10 +304,10 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `.github/workflows/release.yml` calls `zvirox/release-workflows/.github/workflows/linux-release.yml@v1` with the Mothership Vibe recipe (`recipes/mothership-vibe/` in the release-workflows repo): `package_manager: pnpm`, `pnpm_version: 12.29.0`, `frontend_dir: apps/web`, `go_version: 1.27.x`, `extra_binaries_cmd` (Go + `uv`/PyInstaller), `build_cmd` (frontend copy + `--features tauri/custom-protocol`), `binary_path: apps/desktop/src-tauri/target/release/mothership-vibe`, `nfpm_config: packaging/nfpm.yaml`, `check_version_flag: true`, explicit `SIGNING_KEY*` secrets. The reusable workflow gained `pnpm_version` and `go_version` inputs for multi-toolchain apps.
   - Files: `.github/workflows/release.yml`, `packaging/**` (mirrors `recipes/mothership-vibe/`), `zvirox/release-workflows` (`linux-release.yml`, `recipes/mothership-vibe/`).
   - Verify: pushing a `v0.1.0-rc.1` tag runs validate-version → build → nfpm → container smoke tests (ubuntu 22.04/24.04, fedora, archlinux) → GitHub pre-release with the three packages + `SHA256SUMS`; the `.pkg.tar.zst` installs on Arch/CachyOS.
-- [ ] **P6.5 — Packaged E2E smoke via `agent-desktop`** · Deps: P6.3
+- [x] **P6.5 — Packaged E2E smoke via `agent-desktop`** · Deps: P6.3
   - Build: drive the installed app (the `.deb` or `.pkg.tar.zst` from P6.3/P6.4) over AT-SPI: open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence; screenshots.
   - Files: `docs/TESTING.md`.
-  - Verify: full checklist green; screenshots captured for README.
+  - Verify: full checklist green; screenshots captured for README. Done: `scripts/smoke/packaged_smoke.py` (packaged launch via `--app-bin` in both smokes) — chat, approval (Approve/Deny), turn revert, `/next`, Force + diff→PR + read-only restart all green on the installed package; SSE keep-alive fix for the stalled WebKitGTK approval stream; README screenshots in `.github/assets/screenshots/`. See docs/TESTING.md row 85.
 - [ ] **P6.6 — Final docs** · Deps: P6.5
   - Build: `docs/TESTING.md`, `docs/SECURITY.md`, `docs/ENVIRONMENT.md`; README screenshots replace placeholders; update PLAN checkboxes.
   - Files: `docs/*.md`, `README.md`, `PLAN.md`.

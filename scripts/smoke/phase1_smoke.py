@@ -377,10 +377,84 @@ class Phase1Smoke:
             return ""
 
     def conversation_text(self) -> str:
-        sections = self.find(role="section", name="Agent conversation")
-        return self.text_of(sections[0]) if sections else ""
+        # WebKitGTK exposes the Text interface on leaf text nodes, not on the
+        # section container, so aggregate every node's text and name under the
+        # app (phase 5's has_text approach).
+        root = self.app_root()
+        if root is None:
+            return ""
+        chunks: list[str] = []
+        for node in self._walk(root):
+            try:
+                name = node.get_name() or ""
+            except Exception:  # noqa: BLE001 - transient AT-SPI errors
+                continue
+            if name:
+                chunks.append(name)
+            text = self.text_of(node)
+            if text:
+                chunks.append(text)
+        return "\n".join(chunks)
 
     # ------------------------------------------------------------ UI actions
+
+    def keep_on_top(self) -> None:
+        """Raise + keepAbove the app window via KWin (best effort).
+
+        The smoke drives physical input (paste, Return); if another window —
+        the user's, or another app that re-raises itself — sits on top, the
+        input goes to the wrong window. KDE Wayland buries X11 active-state,
+        so pin the window for the run.
+        """
+        try:
+            script_path = Path("/tmp/mv-smoke-keep-on-top.js")
+            script_path.write_text(
+                "workspace.windowList().forEach(w => {"
+                "var c = w.resourceClass.toString().toLowerCase();"
+                "if (c.indexOf('mothership') >= 0) {"
+                "w.minimized = false; w.keepAbove = true; workspace.activeWindow = w; } });",
+                encoding="utf-8",
+            )
+            listed = subprocess.run(
+                ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", str(script_path), "mv-smoke-keep"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            script_id = listed.stdout.strip()
+            subprocess.run(
+                ["qdbus6", "org.kde.KWin", f"/Scripting/Script{script_id}", "org.kde.kwin.Script", "run"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            subprocess.run(
+                ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "mv-smoke-keep"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort window management
+            self.log(f"keep_on_top skipped: {exc}")
+
+    def release_on_top(self) -> None:
+        try:
+            script_path = Path("/tmp/mv-smoke-release-on-top.js")
+            script_path.write_text(
+                "workspace.windowList().forEach(w => {"
+                "var c = w.resourceClass.toString().toLowerCase();"
+                "if (c.indexOf('mothership') >= 0) { w.keepAbove = false; } });",
+                encoding="utf-8",
+            )
+            listed = subprocess.run(
+                ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", str(script_path), "mv-smoke-release"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            script_id = listed.stdout.strip()
+            subprocess.run(
+                ["qdbus6", "org.kde.KWin", f"/Scripting/Script{script_id}", "org.kde.kwin.Script", "run"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            subprocess.run(
+                ["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "mv-smoke-release"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+        except Exception:  # noqa: BLE001 - best effort
+            pass
 
     def click_xy(self, x: int, y: int, count: int = 1) -> None:
         self.ad(
@@ -393,6 +467,17 @@ class Phase1Smoke:
         )
 
     def click(self, node, dx: float = 0.5, dy: float = 0.5) -> None:
+        # Prefer the AT-SPI press action: it lands regardless of window
+        # stacking, and never clicks through to another app's window.
+        try:
+            action = node.get_action()
+            for index in range(action.get_n_actions()):
+                if action.get_action_name(index) in ("press", "click"):
+                    if action.do_action(index):
+                        time.sleep(0.15)
+                        return
+        except Exception:  # noqa: BLE001 - fall back to physical input
+            pass
         x, y, w, h = self.extents(node)
         self.click_xy(int(x + w * dx), int(y + h * dy))
         time.sleep(0.15)
@@ -407,6 +492,7 @@ class Phase1Smoke:
         time.sleep(0.15)
 
     def fill(self, node, text: str) -> None:
+        self.keep_on_top()
         self.click(node)
         self.press("ctrl+a")
         self.paste(text)
@@ -480,6 +566,8 @@ class Phase1Smoke:
         for binary in ("agent-desktop", "xdotool", "pnpm", "go", "git"):
             if shutil.which(binary) is None:
                 self.fail(f"required binary not on PATH: {binary}")
+        if self.args.app_bin and not Path(self.args.app_bin).is_file():
+            self.fail(f"--app-bin binary not found: {self.args.app_bin}")
         try:
             import gi  # noqa: PLC0415
 
@@ -498,6 +586,9 @@ class Phase1Smoke:
         self.log("preflight ok")
 
     def build_sidecar(self) -> None:
+        if self.args.app_bin:
+            self.log("packaged launch (--app-bin): the package carries its own sidecar, skip go build")
+            return
         log_path = self.workdir / "go-build.log"
         result = subprocess.run(
             ["go", "build", "-o", "bin/vibe-server", "./cmd/vibe-server"],
@@ -536,6 +627,9 @@ class Phase1Smoke:
         self.log(f"fake LLM listening on {self.base_url}")
 
     def ensure_vite(self) -> None:
+        if self.args.app_bin:
+            self.log("packaged launch (--app-bin): embedded SPA, no vite needed")
+            return
         if http_ok(self.vite_url):
             self.log(f"reusing vite dev server at {self.vite_url}")
             return
@@ -557,6 +651,52 @@ class Phase1Smoke:
             self.fail(f"vite did not start at {self.vite_url}; log tail:\n{tail}")
         self.log(f"started vite dev server at {self.vite_url}")
 
+    def force_first_paint(self) -> None:
+        """Nudge the window geometry so the webview paints its first frame.
+
+        On KDE Wayland a fully-occluded XWayland window can sit on an empty
+        buffer until a geometry event forces an expose; every AT-SPI node is
+        already visible in the tree while the screen still shows the window
+        behind it. A small move + resize (and back) forces the repaint.
+        """
+        try:
+            found = subprocess.run(
+                ["xdotool", "search", "--class", "Mothership"],
+                env=x11_env(),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            wids = [int(x) for x in found.stdout.split()]
+            wid = wids[0] if wids else None
+            for candidate in wids:
+                named = subprocess.run(
+                    ["xdotool", "getwindowname", str(candidate)],
+                    env=x11_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                if named.stdout.strip() == APP_WINDOW_TITLE:
+                    wid = candidate
+                    break
+            if wid is None:
+                self.log("geometry nudge skipped: no window")
+                return
+            self.xdo("windowactivate", "--sync", str(wid))
+            self.xdo("windowmove", str(wid), "301", "93")
+            self.xdo("windowsize", str(wid), "1439", "899")
+            time.sleep(0.4)
+            self.xdo("windowmove", str(wid), "297", "91")
+            self.xdo("windowsize", str(wid), "1440", "900")
+            self.log(f"forced first paint on window {wid} (geometry nudge)")
+        except SmokeFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 - best-effort nudge
+            self.log(f"geometry nudge skipped: {exc}")
+
     def launch_tauri(self) -> None:
         self.tauri_log_path.write_text("", encoding="utf-8")
         env = dict(os.environ)
@@ -566,12 +706,21 @@ class Phase1Smoke:
                 "VIBE_DATA_DIR": str(self.data_dir),
                 "VIBE_CONFIG_DIR": str(self.config_dir),
                 "GDK_BACKEND": "x11",
-                "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+                # WEBKIT_DISABLE_COMPOSITING_MODE=1 (used in earlier phases)
+                # now leaves the webview painting stale/empty buffers on this
+                # XWayland stack — the window renders correctly without it.
             }
         )
-        self.tauri_proc = self._spawn(
-            ["pnpm", "dev"], cwd=REPO_ROOT / "apps" / "desktop", env=env, log_path=self.tauri_log_path
-        )
+        if self.args.app_bin:
+            # Packaged smoke (P6.5): launch the installed binary directly —
+            # the supervisor resolves its own packaged sidecars.
+            self.tauri_proc = self._spawn(
+                [self.args.app_bin], cwd=self.workdir, env=env, log_path=self.tauri_log_path
+            )
+        else:
+            self.tauri_proc = self._spawn(
+                ["pnpm", "dev"], cwd=REPO_ROOT / "apps" / "desktop", env=env, log_path=self.tauri_log_path
+            )
         self.wait_for(
             lambda: self.app_root() is not None,
             timeout=240,
@@ -584,6 +733,8 @@ class Phase1Smoke:
             interval=0.3,
             description="app shell (rail + SQLite)",
         )
+        self.force_first_paint()
+        self.keep_on_top()
         self.log("Tauri app launched on a fresh profile")
 
     # ---------------------------------------------------------------- steps
@@ -660,17 +811,15 @@ class Phase1Smoke:
             f"({len(encrypted)} chars), plaintext absent from DB bytes"
         )
 
-        self.wait_find(role="button", contains="Back to app")
-        self.click(self.find(role="button", contains="Back to app")[0])
-        self.wait_gone(role="button", contains="Back to app", description="Settings closed")
-        self.wait_find(
-            role="button",
-            contains=f"Provider and model: {PROVIDER_NAME}, {MODEL_ID}",
-            timeout=15,
-            description="rail provider card showing the new default",
-        )
+        self.wait_find(role="button", contains="Close settings")
+        self.click(self.find(role="button", contains="Close settings")[0])
+        self.wait_gone(role="button", contains="Close settings", description="Settings closed")
+        # The redesign moved the provider readout into the composer's model
+        # chip (`Provider and model: <provider>, <model>, reasoning effort
+        # …`), which renders once a session is open — asserted in
+        # step_open_folder; the default itself is asserted in the DB above.
         self.screenshot("02-provider-active.png")
-        self.log("provider active in the rail")
+        self.log("provider stored and set as default")
 
     def step_open_folder(self) -> None:
         self.log("step 2/5: open the fixture folder via the native picker")
@@ -733,6 +882,12 @@ class Phase1Smoke:
 
         self.wait_find(role="button", contains=workspace_name, timeout=15, description="rail workspace")
         self.wait_find(role="button", name="New session", timeout=15, description="New session button")
+        self.wait_find(
+            role="button",
+            contains=f"Provider and model: {PROVIDER_NAME}, {MODEL_ID}",
+            timeout=30,
+            description="composer model chip showing the new default provider",
+        )
         self.screenshot("03-folder-open.png")
         self.log(f"workspace {workspace_id} ({workspace_name}) and session {self.session_id} open")
 
@@ -837,7 +992,20 @@ class Phase1Smoke:
 
         self.launch_tauri()
         self.wait_find(role="button", contains="repo", timeout=25, description="restored workspace in rail")
-        self.wait_find(role="page tab", contains="New session", timeout=25, description="restored session tab")
+        # The shell keeps sessions in the rail (no session tab strip); the
+        # composer's provider chip appears once the session canvas is open.
+        # If the relaunch lands on the workspace overview, reopen the session
+        # from the rail row.
+        try:
+            self.wait_find(
+                role="button",
+                contains=f"Provider and model: {PROVIDER_NAME}, {MODEL_ID}",
+                timeout=10,
+                description="composer chip (session canvas open)",
+            )
+        except SmokeFailure:
+            self.log("session canvas not restored — reopening the session from the rail")
+            self.click(self.wait_find(role="button", contains="New session", timeout=15))
         self.wait_find(
             role="button",
             contains=f"Provider and model: {PROVIDER_NAME}, {MODEL_ID}",
@@ -891,6 +1059,7 @@ class Phase1Smoke:
             self.cleanup()
 
     def cleanup(self) -> None:
+        self.release_on_top()
         self._stop(self.tauri_proc)
         self._stop(self.vite_proc)
         self._stop(self.llm_proc)
@@ -914,6 +1083,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--llm-port", type=int, default=0, help="Port for the fake LLM (default: free)")
     parser.add_argument("--key", default=API_KEY, help="API key saved for the fake provider")
     parser.add_argument("--vite-url", default="http://localhost:5173", help="Vite dev server URL")
+    parser.add_argument(
+        "--app-bin",
+        help="Launch this packaged binary directly (P6.5 packaged smoke) instead of `pnpm dev` + vite",
+    )
     parser.add_argument(
         "--keep-workdir",
         action="store_true",

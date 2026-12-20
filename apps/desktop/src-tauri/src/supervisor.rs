@@ -137,14 +137,19 @@ pub fn resolve_resource_dir(tauri_resource_dir: Option<PathBuf>) -> Option<PathB
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    pick_resource_dir(tauri_resource_dir, exe_dir.as_deref())
+    pick_resource_dir(tauri_resource_dir, exe_dir.as_deref(), Path::new(SYSTEM_RESOURCE_DIR))
 }
 
+/// The nfpm packages' absolute resource directory.
+const SYSTEM_RESOURCE_DIR: &str = "/usr/lib/mothership-vibe";
+
 /// Pure precedence rule for [`resolve_resource_dir`] (unit-tested with temp
-/// paths instead of the real install layout).
+/// paths instead of the real install layout; `system_dir` is injected so the
+/// test stays hermetic when this machine actually has the package installed).
 fn pick_resource_dir(
     tauri_resource_dir: Option<PathBuf>,
     exe_dir: Option<&Path>,
+    system_dir: &Path,
 ) -> Option<PathBuf> {
     if let Some(dir) = &tauri_resource_dir {
         if dir.join("vibe-server").exists() {
@@ -157,9 +162,8 @@ fn pick_resource_dir(
             return Some(packaged.canonicalize().unwrap_or(packaged));
         }
     }
-    let system = PathBuf::from("/usr/lib/mothership-vibe");
-    if system.join("vibe-server").exists() {
-        return Some(system);
+    if system_dir.join("vibe-server").exists() {
+        return Some(system_dir.to_path_buf());
     }
     tauri_resource_dir
 }
@@ -1160,18 +1164,29 @@ mod tests {
         std::fs::create_dir_all(&tauri_lib).unwrap();
 
         // Neither directory has the sidecar: Tauri's answer is returned as-is.
-        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir));
+        // A fresh temp system dir keeps the test hermetic even when this
+        // machine really has the package installed under /usr/lib.
+        let system_dir = root.join("opt/mothership-system");
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir), &system_dir);
         assert_eq!(picked, Some(tauri_lib.clone()));
 
         // The nfpm layout (/usr/lib/mothership-vibe) wins over Tauri's
         // productName directory when it holds the Go sidecar.
         touch(&package_lib.join("vibe-server"));
-        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir)).unwrap();
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir), &system_dir).unwrap();
         assert_eq!(picked.canonicalize().unwrap(), package_lib.canonicalize().unwrap());
+
+        // The absolute system directory wins when nothing closer has the
+        // sidecar (here: the injected temp system dir).
+        touch(&system_dir.join("vibe-server"));
+        let package_lib_removed = package_lib.join("vibe-server");
+        std::fs::remove_file(&package_lib_removed).unwrap();
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir), &system_dir).unwrap();
+        assert_eq!(picked, system_dir);
 
         // Tauri's own resource dir still wins when it contains the sidecar.
         touch(&tauri_lib.join("vibe-server"));
-        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir)).unwrap();
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir), &system_dir).unwrap();
         assert_eq!(picked, tauri_lib);
 
         let _ = std::fs::remove_dir_all(&root);

@@ -772,6 +772,26 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"reason":           decision.Reason,
 				"resource_pattern": approval.Pattern,
 			})
+			// SSE keep-alive while the stream pauses on the decision: comment
+			// frames carry no event but push bytes through the wire, so
+			// intermediaries (and WebKitGTK's incremental response delivery,
+			// which can hold the last flushed event back when the connection
+			// goes quiet) release the pending data-approval chunk.
+			keepAlive := time.NewTicker(10 * time.Second)
+			keepAliveStop := make(chan struct{})
+			defer close(keepAliveStop)
+			go func() {
+				for {
+					select {
+					case <-keepAliveStop:
+						return
+					case <-keepAlive.C:
+						emitter.KeepAlive()
+					case <-callCtx.Done():
+						return
+					}
+				}
+			}()
 			select {
 			case d, ok := <-decisionCh:
 				if ok && d == policy.DecisionApprove {
