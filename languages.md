@@ -4,6 +4,8 @@
 
 **One-line principle:** Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels.
 
+**Related docs:** `cockpit.md` (Cockpit landing dashboard — C0–C3) and `vibe.md` (Vibe Mode — VB-0…VB-11) are binding proposals scheduled in `PLAN.md` Phase 7; they add no language-boundary change (all new decisions stay in Go, per `vibe.md` §4).
+
 ---
 
 ## 1. Quick map
@@ -143,5 +145,7 @@ An exception needs a short note in the PR: what rule is bent, why there is no al
 | TypeScript UI and shared contracts | Built, in progress |
 | Python automation sidecar | In progress (P4.1–P4.3) |
 | Force runtime | Planned (Phase 5) |
+| Cockpit landing dashboard (cockpit.md C0–C3) | Planned (Phase 7) |
+| Vibe Mode (vibe.md VB-0…VB-11) | Planned (Phase 7) |
 | MCP and LSP clients | Planned (V2) |
 | Rust sandbox helper | Optional, later |

@@ -171,32 +171,119 @@ const RULES = [
   },
 ];
 
-/** Doc wiring: the binding docs must exist and be referenced from AGENTS.md. */
+/** Docs that must exist at the repository root and be wired into AGENTS.md. */
+const REQUIRED_DOCS = ['languages.md', 'future-requirements.md', 'cockpit.md', 'vibe.md'];
+
+/** Proposal specs that must also be referenced from PRD.md and README.md. */
+const SPEC_DOCS = ['cockpit.md', 'vibe.md'];
+
+/** Build-step ids each spec defines and PLAN.md must carry as slices. */
+const SPEC_STEPS = {
+  'cockpit.md': ['C0', 'C1', 'C2', 'C3'],
+  'vibe.md': [
+    'VB-0',
+    'VB-1',
+    'VB-2',
+    'VB-3',
+    'VB-4',
+    'VB-5',
+    'VB-6',
+    'VB-7',
+    'VB-8',
+    'VB-9',
+    'VB-10',
+    'VB-11',
+  ],
+};
+
+function docViolation(rule, file, message) {
+  return { rule, file, line: 0, snippet: '', message };
+}
+
+function hasSlice(planText, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^- \\[[ xX]\\] \\*\\*${escaped}\\b`, 'm').test(planText);
+}
+
 function checkDocs(root) {
   const violations = [];
-  for (const doc of ['languages.md', 'future-requirements.md']) {
+  for (const doc of REQUIRED_DOCS) {
     if (!fs.existsSync(path.join(root, doc))) {
-      violations.push({
-        rule: 'languages.md — docs present',
-        file: doc,
-        line: 0,
-        snippet: '',
-        message: `${doc} is missing from the repository root`,
-      });
+      violations.push(
+        docViolation(
+          'docs — required files present',
+          doc,
+          `${doc} is missing from the repository root`,
+        ),
+      );
     }
   }
-  const agentsPath = path.join(root, 'AGENTS.md');
-  if (fs.existsSync(agentsPath)) {
-    const agents = fs.readFileSync(agentsPath, 'utf8');
-    for (const doc of ['languages.md', 'future-requirements.md']) {
+
+  const readIfPresent = (rel) => {
+    const abs = path.join(root, rel);
+    return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  };
+
+  // AGENTS.md must wire every required doc.
+  const agents = readIfPresent('AGENTS.md');
+  if (agents !== null) {
+    for (const doc of REQUIRED_DOCS) {
       if (!agents.includes(doc)) {
-        violations.push({
-          rule: 'languages.md — docs wired into AGENTS.md',
-          file: 'AGENTS.md',
-          line: 0,
-          snippet: '',
-          message: `AGENTS.md does not reference ${doc}`,
-        });
+        violations.push(
+          docViolation(
+            'docs — wired into AGENTS.md',
+            'AGENTS.md',
+            `AGENTS.md does not reference ${doc}`,
+          ),
+        );
+      }
+    }
+  }
+
+  // The proposal specs must keep their build steps and be wired into PLAN.md.
+  for (const doc of SPEC_DOCS) {
+    const text = readIfPresent(doc);
+    if (text === null) continue;
+    for (const id of SPEC_STEPS[doc]) {
+      const present = new RegExp(`\\b${id.replace('-', '\\-')}\\b`).test(text);
+      if (!present) {
+        violations.push(
+          docViolation('docs — build steps present', doc, `${doc} is missing its build step ${id}`),
+        );
+      }
+    }
+  }
+
+  const plan = readIfPresent('PLAN.md');
+  if (plan !== null) {
+    for (const doc of SPEC_DOCS) {
+      if (!plan.includes(doc)) {
+        violations.push(
+          docViolation('docs — wired into PLAN.md', 'PLAN.md', `PLAN.md does not reference ${doc}`),
+        );
+      }
+      for (const id of SPEC_STEPS[doc]) {
+        if (!hasSlice(plan, id)) {
+          violations.push(
+            docViolation(
+              'docs — build steps wired into PLAN.md',
+              'PLAN.md',
+              `PLAN.md has no ${id} slice for ${doc}`,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  for (const rel of ['PRD.md', 'README.md']) {
+    const text = readIfPresent(rel);
+    if (text === null) continue;
+    for (const doc of SPEC_DOCS) {
+      if (!text.includes(doc)) {
+        violations.push(
+          docViolation(`docs — referenced by ${rel}`, rel, `${rel} does not reference ${doc}`),
+        );
       }
     }
   }

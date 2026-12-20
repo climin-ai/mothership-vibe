@@ -488,6 +488,17 @@ Data widgets show telemetry only — they never carry actions other than opening
 
 ---
 
+### 5.15 Cockpit cards (cockpit.md — planned, Phase 7)
+
+The Cockpit (DESIGN.md §6.9, [cockpit.md](cockpit.md)) uses two card kinds on the `--background` canvas over the ambient `--gradient-mesh` band behind its header only.
+
+* **Mode card** (Chat / Code / Vibe) — one large button surface: `bg-card border border-border rounded-xl p-5 shadow-highlight`, hover `bg-muted`, focus ring on the card (`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`). Contents: a 36px icon tile (`rounded-lg border border-border bg-primary-surface text-primary-text`, Neat Icons), the mode name (`text-title font-semibold text-foreground`), a one-line promise (`text-body text-muted-foreground`), a "Best for" line (`text-micro text-muted-foreground`), a primary `Start` button with an explicit accessible name (`Start Chat mode`, `Start Code mode`, `Start Vibe mode`), and a quiet `Continue: <session>` link when a recent session exists in that mode. States: Ready; No provider key (Start stays enabled and leads to provider setup first); Vibe before VB-0 — card disabled with a neutral `Coming soon` badge (`border-border bg-muted text-muted-foreground`), not colour alone; no hover motion beyond the token colour change.
+* **Shortcut card** (Providers / Appearance / Usage) — a live status card that is itself a button opening Settings on its section: `bg-card border border-border rounded-lg p-3 shadow-highlight`, hover `bg-muted`, focus ring. Contents: icon + label (`text-ui font-medium text-foreground`), status line (`text-micro text-muted-foreground`), value in `font-mono tabular-nums` where numeric. Providers shows `Climin AI connected` (or the active provider name) or `Add your API key`; while no provider has a key the card uses the warning family (`border-warning-border bg-warning-bg text-warning-text`) with an icon and text, never colour alone. Appearance shows the current preference (Dark / Light / System) and the palette name (Velvet for dark, Glacier for light). Usage shows tokens used in the last 7 days with a tiny meter; with no data it shows `—`, never `0`.
+* **Layout:** header row — title `Cockpit` (`text-display`) and the optional `Continue: <session>` link; wide (`lg+`): three mode cards in one row (`grid-cols-3 gap-4`), three shortcut cards in a row below (`grid-cols-3 gap-3`); narrow: one column, mode cards first, shortcut cards after. Cards never widen the page; long session names truncate with a `title`.
+* **Keyboard:** `1` `2` `3` start Chat, Code and Vibe from anywhere on the Cockpit (when the mode is available); Tab order is the three mode cards, then the three shortcut cards; Enter/Space activate.
+
+---
+
 ## 6. Page Layouts
 
 Every screen in `PRD.md` maps to one of these layouts. All screens are inside the Tauri window (default `1440×900`, min `1024×680`); no login screen exists.
@@ -497,6 +508,7 @@ Every screen in `PRD.md` maps to one of these layouts. All screens are inside th
 2. **Set up provider dialog** (PRD Flow 1 step 4): preset cards for **Climin AI Gateway** (default), Fireworks Nexus and `Custom`; fields name, base URL, API key (password input, never echoed), default model; `Test & Save` primary button (loading spinner; inline error `role="alert"` on failure; success closes the dialog and shows a success toast). The key is written to the keyring-backed store — the dialog never shows it again.
 3. **Open Folder:** native Tauri dialog (OS-rendered). If the chosen folder is not a git repository, a quiet inline notice explains that Force mode and PR shipping need git; the folder still opens as a workspace.
 4. **Empty main workspace:** the Vibe Shell (§6.2) renders with `No open workspace` / `Open a folder to start.` + primary `Open Folder` centred in the canvas over `--gradient-spotlight`.
+5. **Cockpit (planned — [cockpit.md](cockpit.md)):** after the Welcome Tour closes (first run: tour → Cockpit) the main canvas shows the Cockpit (§6.9) instead of the empty workspace. With no provider key the Providers shortcut card is highlighted; starting a mode leads to provider setup first, then continues into that mode.
 
 ### 6.2 Main Agent Workspace — Code Mode (PRD §5.1 G, Flow 2/3/4)
 Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two floating `rounded-xl` panels on `--background` with an `8px` gutter (`p-2 gap-2`):
@@ -533,7 +545,7 @@ Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two float
 ### 6.5 Full-Pane Settings & About (PRD §5.1 G5)
 Viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`):
 * `48px` header with `← Back to app`.
-* Settings rail (`w-56`, `bg-sidebar`, search + categories): **Preferences** (timeline width Comfortable/Wide, sidebar width reset, wrap code blocks, collapse long assistant messages, expand diff viewer automatically, show bottom status strip, show Welcome tour on startup, default composer mode, default reasoning effort), **Appearance** (Dark / Light / System radio-group with roving tab stop and immediate switch), **Shortcuts** (the §6.7 map), **Providers** (connected keys + `+ Connect` presets), **Models** (live browser with Search / All / Free / Paid / Refresh / badges / default), **Workspaces** (search, PLAN badge, `Open Folder`, remove), **Shell & Sandbox** (shell execution toggle default off, timeout seconds, sandbox layer status `bwrap · landlock · seccomp` with which engaged, extended paths, approval rules), **Security** (keyring status, master key created date, encrypted secret count), **About** (Vibe glyph, Version, stack, GitHub/Docs links, Replay Welcome tour, Maintainer & Agentic AI Builder card, Native AI Gateway card, Fireworks Nexus attribution note).
+* Settings rail (`w-56`, `bg-sidebar`, search + categories): **Preferences** (timeline width Comfortable/Wide, sidebar width reset, wrap code blocks, collapse long assistant messages, expand diff viewer automatically, show bottom status strip, show Welcome tour on startup, **Open Cockpit on launch** (default on — cockpit.md C1), default composer mode, default reasoning effort), **Appearance** (Dark / Light / System radio-group with roving tab stop and immediate switch), **Shortcuts** (the §6.7 map), **Providers** (connected keys + `+ Connect` presets), **Models** (live browser with Search / All / Free / Paid / Refresh / badges / default), **Workspaces** (search, PLAN badge, `Open Folder`, remove), **Shell & Sandbox** (shell execution toggle default off, timeout seconds, sandbox layer status `bwrap · landlock · seccomp` with which engaged, extended paths, approval rules), **Security** (keyring status, master key created date, encrypted secret count), **Usage** (planned — cockpit.md C2: range selector `24h` / `7d` / `30d` / `all`, totals, per-day chart with a text/table alternative, breakdowns by provider, model and mode, `Clear usage history` + retention; empty state `No usage yet. Start a session to see it here.`; `cost` shows `unavailable` until pricing exists), **Vibe** (planned — vibe.md: ask level, session budget), **About** (Vibe glyph, Version, stack, GitHub/Docs links, Replay Welcome tour, Maintainer & Agentic AI Builder card, Native AI Gateway card, Fireworks Nexus attribution note).
 * Below `sm`: search + section picker instead of the rail; the section picker mirrors the current search filter; when the filter excludes the active section the content pane shows a matching-section fallback; search clears on close.
 * Inline confirmations (provider removal, workspace removal) close first on Escape and return focus to their trigger.
 
@@ -549,6 +561,9 @@ Viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`
 | Stop Force | `max-w-md` | names the run, lists running workers, `Cancel`, destructive `Stop force` |
 | Apply Selected Workers | `max-w-lg` | worker checklist, branch names, files count, `Cancel`, primary `Apply selected` |
 | Open Folder (native) | OS | Tauri dialog plugin |
+| Folder step (Cockpit, planned) | inline panel | recent workspaces + `Open folder…`; Cancel returns to the Cockpit |
+| Vibe welcome (planned, VB-0) | `max-w-lg` | what Vibe mode does / will not touch, everything can be undone, `Get started` |
+| Connect GitHub (planned, VB-7) | `max-w-md` | device code, `Open browser`, waiting state, `Cancel` |
 
 All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on `DialogContent`, `DialogHeader` as `flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3`, and `<DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}><Close aria-hidden="true" /></DialogClose>` inside the header.
 
@@ -565,14 +580,34 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 | `Ctrl+1…9` | Switch workspace |
 | `Ctrl+F` | Focus session search in the rail |
 | `Ctrl+,` | Open Settings |
+| `1` / `2` / `3` (Cockpit) | Start Chat / Code / Vibe from the Cockpit (disabled modes do nothing) |
+| `1`–`4` (question card, planned) | Pick an option; `Enter` confirms; `Esc` collapses the card while the run stays paused |
 | `Enter` / `Shift+Enter` | Send / newline in the composer (Enter submits after a completed mention selection; IME composition never submits) |
 | `Escape` | Stop streaming when the composer is focused and a run is live; otherwise close the visually topmost overlay |
 | `?` (in the palette) | Show this shortcut map |
 
 ### 6.8 Notifications & tray (native, outside the SPA)
-* Desktop notifications (via Tauri notification plugin) use the app name **Mothership Vibe** and plain text: `Run complete` / `PR created` / `Force finished`. No icons beyond the app icon; no marketing copy.
+* Desktop notifications (via Tauri notification plugin) use the app name **Mothership Vibe** and plain text: `Run complete` / `PR created` / `Force finished` / `Question waiting` (planned, VB-11, when the window is unfocused). No icons beyond the app icon; no marketing copy.
 * Tray menu: `Open Mothership Vibe`, `Open Folder…`, `Quit`.
 * Window title: `Mothership Vibe` — optionally `Mothership Vibe — <workspace>`.
+
+### 6.9 Cockpit — landing dashboard (cockpit.md — planned, Phase 7 C0–C3)
+1. **Placement:** the Cockpit replaces the main canvas inside the Vibe Shell; the rail stays so sessions remain one click away. It is the default view on launch while the "Open Cockpit on launch" preference is on; turning it off reopens the last session at startup.
+2. **Header:** `Cockpit` (`text-display`) and, when a session exists, a quiet `Continue: <most recent session>` link (hidden when there is none). A `--gradient-mesh` band sits behind the header only (DESIGN.md §2.1).
+3. **Three mode cards** (Chat / Code / Vibe) per §5.15 — Start flows: Chat creates a chat session and opens it; Code and Vibe open the folder step (recent workspaces + `Open folder…`; Cancel returns to the Cockpit with nothing created), then create a `code` / `vibe` session. With no provider key, Start leads to provider setup first, then continues into the chosen mode. Vibe is disabled with `Coming soon` until VB-0 ships.
+4. **Three shortcut cards** (Providers / Appearance / Usage) per §5.15, each opening Settings on its section (`openSettings(trigger, section)`).
+5. **Returning:** a `Cockpit` entry in the rail primary nav and a `Go to Cockpit` command in the `Ctrl+K` palette; starting a session switches to the normal workspace view.
+6. **States:** Ready · No provider key (Providers card highlighted; Start routes through provider setup) · Vibe coming soon (disabled card) · sidecar error (the existing connection error screen, not the Cockpit) · Usage empty (`—` / `No usage yet…`).
+7. **Accessibility:** cards are real buttons with visible focus rings and clear names (`Start Code mode`, `Open Providers settings`, …); Tab order is the three mode cards then the three shortcut cards; keys `1`–`3` start the modes; status is text + icon, never colour alone.
+
+### 6.10 Vibe mode layout (vibe.md — planned, VB-0…VB-11)
+1. **Shell:** the same Vibe Shell; the session tab shows the Vibe mode. Raw tool cards, the permission-mode picker and the Force tab are hidden behind a `Show details` toggle.
+2. **Guided stepper** (left of the canvas or inspector rail): `Idea → Plan → Build → Preview → Ship`, current step in primary text with a non-colour marker.
+3. **Conversation (middle):** the standard feed, plus Vibe components — `SummaryCard` ("What I did": what changed, why, what to check) after each turn; approval cards with a plain sentence and a Low / Medium / High risk badge (text + icon); diff cards with the plain summary first and a `Show code` toggle; `PlanCard` (goal, steps with checkboxes, edit mode, `Approve and build` / `Edit plan` / `Ask a question` / `Reject`); `QuestionCard` docked above the composer (header chip, question, 2–4 option buttons with one-line trade-offs, recommended first, single or multi-select, `Other…`, `Decide for me`; 1–4 stepper with Back/Next/review; collapsed `You chose: <option>` summary in the transcript).
+4. **Right side:** live preview pane (iframe with `sandbox`, loopback only, `Run app` / `Stop`, log panel, `Fix this error`) and the checkpoint timeline (`Timeline` tab: named checkpoints with times and `Restore`).
+5. **Shipping:** `Ready to ship?` checklist grouped by severity (secret findings show file, line and type — never the secret; `Fix it` sends the finding to the agent; high-severity secrets block Commit unless overridden with a typed confirmation), then `Save and share` (GitHub device login or zip export).
+6. **Glossary:** jargon tooltips (`glossary.ts`) on commit, branch, dependency, port, build; plain words first, technical detail one click away.
+7. **Accessibility:** plain language, no unexplained jargon in Vibe mode; the question card and plan card are keyboard-first (`1`–`4`, Enter, Esc) and announce changes to screen readers; reduced motion respected.
 
 ---
 

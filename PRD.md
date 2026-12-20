@@ -45,6 +45,13 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - Wants: `/next` automation, force mode (coordinator + workers in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
 - Pain: single-agent context windows run out; parallel work happens in her head, not in the tool.
 
+### Persona 4 — Sam, the idea-first builder (Vibe coder)
+- Builds apps by talking to AI; may not read code, rarely reads diffs, and is afraid of breaking things or leaking something.
+- Wants: working results, plain words, a guided path from idea to plan to a running app, and an easy undo. No git or token knowledge needed.
+- Wants to: open the app and pick Chat, Code or **Vibe** from the landing **Cockpit**; approve a plain-language plan before any code is written; answer a few multiple-choice questions instead of having the agent guess; see the app running in a preview; restore any earlier point with one click; ship without leaking keys.
+- Pain: developer tools assume git, diffs and permissions; one wrong click feels irreversible.
+- Full specification: [vibe.md](vibe.md) (Vibe Mode, VB-0…VB-11) and [cockpit.md](cockpit.md) (the Cockpit landing dashboard).
+
 ---
 
 ## 3. Goals & Non-Goals
@@ -114,7 +121,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 #### C. Agent core (single agent)
 - C1. Streaming agent loop against any OpenAI-compatible provider — **Climin AI Gateway is the default** (`https://api.climin.ai/v1`, routing profiles `climin/code-fast`, `climin/code-balanced`, `climin/code-reasoning`), plus Fireworks Nexus and custom base URL + key — with live text, reasoning, tool-call cards, `tok/s` pill and context ring.
-- C2. The **7 locked tools** with Mothership Code safety contracts:
+- C2. The **7 locked tools** with Mothership Code safety contracts (7 today; `ask_user` — [vibe.md](vibe.md) VB-11 — is planned as the eighth and updates every 7-tool statement when it ships):
   - `list_files` (depth-limited, ignores `.git/`, `node_modules/`)
   - `read_file` (path-jail, 500 lines / 50 KB cap)
   - `write_file` (blocks `.git/`, `.env*` outside allowlist)
@@ -149,9 +156,9 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - F1. Provider manager: **Climin AI Gateway ships as the default provider** (preset `https://api.climin.ai/v1`, key format `clm_live_…`, profiles `climin/code-fast` default / `climin/code-balanced` / `climin/code-reasoning`) plus Fireworks Nexus and custom OpenAI-compatible base URL/key presets; live `/models` fetch with safe fallback.
 - F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
 
-#### G. Dual-mode UI (Code Mode + Chat Mode)
-- G1. **Vibe Shell** per DESIGN.md: two floating rounded panels — the rail panel (Vibe glyph, workspace switcher, search/palette trigger, count-badged nav for Sessions/Chat/Forces/Automations, workspaces with collapsible session trees and live search, usage card, Settings, provider card) and the main panel (main header with breadcrumb, streaming `tok/s` waveform, Force indicator, context ring, API health dot, window controls; session tab strip; full-width agent canvas with activity strip; unified right inspector with tabs Context, Files, Document, Force; floating composer dock; bottom status strip) — plus the `Ctrl+K` command palette overlay.
-- G2. **Code Mode** (workspace, 7 tools, diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export).
+#### G. Modes & UI (Code Mode + Chat Mode + Vibe Mode) + the Cockpit
+- G1. **Vibe Shell** per DESIGN.md: two floating rounded panels — the rail panel (Vibe glyph, workspace switcher, search/palette trigger, count-badged nav for Sessions/Chat/Forces/Automations, workspaces with collapsible session trees and live search, usage card, Settings, provider card) and the main panel (main header with breadcrumb, streaming `tok/s` waveform, Force indicator, context ring, API health dot, window controls; session tab strip; full-width agent canvas with activity strip; unified right inspector with tabs Context, Files, Document, Force; floating composer dock; bottom status strip) — plus the `Ctrl+K` command palette overlay. **The Cockpit** ([cockpit.md](cockpit.md), planned — PLAN Phase 7 C0–C3) is the default landing screen inside the main panel: three big cards start **Chat**, **Code** or **Vibe**, and three small status cards open Settings → Providers, Appearance and Usage (usage summary from `GET /api/v1/usage/summary`; the first slice of L8). A "Cockpit" rail entry and "Go to Cockpit" palette command return to it; "Open Cockpit on launch" (default on) can be turned off to reopen the last session.
+- G2. **Three modes** — **Code Mode** (workspace, 7 tools, diff/PR), **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export), and **Vibe Mode** ([vibe.md](vibe.md) VB-0, planned — a guided profile of the same agent engine: folder jail only, required plan approval, plain-language summaries, `ask_user` questions, automatic checkpoints, preview, safety review before shipping). Code and Chat defaults never change for Vibe coders.
 - G3. Composer modes: Build, Plan, Run /next, Ask, **Force**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
 - G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": Velvet dark + Glacier light palettes, Inter + JetBrains Mono, one primary accent, Neat Icons icons, SVGL brand logos, Animate UI motion).
 - G5. Welcome tour (desktop copy) + Settings (provider, shell toggle, timeout, extended paths, keyring status).
@@ -185,8 +192,9 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - V2.8 **Scheduled automations** (cron/one-shot) running in the Python sidecar; background daemon mode.
 - V2.9 **Cross-session memory** (`MEMORY.md` injection + consolidation of past sessions).
 - V2.10 **Auto-update** (Tauri updater against GitHub Releases).
-- V2.11 **`apply_patch` / `update_plan` tools** (if the 7-tool lock is relaxed) + **`request_user_input`** interactive question tool.
+- V2.11 **`apply_patch` / `update_plan` tools** (if the 7-tool lock is relaxed) + **`ask_user`** interactive question tool (specified as [vibe.md](vibe.md) VB-11 — the eighth locked tool; updates the 7-tool statements when built).
 - V2.12 **Session import** from other agents / Markdown transcripts.
+- V2.13 **Vibe Mode & the Cockpit** (specified proposals, scheduled in `PLAN.md` Phase 7): the Cockpit landing dashboard ([cockpit.md](cockpit.md) C0–C3) and Vibe Mode ([vibe.md](vibe.md) VB-0…VB-11) — the third session kind and guided profile (VB-0), plain-language summaries and risk labels (VB-1), enforced Plan mode with approval (VB-2), run & preview (VB-3), idea-to-plan interview (VB-4), safety review before shipping (VB-5), undo timeline (VB-6), easy shipping via GitHub device login (VB-7), cost & loop control (VB-8), explain mode (VB-9), screenshot-to-UI (VB-10) and `ask_user` questions (VB-11).
 
 ### 5.3 Later — Nice-to-have
 
@@ -197,7 +205,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - L5. Plugin marketplace (`.mcpb`/DXT-style signed bundles) and sidecar UI panes.
 - L6. Multi-provider native SDKs (Anthropic Messages, Bedrock, Vertex) beyond OpenAI-compatible.
 - L7. Code mode / JS REPL programmatic tool calling (V8 isolate).
-- L8. Usage dashboard & cost analytics across sessions/forces.
+- L8. Usage dashboard & cost analytics across sessions/forces — **partly promoted**: the usage summary endpoint (`GET /api/v1/usage/summary`, ranges 24h/7d/30d/all, `cost: null` until pricing exists), the Cockpit Usage card and Settings → Usage section are [cockpit.md](cockpit.md) C2; the fuller analytics dashboard remains Later.
 
 ---
 
@@ -240,6 +248,15 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Chat Mode & documents
 - As Maya, I want a repo-free Chat Mode with a docked Markdown Document Canvas, so that I can think, draft `PLAN.md`/`NOTES.md`, and export transcripts without a workspace.
 - As Maya, I want `Send to Document` from assistant replies and code blocks, so that I can assemble documents from chat output.
+
+### Vibe coders & the Cockpit (from `cockpit.md` / `vibe.md`)
+- As Sam, I want to open the app and see three clear ways to start — Chat, Code or Vibe — so that I am working within a few seconds without hunting through menus.
+- As Sam, I want a guided Vibe mode that asks me a few plain questions, writes a plan I approve before any code is written, and builds one step at a time with a running preview, so that I can build an app without reading code.
+- As Sam, I want every Vibe turn to end with a plain-language summary and every approval to show a risk label, so that I understand what will happen.
+- As Sam, I want the agent to ask me multiple-choice questions instead of guessing, so that fewer wrong assumptions get built.
+- As Sam, I want an undo timeline of automatic checkpoints, so that I can go back to any earlier point with one click.
+- As Sam, I want a safety review before shipping and a simple "Save and share" (GitHub device login or zip export), so that I can publish without leaking keys or knowing git.
+- As Sam, I want to see how much I am using (tokens for the last 7 days) without leaving the app or sending data anywhere.
 
 ### Settings & secrets
 - As Arun, I want my provider keys and GitHub PAT encrypted at rest with the master key in my OS keyring, so that a leaked DB file does not leak credentials.
@@ -295,6 +312,23 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Flow 7 — Revert a turn / crash recovery
 1. User clicks **Revert this turn** on a turn card; Go restores the pre-turn git snapshot (working tree + index) after confirmation.
 2. If a sidecar crashes mid-run, Rust restarts it (max 3 per 60 s) and the UI shows a retryable error; session state is intact in SQLite; the user retries the prompt.
+
+---
+
+### Flow 8 — Cockpit launch → mode start (cockpit.md C0–C3, planned)
+1. User launches the app. First run: the Welcome Tour appears once, then the Cockpit.
+2. Cockpit: three big cards (Chat / Code / Vibe) and three small status cards (Providers / Appearance / Usage).
+3. User presses `1`/`2`/`3` or clicks Start. Chat creates a chat session and opens it. Code (and Vibe once VB-0 ships) opens the folder step (recent workspaces + `Open folder…`); choosing a folder creates the session.
+4. With no provider key, Start leads to provider setup first, then continues into the chosen mode.
+5. The small cards open Settings on Providers / Appearance / Usage. The app shows the normal workspace; the Cockpit returns via the rail entry or "Go to Cockpit".
+
+### Flow 9 — Vibe guided build (vibe.md VB-0…VB-11, planned)
+1. User starts Vibe from the Cockpit and picks a folder (a non-git folder offers `git init` with consent). A one-time Vibe welcome explains what it will and will not touch and that everything can be undone.
+2. The agent interviews the user with up to five `ask_user` questions (quick-reply options) and writes `PLAN.md` in the `/next` format.
+3. The agent investigates in Plan mode (read-only enforced in Go) and shows a Plan card: goal, steps, files likely to change, risks. The user approves, edits or rejects; nothing is written before approval.
+4. Build follows the approved plan step by step with plain-language summaries, risk-labelled approvals, automatic checkpoints and `ask_user` questions whenever it would otherwise guess.
+5. "Run app" starts a preview (guided one-time enable of commands, sandbox required); errors can be sent straight back to the agent.
+6. Before shipping, the safety review lists findings and blocks on high-severity secrets. "Save and share" connects GitHub (device login) or exports a zip. Any checkpoint can be restored from the timeline; "Open in Code mode" hands the session to developers.
 
 ---
 
@@ -363,6 +397,14 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ## 10. Glossary
 
 - **Workspace:** a local folder opened in the app (Code Mode) with its own sessions and permission context.
+- **Cockpit:** the landing dashboard ([cockpit.md](cockpit.md)): three big cards to start Chat, Code or Vibe, and three small status cards (Providers, Appearance, Usage) that open the matching Settings section.
+- **Vibe Mode:** the third session kind ([vibe.md](vibe.md)): a guided profile of the same agent engine for vibe coders — folder jail only, required plan approval, plain-language summaries, questions, automatic checkpoints, preview and a safety review before shipping. Code and Chat modes are unchanged.
+- **Vibe coder (Sam):** an idea-first builder who works by talking to AI and wants plain words, safe defaults and an easy undo.
+- **Profile:** a named configuration of the agent engine (Chat, Code, Vibe) bundling the prompt block, tool set, permission mode, allowed modes, ask level and limits (vibe.md VB-0).
+- **Checkpoint:** an automatic or named snapshot on the undo timeline (vibe.md VB-6) that can be restored, itself undoable.
+- **Question card:** the composer card for `ask_user` multiple-choice questions, with "Decide for me" and "Other…" (vibe.md VB-11).
+- **Safety review:** the "Ready to ship?" checklist before commit/PR — secret scan, new dependencies and a read-only audit (vibe.md VB-5); Go decides whether shipping is blocked.
+- **Usage summary:** `GET /api/v1/usage/summary` — local token totals for 24h/7d/30d/all by day, provider, model and mode, with `cost: null` until pricing is known (cockpit.md §8).
 - **Force:** a multi-agent run — Coordinator + Workers in isolated git worktrees sharing an append-only board.
 - **Board:** `board.jsonl` append-only message log per force run.
 - **Worker:** an agent session in a force, scoped to its own worktree/branch.

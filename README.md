@@ -17,6 +17,8 @@
     <a href="ARCHITECTURE.md">Architecture</a> ·
     <a href="DESIGN.md">Design System</a> ·
     <a href="languages.md">Language Split</a> ·
+    <a href="cockpit.md">Cockpit</a> ·
+    <a href="vibe.md">Vibe Mode</a> ·
     <a href="PLAN.md">Roadmap</a> ·
     <a href="docs/API.md">API</a> ·
     <a href="docs/DATABASE.md">Database</a>
@@ -122,8 +124,9 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 ## Key Features
 
 - **Local-folder workspaces** — native folder picker opens any directory; tabs, git branch, changed-file count, `PLAN.md` queue and PR history per workspace.
-- **Dual-mode workspace** — **Code Mode** (workspace + 7 tools + diff/PR) and **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, `.md` export).
-- **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded).
+- **Three modes** — **Code Mode** (workspace + 7 tools + diff/PR), **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, `.md` export) and **Vibe Mode** (planned — [vibe.md](vibe.md): guided idea → plan → build → preview → ship flow for vibe coders with plain-language summaries, `ask_user` questions, automatic checkpoints and a safety review; Code and Chat defaults never change).
+- **Cockpit landing dashboard** (planned — [cockpit.md](cockpit.md)) — the first screen: three big cards start Chat, Code or Vibe; three small status cards open Settings → Providers, Appearance and Usage (local usage summary from `GET /api/v1/usage/summary`).
+- **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded). (`ask_user` — [vibe.md](vibe.md) VB-11 — is planned as the eighth tool.)
 - **Multi-agent Force** — Coordinator + Workers (1–8) in isolated `git worktree`s (`vibe/force-<run>/<worker>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, per-worker diffs, explicit "apply selected workers".
 - **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
@@ -176,7 +179,7 @@ flowchart LR
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |
 | **Packaging** | `tauri build` → AppImage, `.deb`, `.rpm` + PKGBUILD | Native Linux packages |
 
-> **Project status:** Phases 0–3 are complete (Tauri shell, Go API + agent + tools + policy + diff/PR + snapshots + attachments + FTS/context tools, web Vibe Shell); Phase 4 (Python automation sidecar) is under way. Remaining work is tracked as checkbox slices in [PLAN.md](PLAN.md).
+> **Project status:** Phases 0–3 are complete (Tauri shell, Go API + agent + tools + policy + diff/PR + snapshots + attachments + FTS/context tools, web Vibe Shell); Phase 4 (Python automation sidecar) is under way; Phase 7 (the Cockpit landing dashboard and Vibe Mode — [cockpit.md](cockpit.md), [vibe.md](vibe.md)) is scheduled as post-v1 slices. Remaining work is tracked as checkbox slices in [PLAN.md](PLAN.md).
 
 ---
 
@@ -243,6 +246,7 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 mothership-vibe/
 ├── PRD.md / DESIGN.md / ARCHITECTURE.md / AGENTS.md / PLAN.md   # Source-of-truth docs
 ├── languages.md / future-requirements.md   # Binding language split · unscheduled-ideas parking lot
+├── cockpit.md / vibe.md                    # Binding proposals: Cockpit landing dashboard · Vibe Mode (PLAN Phase 7)
 ├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md · INTEGRATIONS.md · TESTING.md
 ├── .claude/skills/hey-hi-hello/  # Project-native skill: offline skill router (SKILL.md + vendored dist/ CLI)
 ├── packages/
@@ -253,6 +257,8 @@ mothership-vibe/
     ├── server-go/                # Go API + agent backend
     └── automation-py/            # Python FastAPI automation sidecar (FastAPI app, workflow registry, pytest)
 ```
+
+Root docs: [PRD.md](PRD.md) · [DESIGN.md](DESIGN.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md) · [languages.md](languages.md) · [cockpit.md](cockpit.md) · [vibe.md](vibe.md) · [future-requirements.md](future-requirements.md) · [PLAN.md](PLAN.md).
 
 Full tree with every file: [ARCHITECTURE.md §3](ARCHITECTURE.md#3-complete-folder--file-structure).
 
@@ -300,7 +306,7 @@ A multi-agent run: one Coordinator splits the goal into tasks, N Workers execute
 ## Contributing
 
 1. Read [AGENTS.md](AGENTS.md) — it lists the source-of-truth files in priority order and the DO / DO NOT rules.
-2. Check [languages.md](languages.md) before adding or moving code — it is binding: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. `pnpm lint` runs `scripts/check-languages.mjs`, which enforces the §6 hard boundary rules.
+2. Check [languages.md](languages.md) before adding or moving code — it is binding: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. `pnpm lint` runs `scripts/check-languages.mjs`, which enforces the §6 hard boundary rules. Cockpit and Vibe-mode work follows the binding specs in [cockpit.md](cockpit.md) and [vibe.md](vibe.md) in their documented build order (PLAN Phase 7).
 3. Check [PLAN.md](PLAN.md) for the next unchecked slice; pick one and open an issue or draft PR if you want to discuss it first. [future-requirements.md](future-requirements.md) is a parking lot, not a roadmap — promote an item to `PRD.md` + `PLAN.md` before building it.
 4. Keep changes small and focused; add tests for behavior you change; run `pnpm test:web`, `pnpm typecheck` and `pnpm lint` before opening a PR.
 5. If a change touches the database schema, API contract, UI tokens, product scope or a language boundary, update `docs/DATABASE.md`, `docs/API.md`, `DESIGN.md`, `PRD.md` or `languages.md` (§8 for exceptions) in the same PR.

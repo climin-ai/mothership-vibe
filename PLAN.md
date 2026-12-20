@@ -4,7 +4,7 @@ Checkbox slices in order; `/next` executes the first unchecked task. Each task i
 
 Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
-**Rules for every slice:** read [languages.md](languages.md) before adding or moving code — it is binding (Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels) and `pnpm lint` runs `scripts/check-languages.mjs`, which enforces its §6 hard boundary rules. Unscheduled ideas live in [future-requirements.md](future-requirements.md), a parking lot — an item there becomes a slice here only after it is promoted (see that file's "How to promote an item").
+**Rules for every slice:** read [languages.md](languages.md) before adding or moving code — it is binding (Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels) and `pnpm lint` runs `scripts/check-languages.mjs`, which enforces its §6 hard boundary rules. Phase 7 slices come from the binding proposals [cockpit.md](cockpit.md) (build order C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11): read the matching section before building and keep these slices in sync with those files. Unscheduled ideas live in [future-requirements.md](future-requirements.md), a parking lot — an item there becomes a slice here only after it is promoted (see that file's "How to promote an item").
 
 ---
 
@@ -315,6 +315,83 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 ---
 
+---
+
+## Phase 7 — Cockpit & Vibe mode (post-v1 — specs: `cockpit.md`, `vibe.md`)
+
+*Goal: the Cockpit is the first screen and starts Chat, Code or Vibe in two clicks; Vibe mode guides vibe coders from idea to plan to a working app with plain words, required plan approval, questions and easy undo. Detailed specs and acceptance criteria: [cockpit.md](cockpit.md) (C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11).*
+
+> **Order is binding:** follow the dependency lines below (`cockpit.md` §12 and `vibe.md` §3). Code Mode and Chat Mode keep today's defaults; Vibe mode is a profile of the same agent engine, not a fork. Do not enable the Vibe card before VB-0. All decisions (allow / ask / deny / block shipping) stay in Go (`languages.md`).
+
+- [ ] **C0 — Cockpit shell + Chat, Providers and Appearance cards** · Deps: none
+  - Build: `view: 'cockpit' | 'workspace'` store rendered by `App.tsx`; `CockpitPage` with three big mode cards (Chat ready; Code/Vibe per C1/VB-0) and three small status cards (Providers: connected / add key; Appearance: theme + palette name; Usage per C2); `openSettings(trigger?, section?)` with one shared `SETTINGS_SECTIONS` constant; Cockpit entry in the rail and "Go to Cockpit" in the Ctrl+K palette; keys 1/2/3; no provider key → start leads to provider setup first.
+  - Files: `apps/web/src/store/app-view-store.tsx`, `apps/web/src/pages/CockpitPage.tsx`, `apps/web/src/components/cockpit/{ModeCard,ShortcutCard}.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/store/workspace-store.tsx`, `apps/web/src/components/layout/RailPanel.tsx`, `apps/web/src/components/command/CommandPalette.tsx`, `DESIGN.md`.
+  - Verify: on launch the Cockpit appears (unless the preference is off); Chat starts in two clicks; the three small cards open Settings on their section; keyboard 1/2/3 + focus rings; empty usage shows `—`.
+- [ ] **C1 — Code card + folder step + Continue link + launch preference** · Deps: C0
+  - Build: Code card → `FolderPicker` panel (recent workspaces + `Open folder…` via the existing `pick_folder` flow; cancel returns to the Cockpit) → code session; `Continue: <session>` link (most recent session across modes, hidden when none); `openCockpitOnLaunch` preference (default on) — off reopens the last session at startup.
+  - Files: `apps/web/src/components/cockpit/{ModeCard,FolderPicker}.tsx`, `apps/web/src/pages/CockpitPage.tsx`, `apps/web/src/lib/preferences.ts`, `apps/web/src/pages/WorkspacePage.tsx`.
+  - Verify: Code starts after choosing a folder; cancelling creates nothing; turning the preference off reopens the last session; the tour still runs first on a fresh profile.
+- [ ] **C2 — Usage summary endpoint + Usage card + Settings → Usage** · Deps: C1
+  - Build (Go): `GET /api/v1/usage/summary?range=24h|7d|30d|all` over `runs` (totals, by_day, by_provider, by_model, by_mode via `sessions.kind`; `cost: null` unless pricing exists); `DELETE /api/v1/usage` + a retention setting ("Clear usage history"); loopback/Host/token checks. Build (Web): Usage card (7-day tokens + meter + `—` when no data) and the Settings → Usage section (range selector, totals, per-day chart with a table/text alternative, breakdowns, empty state `No usage yet. Start a session to see it here.`).
+  - Files: `apps/server-go/internal/services/usage.go`, `apps/server-go/internal/httpapi/usage.routes.go`, `packages/shared/src/usage.schema.ts`, `apps/web/src/components/cockpit/ShortcutCard.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `docs/API.md`, `docs/DATABASE.md`.
+  - Verify: ranges aggregate seeded runs correctly; empty DB → `null`/`—` (never `0`); bad range → 400; no prompt/response text stored in usage; the card and section agree.
+- [ ] **VB-0 — Vibe mode: the third session kind** · Deps: C0
+  - Build: `internal/agent/profiles.go` (Chat / Code / Vibe profiles: prompt block, tool set, permission mode, allowed modes, ask level, summary style, step limits) — orchestrator takes a profile, no mode-name branching elsewhere; `vibe` session kind (table-rebuild migration widening `sessions.kind`, `foreign_key_check`, idempotent); session service + shared schema accept `vibe` (workspace required, folder jail only, plan approval required, Force hidden, commands only with a sandbox layer — enforced in Go); Vibe shell layout (stepper Idea → Plan → Build → Preview → Ship, hidden tool cards/permission picker/Force behind "Show details"); one-time Vibe welcome; "Open in Code mode" converts a vibe session to code keeping history/checkpoints.
+  - Files: `apps/server-go/internal/agent/profiles.go`, `apps/server-go/internal/db/migrations.go`, `apps/server-go/internal/services/sessions.go`, `apps/server-go/internal/httpapi/chat.routes.go`, `packages/shared/src/workspace.schema.ts`, `apps/web/src/components/canvas/AgentWorkspace.tsx`, `apps/web/src/components/cockpit/ModeCard.tsx`, `DESIGN.md`.
+  - Verify: a Vibe session needs a workspace and shows its mode on the tab; hand-crafted requests cannot widen permissions, enable Force or skip plan approval; Code/Chat tests unchanged; migration on a populated DB passes `foreign_key_check` and runs twice; convert keeps messages and checkpoints.
+- [ ] **C3 — Enable the Vibe card + Vibe welcome + git-init offer** · Deps: C2, VB-0
+  - Build: Vibe card enabled (remove "Coming soon"); first time opens the Vibe welcome (what it will/will not touch, everything can be undone); non-git folder → offer `git init` with consent.
+  - Files: `apps/web/src/components/cockpit/{ModeCard,FolderPicker}.tsx`, `apps/web/src/components/modals/VibeWelcomeDialog.tsx`.
+  - Verify: Vibe starts from the Cockpit after choosing a folder; a non-git folder offers `git init` and only runs it on consent.
+- [ ] **VB-1 — Plain-language summaries + risk labels** · Deps: VB-0
+  - Build: Vibe profile prompt block (plain-words end-of-turn summary, dynamic part); `data-summary` chunk (fallback to the normal message); `internal/policy/risk.go` mapping tool calls to Low / Medium / High + plain reasons for `Decision.Rule`/`Source`; `SummaryCard`, risk badge on approval cards, "Show code" toggle on diffs; `glossary.ts` tooltips.
+  - Files: `apps/server-go/internal/agent/{prompts.go,stream.go}`, `apps/server-go/internal/policy/risk.go`, `apps/web/src/components/canvas/{SummaryCard.tsx,AgentFeed.tsx}`, `apps/web/src/lib/glossary.ts`, `packages/shared`, `docs/API.md`.
+  - Verify: every Vibe turn shows a summary card; approval cards show a risk label and plain sentence; Code mode views unchanged; golden stream test for `data-summary`.
+- [ ] **VB-2 — Enforced Plan mode with approval** · Deps: VB-0
+  - Build: in `plan` mode evaluate every tool call as `read_only` (reuse `policy` read-only mode → `POLICY_BLOCKED`); structured plan block `{ goal, steps[{id,title,detail,files[],risk}], assumptions[], questions[] }` validated in Go (one retry); `data-plan` chunk; `plans` table; `POST /sessions/{id}/plan/approve` (stores the approved plan, switches mode to `build`); approved plan injected into the dynamic prompt with step progress; `PlanCard` (steps, edit, Approve and build / Edit plan / Ask a question / Reject).
+  - Files: `apps/server-go/internal/agent/orchestrator.go`, `apps/server-go/internal/services/plans.go`, `apps/server-go/internal/httpapi/chat.routes.go`, `apps/server-go/internal/db/migrations.go`, `apps/web/src/components/canvas/PlanCard.tsx`, `docs/API.md`, `docs/DATABASE.md`.
+  - Verify: plan-mode writes/shell calls are blocked with the reason; no file changes before approval; approved plan visible and marks steps done; reject changes nothing on disk.
+- [ ] **VB-11 — `ask_user` tool + question card** · Deps: VB-0
+  - Build: 8th tool `ask_user` (1–4 questions, 2–4 options, unique labels, short header; validation error once) in `packages/shared` + `internal/tools/ask_user.go`; `questions` table (`pending|answered|skipped|expired`); pause/resume via the approval pattern (`data-question`, run `waiting_user`, `POST /api/v1/questions/{id}/answer` with `{answers[]}` or `{skipped:true}`, stop → expired, restart re-shows the pending card and answering starts a continuation turn); allowed in every permission mode, excluded from rules/approvals/doom-loop/step limit, counted against the per-run cap (default 5); decisions log injected into the prompt + Context tab; ask-level setting (Vibe fixed "Ask a lot"); `QuestionCard` above the composer (keys 1–4, Enter, Esc collapses; "Decide for me"; Other…); notification when waiting unfocused; Markdown export + FTS include Q&A; update every 7-tool lock statement to "7 + `ask_user`".
+  - Files: `apps/server-go/internal/tools/ask_user.go`, `apps/server-go/internal/agent/orchestrator.go`, `apps/server-go/internal/services/questions.go`, `apps/server-go/internal/httpapi/questions.routes.go`, `apps/server-go/internal/db/migrations.go`, `packages/shared/src/tools.schema.ts`, `apps/web/src/components/composer/QuestionCard.tsx`, `apps/web/src/store/session-store.tsx`, `docs/API.md`, `docs/DATABASE.md`, `PRD.md`, `README.md`.
+  - Verify: ambiguous request at "Ask a lot" asks before editing files (even in Plan mode); answering resumes the same run and the question is not repeated; "Decide for me" and skip work; restart keeps a pending question; stop expires it; cap respected; card keyboard + screen-reader; export includes Q&A.
+- [ ] **VB-6 — Undo timeline (checkpoints)** · Deps: VB-0
+  - Build: `label` + `kind` (`auto|manual|plan_step`) on `turn_snapshots`; auto checkpoints before commands, package installs, Force apply and after each plan step; list + restore routes building on `snapshots.go` (restore is undoable; newer snapshots kept; uncommitted changes snapshotted first); `Timeline` tab with named checkpoints and Restore.
+  - Files: `apps/server-go/internal/services/snapshots.go`, `apps/server-go/internal/db/migrations.go`, `apps/server-go/internal/httpapi/diff.routes.go`, `apps/web/src/components/inspector/TimelinePanel.tsx`, `docs/API.md`, `docs/DATABASE.md`.
+  - Verify: restore to a checkpoint three turns back and forward again; a checkpoint exists before every command run and package install; unsnapshotted work is never lost.
+- [ ] **VB-3 — Run and preview** · Deps: VB-0
+  - Build: guided one-time enable of commands per workspace (sandbox required in Vibe mode); `internal/services/preview.go` detects how to run (package.json scripts, Python entry points, static `index.html`), starts it with the `run_command` sandbox/env scrubbing and process-group kill, streams logs, discovers/assigns a loopback port; iframe preview pane (CSP `frame-src http://127.0.0.1:*`, iframe `sandbox`); "Fix this error" sends the last log lines to the agent; one preview per workspace, startup timeout, Stop button, Medium risk label.
+  - Files: `apps/server-go/internal/services/preview.go`, `apps/server-go/internal/httpapi/preview.routes.go`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/web/src/components/inspector/PreviewPanel.tsx`, `docs/API.md`.
+  - Verify: a static site and a basic Node/Python app start with one click; Stop/app exit leaves no orphan process; a log error can be sent to the agent in one click; sandbox loopback is tested first (see `vibe.md` §8).
+- [ ] **VB-4 — Idea-to-plan interview and guided build** · Deps: VB-11, VB-2, VB-6
+  - Build: "New idea" interview with up to five `ask_user` multiple-choice questions; agent writes `PLAN.md` in the `/next` format (Build / Files / Verify lines); checklist with progress bar from Go's PLAN.md count; "Build next step" runs `/next` (or a Build turn until P4.4 is live); checkpoint after each step.
+  - Files: `apps/server-go/internal/services/workspaces.go`, `apps/web/src/components/canvas/IdeaStart.tsx`, `apps/web/src/components/canvas/PlanProgress.tsx`.
+  - Verify: a one-sentence idea produces a valid `PLAN.md` that `/next` runs; progress matches the checkboxes; each finished step has a checkpoint.
+- [ ] **VB-8 — Cost and loop control** · Deps: VB-0
+  - Build: per-session token budget (soft warning at 80%, hard stop at 100%) surfaced as stream chunks; plain message when the doom-loop breaker fires (try another approach / hint / stop); at `DefaultMaxSteps` (20) finish with a checkpoint and offer Continue from the same state; cost only when pricing is known (tokens otherwise).
+  - Files: `apps/server-go/internal/agent/orchestrator.go`, `apps/server-go/internal/policy/ruleset.go`, `apps/web/src/components/canvas/AgentFeed.tsx`, `docs/API.md`.
+  - Verify: a run hitting its budget stops with a clear message and a checkpoint; hitting the step limit offers Continue and continuing keeps context.
+- [ ] **VB-5 — Safety review before shipping** · Deps: VB-0
+  - Build: `internal/services/safety.go` secret scan of the diff (patterns + entropy; report file/line/type only, never the secret) + new-dependency listing (package.json / requirements.txt / lockfiles) + a read-only security-audit review turn returning `{ severity, file, line, title, plain_explanation, suggested_fix }`; "Ready to ship?" checklist with "Fix it" actions; High-severity secrets block Commit unless overridden with typed confirmation; Go decides the block.
+  - Files: `apps/server-go/internal/services/safety.go`, `apps/server-go/internal/httpapi/diff.routes.go`, `apps/web/src/components/canvas/ShipChecklist.tsx`, `docs/API.md`.
+  - Verify: a test API key in a change is detected and blocks commit; the finding never shows the full secret; fixing and re-running clears the block.
+- [ ] **VB-7 — Easy shipping (GitHub device login, save & share, zip export)** · Deps: VB-5
+  - Build: GitHub device flow (Go requests/polls, Rust opens the browser, token stored encrypted like provider keys, never returned); "Save and share" wraps `pr.go` with a plain message from the summary (after VB-5); zip export of tracked files respecting `.gitignore` (no `.git`, `.env*`); keep the PAT option.
+  - Files: `apps/server-go/internal/services/github_login.go`, `apps/server-go/internal/services/pr.go`, `apps/server-go/internal/httpapi/diff.routes.go`, `apps/desktop/src-tauri/src/main.rs`, `apps/web/src/components/modals/ConnectGitHubDialog.tsx`, `docs/API.md`.
+  - Verify: a user with no token connects GitHub and opens a PR; the token never appears in logs or API responses; the zip excludes `.git`, `.env*` and ignored files.
+- [ ] **VB-9 — Explain mode** · Deps: VB-0
+  - Build: `/explain` composer command (`lib/composer-menus.ts`) + "Explain this" on files, errors and diffs, run through Chat Mode or a read-only session; beginner prompt (short, analogy, offer deeper); glossary tooltips shared with VB-1.
+  - Files: `apps/web/src/lib/composer-menus.ts`, `apps/web/src/lib/glossary.ts`, `apps/server-go/internal/agent/prompts.go`.
+  - Verify: explaining a file or error changes nothing on disk; Vibe explanations avoid unexplained jargon.
+- [ ] **VB-10 — Screenshot-to-UI** · Deps: VB-3
+  - Build: "Match this design" attaches an image and sets a prompt template; vision gate offers switching to a vision model when the current one cannot see images; before/after preview using VB-3; pair with FR-3 skills when they exist.
+  - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/lib/attachment-drafts.ts`.
+  - Verify: with a vision model an attached screenshot leads to matching changes; with a text-only model the user gets the clear vision-gate message.
+
+**Definition of Done — Phase 7:** the Cockpit is the first screen and starts all three modes in two clicks; Vibe mode guides idea → plan → build → preview → ship with plain-language summaries, required plan approval, `ask_user` questions, automatic checkpoints and a safety review; Code and Chat modes are unchanged; `cockpit.md` and `vibe.md` acceptance criteria are met and their verification notes updated.
+
+---
+
 ## Critical path & dependency summary
 
 ```text
@@ -329,13 +406,16 @@ P1.2 → P5.1 → P5.2/P5.3 → P5.4 → P5.5 → P5.6 → P5.7 → P5.9
 P4.1 → P4.2 → P4.3 → P4.4
 P4.1 → P4.5
 P3.10 → P6.2 ; P4.5 + P5.7 → P6.3 → P6.4/P6.5 → P6.6 → P6.7
+# Phase 7 (cockpit.md C0–C3, vibe.md VB-0…VB-11)
+C0 → C1 → C2 ; C0 → VB-0 → C3 (needs C2) ; VB-0 → VB-1/VB-2/VB-11/VB-6/VB-3/VB-8/VB-5/VB-9
+VB-11 + VB-2 + VB-6 → VB-4 ; VB-5 → VB-7 ; VB-3 → VB-10
 ```
 
 **Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (PKGBUILD) is independent of P6.5.
 
 ## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
 
-Unscheduled ideas with revisit triggers (RAG, WASM plugin sandbox, built-in skills + HOL Guard) are in [future-requirements.md](future-requirements.md) — promote an item to PRD §5 + slices here before building it.
+The Cockpit landing dashboard and Vibe mode are **scheduled** in Phase 7 above (specs: [cockpit.md](cockpit.md), [vibe.md](vibe.md)). Unscheduled ideas with revisit triggers (RAG, WASM plugin sandbox, built-in skills + HOL Guard) are in [future-requirements.md](future-requirements.md) — promote an item to PRD §5 + slices here before building it.
 
 - [ ] Force V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
 - [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)

@@ -801,6 +801,11 @@ Migrations run synchronously and idempotently on Go sidecar boot, inside a singl
 | 015 | `seed_builtin_providers` | Built-in provider presets (`INSERT OR IGNORE`) — see below |
 | 016 | `add_session_continuation` | In code: `014_add_session_continuation` (after `013_create_attachments`) — adds `sessions.parent_session_id`, `sessions.compacted_at` and the partial index `idx_sessions_parent` for `/compact` continuations |
 | 017 | `create_messages_fts` | In code: `015_create_messages_fts` (after `014_add_session_continuation`) — the §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
+| 018 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` (copy rows, recreate indexes, `PRAGMA foreign_key_check`, idempotent) |
+| 019 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
+| 020 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
+| 021 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 022 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -852,3 +857,64 @@ VALUES
 ```
 
 > All timestamps in seeds use the same ISO-8601 UTC format as the defaults. `supports_vision = 1` for Fireworks `auto` (Nexus Auto) is the only built-in vision opt-in; every other catalog entry and unknown/custom model defaults to vision disabled until configured or verified.
+
+---
+
+## 8. Planned schema — Cockpit & Vibe Mode (`cockpit.md`, `vibe.md` — not yet built)
+
+Specified by the binding proposals [cockpit.md](../cockpit.md) and [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7. Nothing in this section exists until its slice is checked off; the migration numbers above are reserved for it.
+
+### 8.1 Usage summary over `runs` (cockpit.md C2) — no new columns
+
+`GET /api/v1/usage/summary` aggregates the existing `runs` table (§2.5): `session_id`, `provider_id`, `model_id`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`, `context_limit`, `tokens_per_sec`, `cost_usd`, `duration_ms`, `error_code`, `created_at`. `by_mode` joins `runs.session_id → sessions.kind`. `runs.cost_usd` is `0.0` today (no price table), so the endpoint returns `cost: null` until pricing exists (PRD V2.6). **No new `runs` columns are required for C2.**
+
+- **Retention:** `app_settings` key `usage_retention_days` (integer, `0` = keep forever; suggested default 90) — added by the planned `seed_usage_settings` migration.
+- **Clear history:** `DELETE /api/v1/usage` deletes `runs` rows (their `tool_calls` cascade via `ON DELETE CASCADE`) older than the retention window or all rows; `sessions.total_tokens` is left untouched (it is a lifetime counter, not derived from `runs`). Prompt/response text lives in `messages`, never in `runs`, so clearing usage never touches conversations.
+- **Indexes:** `idx_runs_session_created` already serves per-session lookups; C2 adds `idx_runs_created ON runs(created_at)` for range scans and `idx_runs_provider ON runs(provider_id)` for `by_provider` when the dataset grows.
+
+### 8.2 `sessions.kind` gains `vibe` (vibe.md VB-0)
+
+`vibe` is a fourth `kind` value beside `code`, `chat` and `force` (a third *mode* for users: Chat, Code, Vibe). SQLite cannot alter a `CHECK` constraint, so the migration rebuilds the table following the §7 pattern (`PRAGMA foreign_keys=OFF` outside the transaction → `sessions_new` with `kind IN ('code','chat','force','vibe')` → copy → drop → rename → recreate `idx_sessions_workspace_active`, `idx_sessions_kind_activity`, `idx_sessions_title`, `idx_sessions_parent` → `PRAGMA foreign_key_check` → `PRAGMA foreign_keys=ON`). `vibe` needs a `workspace_id` like `code`; the `force` rule is unchanged. The `mode` CHECK is unchanged (`build`, `plan`, `next`, `ask`, `chat`, `force`) — Vibe's guided flow sets `plan` and `build` itself (vibe.md VB-0 §3). The migration must be safe to run twice and is tested on a database already holding code, chat and force sessions.
+
+### 8.3 `plans` (vibe.md VB-2)
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Plan ID (`plan_…`). |
+| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Session that produced the plan. |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK (version >= 1)` | Bumped when the user edits and re-approves. |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected','superseded'))` | Lifecycle state. |
+| `json` | `TEXT` | `NOT NULL` | Validated plan: `{ goal, steps: [{ id, title, detail, files[], risk }], assumptions[], questions[] }`. |
+| `created_at` / `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))` | Timestamps (UTC). |
+
+Index: `idx_plans_session_created ON plans(session_id, created_at DESC)`.
+
+### 8.4 `questions` (vibe.md VB-11)
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Question request ID (`q_…`). |
+| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Session that asked. |
+| `run_id` | `TEXT` | `REFERENCES runs(id) ON DELETE SET NULL` | Run paused while waiting (`runs.status` gains `waiting_user` via a rebuild, or the waiting state is derived from the pending row — decide in VB-11). |
+| `tool_call_id` | `TEXT` | `NOT NULL` | The `ask_user` tool call id. |
+| `payload` | `TEXT` | `NOT NULL` | Validated questions JSON (1–4 questions, 2–4 options each). |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','answered','skipped','expired'))` | Lifecycle state. |
+| `answer` | `TEXT` | `DEFAULT NULL` | Answers JSON `{ answers: [{ id, selected[], other, delegated }], skipped }`. |
+| `created_at` / `answered_at` | `TEXT` | `created_at` NOT NULL default now; `answered_at` nullable | Timestamps (UTC). |
+
+Index: `idx_questions_session_status ON questions(session_id, status)`.
+
+### 8.5 `turn_snapshots` labels (vibe.md VB-6)
+
+Add `label TEXT DEFAULT NULL` (human name: plan step, first prompt line or model-generated) and `kind TEXT NOT NULL DEFAULT 'manual' CHECK (kind IN ('auto','manual','plan_step'))`. Existing rows become `manual`. No other table changes: restore keeps newer snapshots (undoable), reusing `snapshot_ref`/`base_head`.
+
+### 8.6 Settings keys (planned)
+
+| Key (`app_settings`) | Default | Spec |
+| :--- | :--- | :--- |
+| `usage_retention_days` | `90` (`0` = keep forever) | cockpit.md C2 |
+| `ask_level` | `balanced` for Code mode; Vibe fixed `ask_a_lot` | vibe.md VB-11 |
+| `question_max_per_run` | `5` | vibe.md VB-11 |
+| `session_token_budget` | `0` (off) | vibe.md VB-8 |
+
+"Open Cockpit on launch" is a UI preference in `localStorage` (`mothership.preferences`), not an `app_settings` row.

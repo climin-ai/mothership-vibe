@@ -48,6 +48,22 @@ describe('languages.md enforcement', () => {
     const future = read('future-requirements.md');
     expect(future).toContain('Parking lot for ideas that are not scheduled yet');
     expect(future).toContain('How to promote an item');
+
+    const cockpit = read('cockpit.md');
+    expect(cockpit).toContain('**Status:** Proposal');
+    expect(cockpit).toContain('The Cockpit is the first screen users see');
+    expect(cockpit).toContain('Verification results');
+    for (const step of ['C0', 'C1', 'C2', 'C3']) {
+      expect(cockpit).toContain(`| ${step} |`);
+    }
+
+    const vibe = read('vibe.md');
+    expect(vibe).toContain('**Status:** Proposal');
+    expect(vibe).toContain('Vibe mode');
+    expect(vibe).toContain('Verification results');
+    for (let i = 0; i <= 11; i += 1) {
+      expect(vibe).toContain(`## VB-${i} —`);
+    }
   });
 
   it('passes on this repository', () => {
@@ -61,9 +77,64 @@ describe('languages.md enforcement', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('languages.md');
     expect(agents).toContain('future-requirements.md');
+    expect(agents).toContain('cockpit.md');
+    expect(agents).toContain('vibe.md');
     const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
     expect(pkg.scripts.lint).toContain('scripts/check-languages.mjs');
     expect(pkg.scripts['check:languages']).toContain('scripts/check-languages.mjs');
+  });
+
+  it('pins the Cockpit and Vibe-mode governance rules', () => {
+    const agents = read('AGENTS.md');
+    // Source-of-truth order places the two specs right after PRD.md.
+    expect(agents).toMatch(/3\. `cockpit\.md`/);
+    expect(agents).toMatch(/4\. `vibe\.md`/);
+    // Binding rules from cockpit.md / vibe.md.
+    expect(agents).toContain('C0 → C1 → C2 → C3');
+    expect(agents).toContain('Phase 0 VB-0 first');
+    expect(agents).toContain('one engine, three profiles');
+    expect(agents).toContain("Chat Mode and Code Mode keep today's defaults");
+    expect(agents).toContain('the Cockpit starts things and decides nothing');
+    expect(agents).toContain('`cost` is `null` unless pricing is known');
+    expect(agents).toContain('Do not build Vibe Mode features before VB-0');
+    expect(agents).toContain('"Coming soon" label until then');
+    expect(agents).toContain('do not add an eighth locked tool');
+    expect(agents).toContain('`ask_user`');
+
+    // PLAN.md carries every C0–C3 and VB-0…VB-11 slice.
+    const plan = read('PLAN.md');
+    expect(plan).toContain('cockpit.md');
+    expect(plan).toContain('vibe.md');
+    for (const id of [
+      'C0',
+      'C1',
+      'C2',
+      'C3',
+      'VB-0',
+      'VB-1',
+      'VB-2',
+      'VB-3',
+      'VB-4',
+      'VB-5',
+      'VB-6',
+      'VB-7',
+      'VB-8',
+      'VB-9',
+      'VB-10',
+      'VB-11',
+    ]) {
+      expect(plan).toMatch(new RegExp(`^- \\[[ xX]\\] \\*\\*${id}\\b`, 'm'));
+    }
+
+    // PRD and README reference both specs; the PRD carries the Sam persona + three modes.
+    const prd = read('PRD.md');
+    expect(prd).toContain('cockpit.md');
+    expect(prd).toContain('vibe.md');
+    expect(prd).toContain('Sam, the idea-first builder');
+    expect(prd).toContain('Three modes');
+    const readme = read('README.md');
+    expect(readme).toContain('cockpit.md');
+    expect(readme).toContain('vibe.md');
   });
 
   it('fails closed on seeded violations and missing docs', () => {
@@ -106,12 +177,42 @@ describe('languages.md enforcement', () => {
       writeFixture(bare, 'AGENTS.md', 'No references here.\n');
       const result = runChecker(bare);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('languages.md is missing');
-      expect(result.stderr).toContain('future-requirements.md is missing');
-      expect(result.stderr).toContain('AGENTS.md does not reference languages.md');
-      expect(result.stderr).toContain('AGENTS.md does not reference future-requirements.md');
+      for (const doc of ['languages.md', 'future-requirements.md', 'cockpit.md', 'vibe.md']) {
+        expect(result.stderr).toContain(`${doc} is missing`);
+        expect(result.stderr).toContain(`AGENTS.md does not reference ${doc}`);
+      }
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when a Cockpit/Vibe step is missing from its spec or from PLAN.md', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-specs-'));
+    try {
+      writeFixture(root, 'AGENTS.md', 'languages.md future-requirements.md cockpit.md vibe.md\n');
+      writeFixture(root, 'PRD.md', 'cockpit.md vibe.md\n');
+      writeFixture(root, 'README.md', 'cockpit.md vibe.md\n');
+      writeFixture(root, 'languages.md', '# languages\n');
+      writeFixture(root, 'future-requirements.md', '# future\n');
+      // cockpit.md defines C0–C2 only; vibe.md defines VB-0 only.
+      writeFixture(root, 'cockpit.md', '| C0 | a |\n| C1 | b |\n| C2 | c |\n');
+      writeFixture(root, 'vibe.md', '## VB-0 — Vibe mode\n');
+      // PLAN.md references both docs and carries C0–C2 + VB-0, but not C3 / VB-1.
+      writeFixture(
+        root,
+        'PLAN.md',
+        '# PLAN\nSee cockpit.md and vibe.md.\n' +
+          ['C0', 'C1', 'C2', 'VB-0'].map((id) => `- [ ] **${id} — slice** · Deps: none\n`).join(''),
+      );
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('cockpit.md is missing its build step C3');
+      expect(result.stderr).toContain('vibe.md is missing its build step VB-1');
+      expect(result.stderr).toContain('PLAN.md has no C3 slice for cockpit.md');
+      expect(result.stderr).toContain('PLAN.md has no VB-1 slice for vibe.md');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

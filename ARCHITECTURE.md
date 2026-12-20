@@ -85,8 +85,10 @@ mothership-vibe/
 ├── ARCHITECTURE.md                     # This file
 ├── AGENTS.md                           # AI coding rulebook (conventions, safety invariants)
 ├── languages.md                        # Binding language split (ownership + hard boundary rules)
+├── cockpit.md                          # Binding proposal: Cockpit landing dashboard (C0–C3) — PLAN Phase 7
+├── vibe.md                             # Binding proposal: Vibe Mode (VB-0…VB-11) — PLAN Phase 7
 ├── future-requirements.md              # Parking lot for unscheduled ideas (revisit triggers)
-├── PLAN.md                             # Slice-by-slice roadmap (/next compatible)
+├── PLAN.md                             # Slice-by-slice roadmap (/next compatible; Phase 7 = C0–C3, VB-0…VB-11)
 ├── LICENSE                             # MIT
 ├── package.json                        # Root scripts (dev:web, build:web, dev:desktop, lint, format)
 ├── pnpm-workspace.yaml                 # packages/*, apps/web, apps/desktop
@@ -123,7 +125,8 @@ mothership-vibe/
 │           ├── attachment.schema.ts    # Attachment refs, kinds, limits
 │           ├── chat.schema.ts          # UIMessage parts, run status
 │           ├── cost.ts                 # Token/cost helpers
-│           └── errors.schema.ts        # Error codes + response shape
+│           ├── errors.schema.ts        # Error codes + response shape
+│           └── (planned — cockpit.md/vibe.md) usage.schema.ts, plan.schema.ts, question.schema.ts, summary.schema.ts, safety.schema.ts, checkpoint.schema.ts
 │
 ├── apps/
 │   ├── desktop/                        # Tauri 2 shell
@@ -176,7 +179,8 @@ mothership-vibe/
 │   │       │   ├── prompts.go          # Static/dynamic system prompt split, AGENTS.md injection
 │   │       │   ├── prune.go            # Prune bulky old tool outputs before summarization
 │   │       │   ├── compact.go          # /compact continuation summary
-│   │       │   └── stream.go           # AI SDK UI Message Stream SSE emitter + tok/s telemetry
+│   │       │   ├── profiles.go         # (planned — VB-0) Chat/Code/Vibe agent profiles; orchestrator takes a profile
+│   │       │   └── stream.go           # AI SDK UI Message Stream SSE emitter + tok/s telemetry (planned chunks: data-summary, data-plan, data-question)
 │   │       ├── tools/
 │   │       │   ├── sandbox.go          # Canonical path-jail, protected paths, denylist
 │   │       │   ├── registry.go         # Tool schemas + dispatch
@@ -185,7 +189,8 @@ mothership-vibe/
 │   │       │   ├── run_command.go      # denylist, timeout, caps, process-group kill, bwrap/Landlock/seccomp, env scrub
 │   │       │   ├── git_diff.go
 │   │       │   ├── web_fetch.go        # SSRF blocklist, pinned DNS, redirect hops, caps
-│   │       │   └── force_tools.go      # board_post, board_read, force_wait, task_claim, task_complete
+│   │       │   ├── force_tools.go      # board_post, board_read, force_wait, task_claim, task_complete
+│   │       │   └── ask_user.go         # (planned — VB-11) 8th tool: multiple-choice questions to the user
 │   │       ├── policy/
 │   │       │   ├── modes.go            # folder jail / read-only / extended / full disk
 │   │       │   ├── ruleset.go          # allow/ask/deny wildcards, *.env guard, external_directory
@@ -198,8 +203,14 @@ mothership-vibe/
 │   │       │   ├── git.go              # clone-free git ops, branches, worktrees, commit/push
 │   │       │   ├── diff.go             # Snapshot-bound diff review (250 KB, lockfile collapse)
 │   │       │   ├── pr.go               # GitHub REST PR creation, PR history
-│   │       │   ├── snapshots.go        # Per-turn git tree snapshot + revert
-│   │       │   └── attachments.go      # Multipart, magic-byte check, caps, session-scoped storage
+│   │       │   ├── snapshots.go        # Per-turn git tree snapshot + revert (planned VB-6: labels, kinds, restore)
+│   │       │   ├── attachments.go      # Multipart, magic-byte check, caps, session-scoped storage
+│   │       │   ├── usage.go            # (planned — C2) GET /usage/summary aggregation over runs
+│   │       │   ├── plans.go            # (planned — VB-2) approved plans + step progress
+│   │       │   ├── questions.go        # (planned — VB-11) ask_user question store, pause/resume, answers, decisions log
+│   │       │   ├── preview.go          # (planned — VB-3) detect/start/supervise the app preview server
+│   │       │   ├── safety.go           # (planned — VB-5) secret scan, dependency check, ship findings
+│   │       │   └── github_login.go     # (planned — VB-7) GitHub device flow
 │   │       ├── force/
 │   │       │   ├── runtime.go          # Coordinator + worker sessions, run lifecycle
 │   │       │   ├── worktree.go         # Per-worker git worktree + branch vibe/force-<run>/<worker>
@@ -235,7 +246,8 @@ mothership-vibe/
 │           ├── App.tsx                 # Bootstrap gate: vibe_bootstrap → token → app shell
 │           ├── index.css               # DESIGN.md tokens (dark + light)
 │           ├── lib/
-│           │   ├── api.ts              # Typed fetch wrapper (base URL + bearer token)
+│           │   ├── api.ts              # Typed fetch wrapper (base URL + bearer token; planned: usage.summary/clear, plan.approve, questions.answer, preview, safety)
+│           │   ├── glossary.ts         # (planned — VB-1/VB-9) plain-language jargon tooltips
 │           │   ├── bootstrap.ts        # Reads {apiBaseUrl, token} from Tauri command
 │           │   ├── preferences.ts      # localStorage preferences
 │           │   ├── agent-activity.ts   # Thinking…/Working…/Writing… derivation
@@ -251,12 +263,14 @@ mothership-vibe/
 │           │   ├── shortcuts.ts        # DESIGN.md §6.7 keyboard map
 │           │   └── utils.ts            # cn(), formatters
 │           ├── store/
+│           │   ├── app-view-store.tsx  # (planned — C0) view: 'cockpit' | 'workspace'
 │           │   ├── workspace-store.tsx # Active tabs, inspector tab, overlays, appMode, provider/effort
 │           │   ├── session-store.tsx   # Providers, sessions, streaming, compact handoff
 │           │   ├── inspector-store.tsx # Diff, plan, file tree, telemetry fetches
 │           │   ├── force-store.tsx     # Force run state, roster, board feed, budgets
 │           │   └── command-store.tsx   # Command palette / quick open state
 │           ├── pages/
+│           │   ├── CockpitPage.tsx     # (planned — C0) Cockpit landing dashboard: mode cards + shortcut cards
 │           │   └── WorkspacePage.tsx   # Vibe Shell: floating rail + main panels (header, tabs, canvas, inspector, composer dock, status strip)
 │           └── components/
 │               ├── ui/                 # UI SDK wrappers + Animate UI animated primitives + Neat Icons
@@ -268,6 +282,7 @@ mothership-vibe/
 │               ├── command/
 │               │   ├── CommandPalette.tsx    # Ctrl+K commands / sessions / workspaces
 │               │   └── QuickOpen.tsx         # Ctrl+P files
+│               ├── cockpit/            # (planned — C0/C1) ModeCard.tsx, ShortcutCard.tsx, FolderPicker.tsx
 │               ├── canvas/
 │               │   ├── ChatModeWelcome.tsx
 │               │   ├── AgentFeed.tsx
@@ -279,9 +294,14 @@ mothership-vibe/
 │               │   ├── ToolCallCard.tsx
 │               │   ├── ApprovalCard.tsx
 │               │   ├── DiffViewerCard.tsx
-│               │   └── ForceSummaryCard.tsx
+│               │   ├── ForceSummaryCard.tsx
+│               │   ├── SummaryCard.tsx      # (planned — VB-1) plain-language "What I did" + risk badge
+│               │   ├── PlanCard.tsx         # (planned — VB-2) plan steps, edit, Approve and build / Edit plan / Ask a question / Reject
+│               │   ├── IdeaStart.tsx / PlanProgress.tsx  # (planned — VB-4) interview start + PLAN.md progress
+│               │   └── ShipChecklist.tsx    # (planned — VB-5) "Ready to ship?" findings
 │               ├── composer/
 │               │   ├── FloatingComposer.tsx
+│               │   ├── QuestionCard.tsx      # (planned — VB-11) ask_user question card above the composer
 │               │   ├── AttachmentBar.tsx
 │               │   ├── PermissionSelector.tsx
 │               │   └── ForceLaunchRow.tsx
@@ -290,11 +310,15 @@ mothership-vibe/
 │               │   ├── ContextPanel.tsx
 │               │   ├── DocumentPanel.tsx
 │               │   ├── FilesPanel.tsx
-│               │   └── ForcePanel.tsx        # Roster cards, board feed, mention graph, budgets
+│               │   ├── ForcePanel.tsx        # Roster cards, board feed, mention graph, budgets
+│               │   ├── TimelinePanel.tsx     # (planned — VB-6) checkpoint timeline + Restore
+│               │   └── PreviewPanel.tsx      # (planned — VB-3) iframe preview + logs + Fix this error
 │               ├── settings/
 │               │   └── SettingsDialog.tsx
 │               └── modals/
 │                   ├── WelcomeTourDialog.tsx
+│                   ├── VibeWelcomeDialog.tsx   # (planned — VB-0/C3) one-time Vibe welcome
+│                   ├── ConnectGitHubDialog.tsx # (planned — VB-7) device-code login
 │                   ├── ModelProviderModal.tsx
 │                   ├── RemoveWorkspaceDialog.tsx
 │                   ├── DeleteSessionDialog.tsx
@@ -380,6 +404,22 @@ mothership-vibe/
 | OS keyring (D-Bus Secret Service) | local | master key |
 
 No telemetry, no analytics, no vendor login. Everything else stays on the machine.
+
+---
+
+### 4.9 Cockpit launch → mode start (planned — cockpit.md C0–C3)
+1. `App.tsx` reads `app-view-store` (`view: 'cockpit' | 'workspace'`). On launch: Welcome Tour once (first run), then the Cockpit when `openCockpitOnLaunch` is on (default) or no session exists.
+2. The Cockpit fetches `GET /providers` (connected state from `has_api_key`), the theme preference (`lib/theme.ts` → Velvet/Glacier), `GET /usage/summary?range=7d` (C2), `GET /sessions?limit=1` (Continue) and `GET /workspaces?limit=20` (folder step).
+3. Chat: `POST /sessions {kind:"chat"}` → open. Code/Vibe: folder step (`pick_folder` → `POST /workspaces` if new) → `POST /sessions {kind:"code"|"vibe", workspace_id}`. No provider key → provider setup first, then the chosen mode.
+4. The view switches to `workspace`; the Cockpit returns via the rail entry / "Go to Cockpit".
+
+### 4.10 Vibe guided build (planned — vibe.md VB-0…VB-11)
+1. VB-0: `POST /sessions {kind:"vibe", workspace_id}` → the orchestrator runs the **Vibe profile** (`internal/agent/profiles.go`): folder jail only, plan approval required, `ask_user` at "Ask a lot", plain-language summaries, checkpoints, commands only with a sandbox layer, Force hidden — all enforced in Go.
+2. VB-2: Plan turns run read-only (every tool call evaluated as `read_only`), end with a structured plan → `data-plan` → `POST /sessions/{id}/plan/approve` stores the plan (`plans` table), switches the session to `build` and injects the approved plan into the dynamic prompt.
+3. VB-11: `ask_user` pauses the run on a `questions` row, emits `data-question`, and resumes on `POST /questions/{id}/answer` (or marks it skipped/expired); answers feed the per-session decisions log.
+4. VB-3: `POST /workspaces/{id}/preview/start` detects and starts the app (sandboxed, loopback, process-group kill), streams logs, and the inspector renders the iframe; "Fix this error" sends the log tail as a normal prompt.
+5. VB-5/VB-7: `GET /workspaces/{id}/ship-review` runs the secret/dependency/audit checks (Go decides `blocked`); `POST /workspaces/{id}/github/device` + poll drives device login; `Save and share` wraps `pr.go`; zip export writes tracked files.
+6. VB-6: `GET /sessions/{id}/checkpoints` + `POST /sessions/{id}/checkpoints/{cid}/restore` build on `snapshots.go` (`turn_snapshots.label`/`kind`).
 
 ---
 
@@ -500,3 +540,22 @@ Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-set
 - **Web:** Vitest for stores, diff-review state machine, token contrast assertions (`theme-tokens.test.ts`).
 - **E2E:** launch the packaged app, drive the window with the `agent-desktop` CLI (open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence) and capture screenshots for visual checks.
 - **Security spot-checks:** untokened/wrong-Host requests rejected; loopback-only bind; path traversal and `.git`/`.env` writes blocked; `rm -rf /` and `sudo` denied; SSRF blocklist intact; master key never appears in env/argv/logs.
+
+---
+
+## 10. Planned Architecture — Cockpit & Vibe Mode (`cockpit.md`, `vibe.md` — not yet built)
+
+The specs in [cockpit.md](cockpit.md) and [vibe.md](vibe.md) are binding for PLAN Phase 7. This section records the architectural additions they imply; nothing here exists until its slice is checked off.
+
+| Area | Planned addition | Spec |
+| :--- | :--- | :--- |
+| Session kinds | `sessions.kind` gains `vibe` via a table-rebuild migration (`CHECK` change; `PRAGMA foreign_key_check`; idempotent); `SESSION_KINDS` in `packages/shared` gains `vibe` | vibe.md VB-0 |
+| Agent profiles | `internal/agent/profiles.go`: Chat / Code / Vibe profiles (prompt block, tool set, permission mode, allowed modes, ask level, summary style, step limits); the orchestrator takes a profile — no mode-name branching elsewhere | vibe.md VB-0 |
+| Tools | 8th tool `ask_user` (`internal/tools/ask_user.go`, `packages/shared` schema); updates every 7-tool statement when built | vibe.md VB-11 |
+| Stream chunks | `data-summary` (VB-1), `data-plan` (VB-2), `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape as `data-run`/`data-telemetry`/`data-approval` | vibe.md VB-1/2/8/11 |
+| Tables (new) | `plans` (id, session_id, version, status, json, created_at); `questions` (id, session_id, run_id, tool_call_id, payload, status pending/answered/skipped/expired, answer, created_at, answered_at); `turn_snapshots.label` + `kind` (`auto`/`manual`/`plan_step`) | vibe.md VB-2/6/11 |
+| Services (Go) | `usage.go` (`GET /usage/summary`, `DELETE /usage`, retention over `runs` — no new `runs` columns needed), `plans.go`, `questions.go`, `preview.go` (detect/start/supervise preview; sandbox loopback test first), `safety.go` (secret scan, dependency check, audit findings), `github_login.go` (device flow, token encrypted like provider keys) | cockpit.md C2; vibe.md VB-2/3/5/7/11 |
+| API routes | `GET /api/v1/usage/summary?range=24h|7d|30d|all`, `DELETE /api/v1/usage`, `POST /api/v1/sessions/{id}/plan/approve`, `POST /api/v1/questions/{id}/answer`, preview start/stop/logs, `GET /workspaces/{id}/ship-review`, GitHub device login routes, `GET /sessions/{id}/checkpoints` + restore, `POST /sessions/{id}/convert` (vibe → code) | docs/API.md §15 (planned) |
+| Settings | `app_settings`: usage retention, ask level (Code mode; Vibe fixed "Ask a lot"), per-run question cap, per-session budget; preference `openCockpitOnLaunch` in `mothership.preferences` | cockpit.md C1/C2; vibe.md VB-8/11 |
+| CSP | VB-3 adds `frame-src http://127.0.0.1:*` for the preview iframe (iframe `sandbox`, loopback only) | vibe.md VB-3 |
+| UI | `app-view-store`, `CockpitPage` + `components/cockpit/`, `SummaryCard`, `PlanCard`, `QuestionCard`, `TimelinePanel`, `PreviewPanel`, `ShipChecklist`, `IdeaStart`, `PlanProgress`, `VibeWelcomeDialog`, `ConnectGitHubDialog`, `glossary.ts`, Settings → Usage / Vibe sections | cockpit.md C0–C3; vibe.md VB-0…VB-11 |

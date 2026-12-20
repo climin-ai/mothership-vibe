@@ -4,6 +4,8 @@
 
 **Related docs:** `PRD.md` (V2 and Later lists), `ARCHITECTURE.md`, `languages.md` (language ownership rules).
 
+> **Not in this parking lot:** the Cockpit landing dashboard and Vibe Mode are **scheduled proposals**, not unscheduled ideas — they live in [cockpit.md](cockpit.md) (C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11) and are tracked as `PLAN.md` Phase 7. Items below stay parked until their revisit trigger is met.
+
 ---
 
 ## FR-1 — RAG over project documents
