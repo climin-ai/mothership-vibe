@@ -11,7 +11,7 @@ import {
   Trash,
 } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
-import { RingMeter } from '@/components/widgets/RingMeter';
+import { ContextMeter } from '@/components/agents/context-meter';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -45,11 +45,13 @@ const ICON_BUTTON = cn(
 );
 
 /** Latest completed run's context usage, or null when capacity is unpublished. */
-function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | null): number | null {
+function latestRunContext(
+  telemetry: { runs: Array<Record<string, unknown>> } | null,
+): { tokens: number; limit: number } | null {
   const latest = latestCompletedRun(telemetry?.runs);
   if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
   if (latest.context_limit <= 0) return null;
-  return (latest.context_tokens / latest.context_limit) * 100;
+  return { tokens: latest.context_tokens, limit: latest.context_limit };
 }
 
 /**
@@ -196,12 +198,10 @@ export function MainHeader() {
     }
   }
 
-  const percent = contextPercent(telemetry);
-  const percentText = percent === null ? '—' : `${percent.toFixed(1)}%`;
+  const latestContext = latestRunContext(telemetry);
   const { activeRun: forceRun } = useForceStore();
   const forceActive = forceRun !== null;
   const forceLabel = forceIndicatorLabel(forceRun);
-  const contextActive = inspectorOpen && inspectorTab === 'context';
 
   const breadcrumbParent =
     appMode === 'chat' ? 'Chat' : (activeWorkspace?.name ?? 'No folder');
@@ -319,23 +319,15 @@ export function MainHeader() {
           </button>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => openInspector('context')}
-          aria-label={
-            percent === null ? 'Context usage not available' : `Context usage ${percentText}`
-          }
-          aria-pressed={contextActive}
-          title="Context usage"
-          className={cn(
-            'flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors duration-150 hover:bg-muted',
-            contextActive && 'bg-muted',
-            FOCUS_RING,
-          )}
-        >
-          <RingMeter percent={percent} size={20} />
-          <span className="font-mono text-micro tabular-nums text-primary-text">{percentText}</span>
-        </button>
+        {latestContext ? (
+          <ContextMeter
+            segments={[
+              { key: 'conversation', label: 'Conversation', tokens: latestContext.tokens },
+            ]}
+            limit={latestContext.limit}
+            side="bottom"
+          />
+        ) : null}
 
         <button
           type="button"
