@@ -34,7 +34,13 @@ function readAll(dir: string): Array<{ file: string; code: string }> {
 }
 
 const uiFiles = readAll('components/ui');
-const componentFiles = [...readAll('components'), ...readAll('pages')];
+// Vendored beUI components (components/agents, components/motion) keep their
+// upstream styling — upstream utility composition (translucent glass layers,
+// physical spacing helpers) is reviewed upstream, not by this contract.
+const VENDORED = ['components/agents/', 'components/motion/'];
+const componentFiles = [...readAll('components'), ...readAll('pages')].filter(
+  (entry) => !VENDORED.some((prefix) => entry.file.startsWith(prefix)),
+);
 
 /** Every file that renders application chrome. */
 const allFiles = componentFiles;
