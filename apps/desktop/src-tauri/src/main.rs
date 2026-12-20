@@ -58,6 +58,12 @@ fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
 }
 
+/// Starts an OS window drag from any non-interactive spot in the shell.
+#[tauri::command]
+fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|error| error.to_string())
+}
+
 fn main() {
     // `--version` / `-V` prints the package version and exits headless (used by
     // the release-workflows container smoke tests and packagers).
@@ -103,6 +109,7 @@ fn main() {
             window_minimize,
             window_toggle_maximize,
             window_close,
+            window_start_dragging,
             dialogs::pick_folder,
             notifications::vibe_notify,
         ])

@@ -312,7 +312,7 @@ export function RailPanel() {
         <aside
           aria-label="Navigation"
           data-rail="collapsed"
-          className="flex w-14 shrink-0 flex-col items-center gap-1 rounded-xl border border-border bg-sidebar py-2 shadow-highlight"
+          className="flex w-14 shrink-0 flex-col items-center gap-1 border-e border-border bg-sidebar py-2"
         >
           <button
             type="button"
@@ -394,10 +394,10 @@ export function RailPanel() {
         aria-label="Navigation"
         data-rail="expanded"
         style={{ '--rail-width': `${railWidth}px` } as React.CSSProperties}
-        className="relative flex w-[var(--rail-width)] shrink-0 flex-col rounded-xl border border-border bg-sidebar shadow-highlight"
+        className="relative flex w-[var(--rail-width)] shrink-0 flex-col border-e border-border bg-sidebar"
       >
         {/* Brand */}
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <div className="flex h-11 shrink-0 items-center gap-2 px-3">
           <VibeGlyph title="Mothership Vibe" />
           <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
             Mothership Vibe
@@ -756,12 +756,10 @@ export function RailPanel() {
           onKeyDown={handleResizeKeyDown}
           onDoubleClick={() => updatePreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}
           className={cn(
-            'absolute inset-y-0 end-0 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center transition-colors duration-150 hover:bg-ring',
+            'absolute inset-y-0 end-0 z-20 w-1.5 cursor-col-resize touch-none transition-colors duration-150 hover:bg-ring',
             FOCUS_RING,
           )}
-        >
-          <span aria-hidden="true" className="h-8 w-0.5 rounded-full bg-border" />
-        </div>
+        />
       </aside>
       {deleteDialog}
     </>

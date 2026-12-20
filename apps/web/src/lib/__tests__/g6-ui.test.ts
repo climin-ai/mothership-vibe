@@ -24,7 +24,7 @@ describe('G6 visual hierarchy contracts', () => {
   });
 
   it('guards the workspace shell and scroll containers against horizontal bleed', () => {
-    expect(source('pages/WorkspacePage.tsx')).toContain('overflow-hidden bg-background p-2');
+    expect(source('pages/WorkspacePage.tsx')).toContain('overflow-hidden rounded-2xl bg-background');
     expect(source('components/canvas/AgentWorkspace.tsx')).toContain(
       'min-w-0 w-full flex-1 overflow-y-auto',
     );

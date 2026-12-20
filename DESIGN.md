@@ -16,7 +16,7 @@
 
 The brand mark is the **official Mothership Vibe logo**: a magenta rocket on a teal → amber gradient tile (`apps/web/public/mothership-logo.png`, rendered through `VibeGlyph`; the Tauri app icon `apps/desktop/src-tauri/icons/icon.png` and the package icons under `packaging/icons/hicolor/` use the same artwork). The signature motif is the **Vibe line**: a small primary-accent waveform that appears in the streaming activity strip and as the composer's live indicator.
 
-The window itself is **two floating rounded panels** — a rail panel and a main panel — separated by a hairline `8px` gutter, so the shell reads as a native desktop object rather than a web page. The rail stays quiet and scannable: brand on top, one primary action, a Search row, collapsible project trees and conversations, and a single Settings row at the bottom. The main header carries only the breadcrumb, the context ring and the window controls.
+The window itself is **a flat two-column shell** — a rail panel and a main panel — separated by a hairline divider inside a rounded, transparent frameless window, so the shell reads as a native desktop object rather than a web page. The rail stays quiet and scannable: brand on top, one primary action, a Search row, collapsible project trees and conversations, and a single Settings row at the bottom. The main header carries only the breadcrumb, the context ring and the window controls.
 
 ### 5 Core Design Principles
 1. **Dark first, light respected.** Dark is the default first paint. Light is a first-class twin with every token defined and every contrast pair passing — never an afterthought.
@@ -392,9 +392,9 @@ The command palette is the keyboard-first entry point to every action; quick ope
 
 ### 5.6 Navigation — Rail panel, Main header, Inspector
 
-The shell is two floating rounded panels separated by an `8px` gutter (§6.2): the **rail panel** on the start side and the **main panel** holding the main header, canvas and inspector. There is no session tab strip and no bottom status strip — the sidebar lists every project and conversation, and the header shows the active conversation.
+The shell is a full-bleed two-column layout (§6.2): the **rail panel** on the start side and the **main panel** holding the main header, canvas and inspector, separated by a hairline divider. The window itself is frameless and transparent with `rounded-2xl` corners, so no panel carries a rounded card border or shadow. There is no session tab strip, no bottom status strip and no native menubar — the sidebar lists every project and conversation, and the header shows the active conversation. Pressing and holding on any non-interactive surface drags the window.
 
-* **Rail panel (`w-64` expanded / `w-14` collapsed, `bg-sidebar border border-border rounded-xl shadow-highlight`, inset `8px`, resizable `200–360px` via a trailing-edge `role="separator"` — pointer drag, keyboard arrows `±16px`, `Home`/`End`, double-click resets to `256px`, persisted; toggle `Ctrl+B`):**
+* **Rail panel (`w-64` expanded / `w-14` collapsed, full height, `bg-sidebar border-e border-border`, resizable `200–360px` via a trailing-edge `role="separator"` — pointer drag, keyboard arrows `±16px`, `Home`/`End`, double-click resets to `256px`, persisted; toggle `Ctrl+B`):**
   * **Brand row (`h-12 px-3`):** the **Vibe logo** (`VibeGlyph`, 24px rounded tile, §1) + `Mothership Vibe` (`text-ui font-medium text-foreground`), then the **Collapse sidebar** icon button (`Ctrl+B`).
   * **Primary action:** one full-width primary button (`bg-primary text-primary-foreground`) — `New session` in Code Mode with an active workspace, otherwise `New chat`.
   * **Search row (`h-8 rounded-lg px-2.5 text-ui text-muted-foreground`):** search glyph + `Search`; hover `bg-muted text-foreground`; focus ring; opens the command palette (§5.3). No inline search input.
@@ -403,7 +403,7 @@ The shell is two floating rounded panels separated by an `8px` gutter (§6.2): t
   * **Force runs section** (when any run exists): run rows with status dot + title + relative time; finished runs open read-only.
   * **Footer (`p-2 border-t border-border`):** a single `Settings` row (`Ctrl+,`).
   * Collapsed rail (`56px`): logo-only expand button, Search, primary `+`, workspace identity tiles, Settings; each with `aria-label` and a tooltip.
-* **Main header (`h-11 px-3`, `bg-background`, Tauri `decorations: false` + `data-tauri-drag-region`):**
+* **Main header (`h-11 px-3`, `bg-background border-b border-border`, Tauri `decorations: false` + `data-tauri-drag-region`):**
   * Left: breadcrumb `Chat | <workspace name> | No folder / <session title>` (`text-ui`, muted parent, foreground current), inline rename input, and the `…` session actions menu (`Rename`, `Export as Markdown`, `Delete`).
   * Right: the **Force indicator** when a Force run is active (primary badge `Force · 2 working` + status dot, toggles the inspector Force tab), the **Context Usage Ring** (primary arc on a `--border` track, `--primary-text` percentage, opens the inspector Context tab — the only context readout in the shell), the **inspector toggle** (`Ctrl+Shift+I`), and the **window controls** (`minimize`, `maximize/restore`, `close`, each `40×40`; close hover `bg-destructive-fill text-white`).
   * There is no native menubar or window title bar — `decorations: false` plus a transparent window with rounded `2xl` shell corners, so the header drag region is the only chrome. Tray actions live in the system tray (§6.8).
@@ -507,11 +507,11 @@ Every screen in `PRD.md` maps to one of these layouts. All screens are inside th
 5. **Cockpit (planned — [cockpit.md](cockpit.md)):** after the Welcome Tour closes (first run: tour → Cockpit) the main canvas shows the Cockpit (§6.9) instead of the empty workspace. With no provider key the Providers shortcut card is highlighted; starting a mode leads to provider setup first, then continues into that mode.
 
 ### 6.2 Main Agent Workspace — Code Mode (PRD §5.1 G, Flow 2/3/4)
-Full-viewport (`h-screen w-screen overflow-hidden`) **Vibe Shell** — two floating `rounded-xl` panels on `--background` with an `8px` gutter (`p-2 gap-2`):
-1. **Rail panel (`256px` default, `200–360px`, floating):** brand row (Vibe logo, `Mothership Vibe`, Collapse), primary `New session` / `New chat` button, `Search` row, `Projects` section with identity tiles + collapsible session tree + delete, `Chats`, `Force runs`, footer `Settings` (§5.6).
-2. **Main panel (floating, `flex-1`):**
+Full-viewport (`h-dvh w-screen overflow-hidden rounded-2xl`) **Vibe Shell** — flat sidebar and main columns separated by a hairline, no floating panel borders or shadows:
+1. **Rail panel (`256px` default, `200–360px`, full height with a trailing hairline):** brand row (Vibe logo, `Mothership Vibe`, Collapse), primary `New session` / `New chat` button, `Search` row, `Projects` section with identity tiles + collapsible session tree + delete, `Chats`, `Force runs`, footer `Settings` (§5.6).
+2. **Main panel (`flex-1`, flat `bg-background`):**
    * **Main header (`44px`):** breadcrumb `Chat | <folder> | No folder / <session>`, `…` session actions menu (`Rename`, `Export as Markdown`, `Delete`); right cluster: Force indicator, Context Usage Ring, inspector toggle, window controls (§5.6).
-   * **Agent canvas (`flex-1`, `bg-background` with `--gradient-spotlight` at the top):**
+   * **Agent canvas (`flex-1`, flat `bg-background`):**
      * **Feed:** scrollable, centred at `max-w-[860px]` (Comfortable) or `max-w-[1080px]` (Wide) with symmetric `px-6 sm:px-8` spacing — quiet read-only tool rows, collapsed grouped exploration batches, collapsible Shell cards, approval cards, summaries, long assistant messages collapsed with `Show full message` when the preference is on, collapsible `Changes` diff card (auto-expanded per preference) with `Discard changes` — no PR shipping form.
      * **Activity strip:** while streaming, the Vibe waveform + `Thinking…` / `Working…` / `Writing…` + detail sits above the composer; it vanishes when the run completes.
      * **Sticky auto-scroll:** pinned during streaming, disengages when the user scrolls more than `80px` from the bottom; a centred floating pill (`rounded-full border border-border bg-overlay-surface backdrop-blur-xl px-3 py-1.5 text-ui text-foreground shadow-popover`, `ArrowDown`, `aria-label="Scroll to latest response"`) jumps back.

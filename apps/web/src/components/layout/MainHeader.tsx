@@ -210,7 +210,7 @@ export function MainHeader() {
     <header
       data-tauri-drag-region
       aria-label="Main header"
-      className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden bg-background px-3"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border bg-background px-3"
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <span

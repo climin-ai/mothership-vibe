@@ -210,7 +210,8 @@ describe('E3 responsive layout contract', () => {
     expect(rail).toContain('aria-label="Expand sidebar"');
     expect(rail).toContain('title="Expand sidebar (Ctrl B)"');
     expect(rail).toContain('bg-sidebar');
-    expect(rail).toContain('rounded-xl');
+    // Flat hairline shell: the rail is separated by a border, not a floating card.
+    expect(rail).toContain('border-e border-border bg-sidebar');
   });
 
   it('gives the main header drag region and window controls', () => {
@@ -410,7 +411,7 @@ describe('E3 review corrections', () => {
 
   it('R3 — uses dynamic viewport height and safe areas', () => {
     expect(file('pages/WorkspacePage.tsx')).toContain('h-dvh');
-    expect(file('pages/WorkspacePage.tsx')).toContain('pb-[env(safe-area-inset-bottom)]');
+    expect(file('pages/WorkspacePage.tsx')).toContain('overflow-hidden rounded-2xl');
     expect(file('components/composer/FloatingComposer.tsx')).toContain(
       'pb-[max(1rem,env(safe-area-inset-bottom))]',
     );

@@ -164,6 +164,7 @@ export function AgentFeed({
 
   return (
     <div
+      data-no-drag
       aria-live="polite"
       aria-label="Agent conversation"
       className={cn(

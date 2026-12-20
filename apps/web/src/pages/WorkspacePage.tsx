@@ -26,12 +26,14 @@ import { WelcomeTourDialog } from '@/components/modals/WelcomeTourDialog';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { isWelcomeTourDismissed } from '@/lib/welcome-tour';
+import { windowStartDrag } from '@/lib/desktop';
 
 /**
- * The Vibe Shell (DESIGN.md §5.6 / §6.2): two floating `rounded-xl` panels on
- * `--background` with an `8px` gutter — the rail panel and the main panel
- * (header, session tabs, canvas + inspector, status strip) — plus the command
- * palette / quick open overlay and the global shortcut map (§6.7).
+ * The Vibe Shell (DESIGN.md §5.6 / §6.2): a full-bleed two-column layout — the
+ * rail panel separated from the main panel (header, canvas + inspector) by a
+ * hairline divider — plus the command palette / quick open overlay and the
+ * global shortcut map (§6.7). Pressing and holding on any non-interactive spot
+ * drags the frameless window.
  */
 function VibeShell() {
   const {
@@ -58,6 +60,31 @@ function VibeShell() {
     activeSession?.id ?? null,
   );
   const openFolder = useOpenFolder();
+
+  // Frameless window: press-and-hold on any non-interactive surface drags the
+  // window. The header keeps `data-tauri-drag-region`; conversation text and
+  // controls opt out so selection and clicks keep working.
+  useEffect(() => {
+    function onMouseDown(event: MouseEvent): void {
+      if (event.button !== 0) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (
+        target.closest(
+          'button, a, input, textarea, select, option, label, summary, pre, code, ' +
+            '[contenteditable="true"], [role="button"], [role="link"], [role="menuitem"], ' +
+            '[role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], ' +
+            '[role="slider"], [role="combobox"], [role="dialog"], [role="alertdialog"], ' +
+            '[role="menu"], [role="listbox"], [data-no-drag], [data-tauri-drag-region]',
+        )
+      ) {
+        return;
+      }
+      void windowStartDrag();
+    }
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, []);
 
   const [tourOpen, setTourOpen] = useState(
     () => preferences.showWelcomeTour && !isWelcomeTourDismissed(),
@@ -223,20 +250,14 @@ function VibeShell() {
   ]);
 
   return (
-    <div className="flex h-dvh w-screen min-w-0 gap-2 overflow-hidden bg-background p-2 pb-[env(safe-area-inset-bottom)] rounded-2xl">
+    <div className="flex h-dvh w-screen min-w-0 overflow-hidden rounded-2xl bg-background">
       <RailPanel />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-highlight">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <MainHeader />
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <main className="@container/canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
-            <div
-              aria-hidden="true"
-              data-canvas-spotlight
-              className="pointer-events-none absolute inset-x-0 top-0 h-48"
-              style={{ backgroundImage: 'var(--gradient-spotlight)' }}
-            />
             {appMode === 'chat' ? (
               activeSession?.kind === 'chat' ? (
                 <ErrorBoundary key={activeSession.id} scope="The conversation view">

@@ -6,7 +6,8 @@ import { isTauri } from './bootstrap';
  * - `pick_folder` opens the native folder chooser (returns the absolute path or
  *   null when cancelled).
  * - `window_minimize` / `window_toggle_maximize` / `window_close` back the
- *   in-app window controls for the frameless (`decorations: false`) window.
+ *   in-app window controls for the frameless (`decorations: false`) window, and
+ *   `window_start_dragging` lets the shell drag the window from empty surfaces.
  *
  * Outside Tauri (plain browser dev) every call is a safe no-op so the SPA still
  * renders; the folder picker returns null and the caller explains that the
@@ -50,6 +51,12 @@ export async function windowToggleMaximize(): Promise<boolean> {
 export async function windowClose(): Promise<void> {
   if (!isTauri()) return;
   await invoke<void>('window_close');
+}
+
+/** Starts dragging the frameless window from any non-interactive spot. */
+export async function windowStartDrag(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke<void>('window_start_dragging');
 }
 
 /**

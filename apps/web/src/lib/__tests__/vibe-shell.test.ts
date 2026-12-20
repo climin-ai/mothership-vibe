@@ -330,25 +330,30 @@ describe('Vibe Shell component contracts', () => {
       '<SettingsDialog onOpenTour={openTourFromSettings} />',
       '<ModelProviderModal />',
       'matchShortcut(event)',
-      'data-canvas-spotlight',
     ]) {
       expect(page).toContain(snippet);
     }
     // SessionTabs and StatusStrip were removed in the minimal shell cleanup.
     expect(page).not.toContain('<SessionTabs');
     expect(page).not.toContain('<StatusStrip');
-    expect(page).toContain('overflow-hidden bg-background p-2');
-    expect(page).toContain('gap-2');
+    expect(page).toContain('overflow-hidden rounded-2xl bg-background');
+    // Flat canvas: the gradient spotlight was removed.
+    expect(page).not.toContain('data-canvas-spotlight');
   });
 
-  it('uses the floating rounded panels on the 8px gutter', () => {
+  it('uses full-bleed columns separated by hairlines instead of floating panels', () => {
     const rail = source('components/layout/RailPanel.tsx');
-    expect(rail).toContain('rounded-xl border border-border bg-sidebar shadow-highlight');
+    expect(rail).toContain('border-e border-border bg-sidebar');
+    expect(rail).not.toContain('rounded-xl border border-border bg-sidebar shadow-highlight');
     expect(rail).toContain('data-rail="expanded"');
     expect(rail).toContain('data-rail="collapsed"');
 
+    const header = source('components/layout/MainHeader.tsx');
+    expect(header).toContain('border-b border-border bg-background');
+
     const page = source('pages/WorkspacePage.tsx');
-    expect(page).toContain('rounded-xl border border-border bg-background shadow-highlight');
+    expect(page).toContain('flex min-w-0 flex-1 flex-col overflow-hidden bg-background');
+    expect(page).not.toContain('rounded-xl border border-border bg-background shadow-highlight');
   });
 
   it('builds the minimal rail per §5.6', () => {
