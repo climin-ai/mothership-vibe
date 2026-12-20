@@ -81,9 +81,10 @@ const ShellDisabledMessage = "Command execution is disabled on this deployment b
 //   - the child gets a scrubbed allowlist environment (no VIBE_* variables, API
 //     keys, PATs or SSH agent sockets);
 //   - when VIBE_SANDBOX_MODE is auto|bwrap and bubblewrap is available, the
-//     command runs inside bwrap (read-only system view, only the workspace
-//     writable, /tmp read-only) with optional Landlock and seccomp layers; the
-//     engaged layers are reported in SandboxLayer and recorded on tool_calls.
+//     command runs inside bwrap (read-only system view, private tmpfs /tmp, no
+//     network namespace, only the workspace writable, protected paths masked)
+//     with optional Landlock and seccomp layers; the engaged layers are
+//     reported in SandboxLayer and recorded on tool_calls.
 func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.RawMessage) ToolResult {
 	rt := t.currentRuntime()
 	// Deployment policy outranks every argument, permission mode and approval.
@@ -136,44 +137,12 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 		return noRun(ToolResult{OK: false, Output: "Aborted by operator"})
 	}
 
-	shPath, err := exec.LookPath("sh")
-	if err != nil {
-		return noRun(errorResult("sh is not available"))
-	}
-
 	env := scrubbedShellEnv()
-	var cmd *exec.Cmd
-	var extraFiles []*os.File
-	cmdDir := cwd
-	if rt.sandbox.Bwrap {
-		bwrapPath, lookErr := exec.LookPath("bwrap")
-		if lookErr != nil {
-			return noRun(errorResult("bubblewrap (bwrap) is not available"))
-		}
-		exePath := ""
-		if rt.sandbox.Landlock {
-			exePath, lookErr = os.Executable()
-			if lookErr != nil {
-				return noRun(errorResult("Failed to prepare sandbox helper"))
-			}
-			env = append(env, sandboxHelperEnv+"=1", sandboxHelperRWEnv+"="+canonRoot)
-		}
-		bwrapArgv, files, buildErr := bwrapArgs(shPath, command, cwd, canonRoot, rt.sandbox, exePath)
-		if buildErr != nil {
-			for _, f := range files {
-				_ = f.Close()
-			}
-			return noRun(errorResult("Failed to prepare sandbox"))
-		}
-		cmd = exec.Command(bwrapPath, bwrapArgv...)
-		cmd.ExtraFiles = files
-		extraFiles = files
-		cmdDir = canonRoot
-	} else {
-		cmd = exec.Command(shPath, "-c", command)
+	cmd, extraFiles, cleanup, buildErr := BuildSandboxedShell(rt.sandbox, command, cwd, canonRoot, env)
+	if buildErr != nil {
+		return noRun(errorResult("Failed to prepare sandbox: " + buildErr.Error()))
 	}
-	cmd.Dir = cmdDir
-	cmd.Env = env
+	defer cleanup()
 	buf := &cappedBuffer{limit: RunCommandMaxOutputBytes}
 	cmd.Stdout = buf
 	cmd.Stderr = buf
@@ -375,28 +344,26 @@ var destructiveCommandRules = []commandRule{
 	{regexp.MustCompile(`(?i)--no-preserve-root`), "root filesystem delete"},
 }
 
-// mutatingShellPattern matches shell verbs and redirections that can write
-// files; protectedShellSegment then refuses writes to .git and .env*
-// (using the same allowlist as the file tools, so .env.example stays writable).
-var (
-	mutatingShellPattern    = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\btee\b|\bsed\s+-i|\btruncate\b|\bchmod\b|\bchown\b|\bln\b|\bmkdir\b|\btouch\b|\bdd\b|>>?|\bgit\s+(checkout|reset|clean|rm)\b)`)
-	protectedShellCandidate = regexp.MustCompile(`(?i)(^|[\s/'"=])(\.git|\.env)([a-z0-9._-]*)`)
-)
+// protectedShellCandidate matches a protected path segment named anywhere in a
+// shell command. Reads and writes are both refused (using the same allowlist as
+// the file tools, so .env.example stays usable); the bwrap mount masks enforce
+// the same rule at the kernel boundary.
+var protectedShellCandidate = regexp.MustCompile(`(?i)(^|[\s/'"=])(\.git|\.env|\.envrc|\.gitconfig|hooks\.json)([a-z0-9._-]*)`)
 
-// protectedShellSegment returns ".git" or ".env" when the command names a
-// protected path segment, and "" otherwise.
+// protectedShellSegment returns the protected path segment the command names,
+// and "" otherwise.
 func protectedShellSegment(command string) string {
 	for _, match := range protectedShellCandidate.FindAllStringSubmatch(command, -1) {
 		segment := match[2] + match[3]
 		if IsProtectedSegment(segment) {
-			return match[2]
+			return segment
 		}
 	}
 	return ""
 }
 
 // checkCommand returns a refusal message when the command is on the denylist
-// or would write to a protected path, and "" when the command is allowed.
+// or names a protected path, and "" when the command is allowed.
 func checkCommand(command string) string {
 	trimmed := strings.TrimSpace(command)
 	if trimmed == "" {
@@ -407,10 +374,8 @@ func checkCommand(command string) string {
 			return "Blocked destructive command: " + rule.reason
 		}
 	}
-	if mutatingShellPattern.MatchString(trimmed) {
-		if segment := protectedShellSegment(trimmed); segment != "" {
-			return "Blocked shell write to protected path: " + segment
-		}
+	if segment := protectedShellSegment(trimmed); segment != "" {
+		return "Blocked shell access to protected path: " + segment
 	}
 	return ""
 }

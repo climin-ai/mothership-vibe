@@ -558,18 +558,6 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if session.Kind == "chat" {
 		toolNames = []string{"web_fetch"}
 	}
-	// Lifecycle hooks come from the workspace's hooks.json and are re-read on
-	// every run so edits take effect without a restart. A malformed file fails
-	// open: log a warning and run with no hooks.
-	var hooks *policy.HookSet
-	if workspaceRoot != "" {
-		hs, hookErr := policy.LoadHooks(filepath.Join(workspaceRoot, policy.HookFile))
-		if hookErr != nil {
-			slog.Warn("hooks.json could not be loaded — hooks disabled for this run", "workspace", workspaceRoot, "error", hookErr)
-		} else if hs.Len() > 0 {
-			hooks = hs
-		}
-	}
 	staticPrompt, dynamicPrompt := agent.BuildSystemPrompt(agent.PromptOptions{
 		WorkspacePath:  workspaceRoot,
 		WorkspaceName:  workspaceName,
@@ -659,6 +647,80 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	policyConfig := h.deps.Policy
 	if h.deps.Settings != nil {
 		policyConfig.ShellEnabled = h.deps.Settings.Snapshot().ShellEnabled
+	}
+
+	// Lifecycle hooks come from the workspace's hooks.json and are re-read on
+	// every run so edits take effect without a restart. They execute shell
+	// commands, so they are gated like run_command:
+	//   - hooks only load when shell execution is enabled and the session is
+	//     not read-only;
+	//   - the file is opened with O_NOFOLLOW (a symlink or special file is
+	//     refused) and a malformed file fails open with no hooks;
+	//   - the user must approve the exact SHA-256 of the file contents through
+	//     the normal approval card; "remember for session" binds the grant to
+	//     that hash, so editing hooks.json re-prompts;
+	//   - approved hooks run inside the same kernel sandbox as run_command.
+	var hooks *policy.HookSet
+	if workspaceRoot != "" && session.Kind != "chat" {
+		hs, hookErr := policy.LoadHooks(filepath.Join(workspaceRoot, policy.HookFile))
+		switch {
+		case hookErr != nil:
+			slog.Warn("hooks.json could not be loaded — hooks disabled for this run", "workspace", workspaceRoot, "error", hookErr)
+		case hs.Len() == 0:
+			// No hooks configured.
+		case !policyConfig.ShellEnabled:
+			slog.Info("hooks.json ignored — shell execution is disabled", "workspace", workspaceRoot)
+		case approvalMode == policy.ModeReadOnly:
+			slog.Info("hooks.json ignored — read-only session", "workspace", workspaceRoot)
+		default:
+			if h.deps.Registry == nil {
+				break
+			}
+			plan, _ := h.deps.Registry.ShellStatus()
+			if plan.Err != "" {
+				slog.Warn("hooks.json skipped — sandbox unavailable", "workspace", workspaceRoot, "error", plan.Err)
+				break
+			}
+			resource := policy.HookFile + " sha256:" + hs.Hash
+			reason := fmt.Sprintf(
+				"This workspace's hooks.json runs %d shell command(s) on this machine. Approve only if you trust this repository.",
+				hs.Len(),
+			)
+			approved := false
+			for _, grant := range h.sessionGrants(ctx, session.ID) {
+				if grant.Matches(policy.HookApprovalTool, resource) {
+					approved = true
+					break
+				}
+			}
+			if !approved {
+				toolCallID := "hooks_" + hs.Hash[:12]
+				approval, decisionCh := h.deps.Approvals.RequestForCall(
+					runID, session.ID, toolCallID, policy.HookApprovalTool, approvalMode, resource, reason,
+				)
+				emitter.DataApproval(map[string]any{
+					"run_id":           runID,
+					"tool_call_id":     toolCallID,
+					"tool_name":        policy.HookApprovalTool,
+					"args":             map[string]any{"path": policy.HookFile, "sha256": hs.Hash, "hooks": hs.Len()},
+					"reason":           reason,
+					"resource_pattern": approval.Pattern,
+				})
+				select {
+				case d, ok := <-decisionCh:
+					approved = ok && d == policy.DecisionApprove
+				case <-ctx.Done():
+					h.deps.Approvals.DiscardRun(runID)
+				}
+				if !approved {
+					slog.Info("hooks.json not approved — hooks skipped for this run", "workspace", workspaceRoot)
+				}
+			}
+			if approved {
+				hs.Sandbox = &plan
+				hooks = hs
+			}
+		}
 	}
 
 	// onApproval is the approval gate: policy order deployment toggle → mode →

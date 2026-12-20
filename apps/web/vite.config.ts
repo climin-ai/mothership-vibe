@@ -20,6 +20,19 @@ import { themeBootstrapPlugin } from './src/lib/theme-bootstrap';
  */
 export default defineConfig(() => {
   const useHttps = process.env.DEV_HTTPS !== 'false';
+  // scripts/dev-web.mjs starts the Go sidecar with a random per-launch bearer
+  // token and passes it here; the proxy injects it so the browser never sees it
+  // and the API stays authenticated even on loopback.
+  const apiToken = process.env.VIBE_DEV_API_TOKEN?.trim() ?? '';
+  const apiProxy = {
+    target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
+    // The Go sidecar's loopback guard requires Host to be its own loopback
+    // host:port (apps/server-go/internal/httpapi/middleware.go), so rewrite it
+    // to the proxy target instead of forwarding the Vite origin's Host header.
+    changeOrigin: true,
+    secure: false,
+    ...(apiToken ? { headers: { Authorization: `Bearer ${apiToken}` } } : {}),
+  };
 
   return {
     plugins: [
@@ -33,22 +46,21 @@ export default defineConfig(() => {
       },
     },
     server: {
-      host: true,
+      // Loopback only: never bind the dev server to the LAN. `localhost`
+      // (rather than 0.0.0.0) keeps Tauri's devUrl origin (http://localhost:5173)
+      // reachable on hosts where localhost resolves to ::1.
+      host: 'localhost',
       port: 5173,
       strictPort: true,
       proxy: {
-        '/api/v1': {
-          target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
-          // Keep the original Host header so the server's same-origin guard sees
-          // one consistent origin (apps/server/src/middleware/same-origin.ts).
-          changeOrigin: false,
-          secure: false,
-        },
+        '/api/v1': apiProxy,
       },
     },
     build: {
       outDir: 'dist',
-      sourcemap: true,
+      // Never ship source maps: the Tauri bundle embeds dist/ and would expose
+      // original TypeScript sources and comments.
+      sourcemap: false,
       /**
        * PRE-CSP-FONT: never inline an asset as a `data:` URI.
        *
@@ -104,15 +116,11 @@ export default defineConfig(() => {
      * built bundle can be exercised end to end before it is containerised.
      */
     preview: {
-      host: true,
+      host: 'localhost',
       port: 4173,
       strictPort: true,
       proxy: {
-        '/api/v1': {
-          target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
-          changeOrigin: false,
-          secure: false,
-        },
+        '/api/v1': apiProxy,
       },
     },
   };

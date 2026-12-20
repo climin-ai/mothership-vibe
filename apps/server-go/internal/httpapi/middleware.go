@@ -8,15 +8,21 @@ import (
 	"strings"
 )
 
-// allowedOrigins are the webview origins that may call the loopback API:
-// Vite dev server (http/https) and the Tauri custom protocol origins.
-var allowedOrigins = map[string]bool{
-	"http://localhost:5173":   true,
-	"https://localhost:5173":  true,
-	"http://127.0.0.1:5173":   true,
+// productionOrigins are the webview origins that may call the loopback API in
+// a packaged build: only the Tauri custom protocol origins.
+var productionOrigins = map[string]bool{
 	"tauri://localhost":       true,
 	"http://tauri.localhost":  true,
 	"https://tauri.localhost": true,
+}
+
+// devOrigins are the Vite dev server origins. They are accepted only when the
+// sidecar runs in a development build (VIBE_DEV_ORIGINS=1, set by the debug
+// Tauri shell / dev runner), never in a packaged release.
+var devOrigins = map[string]bool{
+	"http://localhost:5173":  true,
+	"https://localhost:5173": true,
+	"http://127.0.0.1:5173":  true,
 }
 
 // AllowedHostsForPort returns the exact Host header values the sidecar accepts
@@ -62,23 +68,27 @@ func loopbackGuardMiddleware(allowedHosts []string) func(http.Handler) http.Hand
 
 // corsMiddleware answers preflight requests and adds CORS headers for the
 // allowed webview origins. The API is loopback + bearer-token protected; CORS
-// only lets the webview read responses.
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		if origin != "" && allowedOrigins[origin] {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Max-Age", "600")
-		}
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+// only lets the webview read responses. dev enables the Vite dev-server origins
+// (development builds only).
+func corsMiddleware(dev bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			allowed := productionOrigins[origin] || (dev && devOrigins[origin])
+			if origin != "" && allowed {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Max-Age", "600")
+			}
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // bearerAuthMiddleware requires `Authorization: Bearer <token>` on every route

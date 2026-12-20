@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -114,8 +115,8 @@ func detectSeccomp() bool {
 // the layers engaged for run_command.
 //
 //   - off: nothing.
-//   - auto: bwrap + Landlock + seccomp where available; degrades to the
-//     available subset (or none) when a layer is missing.
+//   - auto: bwrap + Landlock + seccomp where available; fails closed when
+//     bubblewrap is missing (a missing kernel layer is never silently skipped).
 //   - bwrap: requires bubblewrap; fails closed (Plan.Err) when it is missing.
 func ResolveSandboxPlan(mode string, caps SandboxCapabilities) SandboxPlan {
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -133,8 +134,10 @@ func ResolveSandboxPlan(mode string, caps SandboxCapabilities) SandboxPlan {
 		}
 	case SandboxModeAuto:
 		if !caps.Bwrap {
-			// No bubblewrap: nothing to wrap with. Report "none" and let the
-			// ruleset + denylist carry the call (degraded, visible in /system).
+			// Fail closed: running unwrapped while the user expects sandboxing
+			// is worse than refusing the call. Turning shell off or explicitly
+			// selecting sandbox_mode "off" are the only ways past this.
+			plan.Err = "sandbox mode auto requires bubblewrap (bwrap), which is not available; install bubblewrap or explicitly set sandbox_mode to off"
 			return plan
 		}
 	default:
@@ -477,18 +480,25 @@ func seccompFilterFile() (*os.File, error) {
 // bwrapArgs builds the bubblewrap argument vector for one run_command call.
 //
 // The sandbox sees a read-only view of the system (/usr, /bin, /sbin, /lib,
-// /lib64, /etc, /tmp), private /dev and /proc, and only the workspace bound
-// read-write; /home is not mounted at all. When Landlock is planned, the
-// current executable is bound read-only at sandboxHelperPath and runs the
-// command after applying the ruleset; when seccomp is planned, the BPF filter
-// is attached with --seccomp.
-func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath string) ([]string, []*os.File, error) {
+// /lib64, /etc), a private tmpfs /tmp (the host's /tmp is never mounted), no
+// network namespace (--unshare-net), private /dev and /proc, and only the
+// workspace bound read-write; /home is not mounted at all. Protected paths in
+// the workspace (.git hooks/config, .env*, .envrc, .gitconfig, hooks.json) are
+// masked read-only at the mount boundary so shell commands cannot read
+// credentials or plant persistent hooks. When Landlock is planned, the current
+// executable is bound read-only at sandboxHelperPath and runs the command after
+// applying the ruleset; when seccomp is planned, the BPF filter is attached
+// with --seccomp. The returned cleanup func removes the temporary mask sources
+// and must be called after the command finishes.
+func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath string) ([]string, []*os.File, func(), error) {
+	noop := func() {}
 	args := []string{
 		"--die-with-parent",
 		"--new-session",
 		"--unshare-pid",
 		"--unshare-ipc",
 		"--unshare-uts",
+		"--unshare-net",
 		"--unshare-cgroup-try",
 		"--ro-bind", "/usr", "/usr",
 		"--ro-bind-try", "/bin", "/bin",
@@ -496,17 +506,23 @@ func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath
 		"--ro-bind-try", "/lib", "/lib",
 		"--ro-bind-try", "/lib64", "/lib64",
 		"--ro-bind", "/etc", "/etc",
-		"--ro-bind-try", "/tmp", "/tmp",
+		"--tmpfs", "/tmp",
 		"--dev", "/dev",
 		"--proc", "/proc",
 		"--bind", workspace, workspace,
-		"--chdir", cwd,
 	}
+	maskArgs, maskCleanup, err := protectedMountArgs(workspace)
+	if err != nil {
+		return nil, nil, noop, err
+	}
+	args = append(args, maskArgs...)
+	args = append(args, "--chdir", cwd)
 	var files []*os.File
 	if plan.Seccomp {
 		file, err := seccompFilterFile()
 		if err != nil {
-			return nil, nil, err
+			maskCleanup()
+			return nil, nil, noop, err
 		}
 		files = append(files, file)
 		// ExtraFiles[0] is fd 3 in the child.
@@ -514,12 +530,161 @@ func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath
 	}
 	if plan.Landlock {
 		if exePath == "" {
-			return nil, files, errors.New("sandbox helper path unavailable")
+			for _, f := range files {
+				_ = f.Close()
+			}
+			maskCleanup()
+			return nil, nil, noop, errors.New("sandbox helper path unavailable")
 		}
 		args = append(args, "--ro-bind", exePath, sandboxHelperPath)
 		args = append(args, "--", sandboxHelperPath, "sh", "-c", command)
 	} else {
 		args = append(args, "--", shPath, "-c", command)
 	}
-	return args, files, nil
+	return args, files, maskCleanup, nil
+}
+
+// sandboxMaskWalkLimit bounds the protected-path walk so a huge workspace never
+// delays a command noticeably.
+const sandboxMaskWalkLimit = 20000
+
+// protectedMountArgs returns bwrap arguments that mask protected paths inside
+// the workspace: .git/hooks and .git/config are bound read-only (or a .git
+// worktree file is bound read-only), and every .env*, .envrc, .gitconfig and
+// hooks.json entry is bound to an empty read-only file (or empty directory).
+// It also returns a cleanup func that removes the temporary mask sources.
+func protectedMountArgs(workspace string) ([]string, func(), error) {
+	tempDir, err := os.MkdirTemp("", "vibe-sandbox-mask-")
+	if err != nil {
+		return nil, nil, fmt.Errorf("sandbox mask: %w", err)
+	}
+	cleanup := func() { _ = os.RemoveAll(tempDir) }
+	emptyDir := filepath.Join(tempDir, "empty-dir")
+	emptyFile := filepath.Join(tempDir, "empty-file")
+	if err := os.Mkdir(emptyDir, 0o700); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("sandbox mask: %w", err)
+	}
+	if err := os.WriteFile(emptyFile, nil, 0o600); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("sandbox mask: %w", err)
+	}
+
+	var args []string
+	masked := make(map[string]bool)
+	maskFile := func(path string) {
+		if masked[path] {
+			return
+		}
+		masked[path] = true
+		args = append(args, "--ro-bind", emptyFile, path)
+	}
+	maskDir := func(path string) {
+		if masked[path] {
+			return
+		}
+		masked[path] = true
+		args = append(args, "--ro-bind", emptyDir, path)
+	}
+
+	// .git: hooks and config are the persistence vectors. A .git *file* is a
+	// worktree pointer and is made read-only itself.
+	gitPath := filepath.Join(workspace, ".git")
+	if info, lerr := os.Lstat(gitPath); lerr == nil {
+		if info.IsDir() {
+			maskDir(filepath.Join(gitPath, "hooks"))
+			maskFile(filepath.Join(gitPath, "config"))
+		} else if info.Mode().IsRegular() {
+			masked[gitPath] = true
+			args = append(args, "--ro-bind", gitPath, gitPath)
+		}
+	}
+
+	// Walk the workspace for protected files. Symlinks with a protected name
+	// are resolved and their in-workspace target is masked instead (a mount
+	// cannot safely replace a symlink without following it).
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		if depth > 12 || len(masked) >= sandboxMaskWalkLimit {
+			return
+		}
+		entries, rerr := os.ReadDir(dir)
+		if rerr != nil {
+			return
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == ".git" || name == "node_modules" {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			if IsProtectedSegment(name) {
+				mode := entry.Type()
+				switch {
+				case mode&os.ModeSymlink != 0:
+					resolved, eerr := filepath.EvalSymlinks(full)
+					if eerr != nil || !isInside(workspace, resolved) {
+						continue
+					}
+					if info, serr := os.Lstat(resolved); serr == nil {
+						if info.IsDir() {
+							maskDir(resolved)
+						} else if info.Mode().IsRegular() {
+							maskFile(resolved)
+						}
+					}
+				case entry.IsDir():
+					maskDir(full)
+				case mode.IsRegular():
+					maskFile(full)
+				}
+				continue
+			}
+			if entry.IsDir() {
+				walk(full, depth+1)
+			}
+		}
+	}
+	walk(workspace, 0)
+	return args, cleanup, nil
+}
+
+// BuildSandboxedShell builds an *exec.Cmd that runs `sh -c command` inside the
+// kernel sandbox described by plan, reusing the same bwrap + Landlock +
+// seccomp stack as run_command. The caller must close the returned files after
+// Start and call cleanup after the command finishes. When plan.Bwrap is false
+// the command runs directly in cwd (only for the explicit "off" mode; callers
+// decide whether that is acceptable).
+func BuildSandboxedShell(plan SandboxPlan, command, cwd, workspace string, env []string) (*exec.Cmd, []*os.File, func(), error) {
+	shPath, err := exec.LookPath("sh")
+	if err != nil {
+		return nil, nil, nil, errors.New("sh is not available")
+	}
+	if !plan.Bwrap {
+		cmd := exec.Command(shPath, "-c", command)
+		cmd.Dir = cwd
+		cmd.Env = env
+		return cmd, nil, func() {}, nil
+	}
+	bwrapPath, err := exec.LookPath("bwrap")
+	if err != nil {
+		return nil, nil, nil, errors.New("bubblewrap (bwrap) is not available")
+	}
+	exePath := ""
+	if plan.Landlock {
+		exePath, err = os.Executable()
+		if err != nil {
+			return nil, nil, nil, errors.New("failed to prepare sandbox helper")
+		}
+		env = append(append([]string(nil), env...), sandboxHelperEnv+"=1", sandboxHelperRWEnv+"="+workspace)
+	}
+	argv, files, cleanup, err := bwrapArgs(shPath, command, cwd, workspace, plan, exePath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cmd := exec.Command(bwrapPath, argv...)
+	cmd.ExtraFiles = files
+	cmd.Dir = workspace
+	cmd.Env = env
+	return cmd, files, cleanup, nil
 }

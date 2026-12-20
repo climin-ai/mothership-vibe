@@ -37,12 +37,15 @@ import (
 
 // stdinBootstrap is the single JSON line the Rust supervisor writes to stdin
 // at spawn: the bearer token, the hex master key from the OS keyring (empty
-// when unavailable) and its creation timestamp. The pipe then stays open as
-// the liveness signal (EOF = parent gone).
+// when unavailable) and its creation timestamp, plus the per-launch token for
+// the Python automation sidecar (so neither token has to sit in the process
+// environment). The pipe then stays open as the liveness signal (EOF = parent
+// gone).
 type stdinBootstrap struct {
 	Token              string `json:"token"`
 	MasterKey          string `json:"master_key"`
 	MasterKeyCreatedAt string `json:"master_key_created_at"`
+	AutomationToken    string `json:"automation_token,omitempty"`
 }
 
 // version is overridden at build time with -ldflags "-X main.version=...".
@@ -62,7 +65,8 @@ func run() error {
 	}
 
 	logger := newLogger(cfg.LogLevel)
-	if cfg.Token == "" {
+	stdinLiveness := os.Getenv("VIBE_STDIN_LIVENESS") == "1"
+	if cfg.Token == "" && !stdinLiveness {
 		logger.Warn("VIBE_API_TOKEN is empty — bearer auth disabled (direct dev run only)")
 	}
 
@@ -72,17 +76,21 @@ func run() error {
 	// Stdin bootstrap + liveness pipe (set by the Rust supervisor): the first
 	// line is a JSON bootstrap (token + master key), the pipe then stays open
 	// for the life of the app; EOF means the parent is gone, so the sidecar
-	// shuts itself down instead of becoming an orphan.
+	// shuts itself down instead of becoming an orphan. When VIBE_STDIN_LIVENESS
+	// is set the bootstrap is mandatory: a missing, malformed or timed-out
+	// bootstrap fails closed instead of starting an unauthenticated API.
 	var boot stdinBootstrap
-	if os.Getenv("VIBE_STDIN_LIVENESS") == "1" {
+	if stdinLiveness {
 		bootCh := make(chan stdinBootstrap, 1)
+		errCh := make(chan error, 1)
 		go func() {
 			r := bufio.NewReader(os.Stdin)
 			line, _ := r.ReadBytes('\n')
 			var b stdinBootstrap
 			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 				if err := json.Unmarshal(trimmed, &b); err != nil {
-					logger.Warn("stdin bootstrap is not valid JSON — continuing without master key")
+					errCh <- fmt.Errorf("stdin bootstrap is not valid JSON: %w", err)
+					return
 				}
 			}
 			bootCh <- b
@@ -92,11 +100,13 @@ func run() error {
 		}()
 		select {
 		case boot = <-bootCh:
+		case err := <-errCh:
+			return err
 		case <-time.After(2 * time.Second):
-			logger.Warn("stdin bootstrap timed out — continuing without master key")
+			return fmt.Errorf("stdin bootstrap timed out — refusing to start without a bearer token")
 		}
-		if cfg.Token == "" {
-			cfg.Token = boot.Token
+		if err := applyStdinBootstrap(cfg, boot); err != nil {
+			return err
 		}
 	}
 
@@ -180,6 +190,7 @@ func run() error {
 	snapshotSvc := services.NewSnapshotService(queries)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
+	prSvc.PushURL = cfg.GitHubPushURL
 	attachmentSvc := services.NewAttachmentsService(queries, cfg.DataDir)
 	// Boot recovery: interrupted uploads become failed and abandoned uploads
 	// older than 24 h are swept; the sweep then runs hourly.
@@ -264,6 +275,7 @@ func run() error {
 		StartedAt:           time.Now(),
 		Token:               cfg.Token,
 		AllowedHosts:        httpapi.AllowedHostsForPort(port),
+		DevOrigins:          os.Getenv("VIBE_DEV_ORIGINS") == "1",
 		Secrets:             secretStore,
 		DataDir:             cfg.DataDir,
 		ConfigDir:           cfg.ConfigDir,
@@ -312,6 +324,26 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)
+}
+
+// applyStdinBootstrap merges the supervisor's stdin bootstrap into cfg and
+// enforces the fail-closed contract: a launch through the liveness pipe must
+// carry a valid bearer token, and a configured automation sidecar must carry
+// its token too (env or stdin).
+func applyStdinBootstrap(cfg *config.Config, boot stdinBootstrap) error {
+	if cfg.Token == "" {
+		cfg.Token = boot.Token
+	}
+	if len(cfg.Token) < config.MinTokenLength {
+		return fmt.Errorf("stdin bootstrap: bearer token missing or shorter than %d characters (fail closed)", config.MinTokenLength)
+	}
+	if cfg.AutomationToken == "" {
+		cfg.AutomationToken = boot.AutomationToken
+	}
+	if cfg.AutomationURL != "" && cfg.AutomationToken == "" {
+		return fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
+	}
+	return nil
 }
 
 func newLogger(level string) *slog.Logger {

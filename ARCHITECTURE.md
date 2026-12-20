@@ -486,7 +486,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_API_PORT` | Rust | random | Go sidecar loopback port (dev override) |
 | `VIBE_API_TOKEN` | Rust | random per launch | Bearer token for the Go API (env + stdin) |
 | `VIBE_AUTOMATION_PORT` | Rust (supervisor) | fixed random per launch | Python sidecar loopback port — allocated once, reused on restart (dev override) |
-| `VIBE_AUTOMATION_TOKEN` | Rust (supervisor) | random per launch | Bearer token for the automation sidecar — shared with Go via `VIBE_AUTOMATION_TOKEN` |
+| `VIBE_AUTOMATION_TOKEN` | Rust (stdin bootstrap) / Developer env | random per launch | Bearer token for the automation sidecar — delivered over stdin (Go bootstrap JSON `automation_token`, Python stdin line `{"token": "..."}`), not process env; env is only the direct-dev fallback |
 | `VIBE_AUTOMATION_URL` | Rust (supervisor) | `http://127.0.0.1:<port>` | Go → Python base URL (set by the supervisor when it spawns Go; empty disables the automation routes in direct dev runs) |
 | `VIBE_AUTOMATION_BIN` | Developer | — | Override how the supervisor launches the automation sidecar (a standalone binary); otherwise `apps/automation-py/dist/vibe-automation` → bundled `vibe-automation` → `apps/automation-py/.venv/bin/python -m vibe_automation` |
 | `VIBE_AUTOMATION_GO_URL` | Developer (dev/tests) | — | Python → Go callback base URL for workflow primitives (loopback http(s) only; empty = `agent()`/`call_tool()` answer `503 CALLBACK_UNAVAILABLE`). Not yet injected by the supervisor — the Go callback endpoint (docs/API.md §8.4) lands with the wiring slice |
@@ -494,8 +494,10 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_MASTER_KEY` | Rust (stdin) | keyring-created | 32-byte AES-256-GCM master key, stdin only, never env/argv/disk |
 | `VIBE_SHELL_ENABLED` | Go (inherited env) / Settings | `false` | Deployment toggle for `run_command`; strict `true`/`false`; default off; reported by `GET /system` as `run_command_enabled` |
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Go (inherited env) / Settings | `60` | Per-call shell timeout (1–600) |
-| `VIBE_SANDBOX_MODE` | Go (inherited env) / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap`; engaged layers reported by `GET /system` as `shell.layers` |
+| `VIBE_SANDBOX_MODE` | Go (inherited env) / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap`; `auto`/`bwrap` fail closed when bwrap is missing; engaged layers reported by `GET /system` as `shell.layers`. The bwrap sandbox has no network namespace (`--unshare-net`), a private tmpfs `/tmp`, and masks protected workspace paths (`.git/hooks`, `.git/config`, `.env*`, `.envrc`, `.gitconfig`, `hooks.json`) read-only |
 | `VIBE_GITHUB_API_BASE` | Go (inherited env) | `https://api.github.com` | GitHub REST base URL for the PR shipper; tests and live smoke point it at a local fake GitHub server |
+| `VIBE_GITHUB_PUSH_URL` | Developer (tests/smoke) | unset | Overrides the PR push target (default: canonical `https://github.com/<owner>/<repo>.git`); tests and live smoke point it at a local bare repository |
+| `VIBE_DEV_ORIGINS` | Rust (debug builds only) / dev runner | unset | `1` = accept the Vite dev-server origins in CORS (`http(s)://localhost:5173`, `http://127.0.0.1:5173`); release builds allow only the Tauri custom protocol origins |
 | `VIBE_FORCE_MAX_WORKERS` | Rust | `8` | Upper bound on parallel Force workers |
 | `VIBE_FORCE_DEFAULT_WORKERS` | Rust | `3` | Default worker count in the composer |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Rust | `1800` | Force run wall-clock timeout |
@@ -510,7 +512,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 
 **Default AI provider — Climin AI Gateway.** First boot seeds `prov_climin` as the default provider (`is_default = 1`): base URL `https://api.climin.ai/v1`, default model `climin/code-fast`, API key format `clm_live_…` (stored encrypted, never returned). Climin exposes OpenAI-compatible `/v1/chat/completions` and `/v1/models` (plus an Anthropic protocol, unused by v1) behind one key; its three curated coding profiles are `climin/code-fast`, `climin/code-balanced` and `climin/code-reasoning`. Fireworks Nexus (`https://api.fireworks.ai/inference/v1`, model `auto`) and Custom remain available presets.
 
-Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-settings`, Rust `std::env`); invalid values fail closed with a clear message. Secrets (`VIBE_API_TOKEN`, `VIBE_AUTOMATION_TOKEN`, `VIBE_AUTOMATION_GO_TOKEN`, `VIBE_MASTER_KEY`) are never logged or written to files. Only the first boot uses provider defaults; existing provider settings survive restarts.
+Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-settings`, Rust `std::env`); invalid values fail closed with a clear message. Secrets (`VIBE_API_TOKEN`, `VIBE_AUTOMATION_TOKEN`, `VIBE_AUTOMATION_GO_TOKEN`, `VIBE_MASTER_KEY`) are never logged or written to files; the Rust supervisor delivers the per-launch sidecar bearer tokens over stdin (the Go bootstrap line and the Python stdin line) so they do not sit in `/proc/<pid>/environ`. A launch with `VIBE_STDIN_LIVENESS=1` fails closed when the bootstrap is missing, malformed or times out without a valid token (≥ 16 chars). Only the first boot uses provider defaults; existing provider settings survive restarts.
 
 ---
 

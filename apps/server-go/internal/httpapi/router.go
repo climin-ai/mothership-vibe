@@ -24,6 +24,10 @@ type Deps struct {
 	// AllowedHosts are the exact Host header values accepted (see
 	// AllowedHostsForPort). Empty rejects every request (fail closed).
 	AllowedHosts []string
+	// DevOrigins enables the Vite dev-server origins in CORS (development
+	// builds only; VIBE_DEV_ORIGINS=1). Packaged builds allow only the Tauri
+	// custom protocol origins.
+	DevOrigins bool
 	// Secrets holds the keyring master key (may be unavailable: fail closed).
 	Secrets *secrets.Store
 	// DataDir and ConfigDir are reported by GET /api/v1/system.
@@ -81,7 +85,7 @@ func NewRouter(deps Deps) http.Handler {
 	r.Use(recoverer)
 	r.Use(standardHeaders)
 	r.Use(loopbackGuardMiddleware(deps.AllowedHosts))
-	r.Use(corsMiddleware)
+	r.Use(corsMiddleware(deps.DevOrigins))
 	r.Use(bearerAuthMiddleware(deps.Token))
 
 	r.Route("/api/v1", func(api chi.Router) {

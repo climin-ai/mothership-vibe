@@ -404,6 +404,7 @@ func securityRouter() http.Handler {
 		StartedAt:    time.Now(),
 		Token:        token,
 		AllowedHosts: httpapi.AllowedHostsForPort(47777),
+		DevOrigins:   true,
 	})
 }
 

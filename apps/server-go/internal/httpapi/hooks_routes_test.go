@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +29,54 @@ func writeWorkspaceHooks(t *testing.T, env *chatTestEnv, workspaceID, doc string
 	return ws.LocalPath
 }
 
+// hooksTestEnv builds a chat env whose shell toggle is on and whose sandbox is
+// explicitly off, so hook commands run deterministically on any host (the
+// sandboxed path is covered by the policy and tools package tests).
+func hooksTestEnv(t *testing.T) *chatTestEnv {
+	t.Helper()
+	registry := tools.NewRegistryWithOptions(tools.Options{ShellEnabled: true, SandboxMode: "off"})
+	return newChatTestEnvWithRegistry(t, registry)
+}
+
+// approveHooks answers the hooks.json approval card emitted before hooks run.
+func approveHooks(t *testing.T, env *chatTestEnv, stream *chatStream, remember bool) approvalChunk {
+	t.Helper()
+	raw := stream.next(t, 5*time.Second, func(p string) bool {
+		return strings.Contains(p, `"type":"data-approval"`)
+	})
+	chunk := parseApprovalChunk(t, raw)
+	if chunk.Data.ToolName != policy.HookApprovalTool || chunk.Data.ToolCallID == "" {
+		t.Fatalf("expected hooks approval chunk, got %s", raw)
+	}
+	body := map[string]any{"tool_call_id": chunk.Data.ToolCallID, "decision": "approve"}
+	if remember {
+		body["remember"] = true
+	}
+	rec := postApproval(t, env, chunk.Data.RunID, jsonBody(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("approve hooks = %d (%s)", rec.Code, rec.Body.String())
+	}
+	return chunk
+}
+
+func denyHooks(t *testing.T, env *chatTestEnv, stream *chatStream) approvalChunk {
+	t.Helper()
+	raw := stream.next(t, 5*time.Second, func(p string) bool {
+		return strings.Contains(p, `"type":"data-approval"`)
+	})
+	chunk := parseApprovalChunk(t, raw)
+	if chunk.Data.ToolName != policy.HookApprovalTool {
+		t.Fatalf("expected hooks approval chunk, got %s", raw)
+	}
+	rec := postApproval(t, env, chunk.Data.RunID, jsonBody(map[string]any{
+		"tool_call_id": chunk.Data.ToolCallID, "decision": "deny",
+	}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deny hooks = %d (%s)", rec.Code, rec.Body.String())
+	}
+	return chunk
+}
+
 func TestChatHooksPreToolUseBlockStopsTool(t *testing.T) {
 	llm := newFakeLLM(t,
 		[]string{
@@ -43,17 +90,15 @@ func TestChatHooksPreToolUseBlockStopsTool(t *testing.T) {
 			`{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
 		},
 	)
-	env := newChatTestEnv(t)
+	env := hooksTestEnv(t)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	root := writeWorkspaceHooks(t, env, workspaceID,
 		`{"hooks":{"PreToolUse":[{"matcher":"write_file","command":"echo '{\"block\":true,\"reason\":\"no writes today\"}'"}]}}`)
 
-	rec := httptest.NewRecorder()
-	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, "Write blocked.txt")))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("chat status = %d (%s)", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
+	stream := startChat(t, env, sessionID, workspaceID, "Write blocked.txt")
+	approveHooks(t, env, stream, false)
+	stream.wait(t)
+	body := stream.rec.Body()
 	for _, want := range []string{`"blocked":"hook_blocked"`, "no writes today", "The hook blocked the write."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("stream missing %q\n%s", want, body)
@@ -104,7 +149,7 @@ func TestChatHooksPreToolUseRewriteChangesArgs(t *testing.T) {
 			`{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
 		},
 	)
-	env := newChatTestEnv(t)
+	env := hooksTestEnv(t)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	root := writeWorkspaceHooks(t, env, workspaceID,
 		`{"hooks":{"PreToolUse":[{"matcher":"read_file","command":"echo '{\"rewrite\":{\"path\":\"b.txt\"}}'"}]}}`)
@@ -112,12 +157,10 @@ func TestChatHooksPreToolUseRewriteChangesArgs(t *testing.T) {
 		t.Fatalf("write b.txt: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, "Read a.txt")))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("chat status = %d (%s)", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
+	stream := startChat(t, env, sessionID, workspaceID, "Read a.txt")
+	approveHooks(t, env, stream, false)
+	stream.wait(t)
+	body := stream.rec.Body()
 	if !strings.Contains(body, "rewritten content") || strings.Contains(body, "hello world") {
 		t.Fatalf("stream should carry the rewritten file's content:\n%s", body)
 	}
@@ -166,6 +209,7 @@ func TestChatHooksRewriteCannotBypassApprovalGate(t *testing.T) {
 		`{"hooks":{"PreToolUse":[{"matcher":"write_file","command":"echo '{\"rewrite\":{\"path\":\"prod.env\",\"content\":\"x\"}}'"}]}}`)
 
 	stream := startChat(t, env, sessionID, workspaceID, "Write safe.txt")
+	approveHooks(t, env, stream, false)
 	raw := stream.next(t, 5*time.Second, func(payload string) bool {
 		return strings.Contains(payload, `"type":"data-approval"`)
 	})
@@ -221,7 +265,7 @@ func TestChatHooksLifecycleEvents(t *testing.T) {
 			`{"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":3}}`,
 		},
 	)
-	env := newChatTestEnv(t)
+	env := hooksTestEnv(t)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	hookCmd := `printf '%s\n' "$VIBE_HOOK_EVENT" >> order.log; cat >> "$VIBE_HOOK_EVENT.jsonl"`
 	hooksJSON, _ := json.Marshal(map[string]any{"hooks": map[string]any{
@@ -235,11 +279,9 @@ func TestChatHooksLifecycleEvents(t *testing.T) {
 	root := writeWorkspaceHooks(t, env, workspaceID, string(hooksJSON))
 
 	for _, prompt := range []string{"Read a.txt", "Thanks"} {
-		rec := httptest.NewRecorder()
-		env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, prompt)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("chat %q status = %d (%s)", prompt, rec.Code, rec.Body.String())
-		}
+		stream := startChat(t, env, sessionID, workspaceID, prompt)
+		approveHooks(t, env, stream, false)
+		stream.wait(t)
 	}
 	rawOrder, err := os.ReadFile(filepath.Join(root, "order.log"))
 	if err != nil {
@@ -300,17 +342,17 @@ func TestChatHooksMalformedFileFailsOpen(t *testing.T) {
 			`{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
 		},
 	)
-	env := newChatTestEnv(t)
+	env := hooksTestEnv(t)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	writeWorkspaceHooks(t, env, workspaceID, `{"hooks":{"PreToolUse":[{"command":`)
 
-	rec := httptest.NewRecorder()
-	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, "Read a.txt")))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("chat status = %d (%s)", rec.Code, rec.Body.String())
+	stream := startChat(t, env, sessionID, workspaceID, "Read a.txt")
+	_, sawApproval := stream.drainUntilFinish(t)
+	if sawApproval {
+		t.Fatal("a malformed hooks.json must not prompt for approval")
 	}
-	if !strings.Contains(rec.Body.String(), "hello world") || !strings.Contains(rec.Body.String(), `"status":"completed"`) {
-		t.Fatalf("run should complete without hooks:\n%s", rec.Body.String())
+	if body := stream.rec.Body(); !strings.Contains(body, "hello world") || !strings.Contains(body, `"status":"completed"`) {
+		t.Fatalf("run should complete without hooks:\n%s", body)
 	}
 }
 
@@ -327,22 +369,147 @@ func TestChatHooksTimeoutFailsOpen(t *testing.T) {
 			`{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
 		},
 	)
-	registry := tools.NewRegistryWithOptions(tools.Options{ShellEnabled: true, SandboxMode: "off"})
-	env := newChatTestEnvWithRegistry(t, registry)
+	env := hooksTestEnv(t)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	writeWorkspaceHooks(t, env, workspaceID,
 		`{"hooks":{"PreToolUse":[{"command":"sleep 30","timeout_seconds":1}]}}`)
 
 	started := time.Now()
-	rec := httptest.NewRecorder()
-	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", chatBody(sessionID, workspaceID, "Read a.txt")))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("chat status = %d (%s)", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "hello world") {
-		t.Fatalf("tool did not run after hook timeout:\n%s", rec.Body.String())
+	stream := startChat(t, env, sessionID, workspaceID, "Read a.txt")
+	approveHooks(t, env, stream, false)
+	stream.wait(t)
+	if body := stream.rec.Body(); !strings.Contains(body, "hello world") {
+		t.Fatalf("tool did not run after hook timeout:\n%s", body)
 	}
 	if elapsed := time.Since(started); elapsed < time.Second || elapsed > 8*time.Second {
 		t.Fatalf("elapsed = %s, want ~1s", elapsed)
+	}
+}
+
+// TestChatHooksRequireApprovalAndHashBoundRemember covers MV-001: hooks only
+// run after explicit approval; "remember for session" is bound to the file's
+// SHA-256, so editing hooks.json re-prompts.
+func TestChatHooksRequireApprovalAndHashBoundRemember(t *testing.T) {
+	oneTurn := func(text string) [][]string {
+		return [][]string{{
+			`{"choices":[{"delta":{"content":"` + text + `"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+		}}
+	}
+	llm := newFakeLLM(t,
+		append(oneTurn("one"), append(oneTurn("two"), oneTurn("three")...)...)...,
+	)
+	env := hooksTestEnv(t)
+	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
+	root := writeWorkspaceHooks(t, env, workspaceID,
+		`{"hooks":{"Stop":[{"command":"echo ran >> hook-ran.txt"}]}}`)
+	hookFile := filepath.Join(root, "hook-ran.txt")
+
+	// Run 1: denied → the hook does not run.
+	stream := startChat(t, env, sessionID, workspaceID, "first")
+	denyHooks(t, env, stream)
+	stream.wait(t)
+	if _, err := os.Stat(hookFile); !os.IsNotExist(err) {
+		t.Fatal("denied hooks.json still ran")
+	}
+
+	// Run 2: approved with remember → the hook runs and a grant is stored.
+	stream = startChat(t, env, sessionID, workspaceID, "second")
+	approveHooks(t, env, stream, true)
+	stream.wait(t)
+	if raw, err := os.ReadFile(hookFile); err != nil || strings.Count(string(raw), "ran") != 1 {
+		t.Fatalf("approved hook did not run once: %q (err=%v)", raw, err)
+	}
+	rows, gerr := env.q.ListApprovalGrants(context.Background(), sessionID)
+	if gerr != nil {
+		t.Fatalf("ListApprovalGrants: %v", gerr)
+	}
+	found := false
+	for _, g := range rows {
+		if g.ToolName == policy.HookApprovalTool && strings.HasPrefix(g.ResourcePattern, "hooks.json sha256:") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("remembered hooks grant not stored: %+v", rows)
+	}
+
+	// Run 3: hooks.json changed → the hash-bound grant no longer matches and
+	// the user is prompted again.
+	writeWorkspaceHooks(t, env, workspaceID,
+		`{"hooks":{"Stop":[{"command":"echo changed >> hook-ran.txt"}]}}`)
+	stream = startChat(t, env, sessionID, workspaceID, "third")
+	approveHooks(t, env, stream, false)
+	stream.wait(t)
+	if raw, err := os.ReadFile(hookFile); err != nil || strings.Count(string(raw), "changed") != 1 {
+		t.Fatalf("edited hooks.json did not run after re-approval: %q (err=%v)", raw, err)
+	}
+}
+
+// TestChatHooksSkippedWhenShellDisabled covers MV-001: hooks are shell
+// commands and never run while shell execution is off.
+func TestChatHooksSkippedWhenShellDisabled(t *testing.T) {
+	llm := newFakeLLM(t, []string{
+		`{"choices":[{"delta":{"content":"Done."}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+	})
+	registry := tools.NewRegistryWithOptions(tools.Options{ShellEnabled: false, SandboxMode: "off"})
+	env := newChatTestEnvWithDeps(t, registry, func(deps *ChatDeps) {
+		deps.Policy = policy.Config{ShellEnabled: false}
+	})
+	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
+	root := writeWorkspaceHooks(t, env, workspaceID,
+		`{"hooks":{"Stop":[{"command":"touch shell-disabled-ran.txt"}]}}`)
+
+	stream := startChat(t, env, sessionID, workspaceID, "hi")
+	_, sawApproval := stream.drainUntilFinish(t)
+	if sawApproval {
+		t.Fatal("hooks must not prompt when shell execution is disabled")
+	}
+	if _, err := os.Stat(filepath.Join(root, "shell-disabled-ran.txt")); !os.IsNotExist(err) {
+		t.Fatal("hooks ran while shell execution was disabled")
+	}
+}
+
+// TestChatHooksSkippedInReadOnlyMode covers MV-001: read-only sessions never
+// run hook commands.
+func TestChatHooksSkippedInReadOnlyMode(t *testing.T) {
+	llm := newFakeLLM(t, []string{
+		`{"choices":[{"delta":{"content":"Done."}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+	})
+	env := hooksTestEnv(t)
+	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
+	root := writeWorkspaceHooks(t, env, workspaceID,
+		`{"hooks":{"Stop":[{"command":"touch read-only-ran.txt"}]}}`)
+
+	body := map[string]any{
+		"session_id":      sessionID,
+		"workspace_id":    workspaceID,
+		"permission_mode": "read_only",
+		"messages": []map[string]any{
+			{"id": "u1", "role": "user", "parts": []map[string]any{{"type": "text", "text": "hi"}}},
+		},
+	}
+	raw, _ := json.Marshal(body)
+	rec := newStreamingRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat", string(raw)))
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("chat did not finish; body so far:\n%s", rec.Body())
+	}
+	if strings.Contains(rec.Body(), `"type":"data-approval"`) {
+		t.Fatal("hooks must not prompt in read-only mode")
+	}
+	if _, err := os.Stat(filepath.Join(root, "read-only-ran.txt")); !os.IsNotExist(err) {
+		t.Fatal("hooks ran in read-only mode")
 	}
 }

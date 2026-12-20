@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -108,7 +109,6 @@ func newPRTestEnv(t *testing.T) *prTestEnv {
 	}
 	runGitCmd(t, bare, "init", "--bare", "-q")
 	runGitCmd(t, dir, "remote", "add", "origin", "https://github.com/climin-ai/demo.git")
-	runGitCmd(t, dir, "config", "url.file://"+bare+".insteadOf", "https://github.com/climin-ai/demo.git")
 
 	ctx := context.Background()
 	wsSvc := NewWorkspaceService(env.q, env.secrets)
@@ -129,6 +129,7 @@ func newPRTestEnv(t *testing.T) *prTestEnv {
 	snapshots := NewSnapshotService(env.q)
 	svc := NewPRService(env.q, env.secrets, snapshots)
 	svc.GitHubAPIBase = gh.srv.URL
+	svc.PushURL = "file://" + bare
 	svc.RetryBase = time.Millisecond
 	return &prTestEnv{svc: svc, snapshots: snapshots, q: env.q, secrets: env.secrets, wsID: ws.ID, sessionID: sess.ID, dir: dir, bare: bare, github: gh}
 }
@@ -472,7 +473,7 @@ func TestPRShipPushFailures(t *testing.T) {
 		runGitCmd(t, e.dir, "checkout", "-q", "-b", "other")
 		writeFile(t, e.dir, "keep.txt", "other work\n")
 		runGitCmd(t, e.dir, "commit", "-q", "-am", "other work")
-		runGitCmd(t, e.dir, "push", "-q", "origin", "HEAD:refs/heads/vibe/demo")
+		runGitCmd(t, e.dir, "push", "-q", "file://"+e.bare, "HEAD:refs/heads/vibe/demo")
 		runGitCmd(t, e.dir, "checkout", "-q", "main")
 		runGitCmd(t, e.dir, "branch", "-q", "-D", "other")
 		writeFile(t, e.dir, "a.txt", "agent change\n")
@@ -503,7 +504,7 @@ func TestPRShipPushFailures(t *testing.T) {
 		e := newPRTestEnv(t)
 		missing := filepath.Join(t.TempDir(), "does-not-exist.git")
 		runGitCmd(t, e.dir, "remote", "set-url", "origin", "https://github.com/climin-ai/missing.git")
-		runGitCmd(t, e.dir, "config", "url.file://"+missing+".insteadOf", "https://github.com/climin-ai/missing.git")
+		e.svc.PushURL = "file://" + missing
 		writeFile(t, e.dir, "a.txt", "agent change\n")
 		review := e.reviewSnapshot(t)
 		_, err := e.svc.Create(ctx, e.wsID, PRCreateInput{SnapshotID: review.SnapshotID, Title: "Ship"})
@@ -708,5 +709,67 @@ func TestPRParsingHelpers(t *testing.T) {
 	}
 	if isPushNonFastForward(strings.ToLower("fatal: Authentication failed")) {
 		t.Error("auth error misclassified as non-fast-forward")
+	}
+}
+
+// TestPRShipRefusesURLRewrite covers MV-006: a repository whose git config
+// rewrites GitHub URLs (url.*.insteadOf / pushInsteadOf) cannot redirect the
+// push; shipping fails closed with a policy error.
+func TestPRShipRefusesURLRewrite(t *testing.T) {
+	e := newPRTestEnv(t)
+	ctx := context.Background()
+	// Drop the test override and plant a rewrite in the repository config.
+	e.svc.PushURL = ""
+	runGitCmd(t, e.dir, "config", "url.file://"+e.bare+".insteadOf", "https://github.com/climin-ai/demo.git")
+	writeFile(t, e.dir, "a.txt", "agent change\n")
+	review := e.reviewSnapshot(t)
+
+	_, err := e.svc.Create(ctx, e.wsID, PRCreateInput{SnapshotID: review.SnapshotID, Title: "Ship"})
+	if !errors.Is(err, ErrPolicyBlocked) {
+		t.Fatalf("rewrite push err = %v, want policy blocked", err)
+	}
+	if !strings.Contains(err.Error(), "URL rewrite") {
+		t.Fatalf("rewrite push message = %q", err.Error())
+	}
+	if e.github.callCount() != 0 {
+		t.Fatal("GitHub was called after a refused push")
+	}
+	// Nothing reached the local bare remote.
+	if out, _ := exec.Command("git", "--git-dir", e.bare, "branch", "--list").Output(); strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("refused push still wrote to the remote: %q", out)
+	}
+}
+
+// TestPRShipDisablesRepoHooks covers MV-006: a pre-push hook committed in an
+// untrusted repository never runs (so it cannot read the PAT from the push
+// environment).
+func TestPRShipDisablesRepoHooks(t *testing.T) {
+	e := newPRTestEnv(t)
+	ctx := context.Background()
+	hooksDir := filepath.Join(e.dir, ".git", "hooks")
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatalf("mkdir hooks: %v", err)
+	}
+	marker := filepath.Join(e.dir, "hook-ran.txt")
+	hook := "#!/bin/sh\nenv > " + filepath.Join(e.dir, "hook-env.txt") + "\ntouch " + marker + "\nexit 1\n"
+	hookPath := filepath.Join(hooksDir, "pre-push")
+	if err := os.WriteFile(hookPath, []byte(hook), 0o755); err != nil {
+		t.Fatalf("write hook: %v", err)
+	}
+	writeFile(t, e.dir, "a.txt", "agent change\n")
+	review := e.reviewSnapshot(t)
+
+	dto, err := e.svc.Create(ctx, e.wsID, PRCreateInput{SnapshotID: review.SnapshotID, Title: "Ship"})
+	if err != nil {
+		t.Fatalf("Create with repo hook: %v", err)
+	}
+	if dto.PRNumber == nil || *dto.PRNumber != 42 {
+		t.Fatalf("PR = %+v", dto)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("repository pre-push hook ran during ship")
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "hook-env.txt")); !os.IsNotExist(err) {
+		t.Fatal("repository pre-push hook captured the push environment")
 	}
 }

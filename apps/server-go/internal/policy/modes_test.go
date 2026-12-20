@@ -276,12 +276,12 @@ func TestEvaluateGrantsAndDoomLoop(t *testing.T) {
 
 	// Remembered grant satisfies an ask in the same session.
 	store := policy.NewGrantStore()
-	grant := store.Add("sess_a", "run_command", "git *")
+	grant := store.Add("sess_a", "run_command", "git status")
 	got := policy.Evaluate(cfg, policy.Request{
 		Mode: policy.ModeFolderJail, Tool: "run_command", Resource: "git status", Path: ws, Workspace: ws, Rules: rules,
 		Grants: store.List("sess_a"),
 	})
-	if got.Effect != policy.EffectAllow || got.Source != "approval" || got.Rule != "grant:run_command:git *" {
+	if got.Effect != policy.EffectAllow || got.Source != "approval" || got.Rule != "grant:run_command:git status" {
 		t.Fatalf("granted git status = %+v, want allow via grant", got)
 	}
 	if grant.Effect != policy.EffectAllow {
@@ -302,8 +302,8 @@ func TestEvaluateGrantsAndDoomLoop(t *testing.T) {
 	if got.Effect != policy.EffectAsk {
 		t.Fatalf("other session git status = %+v, want ask", got)
 	}
-	if got.ApprovalPattern != "git *" {
-		t.Fatalf("shell approval pattern = %q, want git *", got.ApprovalPattern)
+	if got.ApprovalPattern != "git status" {
+		t.Fatalf("shell approval pattern = %q, want git status", got.ApprovalPattern)
 	}
 
 	// Doom loop: the third repeated failing call prompts, even with a grant.
@@ -320,7 +320,7 @@ func TestEvaluateGrantsAndDoomLoop(t *testing.T) {
 			Mode: policy.ModeFolderJail, Tool: "run_command", Resource: "git status", Path: ws, Workspace: ws, Rules: rules,
 			Grants: store.List("sess_a"), RepeatCount: repeat,
 		})
-		if got.Effect != policy.EffectAllow || got.Rule != "grant:run_command:git *" {
+		if got.Effect != policy.EffectAllow || got.Rule != "grant:run_command:git status" {
 			t.Fatalf("repeat %d = %+v, want allow via grant", repeat, got)
 		}
 	}

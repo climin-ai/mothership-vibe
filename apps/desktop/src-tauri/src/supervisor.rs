@@ -127,7 +127,7 @@ fn expand_home(path: &str, home: &str) -> PathBuf {
 
 /// Locate the Go sidecar binary:
 /// 1. `VIBE_API_BIN` override,
-/// 2. dev build at `apps/server-go/bin/vibe-server`,
+/// 2. (debug builds only) dev build at `apps/server-go/bin/vibe-server`,
 /// 3. bundled resource `vibe-server` next to the app resources.
 fn resolve_binary(resource_dir: Option<PathBuf>) -> PathBuf {
     if let Ok(p) = std::env::var("VIBE_API_BIN") {
@@ -135,42 +135,68 @@ fn resolve_binary(resource_dir: Option<PathBuf>) -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server-go/bin/vibe-server");
-    if dev.exists() {
-        return dev;
+    // Compile-time dev paths are only trusted in debug builds; a release build
+    // must resolve the bundled sidecar from the installed resource directory.
+    #[cfg(debug_assertions)]
+    {
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server-go/bin/vibe-server");
+        if dev.exists() {
+            return dev;
+        }
     }
     if let Some(dir) = resource_dir {
         let bundled = dir.join("vibe-server");
         if bundled.exists() {
             return bundled;
         }
+        return bundled;
     }
-    dev
+    #[cfg(debug_assertions)]
+    {
+        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server-go/bin/vibe-server");
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        PathBuf::from("vibe-server")
+    }
 }
 
 /// Locate how to run the Python automation sidecar (P4.5):
 /// 1. `VIBE_AUTOMATION_BIN` override (a standalone binary),
-/// 2. dev PyInstaller build at `apps/automation-py/dist/vibe-automation`,
+/// 2. (debug builds only) dev PyInstaller build at
+///    `apps/automation-py/dist/vibe-automation`,
 /// 3. the Tauri `externalBin` copy next to the app executable
 ///    (`vibe-automation`),
 /// 4. `vibe-automation` in the app's resource directory,
-/// 5. dev fallback: `apps/automation-py/.venv/bin/python -m vibe_automation`.
+/// 5. (debug builds only) dev fallback: `apps/automation-py/.venv/bin/python
+///    -m vibe_automation`, then the system interpreter.
 fn resolve_automation_program(resource_dir: Option<&Path>) -> Program {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let automation_dir = manifest.join("../../automation-py");
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let override_bin = std::env::var("VIBE_AUTOMATION_BIN")
         .ok()
         .filter(|v| !v.trim().is_empty());
+    // Compile-time dev paths are only trusted in debug builds; release builds
+    // resolve only bundled binaries next to the executable or in resources.
+    #[cfg(debug_assertions)]
+    let (dev_dist, venv_python, module_dir) = {
+        let automation_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../automation-py");
+        (
+            automation_dir.join("dist/vibe-automation"),
+            automation_dir.join(".venv/bin/python"),
+            automation_dir,
+        )
+    };
+    #[cfg(not(debug_assertions))]
+    let (dev_dist, venv_python, module_dir) = (PathBuf::new(), PathBuf::new(), PathBuf::new());
     pick_automation_program(
         override_bin.as_deref(),
-        &automation_dir.join("dist/vibe-automation"),
+        &dev_dist,
         exe_dir.as_deref(),
         resource_dir,
-        &automation_dir.join(".venv/bin/python"),
-        &automation_dir,
+        &venv_python,
+        &module_dir,
     )
 }
 
@@ -192,7 +218,7 @@ fn pick_automation_program(
     if let Some(bin) = override_bin.map(str::trim).filter(|b| !b.is_empty()) {
         return binary(Path::new(bin));
     }
-    if dev_dist.exists() {
+    if !dev_dist.as_os_str().is_empty() && dev_dist.exists() {
         return binary(dev_dist);
     }
     if let Some(dir) = exe_dir {
@@ -207,20 +233,31 @@ fn pick_automation_program(
             return binary(&bundled);
         }
     }
-    if venv_python.exists() {
+    if !module_dir.as_os_str().is_empty() {
+        if venv_python.exists() {
+            return Program {
+                program: venv_python.to_path_buf(),
+                args: vec!["-m".into(), "vibe_automation".into()],
+                cwd: Some(module_dir.to_path_buf()),
+            };
+        }
+        // Last resort (dev builds): the system interpreter. The monitor logs the
+        // spawn/health failure if the package or its dependencies are missing.
         return Program {
-            program: venv_python.to_path_buf(),
+            program: PathBuf::from("python3"),
             args: vec!["-m".into(), "vibe_automation".into()],
             cwd: Some(module_dir.to_path_buf()),
         };
     }
-    // Last resort: the system interpreter. The monitor logs the spawn/health
-    // failure if the package or its dependencies are missing.
-    Program {
-        program: PathBuf::from("python3"),
-        args: vec!["-m".into(), "vibe_automation".into()],
-        cwd: Some(module_dir.to_path_buf()),
+    // Release build with no bundled binary: let the spawn fail with a clear
+    // path instead of falling back to compile-time dev paths.
+    if let Some(dir) = exe_dir {
+        return binary(&dir.join("vibe-automation"));
     }
+    if let Some(dir) = resource_dir {
+        return binary(&dir.join("vibe-automation"));
+    }
+    binary(Path::new("vibe-automation"))
 }
 
 /// Map the Go sidecar's log level to the Python sidecar's vocabulary.
@@ -450,23 +487,28 @@ impl Supervisor {
         }
         cmd.env("VIBE_API_HOST", "127.0.0.1")
             .env("VIBE_API_PORT", port.to_string())
-            .env("VIBE_API_TOKEN", &token)
             .env("VIBE_DATA_DIR", &self.cfg.data_dir)
             .env("VIBE_CONFIG_DIR", &self.cfg.config_dir)
             .env("VIBE_LOG_LEVEL", &self.cfg.log_level)
             .env("VIBE_DEFAULT_PROVIDER_URL", &self.cfg.default_provider_url)
             .env("VIBE_DEFAULT_MODEL", &self.cfg.default_model)
             // P4.5: the Go sidecar calls the Python automation sidecar through
-            // this fixed loopback URL + per-launch token (see automation_*).
+            // this fixed loopback URL. The per-launch bearer tokens for both
+            // sidecars are delivered over stdin (the bootstrap line below),
+            // never through the process environment.
             .env(
                 "VIBE_AUTOMATION_URL",
                 format!("http://127.0.0.1:{}", self.automation_port),
             )
-            .env("VIBE_AUTOMATION_TOKEN", &self.automation_token)
             .env("VIBE_STDIN_LIVENESS", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
+        // Development builds accept the Vite dev-server origins; release builds
+        // allow only the Tauri custom protocol origins.
+        if cfg!(debug_assertions) {
+            cmd.env("VIBE_DEV_ORIGINS", "1");
+        }
 
         let mut child = cmd.spawn()?;
 
@@ -484,6 +526,7 @@ impl Supervisor {
             "token": token,
             "master_key": mk_hex,
             "master_key_created_at": mk_created_at,
+            "automation_token": self.automation_token,
         })
         .to_string();
         let stdin = child.stdin.take().map(|mut stdin| {
@@ -612,12 +655,11 @@ impl Supervisor {
         }
         cmd.env("VIBE_AUTOMATION_HOST", "127.0.0.1")
             .env("VIBE_AUTOMATION_PORT", port.to_string())
-            .env("VIBE_AUTOMATION_TOKEN", &self.automation_token)
             .env(
                 "VIBE_AUTOMATION_LOG_LEVEL",
                 automation_log_level(&self.cfg.log_level),
             )
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             // Own process group: a PyInstaller one-file binary is a bootloader
@@ -635,8 +677,15 @@ impl Supervisor {
             });
         }
 
-        let child = cmd.spawn()?;
+        let mut child = cmd.spawn()?;
         let pid = child.id();
+        // Deliver the per-launch bearer token over stdin (one JSON line), then
+        // close the pipe: the token never appears in the process environment.
+        if let Some(mut stdin) = child.stdin.take() {
+            let bootstrap = serde_json::json!({ "token": self.automation_token }).to_string();
+            let _ = writeln!(stdin, "{bootstrap}");
+            let _ = stdin.flush();
+        }
         {
             let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
             inner.child = Some(child);
@@ -1058,6 +1107,26 @@ mod tests {
         let blank = pick_automation_program(Some("   "), &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
         assert_eq!(blank.program, dev_dist);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pick_automation_program_release_has_no_dev_fallback() {
+        let root = std::env::temp_dir().join(format!("mv-sup-rel-{}", generate_token()));
+        let exe_dir = root.join("exe");
+        let resource_dir = root.join("resources");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let empty = Path::new("");
+        // Release builds pass empty dev paths: with nothing bundled the pick
+        // resolves under the executable directory (a clear spawn failure), never
+        // a compile-time dev path or the system interpreter.
+        let program = pick_automation_program(None, empty, Some(&exe_dir), Some(&resource_dir), empty, empty);
+        assert_eq!(program.program, exe_dir.join("vibe-automation"));
+        assert!(program.args.is_empty());
+        // A bundled binary in the resource directory wins over the exe-dir path.
+        touch(&resource_dir.join("vibe-automation"));
+        let program = pick_automation_program(None, empty, Some(&exe_dir), Some(&resource_dir), empty, empty);
+        assert_eq!(program.program, resource_dir.join("vibe-automation"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

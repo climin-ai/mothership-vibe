@@ -261,3 +261,22 @@ func TestDeleteDoesNotTouchFiles(t *testing.T) {
 		t.Fatalf("re-register after delete: %v", err)
 	}
 }
+
+// TestDetectIgnoresInheritedGitEnv covers MV-014: workspace detection runs git
+// with the scrubbed environment, so GIT_DIR/GIT_WORK_TREE from the parent
+// process cannot redirect it to another repository.
+func TestDetectIgnoresInheritedGitEnv(t *testing.T) {
+	env := newProviderTestEnv(t, nil)
+	dir := initRepo(t)
+	// Set the hostile environment only after the fixture repo is built.
+	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "elsewhere.git"))
+	t.Setenv("GIT_WORK_TREE", t.TempDir())
+	svc := NewWorkspaceService(env.q, env.secrets)
+	resp, err := svc.Create(context.Background(), CreateWorkspaceInput{LocalPath: dir, Name: "repo"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !resp.Detected.IsGitRepo || resp.Detected.DefaultBranch != "main" {
+		t.Fatalf("detected = %+v, want git repo on main despite GIT_DIR/GIT_WORK_TREE", resp.Detected)
+	}
+}

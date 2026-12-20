@@ -198,12 +198,18 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestCORSAllowedOriginAndPreflight(t *testing.T) {
-	router := newTestRouterWithToken("0123456789abcdef0123456789abcdef")
+	const token = "0123456789abcdef0123456789abcdef"
+	devRouter := NewRouter(Deps{
+		Version: "0.1.0-test", StartedAt: time.Now(), Token: token,
+		AllowedHosts: AllowedHostsForPort(testPort), DevOrigins: true,
+	})
+	prodRouter := newTestRouterWithToken(token)
 
+	// Dev builds accept the Vite dev-server origin and answer the preflight.
 	req := loopbackRequest(http.MethodOptions, "/api/v1/health")
 	req.Header.Set("Origin", "http://localhost:5173")
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	devRouter.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("preflight status = %d, want 204", rec.Code)
 	}
@@ -214,13 +220,23 @@ func TestCORSAllowedOriginAndPreflight(t *testing.T) {
 		t.Fatal("missing Access-Control-Allow-Headers")
 	}
 
-	// Disallowed origin gets no CORS header.
-	req2 := loopbackRequest(http.MethodGet, "/api/v1/health")
-	req2.Header.Set("Origin", "https://evil.example")
-	rec2 := httptest.NewRecorder()
-	router.ServeHTTP(rec2, req2)
-	if got := rec2.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Fatalf("unexpected allow-origin for evil origin: %q", got)
+	// Packaged builds (DevOrigins=false) reject the dev-server origin, and the
+	// Tauri custom protocol origin is always allowed.
+	for _, origin := range []string{"http://localhost:5173", "https://evil.example"} {
+		req := loopbackRequest(http.MethodGet, "/api/v1/health")
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		prodRouter.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Fatalf("unexpected allow-origin for %q in a packaged build: %q", origin, got)
+		}
+	}
+	reqTauri := loopbackRequest(http.MethodGet, "/api/v1/health")
+	reqTauri.Header.Set("Origin", "tauri://localhost")
+	recTauri := httptest.NewRecorder()
+	prodRouter.ServeHTTP(recTauri, reqTauri)
+	if got := recTauri.Header().Get("Access-Control-Allow-Origin"); got != "tauri://localhost" {
+		t.Fatalf("tauri origin allow-origin = %q", got)
 	}
 }
 

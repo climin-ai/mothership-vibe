@@ -106,6 +106,29 @@ func TestLoadAgentsMDBounded(t *testing.T) {
 	}
 }
 
+// TestLoadAgentsMDRefusesSymlinkAndSpecialFile covers MV-003: a repository
+// cannot point AGENTS.md outside the workspace (symlink exfiltration) or at a
+// FIFO.
+func TestLoadAgentsMDRefusesSymlinkAndSpecialFile(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "host-secret.txt")
+	if err := os.WriteFile(outside, []byte("HOST_SECRET=do-not-leak"), 0o600); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "AGENTS.md")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if got := LoadAgentsMD(root, 0); got != "" {
+		t.Fatalf("symlinked AGENTS.md leaked content: %q", got)
+	}
+	// A regular file in the same workspace still loads.
+	_ = os.Remove(filepath.Join(root, "AGENTS.md"))
+	_ = os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("rules"), 0o644)
+	if got := LoadAgentsMD(root, 0); got != "rules" {
+		t.Fatalf("regular AGENTS.md = %q, want rules", got)
+	}
+}
+
 func TestDefaultToolSpecs(t *testing.T) {
 	specs := DefaultToolSpecs([]string{"list_files", "read_file", "write_file", "search_code", "run_command", "git_diff", "web_fetch"})
 	if len(specs) != 7 {

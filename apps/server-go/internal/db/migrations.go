@@ -604,6 +604,34 @@ UPDATE force_board SET mentions_json = replace(mentions_json, '"coordinator"', '
 UPDATE force_board SET mentions_json = replace(mentions_json, '"worker-', '"private-')
   WHERE mentions_json LIKE '%"worker-%';`,
 	},
+	{
+		// approval_grants gains the synthetic 'hooks' tool so a "remember for
+		// session" approval of a workspace's hooks.json (bound to its SHA-256
+		// resource pattern) can be persisted. SQLite cannot alter the CHECK
+		// constraint, so the table is rebuilt (Rebuild: true).
+		ID:      "018_approval_grants_hooks_tool",
+		Rebuild: true,
+		SQL: `
+DROP TABLE IF EXISTS approval_grants_new;
+CREATE TABLE approval_grants_new (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL CHECK (tool_name IN (
+    'list_files','read_file','write_file','search_code','run_command','git_diff','web_fetch','hooks')),
+  resource_pattern TEXT NOT NULL,
+  effect TEXT NOT NULL DEFAULT 'allow' CHECK (effect IN ('allow')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO approval_grants_new (id, session_id, tool_name, resource_pattern, effect, created_at, updated_at)
+SELECT id, session_id, tool_name, resource_pattern, effect, created_at, updated_at
+FROM approval_grants;
+DROP TABLE approval_grants;
+ALTER TABLE approval_grants_new RENAME TO approval_grants;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_grants_unique
+  ON approval_grants(session_id, tool_name, resource_pattern);
+CREATE INDEX IF NOT EXISTS idx_approval_grants_session ON approval_grants(session_id, created_at ASC);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

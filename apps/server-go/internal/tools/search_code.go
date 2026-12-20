@@ -84,6 +84,9 @@ func (t *searchCodeTool) Execute(ctx context.Context, root string, rawArgs json.
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, rgPath, rgArgs...)
 	cmd.Dir = canonRoot
+	// Scrubbed allowlist env: no VIBE_* variables, secrets, or
+	// RIPGREP_CONFIG_PATH (a user rc file could re-enable hidden globs).
+	cmd.Env = ScrubbedEnv()
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

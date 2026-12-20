@@ -293,24 +293,30 @@ type Grant struct {
 }
 
 // Matches reports whether the grant covers a tool call. An empty Effect is
-// treated as allow (grants are allow-only by construction).
+// treated as allow (grants are allow-only by construction). Shell commands
+// (run_command) are matched verbatim — never as a glob — so a remembered
+// approval for `git status` cannot auto-approve `git status; rm -rf ~` or any
+// other chained command.
 func (g Grant) Matches(tool, resource string) bool {
 	if g.Effect != "" && g.Effect != EffectAllow {
 		return false
 	}
-	return ToolMatches(g.Tool, tool) && MatchPattern(g.Pattern, resource)
+	if !ToolMatches(g.Tool, tool) {
+		return false
+	}
+	if strings.EqualFold(tool, "run_command") {
+		return g.Pattern != "" && g.Pattern == strings.TrimSpace(resource)
+	}
+	return MatchPattern(g.Pattern, resource)
 }
 
 // GrantPattern derives the resource pattern offered for "remember for
-// session" from a call: shell commands remember their first word
-// ("git status" → "git *"); other tools remember the resource as-is.
+// session" from a call: shell commands remember the exact command string;
+// other tools remember the resource as-is.
 func GrantPattern(tool, resource string) string {
 	trimmed := strings.TrimSpace(resource)
 	if tool == "run_command" {
-		if fields := strings.Fields(trimmed); len(fields) > 0 {
-			return fields[0] + " *"
-		}
-		return "*"
+		return trimmed
 	}
 	if trimmed == "" {
 		return "*"

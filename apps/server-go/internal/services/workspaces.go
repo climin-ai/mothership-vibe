@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -117,11 +116,11 @@ func (s *WorkspaceService) detect(ctx context.Context, path string) (isGit bool,
 		return false, branch, nil, hasPlan
 	}
 	runGit := func(args ...string) (string, error) {
-		gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(gctx, s.gitBinary, append([]string{"-C", path}, args...)...)
-		out, err := cmd.Output()
-		return strings.TrimSpace(string(out)), err
+		// RunGit applies the scrubbed git environment (GIT_DIR, GIT_WORK_TREE,
+		// GIT_EXTERNAL_DIFF, … are dropped) so detection cannot be redirected
+		// by inherited environment variables.
+		out, _, err := RunGit(ctx, s.gitBinary, path, 5*time.Second, nil, args...)
+		return strings.TrimSpace(out), err
 	}
 	if inside, err := runGit("rev-parse", "--is-inside-work-tree"); err != nil || inside != "true" {
 		return false, branch, nil, hasPlan

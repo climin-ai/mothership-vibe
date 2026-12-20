@@ -171,3 +171,19 @@ def test_go_url_and_token_must_be_paired(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(ValidationError) as excinfo:
         Settings()
     assert "VIBE_AUTOMATION_GO_URL is required" in str(excinfo.value)
+
+
+def test_stdin_token_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MV-013: the supervisor delivers the bearer token over stdin, not env."""
+    from io import StringIO
+
+    monkeypatch.delenv("VIBE_AUTOMATION_TOKEN", raising=False)
+    assert entrypoint.read_stdin_token(StringIO('{"token": "  stdin-token  "}\n')) == "stdin-token"
+    assert entrypoint.read_stdin_token(StringIO("")) == ""
+    assert entrypoint.read_stdin_token(StringIO("not json\n")) == ""
+    assert entrypoint.read_stdin_token(StringIO('{"token": 42}\n')) == ""
+
+    monkeypatch.setattr(entrypoint.sys, "stdin", StringIO('{"token": "stdin-secret-token"}\n'))
+    settings = entrypoint.load_settings()
+    assert settings.token == "stdin-secret-token"
+    assert "stdin-secret-token" not in repr(settings)

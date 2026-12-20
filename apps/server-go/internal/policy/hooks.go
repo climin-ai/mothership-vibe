@@ -3,6 +3,8 @@ package policy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,12 +33,17 @@ const (
 	MaxHookTimeout = 30 * time.Second
 	// HookMaxOutputBytes caps the stdout kept from one hook process.
 	HookMaxOutputBytes = 64 << 10
+	// HookFileMaxBytes caps the size of hooks.json read from disk.
+	HookFileMaxBytes = 1 << 20
 	// HookBlockedReason is the ToolResult.blocked reason recorded when a
 	// PreToolUse hook blocks a call.
 	HookBlockedReason = "hook_blocked"
 	// DefaultHookBlockReason is the model-facing reason when a blocking hook
 	// gives none.
 	DefaultHookBlockReason = "Blocked by PreToolUse hook"
+	// HookApprovalTool is the tool name used on the approval card when the
+	// user must approve a workspace's hooks.json before it runs.
+	HookApprovalTool = "hooks"
 )
 
 // HookEvent is one lifecycle event a hook can subscribe to.
@@ -154,6 +161,14 @@ type HookResult struct {
 // immutable after loading and safe for concurrent use.
 type HookSet struct {
 	hooks map[HookEvent][]Hook
+	// Hash is the hex SHA-256 of the hooks.json bytes that produced this set.
+	// The chat handler binds the user's approval (and "remember for session"
+	// grants) to this hash, so editing the file re-prompts.
+	Hash string
+	// Sandbox, when non-nil, runs every hook command through the same kernel
+	// sandbox as run_command (bwrap + Landlock + seccomp). The chat handler
+	// sets it; nil is for direct unit tests and policy-level use only.
+	Sandbox *tools.SandboxPlan
 	// Logger receives fail-open warnings; nil means slog.Default().
 	Logger *slog.Logger
 }
@@ -230,20 +245,39 @@ type hookFileEntry struct {
 }
 
 // LoadHooks reads <workspace>/hooks.json. A missing file is not an error
-// (empty set). Malformed files return an error; callers fail open by logging
-// a warning and running with no hooks.
+// (empty set). The file is opened with O_NOFOLLOW and must be a regular file
+// of at most HookFileMaxBytes, so a repository cannot point hooks.json at a
+// host file or special file. Malformed files return an error; callers fail
+// open by logging a warning and running with no hooks.
 func LoadHooks(path string) (*HookSet, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return NewHookSet(), nil
 		}
+		return nil, fmt.Errorf("open %s: %w", HookFile, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", HookFile, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file (symlinks and special files are refused)", HookFile)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, HookFileMaxBytes+1))
+	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", HookFile, err)
+	}
+	if len(data) > HookFileMaxBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", HookFile, HookFileMaxBytes)
 	}
 	set, err := ParseHooks(data)
 	if err != nil {
 		return nil, err
 	}
+	sum := sha256.Sum256(data)
+	set.Hash = hex.EncodeToString(sum[:])
 	return set, nil
 }
 
@@ -371,15 +405,34 @@ func (s *HookSet) runOne(ctx context.Context, hook Hook, input HookInput) (stdou
 		timeout = MaxHookTimeout
 	}
 
-	cmd := exec.Command("sh", "-c", hook.Command)
-	if input.WorkspaceRoot != "" {
-		cmd.Dir = input.WorkspaceRoot
-	}
 	env := tools.ScrubbedEnv("VIBE_HOOK_EVENT=" + string(hook.Event))
 	if input.WorkspaceRoot != "" {
 		env = append(env, "PROJECT_ROOT="+input.WorkspaceRoot)
 	}
-	cmd.Env = env
+	var cmd *exec.Cmd
+	var extraFiles []*os.File
+	cleanup := func() {}
+	if s.Sandbox != nil {
+		if s.Sandbox.Err != "" || input.WorkspaceRoot == "" {
+			s.logger().Warn("hook sandbox unavailable — failing open",
+				"event", hook.Event, "command", hook.Command, "error", s.Sandbox.Err)
+			return nil, false
+		}
+		c, files, cl, buildErr := tools.BuildSandboxedShell(*s.Sandbox, hook.Command, input.WorkspaceRoot, input.WorkspaceRoot, env)
+		if buildErr != nil {
+			s.logger().Warn("hook sandbox could not be prepared — failing open",
+				"event", hook.Event, "command", hook.Command, "error", buildErr)
+			return nil, false
+		}
+		cmd, extraFiles, cleanup = c, files, cl
+	} else {
+		cmd = exec.Command("sh", "-c", hook.Command)
+		if input.WorkspaceRoot != "" {
+			cmd.Dir = input.WorkspaceRoot
+		}
+		cmd.Env = env
+	}
+	defer cleanup()
 	cmd.Stdin = bytes.NewReader(payload)
 	outBuf := &hookBuffer{limit: HookMaxOutputBytes}
 	errBuf := &hookBuffer{limit: 4 << 10}
@@ -389,9 +442,15 @@ func (s *HookSet) runOne(ctx context.Context, hook Hook, input HookInput) (stdou
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := cmd.Start(); err != nil {
+		for _, f := range extraFiles {
+			_ = f.Close()
+		}
 		s.logger().Warn("hook failed to start — failing open",
 			"event", hook.Event, "command", hook.Command, "error", err)
 		return nil, false
+	}
+	for _, f := range extraFiles {
+		_ = f.Close()
 	}
 	pgid := cmd.Process.Pid
 	waitCh := make(chan error, 1)

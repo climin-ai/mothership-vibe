@@ -7,12 +7,15 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
 func captureHookLogger() (*slog.Logger, *bytes.Buffer) {
@@ -110,6 +113,71 @@ func TestLoadHooks(t *testing.T) {
 	}
 	if _, err := LoadHooks(path); err == nil {
 		t.Fatal("malformed hooks.json should return an error")
+	}
+}
+
+// TestLoadHooksHashAndSymlink covers MV-001: the content hash is recorded (the
+// approval is bound to it) and a symlinked or non-regular hooks.json is refused.
+func TestLoadHooksHashAndSymlink(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, HookFile)
+	doc := `{"hooks":{"Stop":[{"command":"echo done"}]}}`
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	set, err := LoadHooks(path)
+	if err != nil {
+		t.Fatalf("LoadHooks: %v", err)
+	}
+	if len(set.Hash) != 64 {
+		t.Fatalf("hash = %q, want 64 hex chars", set.Hash)
+	}
+	if err := os.WriteFile(path, []byte(`{"hooks":{"Stop":[{"command":"echo changed"}]}}`), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	changed, err := LoadHooks(path)
+	if err != nil {
+		t.Fatalf("LoadHooks changed: %v", err)
+	}
+	if changed.Hash == set.Hash {
+		t.Fatal("editing hooks.json must change its hash")
+	}
+
+	secret := filepath.Join(dir, "secret.json")
+	_ = os.WriteFile(secret, []byte(doc), 0o600)
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if _, err := LoadHooks(link); err == nil {
+		t.Fatal("symlinked hooks.json must be refused")
+	}
+
+	fifo := filepath.Join(dir, "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	if _, err := LoadHooks(fifo); err == nil {
+		t.Fatal("FIFO hooks.json must be refused")
+	}
+}
+
+// TestHookSetRunsInsideSandbox covers MV-001: when a sandbox plan is attached,
+// hook commands run inside bwrap (no host /tmp, no network) like run_command.
+func TestHookSetRunsInsideSandbox(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap not installed")
+	}
+	root := t.TempDir()
+	plan := tools.ResolveSandboxPlan(tools.SandboxModeBwrap, tools.SandboxCapabilities{Bwrap: true})
+	set := NewHookSet(Hook{Event: HookEventPreToolUse, Command: `echo x > /tmp/hook-probe; echo '{"block":true,"reason":"sandboxed"}'`})
+	set.Sandbox = &plan
+	res := set.Run(context.Background(), HookEventPreToolUse, HookInput{WorkspaceRoot: root, ToolName: "read_file"})
+	if !res.Block || res.Reason != "sandboxed" {
+		t.Fatalf("sandboxed hook result = %+v", res)
+	}
+	if _, err := os.Stat("/tmp/hook-probe"); !os.IsNotExist(err) {
+		t.Fatal("hook wrote to the host /tmp despite the sandbox")
 	}
 }
 

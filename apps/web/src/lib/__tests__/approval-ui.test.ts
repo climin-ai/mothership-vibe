@@ -75,6 +75,7 @@ describe('P2.7 approval part parsing', () => {
     expect(describeApprovalTarget({ ...request, args: null })).toBe('');
     expect(approvalToolLabel('run_command')).toBe('Run command');
     expect(approvalToolLabel('write_file')).toBe('Edit file');
+    expect(approvalToolLabel('hooks')).toBe('Run workspace hooks');
     expect(approvalToolLabel('mystery_tool')).toBe('mystery_tool');
   });
 

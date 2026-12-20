@@ -11,8 +11,9 @@ normal diff → PR flow; runs persist and reopen read-only.
 What this script does, from a brand-new profile directory:
 
   1. creates a scratch git repo with a local bare remote (origin looks like
-     https://github.com/climin-ai/demo.git, rewritten to the bare repo via
-     `url.<bare>.insteadOf`) and a fresh data/config profile;
+     https://github.com/climin-ai/demo.git; the Go sidecar pushes to the bare
+     repo through the VIBE_GITHUB_PUSH_URL override) and a fresh data/config
+     profile;
   2. starts the stateful fake Force LLM (scripts/smoke/fake_force_llm.py, with
      hold/block control) and the fake GitHub REST API (scripts/smoke/fake_github.py,
      passed to the Go sidecar as VIBE_GITHUB_API_BASE);
@@ -185,13 +186,7 @@ class ForceSmoke(p1.Phase1Smoke):
             ["git", "add", "-A"],
             ["git", "commit", "-q", "-m", "force smoke fixture"],
             ["git", "remote", "add", "origin", "https://github.com/climin-ai/demo.git"],
-            [
-                "git",
-                "config",
-                f"url.file://{self.bare}.insteadOf",
-                "https://github.com/climin-ai/demo.git",
-            ],
-            ["git", "push", "-q", "origin", "main"],
+            ["git", "push", "-q", f"file://{self.bare}", "main"],
         ):
             result = subprocess.run(
                 cmd, cwd=str(self.repo), env=git_env, capture_output=True, text=True
@@ -282,6 +277,7 @@ class ForceSmoke(p1.Phase1Smoke):
                 "VIBE_DATA_DIR": str(self.data_dir),
                 "VIBE_CONFIG_DIR": str(self.config_dir),
                 "VIBE_GITHUB_API_BASE": f"http://127.0.0.1:{self.gh_port}",
+                "VIBE_GITHUB_PUSH_URL": f"file://{self.bare}",
                 "GDK_BACKEND": "x11",
                 "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
             }

@@ -200,7 +200,8 @@ func approvalEnv(t *testing.T, llm *fakeLLM, rules []string, mutate func(*ChatDe
 }
 
 func TestChatApprovalApproveRememberAndReuse(t *testing.T) {
-	scripts := append(runCommandTurn("call_a", "echo first", "Ran first."), runCommandTurn("call_b", "echo second", "Ran second.")...)
+	scripts := append(runCommandTurn("call_a", "echo first", "Ran first."), runCommandTurn("call_b", "echo first", "Ran again.")...)
+	scripts = append(scripts, runCommandTurn("call_c", "echo first; echo hacked", "Denied.")...)
 	llm := newFakeLLM(t, scripts...)
 	env := approvalEnv(t, llm, []string{"ask run_command:echo *"}, nil)
 	sessionID, workspaceID := env.setupSession(t, llm.baseURL(), "code")
@@ -213,7 +214,7 @@ func TestChatApprovalApproveRememberAndReuse(t *testing.T) {
 		chunk.Data.ToolName != "run_command" || chunk.Data.Args.Command != "echo first" {
 		t.Fatalf("approval chunk = %s", raw)
 	}
-	if chunk.Data.Reason == "" || chunk.Data.ResourcePattern != "echo *" {
+	if chunk.Data.Reason == "" || chunk.Data.ResourcePattern != "echo first" {
 		t.Fatalf("approval chunk missing reason/pattern: %s", raw)
 	}
 
@@ -283,20 +284,20 @@ func TestChatApprovalApproveRememberAndReuse(t *testing.T) {
 		HasMore    bool    `json:"has_more"`
 	}](t, rec)
 	if len(grants.Items) != 1 || grants.Items[0].ID != grantID || grants.Items[0].ToolName != "run_command" ||
-		grants.Items[0].ResourcePattern != "echo *" || grants.Items[0].Effect != "allow" ||
+		grants.Items[0].ResourcePattern != "echo first" || grants.Items[0].Effect != "allow" ||
 		grants.Items[0].CreatedAt == "" || grants.NextCursor != nil || grants.HasMore {
 		t.Fatalf("grants = %+v", grants)
 	}
 
-	// Turn 2: the remembered grant auto-approves `echo second` — no
+	// Turn 2: the remembered grant auto-approves the exact same command — no
 	// data-approval chunk is emitted.
-	stream2 := startChat(t, env, sessionID, workspaceID, "Run echo second")
+	stream2 := startChat(t, env, sessionID, workspaceID, "Run echo first again")
 	chunks, sawApproval := stream2.drainUntilFinish(t)
 	if sawApproval {
 		t.Fatalf("granted call still asked for approval:\n%s", strings.Join(chunks, "\n"))
 	}
 	joined := strings.Join(chunks, "\n")
-	if !strings.Contains(joined, "second") || !strings.Contains(joined, `"type":"tool-output-available"`) {
+	if !strings.Contains(joined, "first") || !strings.Contains(joined, `"type":"tool-output-available"`) {
 		t.Fatalf("turn 2 stream missing the granted tool output:\n%s", joined)
 	}
 	runs, _, err := env.q.ListRuns(ctx, sessionID, db.ListParams{Limit: 10})
@@ -316,6 +317,22 @@ func TestChatApprovalApproveRememberAndReuse(t *testing.T) {
 	if tcs2[0].Status != "success" || tcs2[0].ApprovalStatus != "not_required" {
 		t.Fatalf("turn 2 tool call = %+v, want success + not_required (granted)", tcs2[0])
 	}
+
+	// Turn 3: a chained command that merely starts with the remembered one is
+	// NOT covered by the exact-match grant (MV-008) — it must prompt again.
+	stream3 := startChat(t, env, sessionID, workspaceID, "Run chained")
+	raw3 := stream3.next(t, 3*time.Second, func(p string) bool { return strings.Contains(p, `"type":"data-approval"`) })
+	chained := parseApprovalChunk(t, raw3)
+	if chained.Data.ToolName != "run_command" || chained.Data.Args.Command != "echo first; echo hacked" {
+		t.Fatalf("chained command was not gated by the approval prompt: %s", raw3)
+	}
+	rec = postApproval(t, env, chained.Data.RunID, jsonBody(map[string]any{
+		"tool_call_id": chained.Data.ToolCallID, "decision": "deny",
+	}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deny chained = %d (%s)", rec.Code, rec.Body.String())
+	}
+	stream3.drainUntilFinish(t)
 
 	// DELETE the grant: the list empties and a second delete is 404.
 	rec = httptest.NewRecorder()

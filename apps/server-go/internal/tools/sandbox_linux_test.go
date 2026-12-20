@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +30,7 @@ func TestResolveSandboxPlan(t *testing.T) {
 		{"auto bwrap only", "auto", tools.SandboxCapabilities{Bwrap: true}, "bwrap", []string{"bwrap"}, false},
 		{"auto bwrap+landlock", "auto", tools.SandboxCapabilities{Bwrap: true, Landlock: true}, "bwrap+landlock", []string{"bwrap", "landlock"}, false},
 		{"auto bwrap+seccomp", "auto", tools.SandboxCapabilities{Bwrap: true, Seccomp: true}, "bwrap+seccomp", []string{"bwrap", "seccomp"}, false},
-		{"auto without bwrap degrades to none", "auto", tools.SandboxCapabilities{Landlock: true, Seccomp: true}, "none", []string{}, false},
+		{"auto without bwrap fails closed", "auto", tools.SandboxCapabilities{Landlock: true, Seccomp: true}, "none", []string{}, true},
 		{"off with everything", "off", all, "none", []string{}, false},
 		{"bwrap mode with bwrap", "bwrap", all, "bwrap+landlock+seccomp", []string{"bwrap", "landlock", "seccomp"}, false},
 		{"bwrap mode without bwrap fails closed", "bwrap", none, "none", []string{}, true},
@@ -115,23 +116,15 @@ func TestRunCommandBwrapJail(t *testing.T) {
 		t.Fatalf("inside.txt = %q", b)
 	}
 
-	// Writing to /tmp fails (read-only view), and nothing appears on the host.
+	// /tmp is a private tmpfs: writes succeed inside the sandbox but never
+	// appear on the host's /tmp.
 	probe := filepath.Join("/tmp", fmt.Sprintf("mv-sandbox-probe-%d", time.Now().UnixNano()))
-	res = execTool(t, reg, root, "run_command", map[string]any{"command": "touch " + probe})
-	if res.OK || res.Blocked != "" {
-		t.Fatalf("touch /tmp = %+v, want failure", res)
-	}
-	if res.ExitCode == nil || *res.ExitCode == 0 {
-		t.Fatalf("touch /tmp exit code = %v", res.ExitCode)
-	}
-	if !strings.Contains(res.Output, "Read-only file system") {
-		t.Fatalf("touch /tmp output = %q", res.Output)
+	res = execTool(t, reg, root, "run_command", map[string]any{"command": "touch " + probe + " && echo tmp-ok"})
+	if !res.OK || res.Output != "tmp-ok" || res.SandboxLayer != "bwrap" {
+		t.Fatalf("touch /tmp = %+v, want private tmpfs success", res)
 	}
 	if _, err := os.Stat(probe); !os.IsNotExist(err) {
-		t.Fatalf("host /tmp file was created")
-	}
-	if res.SandboxLayer != "bwrap" {
-		t.Fatalf("failed sandboxed call layer = %q", res.SandboxLayer)
+		t.Fatalf("host /tmp file was created (the sandbox must use a private tmpfs)")
 	}
 
 	// Writing outside the workspace (sibling dir) fails too.
@@ -271,11 +264,18 @@ func TestRunCommandSandboxOffAndDegraded(t *testing.T) {
 	}
 	_ = os.Remove(probe)
 
-	// Mode auto without bwrap degrades to "none" (runs unwrapped).
+	// Mode auto without bwrap fails closed: no silent degradation to an
+	// unsandboxed command.
 	degraded := sandboxedRegistry(tools.SandboxCapabilities{Landlock: true, Seccomp: true}, "auto")
-	res = execTool(t, degraded, root, "run_command", map[string]any{"command": "echo degraded"})
-	if !res.OK || res.Output != "degraded" || res.SandboxLayer != "none" {
-		t.Fatalf("degraded = %+v", res)
+	res = execTool(t, degraded, root, "run_command", map[string]any{"command": "touch must-not-exist-degraded.txt"})
+	if res.OK || res.Blocked != "" || res.SandboxLayer != "none" {
+		t.Fatalf("auto without bwrap = %+v, want fail closed", res)
+	}
+	if !strings.Contains(res.Output, "bubblewrap") {
+		t.Fatalf("auto without bwrap output = %q", res.Output)
+	}
+	if _, err := os.Stat(filepath.Join(root, "must-not-exist-degraded.txt")); !os.IsNotExist(err) {
+		t.Fatal("auto without bwrap spawned a process")
 	}
 
 	// Mode bwrap without bwrap fails closed: no process spawned, layer none.
@@ -306,5 +306,89 @@ func TestRunCommandBlockedRecordsNoneLayer(t *testing.T) {
 	res = execTool(t, reg, root, "run_command", map[string]any{"command": "sudo ls"})
 	if res.OK || res.Blocked != "sandbox_violation" || res.SandboxLayer != "none" {
 		t.Fatalf("denylisted layer = %+v", res)
+	}
+}
+
+// TestRunCommandBwrapMasksProtectedPathsAndNetwork covers MV-004 and MV-005:
+// the bwrap sandbox has no network namespace and masks protected paths at the
+// mount boundary even when the command never spells their names (glob/indirect
+// access bypasses the regex backstop).
+func TestRunCommandBwrapMasksProtectedPathsAndNetwork(t *testing.T) {
+	requireBwrap(t)
+	root, _ := setupJail(t)
+	reg := sandboxedRegistry(tools.SandboxCapabilities{Bwrap: true}, "auto")
+
+	// Glob access to .env*: .env is masked (empty), .env.example stays visible.
+	res := execTool(t, reg, root, "run_command", map[string]any{"command": "cat .e* 2>&1"})
+	if strings.Contains(res.Output, "SECRET=1") || strings.Contains(res.Output, "SECRET=2") || strings.Contains(res.Output, "SECRET=3") {
+		t.Fatalf("sandboxed shell read a masked .env file:\n%s", res.Output)
+	}
+	if !strings.Contains(res.Output, "SECRET=") {
+		t.Fatalf("sandboxed shell should still read .env.example:\n%s", res.Output)
+	}
+
+	// .git/hooks and .git/config are read-only inside the sandbox.
+	// (printf builds the .git name so the regex backstop does not match; the
+	// mount mask is what must refuse the write.)
+	res = execTool(t, reg, root, "run_command", map[string]any{"command": `G=$(printf '\056git'); echo x > "$G/hooks/pre-commit" 2>&1; echo x > "$G/config" 2>&1; echo done`})
+	if !strings.Contains(res.Output, "Read-only file system") {
+		t.Fatalf("protected .git write should be read-only:\n%s", res.Output)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, ".git", "config")); string(raw) != "[core]\n" {
+		t.Fatalf("host .git/config was modified: %q", raw)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git", "hooks", "pre-commit")); !os.IsNotExist(err) {
+		t.Fatal("host .git/hooks/pre-commit was created")
+	}
+
+	// hooks.json is masked read-only too (the regex blocks the name; a glob
+	// reaches the mount mask).
+	if err := os.WriteFile(filepath.Join(root, "hooks.json"), []byte(`{"hooks":{}}`), 0o644); err != nil {
+		t.Fatalf("write hooks.json: %v", err)
+	}
+	res = execTool(t, reg, root, "run_command", map[string]any{"command": "cat hook*.json 2>&1"})
+	if strings.Contains(res.Output, `"hooks"`) {
+		t.Fatalf("sandboxed shell read hooks.json:\n%s", res.Output)
+	}
+	_ = os.Remove(filepath.Join(root, "hooks.json"))
+
+	// No network namespace: a sandboxed command cannot reach a loopback
+	// listener on the host.
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not available for the network probe")
+	}
+	listener, lerr := net.Listen("tcp", "127.0.0.1:0")
+	if lerr != nil {
+		t.Fatalf("listen: %v", lerr)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, aerr := listener.Accept()
+			if aerr != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	port := listener.Addr().(*net.TCPAddr).Port
+	probeFile := filepath.Join(root, "probe-net.txt")
+	probe := fmt.Sprintf(`import socket; s=socket.socket(); s.settimeout(1); s.connect(('127.0.0.1', %d)); open('probe-net.txt','w').write('connected')`, port)
+	res = execTool(t, reg, root, "run_command", map[string]any{"command": fmt.Sprintf("%s -c %q", python, probe)})
+	if res.OK {
+		t.Fatalf("sandboxed command reached a host loopback listener: %+v", res)
+	}
+	if _, err := os.Stat(probeFile); !os.IsNotExist(err) {
+		t.Fatal("sandboxed command connected to a host loopback listener")
+	}
+	// Control: the same probe succeeds outside the sandbox.
+	off := sandboxedRegistry(tools.SandboxCapabilities{}, "off")
+	res = execTool(t, off, root, "run_command", map[string]any{"command": fmt.Sprintf("%s -c %q", python, probe)})
+	if !res.OK {
+		t.Fatalf("control probe outside the sandbox = %+v, want success", res)
+	}
+	if raw, _ := os.ReadFile(probeFile); string(raw) != "connected" {
+		t.Fatalf("control probe file = %q, want connected", raw)
 	}
 }

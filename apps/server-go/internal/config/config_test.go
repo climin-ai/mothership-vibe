@@ -418,3 +418,44 @@ func TestLoadAutomationConfig(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadStdinLivenessDefersAutomationTokenAndParsesPushURL covers MV-007 and
+// MV-006: when the supervisor uses the stdin liveness pipe, the automation
+// token may arrive over stdin (validated in main), and the test-only push URL
+// override is parsed strictly.
+func TestLoadStdinLivenessDefersAutomationTokenAndParsesPushURL(t *testing.T) {
+	tmp := t.TempDir()
+	with := func(extra map[string]string) map[string]string {
+		m := map[string]string{
+			"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+			"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	cfg, err := Load(lookupFrom(with(map[string]string{
+		"VIBE_AUTOMATION_URL": "http://127.0.0.1:47614",
+		"VIBE_STDIN_LIVENESS": "1",
+	})))
+	if err != nil {
+		t.Fatalf("stdin liveness with deferred automation token: %v", err)
+	}
+	if cfg.AutomationURL != "http://127.0.0.1:47614" || cfg.AutomationToken != "" {
+		t.Fatalf("automation = %q %q", cfg.AutomationURL, cfg.AutomationToken)
+	}
+
+	cfg, err = Load(lookupFrom(with(map[string]string{"VIBE_GITHUB_PUSH_URL": "file:///tmp/remote.git"})))
+	if err != nil {
+		t.Fatalf("VIBE_GITHUB_PUSH_URL file: %v", err)
+	}
+	if cfg.GitHubPushURL != "file:///tmp/remote.git" {
+		t.Fatalf("GitHubPushURL = %q", cfg.GitHubPushURL)
+	}
+	for _, bad := range []string{"not a url", "ssh://example.com/x.git", "ftp://example.com/x.git"} {
+		if _, err := Load(lookupFrom(with(map[string]string{"VIBE_GITHUB_PUSH_URL": bad}))); err == nil {
+			t.Errorf("VIBE_GITHUB_PUSH_URL %q should fail closed", bad)
+		}
+	}
+}

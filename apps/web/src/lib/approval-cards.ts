@@ -65,6 +65,8 @@ export function approvalToolLabel(toolName: string): string {
       return 'Git diff';
     case 'web_fetch':
       return 'Web fetch';
+    case 'hooks':
+      return 'Run workspace hooks';
     default:
       return toolName;
   }

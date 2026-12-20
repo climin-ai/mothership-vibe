@@ -36,8 +36,8 @@ func TestApprovalManagerApproveOnce(t *testing.T) {
 	if approval.ID == "" || approval.RunID != "run_1" || approval.SessionID != "sess_1" || approval.Tool != "run_command" {
 		t.Fatalf("approval = %+v", approval)
 	}
-	if approval.Pattern != "git *" {
-		t.Fatalf("approval pattern = %q, want git *", approval.Pattern)
+	if approval.Pattern != "git status" {
+		t.Fatalf("approval pattern = %q, want git status", approval.Pattern)
 	}
 	if m.PendingCount() != 1 {
 		t.Fatalf("pending = %d, want 1", m.PendingCount())
@@ -153,10 +153,10 @@ func TestGrantPattern(t *testing.T) {
 		resource string
 		want     string
 	}{
-		{"run_command", "git status", "git *"},
-		{"run_command", "  npm   test --watch", "npm *"},
-		{"run_command", "git", "git *"},
-		{"run_command", "", "*"},
+		{"run_command", "git status", "git status"},
+		{"run_command", "  npm   test --watch", "npm   test --watch"},
+		{"run_command", "git", "git"},
+		{"run_command", "", ""},
 		{"write_file", "src/app.ts", "src/app.ts"},
 		{"web_fetch", "https://example.com/a", "https://example.com/a"},
 		{"read_file", "", "*"},
@@ -169,35 +169,40 @@ func TestGrantPattern(t *testing.T) {
 }
 
 func TestGrantMatchesAndStore(t *testing.T) {
-	grant := policy.Grant{Tool: "run_command", Pattern: "git *", Effect: policy.EffectAllow}
-	if !grant.Matches("run_command", "git status") || !grant.Matches("run_command", "git log -- src/x") {
-		t.Fatal("git * grant should match git commands")
+	grant := policy.Grant{Tool: "run_command", Pattern: "git status", Effect: policy.EffectAllow}
+	if !grant.Matches("run_command", "git status") {
+		t.Fatal("exact command grant should match the same command")
 	}
-	if grant.Matches("run_command", "npm test") || grant.Matches("write_file", "git status") {
-		t.Fatal("git * grant must not match other commands or tools")
+	if grant.Matches("run_command", "git status; rm -rf ~") || grant.Matches("run_command", "git log") || grant.Matches("write_file", "git status") {
+		t.Fatal("run_command grants are exact-match: chained or other commands must not match")
+	}
+	// Wildcards in a remembered command are literal too.
+	glob := policy.Grant{Tool: "run_command", Pattern: "ls *.go"}
+	if !glob.Matches("run_command", "ls *.go") || glob.Matches("run_command", "ls ; rm -rf ~") {
+		t.Fatal("a remembered command with a glob character must match literally")
 	}
 	if (policy.Grant{Tool: "run_command", Pattern: "*", Effect: policy.EffectDeny}).Matches("run_command", "ls") {
 		t.Fatal("deny grants must never match (grants are allow-only)")
 	}
-	if !(policy.Grant{Tool: "run_command", Pattern: "*"}).Matches("run_command", "ls") {
-		t.Fatal("empty effect is treated as allow")
+	if !(policy.Grant{Tool: "write_file", Pattern: "*"}).Matches("write_file", "src/a.ts") {
+		t.Fatal("empty effect is treated as allow; non-shell tools keep glob matching")
 	}
 
 	store := policy.NewGrantStore()
-	a := store.Add("sess_a", "run_command", "git *")
-	b := store.Add("sess_a", "run_command", "git *")
+	a := store.Add("sess_a", "run_command", "git status")
+	b := store.Add("sess_a", "run_command", "git status")
 	if a != b {
 		t.Fatalf("duplicate add = %+v vs %+v", a, b)
 	}
 	store.Add("sess_a", "write_file", "src/*")
-	store.Add("sess_b", "run_command", "npm *")
+	store.Add("sess_b", "run_command", "npm test")
 	if got := store.List("sess_a"); len(got) != 2 {
 		t.Fatalf("sess_a grants = %d, want 2", len(got))
 	}
-	if got := store.List("sess_b"); len(got) != 1 || got[0].Pattern != "npm *" {
+	if got := store.List("sess_b"); len(got) != 1 || got[0].Pattern != "npm test" {
 		t.Fatalf("sess_b grants = %+v", got)
 	}
-	if store.Remove("sess_a", "run_command", "git *") != true {
+	if store.Remove("sess_a", "run_command", "git status") != true {
 		t.Fatal("Remove existing grant = false")
 	}
 	if store.Remove("sess_a", "run_command", "git *") != false {

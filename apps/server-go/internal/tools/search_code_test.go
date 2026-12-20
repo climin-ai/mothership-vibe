@@ -139,3 +139,27 @@ func TestRegistry(t *testing.T) {
 		t.Fatalf("empty args list_files = %+v", res)
 	}
 }
+
+// TestSearchCodeIgnoresRipgrepConfig covers MV-014: the rg subprocess gets the
+// scrubbed allowlist environment, so RIPGREP_CONFIG_PATH cannot change search
+// behavior (for example disabling line numbers or re-including hidden files).
+func TestSearchCodeIgnoresRipgrepConfig(t *testing.T) {
+	requireRG(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.ts"), []byte("first\nneedle here\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	cfg := filepath.Join(t.TempDir(), "ripgreprc")
+	if err := os.WriteFile(cfg, []byte("--no-line-number\n--no-filename\n"), 0o644); err != nil {
+		t.Fatalf("write rc: %v", err)
+	}
+	t.Setenv("RIPGREP_CONFIG_PATH", cfg)
+	reg := tools.NewRegistry()
+	res := execTool(t, reg, root, "search_code", map[string]any{"query": "needle"})
+	if !res.OK {
+		t.Fatalf("search = %+v", res)
+	}
+	if !strings.Contains(res.Output, "a.ts:2:needle here") {
+		t.Fatalf("rg honored RIPGREP_CONFIG_PATH (missing file:line:match): %q", res.Output)
+	}
+}

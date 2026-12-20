@@ -24,6 +24,16 @@ func TestIsProtectedSegment(t *testing.T) {
 		{"my.env", false},
 		{".env.example", false},
 		{".env.sample", false},
+		{".envrc", true},
+		{".envrc.local", true},
+		{".gitconfig", true},
+		{"hooks.json", true},
+		{"hooks.json.bak", true},
+		{".ENV", true},
+		{".Env.Local", true},
+		{".GIT", true},
+		{".GITCONFIG", true},
+		{".ENV.EXAMPLE", false},
 		{"src", false},
 		{"README.md", false},
 	}
@@ -111,4 +121,31 @@ func TestResolvePath(t *testing.T) {
 		})
 	}
 	_ = outside
+}
+
+// TestProtectedConfigFilesAreJailed covers MV-010: .envrc, .gitconfig and
+// hooks.json are protected for reads and writes like .git and .env*.
+func TestProtectedConfigFilesAreJailed(t *testing.T) {
+	root, _ := setupJail(t)
+	reg := tools.NewRegistry()
+	for _, name := range []string{".envrc", ".gitconfig", "hooks.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("original"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{".envrc", ".gitconfig", "hooks.json"} {
+		if res := execTool(t, reg, root, "read_file", map[string]any{"path": name}); res.OK || res.Blocked != "protected_path" {
+			t.Errorf("read_file %s = %+v, want blocked protected_path", name, res)
+		}
+		if res := execTool(t, reg, root, "write_file", map[string]any{"path": name, "content": "x"}); res.OK || res.Blocked != "protected_path" {
+			t.Errorf("write_file %s = %+v, want blocked protected_path", name, res)
+		}
+		if raw, _ := os.ReadFile(filepath.Join(root, name)); string(raw) != "original" {
+			t.Errorf("%s was modified: %q", name, raw)
+		}
+	}
+	// Case-insensitive mounts must not bypass the check either.
+	if res := execTool(t, reg, root, "read_file", map[string]any{"path": ".ENV"}); res.OK || res.Blocked != "protected_path" {
+		t.Errorf("read_file .ENV = %+v, want blocked protected_path", res)
+	}
 }

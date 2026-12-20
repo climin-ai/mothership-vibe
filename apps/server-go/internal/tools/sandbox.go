@@ -39,7 +39,12 @@ const (
 var IgnoredSegments = []string{".git", "node_modules"}
 
 // ProtectedSegments can never be read or written through the tools.
-var ProtectedSegments = []string{".git", ".env"}
+//   - `.git` (repository metadata, hooks and config) and `.env*` (credentials)
+//     are the original protected paths;
+//   - `.envrc` (direnv: secrets and arbitrary shell on directory entry),
+//     `.gitconfig` (git aliases/hooks/include paths) and `hooks.json`
+//     (lifecycle shell commands) are protected for the same reason.
+var ProtectedSegments = []string{".git", ".env", ".envrc", ".gitconfig", "hooks.json"}
 
 // EnvTemplateNames stay readable/writable (templates hold no credentials).
 var EnvTemplateNames = []string{".env.example", ".env.sample"}
@@ -50,17 +55,19 @@ var (
 	ErrProtectedPath    = errors.New("protected_path")
 )
 
-// IsProtectedSegment reports whether one path segment is off limits:
-// `.git`, `.env` and their dotted variants are protected; `.env.example` and
-// `.env.sample` are not.
+// IsProtectedSegment reports whether one path segment is off limits.
+// Comparison is case-insensitive so case-insensitive filesystems (FAT, NTFS,
+// SMB mounts) cannot bypass the check with `.ENV` or `.GIT`. `.env.example`
+// and `.env.sample` are exempt from the `.env` prefix rule.
 func IsProtectedSegment(segment string) bool {
+	lower := strings.ToLower(segment)
 	for _, tpl := range EnvTemplateNames {
-		if segment == tpl {
+		if lower == tpl {
 			return false
 		}
 	}
 	for _, p := range ProtectedSegments {
-		if segment == p || strings.HasPrefix(segment, p+".") {
+		if lower == p || strings.HasPrefix(lower, p+".") {
 			return true
 		}
 	}

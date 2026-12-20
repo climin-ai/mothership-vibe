@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"syscall"
 )
 
 type readFileTool struct{}
@@ -42,19 +44,30 @@ func (t *readFileTool) Execute(_ context.Context, root string, rawArgs json.RawM
 	if err != nil {
 		return sandboxErrorResult(err)
 	}
-	info, err := os.Stat(path)
+	// O_NOFOLLOW|O_NONBLOCK closes the TOCTOU gap between ResolvePath and open
+	// and keeps a FIFO in the workspace from blocking the run goroutine; the
+	// descriptor must be a regular file.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return errorResult("file does not exist")
+		if errors.Is(err, syscall.ELOOP) {
+			return sandboxErrorResult(fmt.Errorf("%w: symbolic links cannot be read through", ErrSandboxViolation))
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return errorResult("file does not exist")
+		}
+		return errorResult(fmt.Sprintf("cannot open file: %v", err))
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return errorResult(fmt.Sprintf("cannot open file: %v", err))
 	}
 	if info.IsDir() {
 		return errorResult("path is a directory, not a file")
 	}
-
-	f, err := os.Open(path)
-	if err != nil {
-		return errorResult(fmt.Sprintf("cannot open file: %v", err))
+	if !info.Mode().IsRegular() {
+		return errorResult("path is not a regular file")
 	}
-	defer f.Close()
 
 	// Binary guard: NUL byte in the first 8 KB.
 	head := make([]byte, 8192)

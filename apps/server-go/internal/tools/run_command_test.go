@@ -359,3 +359,32 @@ func TestRunCommandScrubsEnv(t *testing.T) {
 		}
 	}
 }
+
+// TestRunCommandBlocksProtectedReads covers MV-005/MV-010: shell commands may
+// not read or write protected paths (.env*, .envrc, .gitconfig, hooks.json),
+// while .env.example stays usable.
+func TestRunCommandBlocksProtectedReads(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=1\n"), 0o644); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.example"), []byte("SECRET=\n"), 0o644); err != nil {
+		t.Fatalf("write .env.example: %v", err)
+	}
+	reg := sandboxedRegistry(tools.SandboxCapabilities{Bwrap: true}, "auto")
+	for _, cmd := range []string{"cat .env", "head .env.local", "grep SECRET .env", "python3 -c \"print(open('.env').read())\""} {
+		res := execTool(t, reg, root, "run_command", map[string]any{"command": cmd})
+		if res.OK || res.Blocked != "sandbox_violation" || !strings.Contains(res.Output, "protected path") {
+			t.Errorf("run_command %q = %+v, want blocked protected path", cmd, res)
+		}
+	}
+	for _, cmd := range []string{"echo x > .envrc", "touch .gitconfig", "echo x > hooks.json"} {
+		res := execTool(t, reg, root, "run_command", map[string]any{"command": cmd})
+		if res.OK || res.Blocked != "sandbox_violation" {
+			t.Errorf("run_command %q = %+v, want blocked", cmd, res)
+		}
+	}
+	if res := execTool(t, reg, root, "run_command", map[string]any{"command": "cat .env.example"}); !res.OK {
+		t.Fatalf("cat .env.example = %+v, want ok", res)
+	}
+}

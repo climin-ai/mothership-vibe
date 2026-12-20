@@ -76,8 +76,8 @@ func setupPRWorkspace(t *testing.T, env *chatTestEnv, withPAT bool) (workspaceID
 	}
 	runGitHTTP(t, bare, "init", "--bare", "-q")
 	runGitHTTP(t, dir, "remote", "add", "origin", "https://github.com/climin-ai/demo.git")
-	runGitHTTP(t, dir, "config", "url.file://"+bare+".insteadOf", "https://github.com/climin-ai/demo.git")
 
+	env.prs.PushURL = "file://" + bare
 	llm := newFakeLLM(t, []string{`{"choices":[{"delta":{},"finish_reason":"stop"}]}`})
 	sessionID, workspaceID = setupGitSession(t, env, llm.baseURL(), dir)
 	if withPAT {

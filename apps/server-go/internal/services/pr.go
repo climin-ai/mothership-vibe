@@ -81,6 +81,12 @@ type PRService struct {
 
 	// GitHubAPIBase overrides the GitHub REST base URL (tests).
 	GitHubAPIBase string
+	// PushURL overrides the git push target (tests and live smoke runs point
+	// it at a local bare repository). When empty, the push target is the
+	// canonical https://github.com/<owner>/<repo>.git URL derived from the
+	// validated origin remote — never the symbolic `origin` alias, which could
+	// be redirected by remote.origin.pushurl or url.*.insteadOf rewrites.
+	PushURL string
 	// RetryBase overrides the GitHub retry backoff base (tests).
 	RetryBase time.Duration
 	// PushTimeout overrides the git push timeout (tests).
@@ -309,7 +315,11 @@ func (s *PRService) Create(ctx context.Context, workspaceID string, in PRCreateI
 		}
 
 		// --- Push (PAT injected only into the push subprocess env) ------------
-		if perr := s.pushWithRetry(ctx, repoRoot, branchName, commitSHA, pat); perr != nil {
+		pushURL := s.pushTarget(owner, repo)
+		if rerr := s.ensureNoURLRewrite(ctx, repoRoot); rerr != nil {
+			return nil, rerr
+		}
+		if perr := s.pushWithRetry(ctx, repoRoot, branchName, commitSHA, pushURL, pat); perr != nil {
 			return nil, perr
 		}
 
@@ -384,14 +394,19 @@ func (s *PRService) List(ctx context.Context, workspaceID string, params db.List
 // ---------------------------------------------------------------------------
 
 // commitReviewedTree creates a commit object for the reviewed tree with HEAD
-// as its parent. It never touches the working tree or the index.
+// as its parent. It never touches the working tree or the index. Repository
+// hooks and fsmonitor are disabled so an untrusted .git/config or hook script
+// cannot run during the operation.
 func (s *PRService) commitReviewedTree(ctx context.Context, repoRoot, tree, message, parent string) (string, error) {
-	out, stderr, err := s.snapshots.git(ctx, repoRoot, nil, "commit-tree", tree, "-p", parent, "-m", message)
+	hardening := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	out, stderr, err := s.snapshots.git(ctx, repoRoot, nil,
+		append(append([]string{}, hardening...), "commit-tree", tree, "-p", parent, "-m", message)...)
 	if err != nil && missingGitIdentity(stderr+" "+err.Error()) {
 		out, stderr, err = s.snapshots.git(ctx, repoRoot, nil,
-			"-c", "user.name="+snapshotIdentityName,
-			"-c", "user.email="+snapshotIdentityEmail,
-			"commit-tree", tree, "-p", parent, "-m", message)
+			append(append([]string{}, hardening...),
+				"-c", "user.name="+snapshotIdentityName,
+				"-c", "user.email="+snapshotIdentityEmail,
+				"commit-tree", tree, "-p", parent, "-m", message)...)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr)
@@ -428,16 +443,59 @@ func (s *PRService) pushEnv(pat string) []string {
 	)
 }
 
-// gitPush runs `git push origin refs/heads/<branch>:refs/heads/<branch>` in its
-// own process group (timeout/cancel kills the whole tree).
-func (s *PRService) gitPush(ctx context.Context, repoRoot, branch, pat string) (string, error) {
+// pushTarget returns the git URL to push the branch to: the canonical
+// https://github.com/<owner>/<repo>.git URL derived from the validated remote,
+// unless an explicit override is configured (tests / live smoke runs).
+func (s *PRService) pushTarget(owner, repo string) string {
+	if override := strings.TrimSpace(s.PushURL); override != "" {
+		return override
+	}
+	return "https://github.com/" + owner + "/" + repo + ".git"
+}
+
+// urlRewriteConfig matches url.<base>.insteadOf / url.<base>.pushInsteadOf
+// entries: repository config can use them to redirect a push to an unintended
+// host while the remote URL still looks like github.com.
+var urlRewriteConfig = regexp.MustCompile(`(?i)^url\..*\.(insteadof|pushinsteadof)\b`)
+
+// ensureNoURLRewrite refuses to push when any git config scope defines a URL
+// rewrite rule. With the canonical URL as the push target, a rewrite is the
+// only way left for an untrusted repository's .git/config to redirect the
+// push elsewhere, so it is rejected instead of silently honored.
+func (s *PRService) ensureNoURLRewrite(ctx context.Context, repoRoot string) error {
+	if strings.TrimSpace(s.PushURL) != "" {
+		return nil
+	}
+	out, _, err := s.snapshots.git(ctx, repoRoot, nil,
+		"config", "--get-regexp", `^url\..*\.(insteadof|pushinsteadof)$`)
+	if err != nil || strings.TrimSpace(out) == "" {
+		// Exit 1 with no output means no rewrite rules are configured.
+		return nil
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if urlRewriteConfig.MatchString(strings.TrimSpace(line)) {
+			return serviceErrDetails(ErrPolicyBlocked, map[string]any{"stage": "push", "retryable": false},
+				"Git config defines a URL rewrite (url.*.insteadOf/pushInsteadOf) that would redirect the push away from GitHub. Remove it to ship a pull request.")
+		}
+	}
+	return nil
+}
+
+// gitPush runs `git push` to the canonical push URL in its own process group
+// (timeout/cancel kills the whole tree). Repository hooks and fsmonitor are
+// disabled on the command line so a hook script in an untrusted repository
+// cannot run (and read the PAT) during the push.
+func (s *PRService) gitPush(ctx context.Context, repoRoot, branch, pushURL, pat string) (string, error) {
 	timeout := s.PushTimeout
 	if timeout <= 0 {
 		timeout = prPushTimeout
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command(s.snapshots.gitBinary, "push", "--porcelain", "origin",
+	cmd := exec.Command(s.snapshots.gitBinary,
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "core.fsmonitor=false",
+		"push", "--porcelain", pushURL,
 		"refs/heads/"+branch+":refs/heads/"+branch)
 	cmd.Dir = repoRoot
 	cmd.Env = s.pushEnv(pat)
@@ -466,12 +524,12 @@ func (s *PRService) gitPush(ctx context.Context, repoRoot, branch, pat string) (
 // pushWithRetry pushes the branch, retrying once on a transient failure, and
 // maps failures to the recovery error contract (details: stage "push",
 // branch_name, commit_sha, retryable).
-func (s *PRService) pushWithRetry(ctx context.Context, repoRoot, branch, commitSHA, pat string) error {
+func (s *PRService) pushWithRetry(ctx context.Context, repoRoot, branch, commitSHA, pushURL, pat string) error {
 	details := func(retryable bool) map[string]any {
 		return map[string]any{"stage": "push", "branch_name": branch, "commit_sha": commitSHA, "retryable": retryable}
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		output, err := s.gitPush(ctx, repoRoot, branch, pat)
+		output, err := s.gitPush(ctx, repoRoot, branch, pushURL, pat)
 		if err == nil {
 			return nil
 		}

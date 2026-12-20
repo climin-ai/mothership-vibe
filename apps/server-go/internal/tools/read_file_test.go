@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
@@ -133,5 +135,28 @@ func TestReadFileByteCap(t *testing.T) {
 	}
 	if strings.Contains(res.Output, "  400\t") {
 		t.Fatal("output includes lines past the byte cap")
+	}
+}
+
+// TestReadFileRejectsFIFOAndSymlinkSwap covers MV-014: a FIFO in the workspace
+// must not block the read goroutine, and a symlink is never opened through.
+func TestReadFileRejectsFIFOAndSymlinkSwap(t *testing.T) {
+	root := t.TempDir()
+	fifo := filepath.Join(root, "pipe.txt")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	reg := tools.NewRegistry()
+	done := make(chan tools.ToolResult, 1)
+	go func() {
+		done <- execTool(t, reg, root, "read_file", map[string]any{"path": "pipe.txt"})
+	}()
+	select {
+	case res := <-done:
+		if res.OK || !strings.Contains(res.Output, "not a regular file") {
+			t.Fatalf("read FIFO = %+v, want not a regular file", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("read_file blocked on a FIFO")
 	}
 }

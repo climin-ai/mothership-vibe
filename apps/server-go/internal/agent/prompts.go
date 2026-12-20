@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -153,12 +155,24 @@ func toolSummary(name string) string {
 }
 
 // LoadAgentsMD reads <root>/AGENTS.md, bounded to maxBytes (default 8 KB).
-// Returns "" when the file is missing or unreadable.
+// The file is opened with O_NOFOLLOW and verified to be a regular file on the
+// open descriptor, so a repository cannot point AGENTS.md at a host file
+// outside the workspace (symlink exfiltration) or stall the run with a FIFO.
+// Returns "" when the file is missing, not a regular file, or unreadable.
 func LoadAgentsMD(root string, maxBytes int) string {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxAgentsMDBytes
 	}
-	data, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	f, err := os.OpenFile(filepath.Join(root, "AGENTS.md"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
 	if err != nil {
 		return ""
 	}
