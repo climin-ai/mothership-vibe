@@ -404,7 +404,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
   return (
     <div
       data-palette-backdrop
-      className="fixed inset-0 z-50 flex items-start justify-center rounded-2xl bg-backdrop px-4 pt-22"
+      className="fixed inset-0 z-50 flex items-start justify-center rounded-lg bg-backdrop px-4 pt-22"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

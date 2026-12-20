@@ -411,7 +411,7 @@ describe('E3 review corrections', () => {
 
   it('R3 — uses dynamic viewport height and safe areas', () => {
     expect(file('pages/WorkspacePage.tsx')).toContain('h-dvh');
-    expect(file('pages/WorkspacePage.tsx')).toContain('overflow-hidden rounded-2xl');
+    expect(file('pages/WorkspacePage.tsx')).toContain('overflow-hidden rounded-lg');
     expect(file('components/composer/FloatingComposer.tsx')).toContain(
       'pb-[max(1rem,env(safe-area-inset-bottom))]',
     );

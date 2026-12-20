@@ -683,7 +683,7 @@ export function SettingsDialog({
       aria-modal="true"
       aria-label="Settings"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden rounded-2xl bg-background focus:outline-hidden"
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden rounded-lg bg-background focus:outline-hidden"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-3">
         <button type="button" onClick={() => closeSettings()} className={buttonClass}>

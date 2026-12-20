@@ -336,7 +336,7 @@ describe('Vibe Shell component contracts', () => {
     // SessionTabs and StatusStrip were removed in the minimal shell cleanup.
     expect(page).not.toContain('<SessionTabs');
     expect(page).not.toContain('<StatusStrip');
-    expect(page).toContain('overflow-hidden rounded-2xl bg-background');
+    expect(page).toContain('overflow-hidden rounded-lg bg-background');
     // Flat canvas: the gradient spotlight was removed.
     expect(page).not.toContain('data-canvas-spotlight');
   });
