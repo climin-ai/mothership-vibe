@@ -132,6 +132,19 @@ export function latestCompletedRun(runs: unknown): RunTelemetry | null {
 }
 
 /**
+ * The latest completed run's context usage, or null when capacity is
+ * unpublished — the beUI ContextMeter's input.
+ */
+export function latestRunContext(
+  telemetry: { runs: Array<Record<string, unknown>> } | null,
+): { tokens: number; limit: number } | null {
+  const latest = latestCompletedRun(telemetry?.runs);
+  if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
+  if (latest.context_limit <= 0) return null;
+  return { tokens: latest.context_tokens, limit: latest.context_limit };
+}
+
+/**
  * Diff counts as rendered: additions and deletions, each hidden when zero.
  *
  * This lives in one place because the same rule is needed in the summary bar and

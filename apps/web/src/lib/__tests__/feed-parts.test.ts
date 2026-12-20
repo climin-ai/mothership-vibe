@@ -191,11 +191,13 @@ describe('G6 grouped read-only tool calls', () => {
     );
 
     expect(grouped).toContain('data-tool-group');
-    expect(grouped).toContain('<details');
+    // beUI AgentActivity disclosure: collapsed until opened.
+    expect(grouped).toContain('data-state="closed"');
+    expect(grouped).toContain('aria-expanded="false"');
     expect(grouped).toContain('Explored 2 files');
     expect(grouped).toContain('README.md');
     expect(grouped).toContain('src');
-    expect(grouped).not.toMatch(/<details[^>]*data-tool-group[^>]*open/);
+    expect(grouped).not.toContain('data-state="open"');
 
     const single = renderToStaticMarkup(
       createElement(AgentFeed, {

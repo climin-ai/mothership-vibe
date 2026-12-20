@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { ChevronRight } from '@neaticons/react';
+import {
+  Edit,
+  FileText,
+  GitBranch,
+  Globe,
+  Layers,
+  Search,
+  Terminal,
+} from '@neaticons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
@@ -9,22 +17,31 @@ import { indexAttachments, readAttachmentReference } from '@/lib/attachment-card
 import { readApprovalRequest } from '@/lib/approval-cards';
 import { runIdOfMessage, type TurnSnapshotInfo } from '@/lib/diff-review';
 import type { RevertTurnResult } from '@/lib/api';
-import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
 import { deriveAgentActivity } from '@/lib/agent-activity';
 import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicator';
+import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
+import { Message, MessageGroup } from '@/components/agents/message';
+import { MessageBubble, MessageBubbleContent } from '@/components/agents/message-bubble';
+import {
+  ToolResult,
+  ToolResultOutput,
+  type ToolResultStatus,
+} from '@/components/agents/tool-result';
+import { useCopy } from '@/lib/hooks/use-copy';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
 /**
- * Zone 3 — the agent execution canvas (DESIGN.md §6.2).
- *
- * Centred at `max-w-4xl`, chronological, `aria-live="polite"` so streamed text is
- * announced without stealing focus. Tool parts render as cards; text parts render
- * as the agent narrative.
+ * Zone 3 — the agent execution canvas (DESIGN.md §6.2), built on the beUI
+ * agent components: a `MessageGroup` of `Message` rows with a soft user
+ * bubble and a ghost assistant column, beUI `AgentActivity` for grouped
+ * read-only tool runs and beUI `ToolResult` cards for standalone tool calls.
+ * The log semantics (`role="log"`, `aria-live`) live on the MessageScroller
+ * viewport that wraps this feed.
  */
 interface AgentFeedProps {
   messages: UIMessage[];
@@ -86,6 +103,219 @@ function isToolPart(part: { type: string }): boolean {
   return part.type.startsWith('tool-');
 }
 
+interface ToolPartView {
+  name: string;
+  type: string;
+  state: ToolState;
+  input?: unknown;
+  output?: unknown;
+}
+
+export type ToolState = 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
+
+interface ToolResultShape {
+  ok?: boolean;
+  output?: string;
+  truncated?: boolean;
+  exitCode?: number;
+  blocked?: string;
+}
+
+const TOOL_META: Record<string, { label: string; icon: typeof FileText }> = {
+  list_files: { label: 'List files', icon: Layers },
+  read_file: { label: 'Read file', icon: FileText },
+  search_code: { label: 'Search code', icon: Search },
+  git_diff: { label: 'Git diff', icon: GitBranch },
+  write_file: { label: 'Edit file', icon: Edit },
+  run_command: { label: 'Run command', icon: Terminal },
+  web_fetch: { label: 'Web fetch', icon: Globe },
+};
+
+/** beUI activity verb for a tool: read / edit / run. */
+const TOOL_ACTIONS: Record<string, string> = {
+  read_file: 'read',
+  list_files: 'read',
+  search_code: 'read',
+  git_diff: 'read',
+  web_fetch: 'read',
+  write_file: 'edit',
+  run_command: 'run',
+};
+
+function isToolResult(value: unknown): value is ToolResultShape {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Short, safe summary of what the call targeted. */
+function describeTarget(name: string, input: unknown): string {
+  if (typeof input !== 'object' || input === null) return '';
+  const record = input as Record<string, unknown>;
+
+  if (name === 'run_command' && typeof record.command === 'string') return record.command;
+  if (name === 'web_fetch' && typeof record.url === 'string') return record.url;
+  if (typeof record.path === 'string') return record.path;
+  if (typeof record.query === 'string') return `"${record.query}"`;
+  if (typeof record.staged === 'boolean') return record.staged ? 'staged' : 'unstaged';
+  return '';
+}
+
+/** Plain-language tool status: Running / Done / Blocked / Failed (exit N). */
+function toolStatus(
+  state: ToolState,
+  result: ToolResultShape | null,
+): { status: ToolResultStatus; text: string; tone: 'ok' | 'error' } {
+  const running = state === 'input-streaming' || state === 'input-available';
+  const failed = state === 'output-error';
+  const blocked = Boolean(result?.blocked);
+  const exitCode = typeof result?.exitCode === 'number' ? result.exitCode : null;
+  const truncated = Boolean(result?.truncated);
+
+  if (running) return { status: 'running', text: 'Running', tone: 'ok' };
+  if (blocked) return { status: 'cancelled', text: 'Blocked', tone: 'error' };
+  if (failed || (exitCode !== null && exitCode !== 0)) {
+    return {
+      status: 'error',
+      text: exitCode !== null ? `Failed (exit ${exitCode})` : 'Failed',
+      tone: 'error',
+    };
+  }
+  return { status: 'success', text: truncated ? 'Done · Truncated' : 'Done', tone: 'ok' };
+}
+
+/** beUI ToolResult card for one standalone tool call. */
+function AgentToolResult({ name, state, input, output }: ToolPartView) {
+  const meta = TOOL_META[name] ?? { label: name, icon: Terminal };
+  const Icon = meta.icon;
+  const result = isToolResult(output) ? output : null;
+  const { status, text, tone } = toolStatus(state, result);
+  const body = typeof result?.output === 'string' ? result.output : '';
+  const truncated = Boolean(result?.truncated);
+  const target = describeTarget(name, input);
+  const outputText =
+    body.length > 0
+      ? truncated
+        ? `${body}\n[truncated]`
+        : body
+      : '(no output)';
+
+  return (
+    <ToolResult
+      tool={target || name}
+      title={meta.label}
+      kind={name === 'run_command' ? 'terminal' : name === 'write_file' ? 'request' : 'custom'}
+      icon={<Icon aria-hidden="true" className="size-4" />}
+      status={status}
+      meta={<span className={cn(tone === 'error' && 'text-error-text')}>{text}</span>}
+      labels={{ success: 'Done', cancelled: 'Blocked' }}
+      copyText={body.length > 0 ? body : undefined}
+      defaultOpen={false}
+      className="text-body"
+    >
+      <ToolResultOutput language="bash">{outputText}</ToolResultOutput>
+    </ToolResult>
+  );
+}
+
+/** beUI AgentActivity disclosure for a batch of read-only tool calls. */
+function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
+  const items: AgentActivityItem[] = parts.map((part, index) => {
+    const toolPart = part as unknown as Omit<ToolPartView, 'name'>;
+    const name = toolPart.type.replace(/^tool-/, '');
+    return {
+      id: `${name}-${index}`,
+      type: 'tool',
+      action: TOOL_ACTIONS[name] ?? 'run',
+      target: describeToolGroupTarget(part) || name,
+    };
+  });
+  const running = parts.some((part) => {
+    const state = (part as { state?: string }).state;
+    return state === 'input-streaming' || state === 'input-available';
+  });
+
+  return (
+    <div data-tool-group className="min-w-0">
+      <AgentActivity
+        items={items}
+        contentType="tool"
+        status={running ? 'working' : 'complete'}
+        summary={summarizeToolGroup(parts)}
+        defaultOpen={false}
+        contentClassName="max-h-64 overflow-y-auto scrollbar-hide"
+      />
+    </div>
+  );
+}
+
+function describeToolGroupTarget(part: UIMessage['parts'][number]): string {
+  if (typeof part !== 'object' || part === null) return '';
+  const input = (part as { input?: unknown }).input;
+  if (typeof input !== 'object' || input === null) return '';
+  const record = input as Record<string, unknown>;
+  if (typeof record.path === 'string') return record.path;
+  if (typeof record.query === 'string') return `"${record.query}"`;
+  return '';
+}
+
+const COLLAPSE_THRESHOLD = 1200;
+
+function AssistantMessageText({
+  text,
+  streaming = false,
+  onSendToDocument,
+}: {
+  text: string;
+  /** Live while this message is the streaming reply. */
+  streaming?: boolean;
+  onSendToDocument?: (markdown: string) => void;
+}) {
+  const preferences = usePreferences();
+  const [expanded, setExpanded] = useState(false);
+  const { copied, copy } = useCopy({ text });
+  const isLong = text.length > COLLAPSE_THRESHOLD;
+  const collapsed = preferences.collapseLongMessages && isLong && !expanded;
+  const shown = collapsed ? `${text.slice(0, COLLAPSE_THRESHOLD)}…` : text;
+
+  return (
+    <>
+      <MarkdownText
+        text={shown}
+        className="text-body text-foreground"
+        onSendToDocument={onSendToDocument}
+      />
+      {!streaming ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onSendToDocument ? (
+            <button
+              type="button"
+              onClick={() => onSendToDocument(text)}
+              className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Send to document
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void copy()}
+            className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      ) : null}
+      {preferences.collapseLongMessages && isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {expanded ? 'Show less' : 'Show full message'}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 export function AgentFeed({
   messages,
   status,
@@ -114,6 +344,10 @@ export function AgentFeed({
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const activity = deriveAgentActivity(status, messages);
+  const liveMessageId =
+    status === 'submitted' || status === 'streaming'
+      ? visibleMessages[visibleMessages.length - 1]?.id
+      : undefined;
   const quickStarts = chatMode
     ? CHAT_QUICK_STARTS
     : shellAvailable
@@ -163,14 +397,11 @@ export function AgentFeed({
   }
 
   return (
-    <div
+    <MessageGroup
+      spacing="default"
       data-no-drag
-      aria-live="polite"
       aria-label="Agent conversation"
-      className={cn(
-        'mx-auto flex w-full min-w-0 flex-col gap-4 px-6 py-6 sm:px-8',
-        timelineMaxWidth,
-      )}
+      className={cn('mx-auto w-full px-6 py-6 sm:px-8', timelineMaxWidth)}
     >
       {visibleMessages.map((message, messageIndex) => {
         const isUser = message.role === 'user';
@@ -182,114 +413,112 @@ export function AgentFeed({
         const turnInfo = turnRunId && isLastOfRun ? turnSnapshots?.[turnRunId] : undefined;
 
         return (
-          <article
+          <Message
             key={message.id}
-            className={
-              isUser
-                ? 'min-w-0 self-end max-w-[85%] rounded-xl bg-muted px-3.5 py-2.5'
-                : 'w-full min-w-0'
-            }
+            from={isUser ? 'user' : 'assistant'}
+            className={cn('min-w-0', isUser ? 'justify-end' : 'w-full flex-col')}
           >
-            <div className="flex flex-col gap-2">
-              {groupMessageParts(message.parts).map((entry) => {
-                if (entry.kind === 'tool-group') {
-                  return (
-                    <ReadOnlyToolGroup
-                      key={`${message.id}-tool-group-${entry.startIndex}`}
-                      parts={entry.parts}
-                    />
-                  );
-                }
+            <MessageBubble variant={isUser ? 'soft' : 'ghost'} className={isUser ? 'max-w-[85%]' : 'w-full min-w-0'}>
+              <MessageBubbleContent className={isUser ? 'whitespace-pre-wrap text-body' : 'w-full'}>
+                <div className="flex flex-col gap-2">
+                  {groupMessageParts(message.parts).map((entry) => {
+                    if (entry.kind === 'tool-group') {
+                      return (
+                        <ReadOnlyToolGroup
+                          key={`${message.id}-tool-group-${entry.startIndex}`}
+                          parts={entry.parts}
+                        />
+                      );
+                    }
 
-                const part = entry.part;
-                const index = entry.index;
+                    const part = entry.part;
+                    const index = entry.index;
 
-                if (isTextPart(part)) {
-                  if (part.text.trim().length === 0) return null;
+                    if (isTextPart(part)) {
+                      if (part.text.trim().length === 0) return null;
 
-                  if (!isUser) {
-                    return (
-                      <AssistantMessageText
-                        key={`${message.id}-text-${index}`}
-                        text={part.text}
-                        onSendToDocument={onSendToDocument}
-                      />
-                    );
-                  }
+                      if (!isUser) {
+                        return (
+                          <AssistantMessageText
+                            key={`${message.id}-text-${index}`}
+                            text={part.text}
+                            streaming={message.id === liveMessageId}
+                            onSendToDocument={onSendToDocument}
+                          />
+                        );
+                      }
 
-                  return (
-                    <p
-                      key={`${message.id}-text-${index}`}
-                      className="whitespace-pre-wrap break-words text-body text-foreground"
-                    >
-                      {part.text}
-                    </p>
-                  );
-                }
+                      return (
+                        <p
+                          key={`${message.id}-text-${index}`}
+                          className="break-words text-body text-foreground"
+                        >
+                          {part.text}
+                        </p>
+                      );
+                    }
 
-                if (isToolPart(part)) {
-                  const toolPart = part as unknown as {
-                    type: string;
-                    state: ToolState;
-                    input?: unknown;
-                    output?: unknown;
-                  };
+                    if (isToolPart(part)) {
+                      const toolPart = part as unknown as ToolPartView;
 
-                  return (
-                    <ToolCallCard
-                      key={`${message.id}-tool-${index}`}
-                      name={toolPart.type.replace(/^tool-/, '')}
-                      state={toolPart.state}
-                      input={toolPart.input}
-                      output={toolPart.output}
-                    />
-                  );
-                }
+                      return (
+                        <AgentToolResult
+                          key={`${message.id}-tool-${index}`}
+                          name={toolPart.type.replace(/^tool-/, '')}
+                          type={toolPart.type}
+                          state={toolPart.state}
+                          input={toolPart.input}
+                          output={toolPart.output}
+                        />
+                      );
+                    }
 
-                if (part.type === 'data-attachment') {
-                  const reference = readAttachmentReference(
-                    part as { type?: string; data?: unknown },
-                  );
-                  if (!reference) return null;
+                    if (part.type === 'data-attachment') {
+                      const reference = readAttachmentReference(
+                        part as { type?: string; data?: unknown },
+                      );
+                      if (!reference) return null;
 
-                  return (
-                    <AttachmentCard
-                      key={`${message.id}-attachment-${index}`}
-                      id={reference.id}
-                      fallbackName={reference.name}
-                      fallbackKind={reference.kind}
-                      metadata={attachmentIndex.get(reference.id)}
-                    />
-                  );
-                }
+                      return (
+                        <AttachmentCard
+                          key={`${message.id}-attachment-${index}`}
+                          id={reference.id}
+                          fallbackName={reference.name}
+                          fallbackKind={reference.kind}
+                          metadata={attachmentIndex.get(reference.id)}
+                        />
+                      );
+                    }
 
-                if (part.type === 'data-approval') {
-                  const approval = readApprovalRequest(part as { type?: string; data?: unknown });
-                  if (!approval) return null;
-                  return (
-                    <ApprovalCard key={`${message.id}-approval-${index}`} approval={approval} />
-                  );
-                }
+                    if (part.type === 'data-approval') {
+                      const approval = readApprovalRequest(part as { type?: string; data?: unknown });
+                      if (!approval) return null;
+                      return (
+                        <ApprovalCard key={`${message.id}-approval-${index}`} approval={approval} />
+                      );
+                    }
 
-                if (part.type === 'data-approval-request') {
-                  return (
-                    <div
-                      key={`${message.id}-approval-${index}`}
-                      className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2"
-                    >
-                      <p className="text-ui text-warning-text">
-                        The agent is waiting for your approval in the message box.
-                      </p>
-                    </div>
-                  );
-                }
+                    if (part.type === 'data-approval-request') {
+                      return (
+                        <div
+                          key={`${message.id}-approval-${index}`}
+                          className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2"
+                        >
+                          <p className="text-ui text-warning-text">
+                            The agent is waiting for your approval in the message box.
+                          </p>
+                        </div>
+                      );
+                    }
 
-                return null;
-              })}
-            </div>
+                    return null;
+                  })}
+                </div>
+              </MessageBubbleContent>
+            </MessageBubble>
 
             {!isUser && workspaceId && !chatMode && turnInfo ? (
-              <div className="mt-2">
+              <div className="mt-2 w-full">
                 <TurnDiffCard
                   workspaceId={workspaceId}
                   info={turnInfo}
@@ -297,118 +526,11 @@ export function AgentFeed({
                 />
               </div>
             ) : null}
-          </article>
+          </Message>
         );
       })}
 
       {activity ? <AgentActivityIndicator activity={activity} /> : null}
-    </div>
-  );
-}
-
-function describeToolGroupTarget(part: UIMessage['parts'][number]): string {
-  if (typeof part !== 'object' || part === null) return '';
-  const input = (part as { input?: unknown }).input;
-  if (typeof input !== 'object' || input === null) return '';
-  const record = input as Record<string, unknown>;
-  if (typeof record.path === 'string') return record.path;
-  if (typeof record.query === 'string') return `"${record.query}"`;
-  return '';
-}
-
-function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
-  const targets = parts.map(describeToolGroupTarget).filter((target) => target.length > 0);
-  const preview =
-    targets.length > 3
-      ? `${targets.slice(0, 3).join(' · ')} +${targets.length - 3}`
-      : targets.join(' · ');
-
-  return (
-    <details
-      data-tool-group
-      className="group overflow-hidden rounded-lg border border-border bg-card"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <ChevronRight
-          aria-hidden="true"
-          className="h-3 w-3 shrink-0 text-text-muted transition-transform duration-150 group-open:rotate-90"
-        />
-        <span className="shrink-0 text-ui text-muted-foreground">{summarizeToolGroup(parts)}</span>
-        {preview.length > 0 ? (
-          <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-muted-foreground">
-            {preview}
-          </span>
-        ) : (
-          <span className="flex-1" />
-        )}
-      </summary>
-      <div>
-        {parts.map((part, index) => {
-          const toolPart = part as unknown as {
-            type: string;
-            state: ToolState;
-            input?: unknown;
-            output?: unknown;
-          };
-
-          return (
-            <div key={`${toolPart.type}-${index}`} className="border-t border-border px-3 py-1.5">
-              <ToolCallCard
-                name={toolPart.type.replace(/^tool-/, '')}
-                state={toolPart.state}
-                input={toolPart.input}
-                output={toolPart.output}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </details>
-  );
-}
-
-const COLLAPSE_THRESHOLD = 1200;
-
-function AssistantMessageText({
-  text,
-  onSendToDocument,
-}: {
-  text: string;
-  onSendToDocument?: (markdown: string) => void;
-}) {
-  const preferences = usePreferences();
-  const [expanded, setExpanded] = useState(false);
-  const isLong = text.length > COLLAPSE_THRESHOLD;
-  const collapsed = preferences.collapseLongMessages && isLong && !expanded;
-  const shown = collapsed ? `${text.slice(0, COLLAPSE_THRESHOLD)}…` : text;
-
-  return (
-    <>
-      <MarkdownText
-        text={shown}
-        className="text-body text-foreground"
-        onSendToDocument={onSendToDocument}
-      />
-      {onSendToDocument ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onSendToDocument(text)}
-            className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Send to document
-          </button>
-        </div>
-      ) : null}
-      {preferences.collapseLongMessages && isLong ? (
-        <button
-          type="button"
-          onClick={() => setExpanded((current) => !current)}
-          className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {expanded ? 'Show less' : 'Show full message'}
-        </button>
-      ) : null}
-    </>
+    </MessageGroup>
   );
 }

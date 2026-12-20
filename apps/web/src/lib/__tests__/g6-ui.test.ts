@@ -26,7 +26,7 @@ describe('G6 visual hierarchy contracts', () => {
   it('guards the workspace shell and scroll containers against horizontal bleed', () => {
     expect(source('pages/WorkspacePage.tsx')).toContain('overflow-hidden rounded-lg bg-background');
     expect(source('components/canvas/AgentWorkspace.tsx')).toContain(
-      'min-w-0 w-full flex-1 overflow-y-auto',
+      'viewportClassName="min-h-0 min-w-0 w-full flex-1"',
     );
     expect(source('components/canvas/AgentFeed.tsx')).toContain('min-w-0');
     expect(source('components/composer/FloatingComposer.tsx')).toContain('min-w-0');
@@ -83,17 +83,14 @@ describe('G6 visual hierarchy contracts', () => {
     expect(tool).not.toContain('>RUNNING');
   });
 
-  it('renders grouped read-only batches as collapsible hairline details in AgentFeed', () => {
+  it('renders grouped read-only batches as a beUI AgentActivity disclosure in AgentFeed', () => {
     const feed = source('components/canvas/AgentFeed.tsx');
     expect(feed).toContain('groupMessageParts');
     expect(feed).toContain('summarizeToolGroup');
     expect(feed).toContain('data-tool-group');
-    expect(feed).toContain('rounded-lg');
-    expect(feed).toContain('border border-border bg-card');
-    expect(feed).toContain('border-t border-border');
-    expect(feed).toContain('group-open:rotate-90');
-    expect(feed).toContain('focus-visible:outline-2');
-    expect(feed).toContain('focus-visible:outline-offset-2');
-    expect(feed).toContain('focus-visible:outline-ring');
+    expect(feed).toContain('<AgentActivity');
+    expect(feed).toContain("status={running ? 'working' : 'complete'}");
+    expect(feed).toContain("action: TOOL_ACTIONS[name] ?? 'run'");
+    expect(feed).toContain('scrollbar-hide');
   });
 });

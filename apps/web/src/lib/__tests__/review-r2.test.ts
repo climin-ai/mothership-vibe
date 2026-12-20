@@ -292,7 +292,10 @@ describe('R28 narrow desktop canvas', () => {
     expect(composer).toContain('@2xl/composer:inline');
     expect(composer).toContain('Provider and model:');
     const workspace = source('components/canvas/AgentWorkspace.tsx');
-    expect(workspace).toContain('shrink-0 justify-center px-6 pb-1 sm:px-8');
+    // R28: the jump control is the MessageScroller's in-flow pill, never an
+    // overlay above the composer.
+    expect(workspace).toContain('<MessageScroller');
+    expect(workspace).toContain('jumpButton');
     expect(workspace).not.toContain('absolute bottom-3 start-1/2');
   });
 });

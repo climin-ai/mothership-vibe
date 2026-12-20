@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
-import { ArrowDown } from '@neaticons/react';
+import { MessageScroller } from '@/components/agents/message-scroller';
 import type {
   AttachmentMetadata,
   PermissionMode,
@@ -12,7 +12,6 @@ import { ApiClientError, api, apiUrl, authHeaders, type RevertTurnResult } from 
 import { nextRunPrompt, shouldRunNext } from '@/lib/next-slice';
 import { turnSnapshotMap, type TurnSnapshotInfo } from '@/lib/diff-review';
 import { cn } from '@/lib/utils';
-import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
@@ -608,110 +607,28 @@ function AgentCanvas({
   }, [messages, setActiveMessages]);
 
   /**
-   * G8 — smart sticky auto-scroll for the chat canvas.
-   *
-   * `autoFollowRef` stays engaged while the operator is at/near the bottom;
-   * `programmaticScrollRef` marks our own scroll adjustments so `onScroll`
-   * never mistakes them for a user scroll-up. The scroll content is observed
-   * for height changes (streamed tokens, tool cards, activity indicator, image
-   * previews and final diff refresh) so follow tracks every growth source.
+   * G8 — sticky auto-scroll for the chat canvas, now carried by the beUI
+   * `MessageScroller`: it pins the viewport to the live edge while the reader
+   * is near the bottom, disengages on scroll-away and renders the jump-back
+   * pill itself. We keep only a jump to the bottom when a prompt is submitted
+   * (scrolling the viewport back into its follow zone re-engages the scroller).
    */
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const scrollContentRef = useRef<HTMLDivElement>(null);
-  const autoFollowRef = useRef(true);
-  const programmaticScrollRef = useRef(false);
-  const smoothScrollRef = useRef(false);
-  const programmaticTargetTopRef = useRef(0);
-  const scrollFrameRef = useRef<number | null>(null);
-  const programmaticClearFrameRef = useRef<number | null>(null);
-  const previousStatusRef = useRef(status);
-  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = scrollContainerRef.current;
     if (!el) return;
-
-    programmaticScrollRef.current = true;
-    if (programmaticClearFrameRef.current !== null) {
-      cancelAnimationFrame(programmaticClearFrameRef.current);
-      programmaticClearFrameRef.current = null;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    } else {
+      el.scrollTop = el.scrollHeight;
     }
-
-    if (behavior === 'smooth') {
-      smoothScrollRef.current = true;
-      programmaticTargetTopRef.current = Math.max(0, el.scrollHeight - el.clientHeight);
-      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-      const startedAt = performance.now();
-      const waitForSmoothEnd = (): void => {
-        if (!programmaticScrollRef.current) return;
-        if (isNearBottom(el, 2) || performance.now() - startedAt > 1200) {
-          smoothScrollRef.current = false;
-          programmaticScrollRef.current = false;
-          programmaticClearFrameRef.current = null;
-          return;
-        }
-        programmaticClearFrameRef.current = requestAnimationFrame(waitForSmoothEnd);
-      };
-      programmaticClearFrameRef.current = requestAnimationFrame(waitForSmoothEnd);
-      return;
-    }
-
-    smoothScrollRef.current = false;
-    el.scrollTop = el.scrollHeight;
-    programmaticTargetTopRef.current = el.scrollTop;
-    programmaticClearFrameRef.current = requestAnimationFrame(() => {
-      programmaticScrollRef.current = false;
-      programmaticClearFrameRef.current = null;
-    });
   }, []);
-
-  const scheduleScrollToBottom = useCallback(() => {
-    if (scrollFrameRef.current !== null) return;
-    scrollFrameRef.current = requestAnimationFrame(() => {
-      scrollFrameRef.current = null;
-      if (!autoFollowRef.current) return;
-      scrollToBottom('auto');
-    });
-  }, [scrollToBottom]);
-
-  // G8: reset sticky follow for each loaded session and land at the latest turn.
-  // AgentCanvas is keyed by sessionId and mounts once history?.sessionId === sessionId.
-  useEffect(() => {
-    autoFollowRef.current = true;
-    setShowJumpToBottom(false);
-    const frame = requestAnimationFrame(() => {
-      if (autoFollowRef.current) scrollToBottom('auto');
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [scrollToBottom]);
 
   // G8: prompt submission always re-engages follow and jumps to the live response.
   useEffect(() => {
     if (status !== 'submitted') return;
-    autoFollowRef.current = true;
-    setShowJumpToBottom(false);
     scrollToBottom('auto');
-    scheduleScrollToBottom();
-  }, [status, scrollToBottom, scheduleScrollToBottom]);
-
-  // G8: every token/tool/status update re-pins the viewport while following.
-  useEffect(() => {
-    if (autoFollowRef.current) scheduleScrollToBottom();
-  }, [messages, status, scheduleScrollToBottom]);
-
-  // G8: final stop guarantee — one post-paint frame after streaming ends so the
-  // completed message and refreshed diff summary rest at the bottom.
-  useEffect(() => {
-    const previous = previousStatusRef.current;
-    previousStatusRef.current = status;
-    const wasActive = previous === 'streaming' || previous === 'submitted';
-    const settled = status === 'ready' || status === 'error';
-    if (!wasActive || !settled || !autoFollowRef.current) return;
-
-    const frame = requestAnimationFrame(() => {
-      if (autoFollowRef.current) scrollToBottom('auto');
-    });
-    return () => cancelAnimationFrame(frame);
   }, [status, scrollToBottom]);
 
   // P3.10 (PRD §5.1 A5): native desktop notification when a run settles, so
@@ -726,70 +643,8 @@ function AgentCanvas({
     void notifyRunComplete(activeSession?.title, status === 'error');
   }, [status, activeSession?.title]);
 
-  // G8: height growth from streaming text, expanded tool cards, the activity
-  // indicator, image previews and the diff card all trigger sticky follow.
-  useEffect(() => {
-    const content = scrollContentRef.current;
-    if (!content || typeof ResizeObserver === 'undefined') return;
-
-    const observer = new ResizeObserver(() => {
-      const el = scrollContainerRef.current;
-      if (!el) return;
-      if (autoFollowRef.current) {
-        scheduleScrollToBottom();
-      } else {
-        setShowJumpToBottom(hasScrollableOverflow(el));
-      }
-    });
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [scheduleScrollToBottom]);
-
-  useEffect(() => {
-    return () => {
-      if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current);
-      if (programmaticClearFrameRef.current !== null) {
-        cancelAnimationFrame(programmaticClearFrameRef.current);
-      }
-    };
-  }, []);
-
-  const handleScroll = useCallback(() => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-
-    if (programmaticScrollRef.current) {
-      if (smoothScrollRef.current) return;
-      // Auto-scroll frames land at the recorded target. If the viewport moved
-      // meaningfully above that target, the operator scrolled up mid-stream;
-      // disengage immediately instead of letting the next frame snap back.
-      const movedAboveTarget = el.scrollTop < programmaticTargetTopRef.current - 4;
-      if (movedAboveTarget && !isNearBottom(el)) {
-        programmaticScrollRef.current = false;
-        if (programmaticClearFrameRef.current !== null) {
-          cancelAnimationFrame(programmaticClearFrameRef.current);
-          programmaticClearFrameRef.current = null;
-        }
-        autoFollowRef.current = false;
-        setShowJumpToBottom(hasScrollableOverflow(el));
-        return;
-      }
-      return;
-    }
-
-    const nearBottom = isNearBottom(el);
-    autoFollowRef.current = nearBottom;
-    setShowJumpToBottom(!nearBottom && hasScrollableOverflow(el));
-  }, []);
-
-  const handleJumpToBottom = useCallback(() => {
-    autoFollowRef.current = true;
-    setShowJumpToBottom(false);
-    const reducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scrollToBottom(reducedMotion ? 'auto' : 'smooth');
-  }, [scrollToBottom]);
+  // G8: height growth from streaming text, tool cards and the diff card is
+  // followed by the MessageScroller's own ResizeObserver while pinned.
 
   useEffect(() => {
     setStreaming(streaming);
@@ -919,14 +774,12 @@ function AgentCanvas({
       setRunFailed(false);
       lastSubmittedRef.current = prompt;
       setInput('');
-      // G8: sending a prompt always re-engages sticky follow immediately.
-      autoFollowRef.current = true;
-      setShowJumpToBottom(false);
+      // G8: sending a prompt always jumps to the live response; the Message
+      // Scroller re-engages follow as the viewport lands at the bottom.
       scrollToBottom('auto');
-      scheduleScrollToBottom();
       void sendMessage({ parts } as never);
     },
-    [sendMessage, scrollToBottom, scheduleScrollToBottom],
+    [sendMessage, scrollToBottom],
   );
 
   /**
@@ -1124,56 +977,42 @@ function AgentCanvas({
 
   return (
     <>
-      <div className="relative flex min-h-0 min-w-0 w-full flex-1 flex-col">
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="min-h-0 min-w-0 w-full flex-1 overflow-y-auto"
-        >
-          <div ref={scrollContentRef}>
-            <AgentFeed
-              messages={messages as UIMessage[]}
-              status={status}
-              onQuickStart={disabled ? undefined : submit}
-              disabled={disabled || streaming}
-              attachments={sessionAttachments}
-              shellAvailable={shell.available}
-              shellLabel={shell.label}
-              chatMode={isChatMode}
-              onSendToDocument={isChatMode ? onSendToDocument : undefined}
-              workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
-              turnSnapshots={turnSnapshots}
-              onTurnReverted={handleTurnReverted}
-            />
+      <MessageScroller
+        viewportRef={scrollContainerRef}
+        followOutput
+        busy={streaming}
+        label="Agent conversation"
+        jumpButton
+        className="min-h-0 min-w-0 w-full flex-1"
+        viewportClassName="min-h-0 min-w-0 w-full flex-1"
+      >
+        <AgentFeed
+          messages={messages as UIMessage[]}
+          status={status}
+          onQuickStart={disabled ? undefined : submit}
+          disabled={disabled || streaming}
+          attachments={sessionAttachments}
+          shellAvailable={shell.available}
+          shellLabel={shell.label}
+          chatMode={isChatMode}
+          onSendToDocument={isChatMode ? onSendToDocument : undefined}
+          workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
+          turnSnapshots={turnSnapshots}
+          onTurnReverted={handleTurnReverted}
+        />
 
-            {!isChatMode ? (
-              <div
-                className={cn(
-                  'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
-                  timelineMaxWidth,
-                )}
-              >
-                <ForceSummaryCard />
-                <DiffViewerCard />
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {showJumpToBottom ? (
-          <div className="flex shrink-0 justify-center px-6 pb-1 sm:px-8">
-            <button
-              type="button"
-              onClick={handleJumpToBottom}
-              aria-label="Scroll to latest response"
-              className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-ui text-foreground shadow-popover transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>Jump to latest</span>
-            </button>
+        {!isChatMode ? (
+          <div
+            className={cn(
+              'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
+              timelineMaxWidth,
+            )}
+          >
+            <ForceSummaryCard />
+            <DiffViewerCard />
           </div>
         ) : null}
-      </div>
+      </MessageScroller>
 
       <FloatingComposer
         value={input}

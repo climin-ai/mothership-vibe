@@ -11,7 +11,6 @@ import {
   Trash,
 } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
-import { ContextMeter } from '@/components/agents/context-meter';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -29,7 +28,7 @@ import {
   type ExportMessage,
 } from '@/lib/chat-export';
 import { windowClose, windowMinimize, windowToggleMaximize } from '@/lib/desktop';
-import { cn, latestCompletedRun } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useForceStore } from '@/store/force-store';
 import { forceIndicatorLabel } from '@/lib/force-ui';
@@ -43,16 +42,6 @@ const ICON_BUTTON = cn(
   'flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:text-muted-foreground',
   FOCUS_RING,
 );
-
-/** Latest completed run's context usage, or null when capacity is unpublished. */
-function latestRunContext(
-  telemetry: { runs: Array<Record<string, unknown>> } | null,
-): { tokens: number; limit: number } | null {
-  const latest = latestCompletedRun(telemetry?.runs);
-  if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
-  if (latest.context_limit <= 0) return null;
-  return { tokens: latest.context_tokens, limit: latest.context_limit };
-}
 
 /**
  * Main header (DESIGN.md §5.6): a quiet title row — project / conversation on
@@ -198,7 +187,6 @@ export function MainHeader() {
     }
   }
 
-  const latestContext = latestRunContext(telemetry);
   const { activeRun: forceRun } = useForceStore();
   const forceActive = forceRun !== null;
   const forceLabel = forceIndicatorLabel(forceRun);
@@ -317,16 +305,6 @@ export function MainHeader() {
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-status-working" />
             <span>{forceLabel ?? 'Force'}</span>
           </button>
-        ) : null}
-
-        {latestContext ? (
-          <ContextMeter
-            segments={[
-              { key: 'conversation', label: 'Conversation', tokens: latestContext.tokens },
-            ]}
-            limit={latestContext.limit}
-            side="bottom"
-          />
         ) : null}
 
         <button

@@ -406,8 +406,6 @@ describe('Vibe Shell component contracts', () => {
       'data-tauri-drag-region',
       'Conversation actions',
       'Export as Markdown',
-      '<ContextMeter',
-      'latestRunContext(telemetry)',
       'Toggle inspector',
       'windowMinimize',
       'windowToggleMaximize',

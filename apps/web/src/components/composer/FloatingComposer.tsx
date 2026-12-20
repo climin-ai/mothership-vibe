@@ -46,6 +46,9 @@ import {
 } from '@/lib/composer-menus';
 import { shellStateFromCapability } from '@/lib/capabilities';
 import { useEscapeKey } from '@/hooks/use-escape-key';
+import { ContextMeter } from '@/components/agents/context-meter';
+import { useInspectorStore } from '@/store/inspector-store';
+import { latestRunContext } from '@/lib/utils';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -244,6 +247,8 @@ export function FloatingComposer({
   force,
 }: FloatingComposerProps) {
   const preferences = usePreferences();
+  const { telemetry } = useInspectorStore();
+  const latestContext = latestRunContext(telemetry);
   const beamTheme = useResolvedTheme();
   const reducedMotion = usePrefersReducedMotion();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
@@ -875,7 +880,15 @@ export function FloatingComposer({
 
           <span className="hidden min-w-2 flex-1 @lg/composer:block" />
 
-          <div className="ms-auto flex shrink-0 items-center">
+          <div className="ms-auto flex shrink-0 items-center gap-3">
+            {latestContext ? (
+              <ContextMeter
+                segments={[
+                  { key: 'conversation', label: 'Conversation', tokens: latestContext.tokens },
+                ]}
+                limit={latestContext.limit}
+              />
+            ) : null}
             {forceMode ? (
               <Button
                 type="submit"

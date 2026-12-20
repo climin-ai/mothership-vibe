@@ -41,41 +41,25 @@ describe('G8 auto-scroll math', () => {
   });
 });
 
-describe('G8 AgentWorkspace sticky auto-scroll contract', () => {
+describe('G8 AgentWorkspace MessageScroller auto-scroll contract', () => {
   const workspace = source('components/canvas/AgentWorkspace.tsx');
 
-  it('keeps the scroll container and sticky follow wiring intact', () => {
-    expect(workspace).toContain('min-w-0 w-full flex-1 overflow-y-auto');
-    expect(workspace).toContain('relative flex min-h-0 min-w-0 w-full flex-1 flex-col');
-    expect(workspace).toContain('scrollContainerRef');
-    expect(workspace).toContain('scrollContentRef');
-    expect(workspace).toContain('autoFollowRef');
-    expect(workspace).toContain('programmaticScrollRef');
-    expect(workspace).toContain('showJumpToBottom');
-    expect(workspace).toContain("from '@/lib/auto-scroll'");
-    expect(workspace).toContain('isNearBottom(el)');
-    expect(workspace).toContain('hasScrollableOverflow(el)');
-    expect(workspace).toContain('ResizeObserver');
-    expect(workspace).toContain('requestAnimationFrame');
-    expect(workspace).toContain('cancelAnimationFrame');
-    expect(workspace).toContain('onScroll={handleScroll}');
-    expect(workspace).toContain('prefers-reduced-motion: reduce');
-    expect(workspace).toContain("behavior: 'smooth'");
-  });
-
-  it('renders the solid Jump to latest pill with ArrowDown', () => {
-    expect(workspace).toContain("import { ArrowDown } from '@neaticons/react'");
-    expect(workspace).toContain('aria-label="Scroll to latest response"');
-    expect(workspace).toContain('Jump to latest');
-    expect(workspace).toContain('rounded-full border border-border bg-card px-3 py-1.5');
-    expect(workspace).toContain('shadow-popover transition-colors duration-150 hover:bg-muted');
-    expect(workspace).toContain('focus-visible:outline-2');
-    expect(workspace).toContain('focus-visible:outline-offset-2');
-    expect(workspace).toContain('focus-visible:outline-ring');
-    // R28: the control lives in normal flow above the composer so it never
-    // overlays active review fields/actions.
-    expect(workspace).toContain('shrink-0 justify-center px-6 pb-1 sm:px-8');
-    expect(workspace).not.toContain('absolute bottom-3 start-1/2');
+  it('hands sticky follow and the jump pill to the beUI MessageScroller', () => {
+    expect(workspace).toContain('<MessageScroller');
+    expect(workspace).toContain('viewportRef={scrollContainerRef}');
+    expect(workspace).toContain('followOutput');
+    expect(workspace).toContain('busy={streaming}');
+    expect(workspace).toContain('label="Agent conversation"');
+    // The scrollable viewport is the scroller's, sized for the canvas.
+    expect(workspace).toContain('viewportClassName="min-h-0 min-w-0 w-full flex-1"');
+    // Submitting a prompt jumps to the live response, which re-engages follow.
+    expect(workspace).toContain("if (status !== 'submitted') return;");
+    expect(workspace).toContain('scrollToBottom');
+    // The hand-rolled follow system is gone.
+    expect(workspace).not.toContain('autoFollowRef');
+    expect(workspace).not.toContain('programmaticScrollRef');
+    expect(workspace).not.toContain('showJumpToBottom');
+    expect(workspace).not.toContain("from '@/lib/auto-scroll'");
     expect(workspace).not.toContain('lucide-react');
   });
 

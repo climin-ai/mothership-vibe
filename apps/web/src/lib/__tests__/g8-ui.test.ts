@@ -117,7 +117,7 @@ describe('G8 layout polish contracts', () => {
     const workspace = source('components/canvas/AgentWorkspace.tsx');
     expect(workspace).toContain('timelineWidthClass(preferences.timelineWidth)');
     expect(workspace).toContain('px-6 pb-4 sm:px-8');
-    expect(workspace).toContain('min-w-0 w-full flex-1 overflow-y-auto');
+    expect(workspace).toContain('viewportClassName="min-h-0 min-w-0 w-full flex-1"');
 
     const composer = source('components/composer/FloatingComposer.tsx');
     expect(composer).toContain('timelineWidthClass(preferences.timelineWidth)');
