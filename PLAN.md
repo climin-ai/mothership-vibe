@@ -241,7 +241,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: migration `010` — `force_runs`, `force_members`, `force_board`, `force_tasks` + session/run/tool_calls extensions (`force_run_id`, `force_role`, `branch_name`, `worktree_path`, Force tool names, `approval_status`, `sandbox_layer`).
   - Files: `internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/force.schema.ts`.
   - Verify: migrations idempotent; `foreign_key_check` clean; CHECK constraints reject bad roles.
-- [ ] **P5.2 — Worktree manager** · Deps: P5.1
+- [x] **P5.2 — Worktree manager** · Deps: P5.1
   - Build: create/remove per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under `VIBE_DATA_DIR/force/<run>/worktrees`; dirty-tree / non-git guard; cleanup on finish.
   - Files: `internal/force/worktree.go`, `internal/services/git.go`, tests.
   - Verify: unit test creates 3 worktrees on a temp repo; dirty tree → 422; cleanup removes dirs, keeps branches.

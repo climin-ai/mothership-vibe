@@ -201,7 +201,7 @@ mothership-vibe/
 │   │       │   ├── workspaces.go       # Register local folder (real dir validation)
 │   │       │   ├── sessions.go         # CRUD, FTS5 search, export .md/.json
 │   │       │   ├── providers.go        # Presets, live /models fetch, encrypted keys
-│   │       │   ├── git.go              # clone-free git ops, branches, worktrees, commit/push
+│   │       │   ├── git.go              # Shared hardened git runner (env scrub, timeouts), repo/branch/worktree helpers
 │   │       │   ├── diff.go             # Snapshot-bound diff review (250 KB, lockfile collapse)
 │   │       │   ├── pr.go               # GitHub REST PR creation, PR history
 │   │       │   ├── snapshots.go        # Per-turn git tree snapshot + revert (planned VB-6: labels, kinds, restore)

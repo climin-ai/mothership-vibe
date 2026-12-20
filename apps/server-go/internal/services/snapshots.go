@@ -104,65 +104,14 @@ func toTurnSnapshotDTO(t *db.TurnSnapshot) TurnSnapshotDTO {
 
 // snapshotGitEnv keeps the user's git config/identity but drops variables that
 // could redirect git to another repository, install external diff programs, or
-// prompt/paginate.
+// prompt/paginate (see GitEnv in git.go).
 func snapshotGitEnv(extra ...string) []string {
-	blocked := map[string]bool{
-		"GIT_DIR":                          true,
-		"GIT_WORK_TREE":                    true,
-		"GIT_INDEX_FILE":                   true,
-		"GIT_OBJECT_DIRECTORY":             true,
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
-		"GIT_COMMON_DIR":                   true,
-		"GIT_EXTERNAL_DIFF":                true,
-		"GIT_DIFF_OPTS":                    true,
-		"GIT_PAGER":                        true,
-		"GIT_TERMINAL_PROMPT":              true,
-		"GIT_OPTIONAL_LOCKS":               true,
-	}
-	env := make([]string, 0, len(os.Environ())+len(extra)+5)
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if blocked[key] {
-			continue
-		}
-		env = append(env, entry)
-	}
-	env = append(env,
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_PAGER=cat",
-		"GIT_EXTERNAL_DIFF=",
-		"GIT_OPTIONAL_LOCKS=0",
-	)
-	return append(env, extra...)
+	return GitEnv(extra...)
 }
 
 // git runs one git command in dir and returns stdout, stderr and the error.
 func (s *SnapshotService) git(ctx context.Context, dir string, extraEnv []string, args ...string) (string, string, error) {
-	runCtx, cancel := context.WithTimeout(ctx, snapshotGitTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(runCtx, s.gitBinary, args...)
-	cmd.Dir = dir
-	cmd.Env = snapshotGitEnv(extraEnv...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		if runCtx.Err() == context.DeadlineExceeded {
-			return stdout.String(), stderr.String(), fmt.Errorf("git %s timed out", args[0])
-		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return stdout.String(), stderr.String(), errors.New(firstLine(msg))
-		}
-	}
-	return stdout.String(), stderr.String(), err
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return strings.TrimSpace(s)
+	return RunGit(ctx, s.gitBinary, dir, snapshotGitTimeout, extraEnv, args...)
 }
 
 // gitCapped is like git but keeps at most limit bytes of stdout and reports the
@@ -207,28 +156,23 @@ func (b *cappedBytes) Write(p []byte) (int, error) {
 
 // repoRoot resolves the git repository root for a workspace folder.
 func (s *SnapshotService) repoRoot(ctx context.Context, dir string) (string, error) {
-	out, _, err := s.git(ctx, dir, nil, "rev-parse", "--show-toplevel")
+	root, err := RepoRoot(ctx, s.gitBinary, dir)
 	if err != nil {
-		lower := strings.ToLower(err.Error())
-		if strings.Contains(lower, "not a git repository") || strings.Contains(lower, "not a git") {
+		if errors.Is(err, ErrNotGitRepository) {
 			return "", &ServiceError{Kind: ErrUnprocessable, Message: "Workspace is not a git repository"}
 		}
 		return "", &ServiceError{Kind: ErrUnprocessable, Message: "git repository could not be inspected: " + err.Error()}
-	}
-	root := strings.TrimSpace(out)
-	if root == "" {
-		return "", &ServiceError{Kind: ErrUnprocessable, Message: "Workspace is not a git repository"}
 	}
 	return root, nil
 }
 
 // head returns HEAD's commit SHA, or "" when HEAD is unborn (fresh repo).
 func (s *SnapshotService) head(ctx context.Context, repoRoot string) string {
-	out, _, err := s.git(ctx, repoRoot, nil, "rev-parse", "--verify", "--quiet", "HEAD")
+	out, err := HeadCommit(ctx, s.gitBinary, repoRoot)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(out)
+	return out
 }
 
 // emptyTree returns the empty-tree object hash for the repository's object

@@ -1,0 +1,232 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// DefaultGitTimeout bounds one git command run through RunGit when the caller
+// passes a non-positive timeout.
+const DefaultGitTimeout = 15 * time.Second
+
+// ErrNotGitRepository is returned by RepoRoot when the directory is not inside
+// a git work tree.
+var ErrNotGitRepository = errors.New("not a git repository")
+
+// Exported ServiceError constructors for sibling packages (internal/force) so
+// their errors map to the same HTTP statuses as the services layer.
+func ValidationErr(format string, args ...any) error {
+	return validationErr(format, args...)
+}
+
+func UnprocessableErr(format string, args ...any) error {
+	return unprocessableErr(format, args...)
+}
+
+func NotFoundErr(format string, args ...any) error {
+	return notFoundErr(format, args...)
+}
+
+func ConflictErr(format string, args ...any) error {
+	return conflictErr(format, args...)
+}
+
+// GitBinary returns binary, or "git" when it is blank.
+func GitBinary(binary string) string {
+	if strings.TrimSpace(binary) == "" {
+		return "git"
+	}
+	return binary
+}
+
+// GitEnv returns the scrubbed git environment: it keeps the user's git
+// config/identity but drops variables that could redirect git to another
+// repository, install external diff programs, or prompt/paginate. Extra
+// KEY=VALUE entries are appended last.
+func GitEnv(extra ...string) []string {
+	blocked := map[string]bool{
+		"GIT_DIR":                          true,
+		"GIT_WORK_TREE":                    true,
+		"GIT_INDEX_FILE":                   true,
+		"GIT_OBJECT_DIRECTORY":             true,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+		"GIT_COMMON_DIR":                   true,
+		"GIT_EXTERNAL_DIFF":                true,
+		"GIT_DIFF_OPTS":                    true,
+		"GIT_PAGER":                        true,
+		"GIT_TERMINAL_PROMPT":              true,
+		"GIT_OPTIONAL_LOCKS":               true,
+	}
+	env := make([]string, 0, len(os.Environ())+len(extra)+5)
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if blocked[key] {
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_PAGER=cat",
+		"GIT_EXTERNAL_DIFF=",
+		"GIT_OPTIONAL_LOCKS=0",
+	)
+	return append(env, extra...)
+}
+
+// RunGit runs one git command in dir (the current directory when dir is empty)
+// with the scrubbed git environment and a timeout. It returns stdout, stderr
+// and an error whose message is the first stderr line (or "git <subcommand>
+// timed out").
+func RunGit(ctx context.Context, binary, dir string, timeout time.Duration, extraEnv []string, args ...string) (string, string, error) {
+	if timeout <= 0 {
+		timeout = DefaultGitTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, GitBinary(binary), args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Env = GitEnv(extraEnv...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		if runCtx.Err() == context.DeadlineExceeded {
+			sub := "command"
+			if len(args) > 0 {
+				sub = args[0]
+			}
+			return stdout.String(), stderr.String(), fmt.Errorf("git %s timed out", sub)
+		}
+		if ctx.Err() != nil {
+			return stdout.String(), stderr.String(), ctx.Err()
+		}
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return stdout.String(), stderr.String(), errors.New(firstLine(msg))
+		}
+	}
+	return stdout.String(), stderr.String(), err
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
+}
+
+// RepoRoot resolves the git top-level directory for dir. It returns
+// ErrNotGitRepository when dir is not inside a git work tree.
+func RepoRoot(ctx context.Context, binary, dir string) (string, error) {
+	out, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		lower := strings.ToLower(err.Error())
+		if strings.Contains(lower, "not a git repository") || strings.Contains(lower, "not a git") {
+			return "", ErrNotGitRepository
+		}
+		return "", err
+	}
+	root := strings.TrimSpace(out)
+	if root == "" {
+		return "", ErrNotGitRepository
+	}
+	return root, nil
+}
+
+// HeadCommit returns HEAD's commit SHA in dir, or "" when HEAD is unborn (a
+// fresh repository with no commits).
+func HeadCommit(ctx context.Context, binary, dir string) (string, error) {
+	out, stderr, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && strings.TrimSpace(stderr) == "" {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// IsWorkTreeDirty reports whether dir's work tree has staged, unstaged or
+// untracked changes. Ignored files do not count.
+func IsWorkTreeDirty(ctx context.Context, binary, dir string) (bool, error) {
+	out, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,
+		"status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
+// BranchExists reports whether the local branch refs/heads/<branch> exists.
+func BranchExists(ctx context.Context, binary, dir, branch string) (bool, error) {
+	_, stderr, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,
+		"show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(stderr) == "" {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// ListBranches returns local branch names matching the glob pattern (e.g.
+// "vibe/force-fr_1/*"), sorted by git.
+func ListBranches(ctx context.Context, binary, dir, pattern string) ([]string, error) {
+	out, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,
+		"for-each-ref", "--format=%(refname:short)", "refs/heads/"+pattern)
+	if err != nil {
+		return nil, err
+	}
+	return splitLines(out), nil
+}
+
+// ListWorktrees returns the worktree paths registered in the repository at dir
+// (the main worktree first, as reported by `git worktree list --porcelain`).
+func ListWorktrees(ctx context.Context, binary, dir string) ([]string, error) {
+	out, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0)
+	for _, line := range strings.Split(out, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok && strings.TrimSpace(path) != "" {
+			paths = append(paths, strings.TrimSpace(path))
+		}
+	}
+	return paths, nil
+}
+
+// PruneWorktrees drops stale worktree administrative entries (`git worktree prune`).
+func PruneWorktrees(ctx context.Context, binary, dir string) error {
+	_, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "worktree", "prune")
+	return err
+}
+
+// DeleteBranch force-deletes a local branch (`git branch -D`). Callers pass
+// validated branch names (never starting with "-").
+func DeleteBranch(ctx context.Context, binary, dir, branch string) error {
+	_, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "branch", "-D", branch)
+	return err
+}
+
+func splitLines(out string) []string {
+	lines := make([]string, 0)
+	for _, line := range strings.Split(out, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return lines
+}
