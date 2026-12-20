@@ -398,9 +398,10 @@ export function SettingsDialog({
     return () => cancelAnimationFrame(frame);
   }, [settingsOpen, settingsTrigger]);
 
-  // P2.7 — load the persisted shell settings when the section opens.
+  // P2.7/P6.1 — load the persisted app settings when Shell & Sandbox or
+  // Providers opens (shell policy + the default provider selection).
   useEffect(() => {
-    if (!settingsOpen || activeSection !== 'server') return;
+    if (!settingsOpen || (activeSection !== 'server' && activeSection !== 'providers')) return;
     let cancelled = false;
     setShellError(null);
     setShellNotice(null);
@@ -531,9 +532,41 @@ export function SettingsDialog({
       await api.providers.update(providerId, { is_default: true });
       await refreshProviders();
       selectProvider(providerId);
+      // The server mirrors providers.is_default into app_settings; keep the
+      // Default provider select in step without waiting for a re-read.
+      setAppSettings((current) =>
+        current ? { ...current, default_provider_id: providerId } : current,
+      );
+      void refreshSystem();
     } catch (caught) {
       setProviderError(
         caught instanceof ApiClientError ? caught.message : 'Could not set the default provider.',
+      );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
+    }
+  }
+
+  /** P6.1 — change the default provider through PATCH /settings. */
+  async function handleDefaultProviderChange(providerId: string): Promise<void> {
+    if (providerActionId || !providerId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('default');
+    setProviderError(null);
+    setProviderNotice(null);
+    try {
+      const next = await api.settings.update({ default_provider_id: providerId });
+      setAppSettings(next);
+      await refreshProviders();
+      selectProvider(providerId);
+      setProviderNotice('Default provider saved.');
+      void refreshSystem();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not save the default provider.',
       );
     } finally {
       setProviderActionId(null);
@@ -1016,6 +1049,37 @@ export function SettingsDialog({
                     title="Providers"
                     description="Connected AI services, saved API keys, and common presets."
                   />
+                  <div className="mb-2 rounded-lg border border-border bg-card p-3">
+                    <label htmlFor="settings-default-provider" className="label-micro">
+                      Default provider
+                    </label>
+                    <select
+                      id="settings-default-provider"
+                      aria-label="Default provider"
+                      value={
+                        providers.some((provider) => provider.id === appSettings?.default_provider_id)
+                          ? (appSettings?.default_provider_id ?? '')
+                          : (providers.find((provider) => provider.is_default)?.id ??
+                            providers[0]?.id ??
+                            '')
+                      }
+                      disabled={providers.length === 0 || providerActionId !== null}
+                      onChange={(event) => void handleDefaultProviderChange(event.target.value)}
+                      className={cn(fieldClass, 'mt-1.5 w-full sm:w-72')}
+                    >
+                      {providers.length === 0 ? <option value="">No providers yet</option> : null}
+                      {providers.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.name}
+                          {provider.has_api_key ? '' : ' (no key)'}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-micro text-muted-foreground">
+                      Used for new sessions, /next runs and Force runs unless a session picks another
+                      provider. Saved in app settings and mirrored to the active provider.
+                    </p>
+                  </div>
                   {providerError ? (
                     <p role="alert" className="text-ui text-error-text">
                       {providerError}
@@ -1696,6 +1760,26 @@ export function SettingsDialog({
                           ? `mode ${system.shell.sandbox_mode} · layers ${system.shell.layers.length > 0 ? system.shell.layers.join(' + ') : 'none'}`
                           : 'unavailable'}
                       </p>
+                      {system?.shell ? (
+                        <p
+                          data-shell-layers
+                          className="mt-1 flex flex-wrap items-center gap-1 text-micro text-muted-foreground"
+                        >
+                          <span>Engaged layers:</span>
+                          {system.shell.layers.length > 0 ? (
+                            system.shell.layers.map((layer) => (
+                              <span
+                                key={layer}
+                                className="rounded border border-border bg-background px-1 font-mono text-foreground"
+                              >
+                                {layer}
+                              </span>
+                            ))
+                          ) : (
+                            <span>none</span>
+                          )}
+                        </p>
+                      ) : null}
                       <p className="mt-1 text-micro text-muted-foreground">
                         {system?.shell
                           ? `Available on this host: ${system.shell.available.length > 0 ? system.shell.available.join(', ') : 'none'}`
@@ -1854,7 +1938,7 @@ export function SettingsDialog({
                   <div className="flex flex-col items-center gap-3 text-center">
                     <VibeGlyph className="h-12 w-12" title="Mothership Vibe" />
                     <h2 className="text-display text-foreground">Mothership Vibe</h2>
-                    <p className="font-mono text-code text-muted-foreground">Version 1.0.0</p>
+                    <p className="font-mono text-code text-muted-foreground">Version 0.1.0</p>
                     <p className="text-body text-muted-foreground">
                       Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL
                     </p>

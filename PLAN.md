@@ -288,7 +288,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 > **Packaging policy (locked — `zvirox/release-workflows` README + `recipes/mothership-vibe/`):** every `v*` tag ships **exactly three** native x86_64 packages built by `nfpm` from one manifest (`packaging/nfpm.yaml`) — `mothership-vibe_<version>_amd64.deb`, `mothership-vibe-<version>-1.x86_64.rpm` and `mothership-vibe-<version>-1-x86_64.pkg.tar.zst` (Arch / CachyOS / Manjaro / EndeavourOS) — plus `SHA256SUMS` (and `SHA256SUMS.sig` when `SIGNING_KEY` is set). AppImage, Flatpak, Snap, plain `.tar.gz` archives and AUR/PKGBUILD are retired. The reusable `zvirox/release-workflows/.github/workflows/linux-release.yml` enforces tag ↔ manifest version parity (`apps/web/package.json`, `tauri.conf.json`, `Cargo.toml`) and verifies install / `ldd` / desktop entry / `--version` / clean removal in `ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest` and `archlinux:latest` containers.
 
-- [ ] **P6.1 — Settings polish** · Deps: P2.3, P5.5
+- [x] **P6.1 — Settings polish** · Deps: P2.3, P5.5
   - Build: Shell & Sandbox section (toggle, timeout, sandbox mode, engaged layers), Security section (keyring status, encrypted secret count), default provider selection.
   - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `internal/httpapi/system.routes.go`.
   - Verify: changes persist in `app_settings`; `/system` reflects them.

@@ -54,6 +54,10 @@ type SettingsService struct {
 	q        *db.Queries
 	onChange func(Settings)
 
+	// onDefaultProvider validates and applies a new default_provider_id before
+	// the patch is persisted (main.go wires it to ProviderService.SetDefault).
+	onDefaultProvider func(ctx context.Context, providerID string) error
+
 	mu      sync.RWMutex
 	current Settings
 }
@@ -156,6 +160,40 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	return svc, nil
 }
 
+// SetDefaultProviderHook registers the validator/applier called when a patch
+// changes default_provider_id. It runs before the patch is persisted; an error
+// (e.g. an unknown provider) rejects the patch.
+func (s *SettingsService) SetDefaultProviderHook(fn func(ctx context.Context, providerID string) error) {
+	s.mu.Lock()
+	s.onDefaultProvider = fn
+	s.mu.Unlock()
+}
+
+// SetDefaultProvider mirrors a default-provider change made through the
+// providers API into app_settings (no-op when unchanged). providerID may be ""
+// when no provider is configured any more.
+func (s *SettingsService) SetDefaultProvider(ctx context.Context, providerID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	providerID = strings.TrimSpace(providerID)
+	if s.current.DefaultProviderID == providerID {
+		return nil
+	}
+	if err := s.q.SetSetting(ctx, "default_provider_id", mustJSON(providerID)); err != nil {
+		return err
+	}
+	s.current.DefaultProviderID = providerID
+	return nil
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "null"
+	}
+	return string(b)
+}
+
 // Snapshot returns the current settings (cheap, lock-protected).
 func (s *SettingsService) Snapshot() Settings {
 	s.mu.RLock()
@@ -169,13 +207,46 @@ func (s *SettingsService) Get(_ context.Context) Settings {
 }
 
 // Patch validates and applies a partial update, persists it to app_settings,
-// updates the snapshot and notifies onChange (docs/API.md §10.2).
+// updates the snapshot and notifies onChange (docs/API.md §10.2). A
+// default_provider_id change is validated/applied through the provider hook
+// before anything is persisted; the lock is not held while the hook runs.
 func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Settings, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	current := s.current
+	hook := s.onDefaultProvider
+	s.mu.RUnlock()
 
-	next := s.current
-	changed := map[string]any{}
+	next, changed, defaultChanged, err := applySettingsPatch(current, patch)
+	if err != nil {
+		return Settings{}, err
+	}
+	if defaultChanged && hook != nil {
+		if err := hook(ctx, next.DefaultProviderID); err != nil {
+			return Settings{}, err
+		}
+	}
+
+	s.mu.Lock()
+	for key, value := range changed {
+		if err := s.q.SetSetting(ctx, key, mustJSON(value)); err != nil {
+			s.mu.Unlock()
+			return Settings{}, err
+		}
+	}
+	s.current = next
+	onChange := s.onChange
+	s.mu.Unlock()
+	if onChange != nil {
+		onChange(next)
+	}
+	return next, nil
+}
+
+// applySettingsPatch validates a patch against the current settings and
+// returns the next settings plus the changed keys (pure; no lock, no I/O).
+func applySettingsPatch(current Settings, patch SettingsPatch) (next Settings, changed map[string]any, defaultChanged bool, err error) {
+	next = current
+	changed = map[string]any{}
 
 	if patch.ShellEnabled != nil {
 		next.ShellEnabled = *patch.ShellEnabled
@@ -184,7 +255,7 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 	if patch.ShellTimeoutSeconds != nil {
 		v := *patch.ShellTimeoutSeconds
 		if v < MinShellTimeoutSeconds || v > MaxShellTimeoutSeconds {
-			return Settings{}, validationErr("shell_timeout_seconds must be between %d and %d", MinShellTimeoutSeconds, MaxShellTimeoutSeconds)
+			return Settings{}, nil, false, validationErr("shell_timeout_seconds must be between %d and %d", MinShellTimeoutSeconds, MaxShellTimeoutSeconds)
 		}
 		next.ShellTimeoutSeconds = v
 		changed["shell_timeout_seconds"] = v
@@ -196,13 +267,13 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 			next.SandboxMode = v
 			changed["sandbox_mode"] = v
 		default:
-			return Settings{}, validationErr("sandbox_mode must be auto, off or bwrap")
+			return Settings{}, nil, false, validationErr("sandbox_mode must be auto, off or bwrap")
 		}
 	}
 	if patch.ForceMaxWorkers != nil {
 		v := *patch.ForceMaxWorkers
 		if v < MinForceWorkers || v > MaxForceWorkers {
-			return Settings{}, validationErr("force_max_workers must be between %d and %d", MinForceWorkers, MaxForceWorkers)
+			return Settings{}, nil, false, validationErr("force_max_workers must be between %d and %d", MinForceWorkers, MaxForceWorkers)
 		}
 		next.ForceMaxWorkers = v
 		changed["force_max_workers"] = v
@@ -210,18 +281,18 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 	if patch.ForceDefaultWorkers != nil {
 		v := *patch.ForceDefaultWorkers
 		if v < MinForceWorkers || v > MaxForceWorkers {
-			return Settings{}, validationErr("force_default_workers must be between %d and %d", MinForceWorkers, MaxForceWorkers)
+			return Settings{}, nil, false, validationErr("force_default_workers must be between %d and %d", MinForceWorkers, MaxForceWorkers)
 		}
 		next.ForceDefaultWorkers = v
 		changed["force_default_workers"] = v
 	}
 	if next.ForceDefaultWorkers > next.ForceMaxWorkers {
-		return Settings{}, validationErr("force_default_workers must not exceed force_max_workers")
+		return Settings{}, nil, false, validationErr("force_default_workers must not exceed force_max_workers")
 	}
 	if patch.ForceWallClockSeconds != nil {
 		v := *patch.ForceWallClockSeconds
 		if v < MinForceWallClockSeconds || v > MaxForceWallClockSeconds {
-			return Settings{}, validationErr("force_wall_clock_seconds must be between %d and %d", MinForceWallClockSeconds, MaxForceWallClockSeconds)
+			return Settings{}, nil, false, validationErr("force_wall_clock_seconds must be between %d and %d", MinForceWallClockSeconds, MaxForceWallClockSeconds)
 		}
 		next.ForceWallClockSeconds = v
 		changed["force_wall_clock_seconds"] = v
@@ -229,7 +300,7 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 	if patch.ForceTokenCeiling != nil {
 		v := *patch.ForceTokenCeiling
 		if v < MinForceTokenCeiling || v > MaxForceTokenCeiling {
-			return Settings{}, validationErr("force_token_ceiling must be between %d and %d", MinForceTokenCeiling, MaxForceTokenCeiling)
+			return Settings{}, nil, false, validationErr("force_token_ceiling must be between %d and %d", MinForceTokenCeiling, MaxForceTokenCeiling)
 		}
 		next.ForceTokenCeiling = v
 		changed["force_token_ceiling"] = v
@@ -237,24 +308,13 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 	if patch.DefaultProviderID != nil {
 		v := strings.TrimSpace(*patch.DefaultProviderID)
 		if v == "" {
-			return Settings{}, validationErr("default_provider_id must not be empty")
+			return Settings{}, nil, false, validationErr("default_provider_id must not be empty")
+		}
+		if v != current.DefaultProviderID {
+			defaultChanged = true
 		}
 		next.DefaultProviderID = v
 		changed["default_provider_id"] = v
 	}
-
-	for key, value := range changed {
-		b, err := json.Marshal(value)
-		if err != nil {
-			return Settings{}, err
-		}
-		if err := s.q.SetSetting(ctx, key, string(b)); err != nil {
-			return Settings{}, err
-		}
-	}
-	s.current = next
-	if s.onChange != nil {
-		s.onChange(next)
-	}
-	return next, nil
+	return next, changed, defaultChanged, nil
 }

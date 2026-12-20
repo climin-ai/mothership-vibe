@@ -190,6 +190,84 @@ func TestDefaultSwitchAndUpdateAndDelete(t *testing.T) {
 	}
 }
 
+func TestProviderDefaultNotificationsAndSetDefault(t *testing.T) {
+	ctx := context.Background()
+	env := newProviderTestEnv(t, nil)
+	var notified []string
+	env.svc.SetOnDefaultChange(func(providerID string) { notified = append(notified, providerID) })
+
+	// Create with is_default notifies the new id.
+	name := "Local"
+	baseURL := "http://127.0.0.1:9000/v1"
+	model := "local-1"
+	created, err := env.svc.Create(ctx, CreateProviderInput{Name: name, BaseURL: baseURL, DefaultModel: model, IsDefault: true})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if len(notified) != 1 || notified[0] != created.ID {
+		t.Fatalf("notified after create = %v", notified)
+	}
+
+	// Update is_default: true on another provider clears the old default and notifies.
+	yes := true
+	if _, err := env.svc.Update(ctx, "prov_fireworks", UpdateProviderInput{IsDefault: &yes}); err != nil {
+		t.Fatalf("Update is_default: %v", err)
+	}
+	if len(notified) != 2 || notified[1] != "prov_fireworks" {
+		t.Fatalf("notified after update = %v", notified)
+	}
+	if p, _ := env.svc.Get(ctx, created.ID); p.IsDefault {
+		t.Fatal("previous default not cleared")
+	}
+
+	// SetDefault switches and notifies; a missing provider is a 404 and does not notify.
+	dto, err := env.svc.SetDefault(ctx, "prov_custom")
+	if err != nil || !dto.IsDefault {
+		t.Fatalf("SetDefault = %+v, %v", dto, err)
+	}
+	if len(notified) != 3 || notified[2] != "prov_custom" {
+		t.Fatalf("notified after SetDefault = %v", notified)
+	}
+	if _, err := env.svc.SetDefault(ctx, "prov_missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetDefault missing = %v, want ErrNotFound", err)
+	}
+	if len(notified) != 3 {
+		t.Fatalf("missing SetDefault must not notify: %v", notified)
+	}
+	// Setting the already-default provider is a quiet no-op for the table but
+	// still reports the id.
+	if again, err := env.svc.SetDefault(ctx, "prov_custom"); err != nil || !again.IsDefault {
+		t.Fatalf("SetDefault same = %+v, %v", again, err)
+	}
+
+	// Clearing is_default on the default notifies "".
+	no := false
+	if _, err := env.svc.Update(ctx, "prov_custom", UpdateProviderInput{IsDefault: &no}); err != nil {
+		t.Fatalf("clear default: %v", err)
+	}
+	if len(notified) != 5 || notified[4] != "" {
+		t.Fatalf("notified after clear = %v", notified)
+	}
+	if p, _ := env.svc.Get(ctx, "prov_custom"); p.IsDefault {
+		t.Fatal("default not cleared")
+	}
+
+	// Deleting the default promotes the first remaining provider (by name).
+	if _, err := env.svc.SetDefault(ctx, "prov_fireworks"); err != nil {
+		t.Fatalf("SetDefault fireworks: %v", err)
+	}
+	notified = nil
+	if _, err := env.svc.Delete(ctx, "prov_fireworks"); err != nil {
+		t.Fatalf("Delete default: %v", err)
+	}
+	if len(notified) != 1 || notified[0] != "prov_climin" {
+		t.Fatalf("notified after delete = %v, want [prov_climin]", notified)
+	}
+	if p, _ := env.svc.Get(ctx, "prov_climin"); !p.IsDefault {
+		t.Fatal("prov_climin not promoted to default")
+	}
+}
+
 func TestSecretsUnavailableFailsClosed(t *testing.T) {
 	conn, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

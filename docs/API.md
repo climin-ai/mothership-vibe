@@ -121,10 +121,13 @@ Response envelope for every list:
   "shell": { "enabled": false, "timeout_seconds": 60, "sandbox_mode": "auto", "layers": ["bwrap", "landlock", "seccomp"], "available": ["bwrap", "landlock", "seccomp"] },
   "keyring": { "available": true, "master_key_created_at": "2026-12-19T09:50:00.000Z", "encrypted_secret_count": 2 },
   "force": { "max_workers": 8, "default_workers": 3, "wall_clock_seconds": 1800, "token_ceiling": 2000000 },
-  "automation": { "reachable": true }
+  "automation": { "reachable": true },
+  "default_provider_id": "prov_climin",
+  "default_provider_name": "Climin AI Gateway"
 }
 ```
 * `shell.layers` lists the sandbox layers engaged for `run_command` on this host (`bwrap`, `landlock`, `seccomp`; empty when `sandbox_mode` is `off` or bubblewrap is unavailable); `shell.available` lists the capabilities detected at startup. `run_command_enabled` mirrors `shell.enabled` for the web client.
+* `default_provider_id` / `default_provider_name` report the Settings → Providers default provider: the provider flagged `is_default` in `providers` (the source of truth), falling back to `app_settings.default_provider_id` when no provider is flagged; the name is omitted when the provider cannot be resolved.
 * **Errors:** `401`, `500`, `503`.
 
 ---
@@ -166,7 +169,7 @@ Response envelope for every list:
   "is_default": false
 }
 ```
-`api_key` is optional; `slug` is derived from `name` if omitted; `is_default: true` clears the previous default in the same transaction.
+`api_key` is optional; `slug` is derived from `name` if omitted; `is_default: true` clears the previous default in the same transaction and mirrors the new default into `app_settings.default_provider_id`.
 * **201 response:** the provider object (same shape as §4.1, `has_api_key: true`).
 * **Errors:** `400 VALIDATION_ERROR` (bad URL/model), `409 CONFLICT` (name or slug taken), `401`, `500`.
 
@@ -184,10 +187,11 @@ Response envelope for every list:
 { "default_model": "auto", "supports_vision": true, "api_key": "sk-new-...", "is_default": true }
 ```
 * **200 response:** updated provider object.
+* Setting `is_default: true` clears the previous default and mirrors the new default into `app_settings.default_provider_id`; `is_default: false` on the current default clears the setting too.
 * **Errors:** `400`, `404`, `409` (rename collision), `401`, `500`.
 
 ### 4.5 `DELETE /api/v1/providers/{id}`
-* **Purpose:** Soft-delete a provider and clear its active session references.
+* **Purpose:** Soft-delete a provider and clear its active session references. Deleting the default provider promotes the first remaining provider (by name) as the new default and mirrors it into `app_settings.default_provider_id`.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 F1, Settings · `providers` (`deleted_at`), `sessions.provider_id`.
 * **200 response:** `{ "id": "prov_custom", "deleted_at": "2026-12-19T11:00:00.000Z" }`
 * **Errors:** `404`, `409 CONFLICT` (deleting the last provider while sessions reference it is allowed; only a duplicate name/slug is a conflict), `401`, `500`.
@@ -856,9 +860,9 @@ The captain runs in the main workspace with `read_only` permission and its own t
 ```json
 { "shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "bwrap", "default_provider_id": "prov_climin" }
 ```
-Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` strict boolean.
+Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` strict boolean; `default_provider_id` must be non-empty and name an existing (non-deleted) provider — the change runs through the provider service first (`providers.is_default` is cleared on the others and set on the new one) and is rejected with `404 NOT_FOUND` when the provider does not exist, leaving the settings untouched. Provider-side default changes (`POST/PATCH/DELETE /providers`) mirror back into `app_settings.default_provider_id`, so `GET /settings` and `GET /system` always agree with `providers.is_default`.
 * **200 response:** full settings object.
-* **Errors:** `400 VALIDATION_ERROR`, `401`, `500`.
+* **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND` (unknown `default_provider_id`), `401`, `500`.
 
 ---
 

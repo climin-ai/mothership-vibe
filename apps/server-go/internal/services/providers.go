@@ -169,6 +169,71 @@ type ProviderService struct {
 	mu    sync.Mutex
 	cache map[string]modelsCacheEntry
 	now   func() time.Time
+
+	// onDefaultChange is called with the new default provider ID whenever the
+	// default changes through Create/Update/Delete/SetDefault ("" when none is
+	// default). main.go wires it to app_settings.default_provider_id so the
+	// settings table always mirrors the providers table.
+	onDefaultChange func(providerID string)
+}
+
+// SetOnDefaultChange registers the callback fired when the default provider
+// changes.
+func (s *ProviderService) SetOnDefaultChange(fn func(providerID string)) {
+	s.onDefaultChange = fn
+}
+
+func (s *ProviderService) notifyDefault(providerID string) {
+	if s.onDefaultChange != nil {
+		s.onDefaultChange(providerID)
+	}
+}
+
+// SetDefault makes one provider the default (clearing any other) and notifies
+// the settings mirror. It returns the updated provider, or a 404 ServiceError
+// when the provider does not exist.
+func (s *ProviderService) SetDefault(ctx context.Context, id string) (*ProviderDTO, error) {
+	dto, err := s.setDefaultQuiet(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.notifyDefault(dto.ID)
+	return dto, nil
+}
+
+// setDefaultQuiet is SetDefault without the onDefaultChange notification (used
+// by SettingsService.Patch, which already holds the new value).
+func (s *ProviderService) setDefaultQuiet(ctx context.Context, id string) (*ProviderDTO, error) {
+	p, err := s.q.GetProvider(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Provider not found")
+		}
+		return nil, err
+	}
+	if p.IsDefault {
+		dto := toProviderDTO(p)
+		return &dto, nil
+	}
+	tx, err := s.q.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := s.q.WithTx(tx)
+	if err := qtx.ClearDefaultProvider(ctx); err != nil {
+		return nil, err
+	}
+	p.IsDefault = true
+	if err := qtx.UpdateProvider(ctx, p); err != nil {
+		return nil, mapConstraintErr(err, "Provider name already exists")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.invalidateCache(id)
+	dto := toProviderDTO(p)
+	return &dto, nil
 }
 
 // NewProviderService wires the service. client may be nil (10s default).
@@ -345,6 +410,9 @@ func (s *ProviderService) Create(ctx context.Context, in CreateProviderInput) (*
 
 	s.invalidateCache(p.ID)
 	dto := toProviderDTO(p)
+	if in.IsDefault {
+		s.notifyDefault(p.ID)
+	}
 	return &dto, nil
 }
 
@@ -398,6 +466,7 @@ func (s *ProviderService) Update(ctx context.Context, id string, in UpdateProvid
 		}
 	}
 
+	wasDefault := p.IsDefault
 	setDefault := in.IsDefault != nil && *in.IsDefault
 	if in.IsDefault != nil && !*in.IsDefault {
 		p.IsDefault = false
@@ -428,11 +497,25 @@ func (s *ProviderService) Update(ctx context.Context, id string, in UpdateProvid
 
 	s.invalidateCache(id)
 	dto := toProviderDTO(p)
+	if setDefault && !wasDefault {
+		s.notifyDefault(p.ID)
+	} else if in.IsDefault != nil && !*in.IsDefault && wasDefault {
+		s.notifyDefault("")
+	}
 	return &dto, nil
 }
 
-// Delete soft-deletes a provider and returns the deletion timestamp.
+// Delete soft-deletes a provider and returns the deletion timestamp. Deleting
+// the default provider promotes the first remaining provider (by name) so a
+// default always exists while any provider is configured.
 func (s *ProviderService) Delete(ctx context.Context, id string) (string, error) {
+	p, err := s.q.GetProvider(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return "", notFoundErr("Provider not found")
+		}
+		return "", err
+	}
 	deletedAt, err := s.q.SoftDeleteProvider(ctx, id)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -441,6 +524,15 @@ func (s *ProviderService) Delete(ctx context.Context, id string) (string, error)
 		return "", err
 	}
 	s.invalidateCache(id)
+	if p.IsDefault {
+		nextID := ""
+		if items, _, lerr := s.q.ListProviders(ctx, db.ListParams{Limit: 1}); lerr == nil && len(items) > 0 {
+			if _, serr := s.setDefaultQuiet(ctx, items[0].ID); serr == nil {
+				nextID = items[0].ID
+			}
+		}
+		s.notifyDefault(nextID)
+	}
 	return deletedAt, nil
 }
 

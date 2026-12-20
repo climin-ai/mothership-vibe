@@ -11,6 +11,7 @@ import (
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
@@ -221,5 +222,150 @@ func TestRegistryUpdateShellPolicy(t *testing.T) {
 	res = reg.Execute(context.Background(), "run_command", root, json.RawMessage(`{"command":"echo hi"}`))
 	if res.OK || res.Blocked != "sandbox_violation" {
 		t.Fatalf("disabled again = %+v", res)
+	}
+}
+
+func TestSettingsDefaultProviderSyncsWithProvidersAndSystem(t *testing.T) {
+	ctx := context.Background()
+	conn, err := db.Open(ctx, t.TempDir()+"/test.db")
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := db.Run(ctx, conn, db.Migrations); err != nil {
+		t.Fatalf("db.Run: %v", err)
+	}
+	q := db.NewQueries(conn)
+	store, err := secrets.NewStore(strings.Repeat("ab", secrets.KeySize), "2026-12-19T09:50:00.000Z")
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	providerSvc := services.NewProviderService(q, store, nil)
+	caps := tools.SandboxCapabilities{Bwrap: true}
+	registry := tools.NewRegistryWithOptions(tools.Options{SandboxCaps: &caps})
+	settingsSvc, err := services.NewSettingsService(ctx, q, defaultTestSettings(), func(current services.Settings) {
+		registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)
+	})
+	if err != nil {
+		t.Fatalf("NewSettingsService: %v", err)
+	}
+	// Same wiring as cmd/vibe-server: providers.is_default is the source of
+	// truth and app_settings.default_provider_id mirrors it both ways.
+	providerSvc.SetOnDefaultChange(func(providerID string) {
+		if serr := settingsSvc.SetDefaultProvider(context.Background(), providerID); serr != nil {
+			t.Errorf("mirror default provider: %v", serr)
+		}
+	})
+	settingsSvc.SetDefaultProviderHook(func(ctx context.Context, providerID string) error {
+		_, serr := providerSvc.SetDefault(ctx, providerID)
+		return serr
+	})
+	router := NewRouter(Deps{
+		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
+		AllowedHosts: AllowedHostsForPort(testPort),
+		Settings:     settingsSvc, Providers: providerSvc, Registry: registry, Secrets: store,
+	})
+	getSystem := func() systemResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/system", ""))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /system = %d (%s)", rec.Code, rec.Body.String())
+		}
+		return decodeBody[systemResponse](t, rec)
+	}
+	providerDefaults := func() map[string]bool {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/providers", ""))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /providers = %d (%s)", rec.Code, rec.Body.String())
+		}
+		var list struct {
+			Items []services.ProviderDTO `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatalf("decode providers: %v", err)
+		}
+		out := map[string]bool{}
+		for _, item := range list.Items {
+			out[item.ID] = item.IsDefault
+		}
+		return out
+	}
+
+	// The seeded default (prov_climin) is reported by /system.
+	sys := getSystem()
+	if sys.DefaultProviderID != "prov_climin" || sys.DefaultProviderName != "Climin AI Gateway" {
+		t.Fatalf("/system default provider = %q / %q", sys.DefaultProviderID, sys.DefaultProviderName)
+	}
+
+	// PATCH /settings {default_provider_id} persists in app_settings, moves
+	// providers.is_default and is reflected by /system.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPatch, "/api/v1/settings", jsonBody(map[string]any{"default_provider_id": "prov_fireworks"})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH default_provider_id = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[services.Settings](t, rec); got.DefaultProviderID != "prov_fireworks" {
+		t.Fatalf("PATCH result = %+v", got)
+	}
+	if stored, lerr := q.ListSettings(ctx); lerr != nil || stored["default_provider_id"] != `"prov_fireworks"` {
+		t.Fatalf("app_settings default_provider_id = %q, %v", stored["default_provider_id"], lerr)
+	}
+	if flags := providerDefaults(); !flags["prov_fireworks"] || flags["prov_climin"] {
+		t.Fatalf("providers is_default after PATCH = %v", flags)
+	}
+	sys = getSystem()
+	if sys.DefaultProviderID != "prov_fireworks" || sys.DefaultProviderName != "Fireworks Nexus" {
+		t.Fatalf("/system after PATCH = %q / %q", sys.DefaultProviderID, sys.DefaultProviderName)
+	}
+
+	// An unknown provider is rejected with 404 and nothing changes.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPatch, "/api/v1/settings", jsonBody(map[string]any{"default_provider_id": "prov_missing"})))
+	if rec.Code != http.StatusNotFound || errorCode(t, rec) != CodeNotFound {
+		t.Fatalf("PATCH unknown default_provider_id = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := settingsSvc.Get(ctx); got.DefaultProviderID != "prov_fireworks" {
+		t.Fatalf("settings after rejected PATCH = %+v", got)
+	}
+	if sys = getSystem(); sys.DefaultProviderID != "prov_fireworks" {
+		t.Fatalf("/system after rejected PATCH = %+v", sys)
+	}
+
+	// Changing the default through PATCH /providers/{id} mirrors into
+	// app_settings and /system.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPatch, "/api/v1/providers/prov_custom", jsonBody(map[string]any{"is_default": true})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH provider is_default = %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/settings", ""))
+	if got := decodeBody[services.Settings](t, rec); got.DefaultProviderID != "prov_custom" {
+		t.Fatalf("GET /settings after provider default = %+v", got)
+	}
+	if sys = getSystem(); sys.DefaultProviderID != "prov_custom" || sys.DefaultProviderName != "Custom OpenAI API" {
+		t.Fatalf("/system after provider default = %q / %q", sys.DefaultProviderID, sys.DefaultProviderName)
+	}
+
+	// Deleting the default provider promotes the first remaining provider and
+	// keeps app_settings + /system in sync.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodDelete, "/api/v1/providers/prov_custom", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE default provider = %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/settings", ""))
+	if got := decodeBody[services.Settings](t, rec); got.DefaultProviderID != "prov_climin" {
+		t.Fatalf("GET /settings after delete default = %+v", got)
+	}
+	if sys = getSystem(); sys.DefaultProviderID != "prov_climin" || sys.DefaultProviderName != "Climin AI Gateway" {
+		t.Fatalf("/system after delete default = %q / %q", sys.DefaultProviderID, sys.DefaultProviderName)
+	}
+	if flags := providerDefaults(); !flags["prov_climin"] || flags["prov_custom"] {
+		t.Fatalf("providers is_default after delete = %v", flags)
 	}
 }

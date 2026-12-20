@@ -163,6 +163,18 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
+	// Default provider: the providers table (is_default) is the source of
+	// truth; app_settings.default_provider_id mirrors it both ways so Settings
+	// → Providers and /settings stay consistent.
+	providerSvc.SetOnDefaultChange(func(providerID string) {
+		if err := settingsSvc.SetDefaultProvider(context.Background(), providerID); err != nil {
+			logger.Warn("default provider setting not synced", "provider", providerID, "error", err)
+		}
+	})
+	settingsSvc.SetDefaultProviderHook(func(ctx context.Context, providerID string) error {
+		_, err := providerSvc.SetDefault(ctx, providerID)
+		return err
+	})
 
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	snapshotSvc := services.NewSnapshotService(queries)

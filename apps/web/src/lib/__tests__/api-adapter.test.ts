@@ -610,11 +610,32 @@ describe('api adapter (P1.9)', () => {
     expect((await api.system.info()).automation).toBeUndefined();
   });
 
+  it('system.info maps the default provider reported by /system (P6.1)', async () => {
+    await useTauriBootstrap();
+    stubFetch([
+      {
+        body: {
+          version: '0.1.0',
+          default_provider_id: 'prov_fireworks',
+          default_provider_name: 'Fireworks Nexus',
+        },
+      },
+      { body: { version: '0.1.0' } },
+    ]);
+    const info = await api.system.info();
+    expect(info.default_provider_id).toBe('prov_fireworks');
+    expect(info.default_provider_name).toBe('Fireworks Nexus');
+    const bare = await api.system.info();
+    expect(bare.default_provider_id).toBeUndefined();
+    expect(bare.default_provider_name).toBeUndefined();
+  });
+
   it('settings.get / settings.update hit /settings with GET and PATCH', async () => {
     await useTauriBootstrap();
     const calls = stubFetch([
       { body: { shell_enabled: false, shell_timeout_seconds: 60, sandbox_mode: 'auto' } },
       { body: { shell_enabled: true, shell_timeout_seconds: 120, sandbox_mode: 'off' } },
+      { body: { default_provider_id: 'prov_fireworks' } },
     ]);
     const current = await api.settings.get();
     expect(current.shell_enabled).toBe(false);
@@ -624,6 +645,8 @@ describe('api adapter (P1.9)', () => {
       sandbox_mode: 'off',
     });
     expect(next.shell_enabled).toBe(true);
+    const provider = await api.settings.update({ default_provider_id: 'prov_fireworks' });
+    expect(provider.default_provider_id).toBe('prov_fireworks');
     expect(calls[0]).toMatchObject({
       url: 'http://127.0.0.1:47613/api/v1/settings',
       method: 'GET',
@@ -632,6 +655,11 @@ describe('api adapter (P1.9)', () => {
       url: 'http://127.0.0.1:47613/api/v1/settings',
       method: 'PATCH',
       body: { shell_enabled: true, shell_timeout_seconds: 120, sandbox_mode: 'off' },
+    });
+    expect(calls[2]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/settings',
+      method: 'PATCH',
+      body: { default_provider_id: 'prov_fireworks' },
     });
   });
 

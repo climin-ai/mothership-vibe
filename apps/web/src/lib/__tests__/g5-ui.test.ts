@@ -177,7 +177,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Keyring');
     expect(settings).toContain('Master key');
     expect(settings).toContain('VibeGlyph');
-    expect(settings).toContain('Version 1.0.0');
+    expect(settings).toContain('Version 0.1.0');
     expect(settings).toContain(
       'Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL',
     );
@@ -191,9 +191,12 @@ describe('G5 full-pane Settings contract', () => {
       'const { providers, refreshProviders, selectProvider } = useSessionStore();',
     );
     expect(settings).toContain('if (built.input.is_default) selectProvider(created.id)');
+    // Three sites select the provider after a default change: the per-provider
+    // Set default action, the model-level Set default action and (P6.1) the
+    // Default provider select that PATCHes /settings.
     expect(
       settings.match(/await refreshProviders\(\);\n {6}selectProvider\(providerId\);/g)?.length,
-    ).toBe(2);
+    ).toBe(3);
     const store = source('store/session-store.tsx');
     expect(store).toContain('const selectProvider = useCallback((providerId: string) => {');
     expect(store).toContain('setSelectedProviderId(providerId);\n    setExplicitModelId(null);');

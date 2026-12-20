@@ -250,6 +250,9 @@ export interface SystemInfo {
   };
   /** P4.5: whether the Python automation sidecar answers its health probe. */
   automation?: { reachable: boolean };
+  /** P6.1: the Settings → Providers default provider (mirrors app_settings). */
+  default_provider_id?: string;
+  default_provider_name?: string;
 }
 
 /** Raw GET /api/v1/system payload from the Go sidecar. */
@@ -263,6 +266,8 @@ interface GoSystemResponse {
   ssd?: { used_bytes: number; total_bytes: number };
   keyring?: SystemInfo['keyring'];
   automation?: { reachable?: boolean };
+  default_provider_id?: string;
+  default_provider_name?: string;
 }
 
 /** App-level settings (GET/PATCH /api/v1/settings, docs/API.md §10). */
@@ -914,6 +919,8 @@ export const api = {
         config_dir: raw.config_dir,
         keyring: raw.keyring,
         ...(raw.automation ? { automation: { reachable: Boolean(raw.automation.reachable) } } : {}),
+        ...(raw.default_provider_id ? { default_provider_id: raw.default_provider_id } : {}),
+        ...(raw.default_provider_name ? { default_provider_name: raw.default_provider_name } : {}),
       };
     },
   },

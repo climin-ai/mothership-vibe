@@ -3,7 +3,10 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 )
 
 // healthResponse is the public liveness payload (docs/API.md §3.1).
@@ -60,6 +63,11 @@ type systemResponse struct {
 	Shell             shellStatus      `json:"shell"`
 	Keyring           keyringStatus    `json:"keyring"`
 	Automation        automationStatus `json:"automation"`
+	// DefaultProviderID / DefaultProviderName mirror the Settings → Providers
+	// default provider selection (providers.is_default, synced into
+	// app_settings.default_provider_id).
+	DefaultProviderID   string `json:"default_provider_id"`
+	DefaultProviderName string `json:"default_provider_name,omitempty"`
 }
 
 // systemHandler serves GET /api/v1/system (authenticated).
@@ -107,6 +115,30 @@ func systemHandler(deps Deps) http.HandlerFunc {
 			reachable = deps.Automation.Health(probeCtx) == nil
 			cancel()
 		}
+		defaultProviderID := ""
+		if deps.Settings != nil {
+			defaultProviderID = strings.TrimSpace(deps.Settings.Snapshot().DefaultProviderID)
+		}
+		defaultProviderName := ""
+		if deps.Providers != nil {
+			if items, _, lerr := deps.Providers.List(r.Context(), db.ListParams{Limit: 200}); lerr == nil {
+				for i := range items {
+					if items[i].IsDefault {
+						defaultProviderID = items[i].ID
+						defaultProviderName = items[i].Name
+						break
+					}
+				}
+				if defaultProviderName == "" && defaultProviderID != "" {
+					for i := range items {
+						if items[i].ID == defaultProviderID {
+							defaultProviderName = items[i].Name
+							break
+						}
+					}
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, systemResponse{
 			Version:           deps.Version,
 			DataDir:           deps.DataDir,
@@ -119,8 +151,10 @@ func systemHandler(deps Deps) http.HandlerFunc {
 				Layers:         layers,
 				Available:      available,
 			},
-			Keyring:    ks,
-			Automation: automationStatus{Reachable: reachable},
+			Keyring:             ks,
+			Automation:          automationStatus{Reachable: reachable},
+			DefaultProviderID:   defaultProviderID,
+			DefaultProviderName: defaultProviderName,
 		})
 	}
 }

@@ -138,5 +138,76 @@ func TestSettingsPatchPartialAndValidation(t *testing.T) {
 	}
 }
 
+func TestSettingsDefaultProviderHookAndMirror(t *testing.T) {
+	ctx := context.Background()
+	q := newSettingsTestQueries(t)
+	svc, err := NewSettingsService(ctx, q, defaultSettings(), nil)
+	if err != nil {
+		t.Fatalf("NewSettingsService: %v", err)
+	}
+
+	var calls []string
+	var hookErr error
+	svc.SetDefaultProviderHook(func(_ context.Context, providerID string) error {
+		calls = append(calls, providerID)
+		return hookErr
+	})
+
+	// A new default provider runs the hook and persists the setting.
+	next, err := svc.Patch(ctx, SettingsPatch{DefaultProviderID: strPtr("prov_other")})
+	if err != nil {
+		t.Fatalf("patch default provider: %v", err)
+	}
+	if next.DefaultProviderID != "prov_other" || len(calls) != 1 || calls[0] != "prov_other" {
+		t.Fatalf("patch result = %+v, hook calls = %v", next, calls)
+	}
+	stored, err := q.ListSettings(ctx)
+	if err != nil || stored["default_provider_id"] != `"prov_other"` {
+		t.Fatalf("persisted default_provider_id = %q, %v", stored["default_provider_id"], err)
+	}
+	// Re-patching the same value does not call the hook again.
+	if _, err := svc.Patch(ctx, SettingsPatch{DefaultProviderID: strPtr("prov_other")}); err != nil {
+		t.Fatalf("same default patch: %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("hook calls after same value = %v", calls)
+	}
+
+	// A hook error rejects the patch and leaves the settings untouched.
+	hookErr = notFoundErr("Provider not found")
+	if _, err := svc.Patch(ctx, SettingsPatch{DefaultProviderID: strPtr("prov_missing")}); err == nil {
+		t.Fatal("patch with failing hook must error")
+	} else {
+		var se *ServiceError
+		if !errors.As(err, &se) || !errors.Is(se.Kind, ErrNotFound) {
+			t.Fatalf("hook error = %v, want ErrNotFound", err)
+		}
+	}
+	if got := svc.Get(ctx); got.DefaultProviderID != "prov_other" {
+		t.Fatalf("settings mutated by failed hook: %+v", got)
+	}
+	if stored, _ := q.ListSettings(ctx); stored["default_provider_id"] != `"prov_other"` {
+		t.Fatalf("app_settings mutated by failed hook: %q", stored["default_provider_id"])
+	}
+
+	// SetDefaultProvider mirrors a provider-side change (no-op when unchanged).
+	if err := svc.SetDefaultProvider(ctx, "prov_mirrored"); err != nil {
+		t.Fatalf("SetDefaultProvider: %v", err)
+	}
+	if got := svc.Get(ctx); got.DefaultProviderID != "prov_mirrored" {
+		t.Fatalf("snapshot after mirror = %+v", got)
+	}
+	if stored, _ := q.ListSettings(ctx); stored["default_provider_id"] != `"prov_mirrored"` {
+		t.Fatalf("persisted after mirror = %q", stored["default_provider_id"])
+	}
+	if err := svc.SetDefaultProvider(ctx, "prov_mirrored"); err != nil {
+		t.Fatalf("SetDefaultProvider same: %v", err)
+	}
+	// Clearing is allowed internally when no provider remains.
+	if err := svc.SetDefaultProvider(ctx, ""); err != nil || svc.Get(ctx).DefaultProviderID != "" {
+		t.Fatalf("SetDefaultProvider clear = %v, %+v", err, svc.Get(ctx))
+	}
+}
+
 func intPtr(v int) *int       { return &v }
 func strPtr(v string) *string { return &v }
