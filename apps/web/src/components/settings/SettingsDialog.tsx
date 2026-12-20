@@ -261,6 +261,12 @@ export function SettingsDialog({
     if (settingsOpen) setPreference(getThemePreference());
   }, [settingsOpen]);
 
+  // P4.5: re-read GET /system on open so the Security section's keyring and
+  // automation-sidecar reachability reflect the sidecars' current state.
+  useEffect(() => {
+    if (settingsOpen) void refreshSystem();
+  }, [settingsOpen, refreshSystem]);
+
   // P3.10: the native Help → About menu opens Settings on a specific section.
   useEffect(() => {
     function onSection(event: Event): void {
@@ -1807,7 +1813,30 @@ export function SettingsDialog({
                           : 'Encrypted secret count unavailable'}
                       </p>
                     </div>
-                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
+                    <div className="rounded-md border border-border bg-card p-3">
+                      <p className="label-micro">Automation sidecar</p>
+                      <p
+                        className={cn(
+                          'mt-1 text-ui',
+                          system?.automation === undefined
+                            ? 'text-muted-foreground'
+                            : system.automation.reachable
+                              ? 'text-foreground'
+                              : 'text-warning-text',
+                        )}
+                      >
+                        {system?.automation === undefined
+                          ? 'unavailable'
+                          : system.automation.reachable
+                            ? 'reachable'
+                            : 'unreachable'}
+                      </p>
+                      <p className="mt-1 text-micro text-muted-foreground">
+                        The Python automation sidecar that runs PLAN.md /next slices and future
+                        workflows.
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border bg-card p-3">
                       <p className="label-micro">Encryption at rest</p>
                       <p className="mt-1 text-ui text-foreground">AES-256-GCM</p>
                       <p className="mt-1 text-micro text-muted-foreground">

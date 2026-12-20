@@ -598,6 +598,18 @@ describe('api adapter (P1.9)', () => {
     expect(second.shell?.available).toEqual([]);
   });
 
+  it('system.info maps automation.reachable from the Go /system payload', async () => {
+    await useTauriBootstrap();
+    stubFetch([
+      { body: { version: '0.1.0', automation: { reachable: true } } },
+      { body: { version: '0.1.0', automation: { reachable: false } } },
+      { body: { version: '0.1.0' } },
+    ]);
+    expect((await api.system.info()).automation).toEqual({ reachable: true });
+    expect((await api.system.info()).automation).toEqual({ reachable: false });
+    expect((await api.system.info()).automation).toBeUndefined();
+  });
+
   it('settings.get / settings.update hit /settings with GET and PATCH', async () => {
     await useTauriBootstrap();
     const calls = stubFetch([

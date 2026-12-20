@@ -1,15 +1,23 @@
 //! Sidecar supervisor.
 //!
-//! Spawns the Go API sidecar (`vibe-server`) on a random loopback port with a
-//! per-launch bearer token passed via environment **and** stdin, keeps the
-//! stdin pipe open as a liveness signal, health-polls `GET /api/v1/health`,
-//! restarts the sidecar after an unexpected exit (bounded: 3 restarts within
-//! 60 seconds, 2 second cooldown) and kills it on app exit.
+//! Supervises both loopback sidecars for the life of the app:
+//!
+//! * **Go API sidecar** (`vibe-server`): a random loopback port with a
+//!   per-launch bearer token passed via environment **and** stdin, the stdin
+//!   pipe kept open as a liveness signal, health-polled at `GET /api/v1/health`,
+//!   restarted after an unexpected exit (bounded: 3 restarts within 60 s,
+//!   2 s cooldown) and killed on app exit.
+//! * **Python automation sidecar** (`vibe-automation`, P4.5): a fixed loopback
+//!   port + token allocated once per launch (so the Go sidecar's
+//!   `VIBE_AUTOMATION_URL`/`VIBE_AUTOMATION_TOKEN` stay valid across Python
+//!   restarts), health-polled at `GET /health`, restarted with the same budget
+//!   and killed (with its whole process group) on app exit.
 
 use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,9 +34,19 @@ const RESTART_COOLDOWN: Duration = Duration::from_secs(2);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Static configuration for the Go sidecar.
+/// How to launch a sidecar: the executable (or interpreter), its arguments and
+/// optional working directory.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+}
+
+/// Static configuration for both sidecars.
 #[derive(Debug, Clone)]
 pub struct SidecarConfig {
+    /// Go API sidecar binary.
     pub binary: PathBuf,
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
@@ -40,6 +58,9 @@ pub struct SidecarConfig {
     /// `git` and `rg` resolve even when the app is launched from a desktop
     /// launcher (which does not inherit the interactive shell environment).
     pub login_path: Option<String>,
+    /// P4.5: how to launch the Python automation sidecar (PyInstaller binary,
+    /// bundled binary, or the dev venv running `-m vibe_automation`).
+    pub automation: Program,
 }
 
 pub const DEFAULT_PROVIDER_URL: &str = "https://api.climin.ai/v1";
@@ -79,6 +100,8 @@ impl SidecarConfig {
 
         let login_path = capture_login_shell_path();
 
+        let automation = resolve_automation_program(resource_dir.as_deref());
+
         Self {
             binary: resolve_binary(resource_dir),
             data_dir,
@@ -87,6 +110,7 @@ impl SidecarConfig {
             default_provider_url,
             default_model,
             login_path,
+            automation,
         }
     }
 }
@@ -124,6 +148,91 @@ fn resolve_binary(resource_dir: Option<PathBuf>) -> PathBuf {
     dev
 }
 
+/// Locate how to run the Python automation sidecar (P4.5):
+/// 1. `VIBE_AUTOMATION_BIN` override (a standalone binary),
+/// 2. dev PyInstaller build at `apps/automation-py/dist/vibe-automation`,
+/// 3. the Tauri `externalBin` copy next to the app executable
+///    (`vibe-automation`),
+/// 4. `vibe-automation` in the app's resource directory,
+/// 5. dev fallback: `apps/automation-py/.venv/bin/python -m vibe_automation`.
+fn resolve_automation_program(resource_dir: Option<&Path>) -> Program {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let automation_dir = manifest.join("../../automation-py");
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let override_bin = std::env::var("VIBE_AUTOMATION_BIN")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    pick_automation_program(
+        override_bin.as_deref(),
+        &automation_dir.join("dist/vibe-automation"),
+        exe_dir.as_deref(),
+        resource_dir,
+        &automation_dir.join(".venv/bin/python"),
+        &automation_dir,
+    )
+}
+
+/// Pure precedence rule for [`resolve_automation_program`] (unit-tested with
+/// temp paths instead of the real build tree).
+fn pick_automation_program(
+    override_bin: Option<&str>,
+    dev_dist: &Path,
+    exe_dir: Option<&Path>,
+    resource_dir: Option<&Path>,
+    venv_python: &Path,
+    module_dir: &Path,
+) -> Program {
+    let binary = |path: &Path| Program {
+        program: path.to_path_buf(),
+        args: Vec::new(),
+        cwd: None,
+    };
+    if let Some(bin) = override_bin.map(str::trim).filter(|b| !b.is_empty()) {
+        return binary(Path::new(bin));
+    }
+    if dev_dist.exists() {
+        return binary(dev_dist);
+    }
+    if let Some(dir) = exe_dir {
+        let next_to_exe = dir.join("vibe-automation");
+        if next_to_exe.exists() {
+            return binary(&next_to_exe);
+        }
+    }
+    if let Some(dir) = resource_dir {
+        let bundled = dir.join("vibe-automation");
+        if bundled.exists() {
+            return binary(&bundled);
+        }
+    }
+    if venv_python.exists() {
+        return Program {
+            program: venv_python.to_path_buf(),
+            args: vec!["-m".into(), "vibe_automation".into()],
+            cwd: Some(module_dir.to_path_buf()),
+        };
+    }
+    // Last resort: the system interpreter. The monitor logs the spawn/health
+    // failure if the package or its dependencies are missing.
+    Program {
+        program: PathBuf::from("python3"),
+        args: vec!["-m".into(), "vibe_automation".into()],
+        cwd: Some(module_dir.to_path_buf()),
+    }
+}
+
+/// Map the Go sidecar's log level to the Python sidecar's vocabulary.
+fn automation_log_level(go_level: &str) -> &'static str {
+    match go_level {
+        "debug" => "debug",
+        "warn" => "warning",
+        "error" => "error",
+        _ => "info",
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SidecarInfo {
     pub running: bool,
@@ -140,6 +249,11 @@ struct Inner {
     last_error: Option<String>,
 }
 
+struct AutomationInner {
+    child: Option<Child>,
+    last_error: Option<String>,
+}
+
 pub struct Supervisor {
     cfg: SidecarConfig,
     inner: Mutex<Inner>,
@@ -148,10 +262,20 @@ pub struct Supervisor {
     restart_times: Mutex<Vec<Instant>>,
     /// Master key from the OS keyring, loaded once when the monitor starts.
     master_key: Mutex<Option<MasterKey>>,
+    /// P4.5: fixed loopback endpoint of the Python automation sidecar. The
+    /// port and token are allocated once per launch and reused on every
+    /// restart, so the Go sidecar's configured URL/token stay valid.
+    automation_port: u16,
+    automation_token: String,
+    automation: Mutex<AutomationInner>,
+    automation_restarts: AtomicU32,
+    automation_restart_times: Mutex<Vec<Instant>>,
 }
 
 impl Supervisor {
     pub fn new(cfg: SidecarConfig) -> Arc<Self> {
+        let automation_port = pick_free_port().unwrap_or(0);
+        let automation_token = generate_token();
         Arc::new(Self {
             cfg,
             inner: Mutex::new(Inner {
@@ -165,16 +289,38 @@ impl Supervisor {
             restarts: AtomicU32::new(0),
             restart_times: Mutex::new(Vec::new()),
             master_key: Mutex::new(None),
+            automation_port,
+            automation_token,
+            automation: Mutex::new(AutomationInner {
+                child: None,
+                last_error: None,
+            }),
+            automation_restarts: AtomicU32::new(0),
+            automation_restart_times: Mutex::new(Vec::new()),
         })
     }
 
-    /// Start the monitor thread that owns the sidecar lifecycle.
+    /// Start the monitor threads that own both sidecars' lifecycles.
     pub fn start(self: &Arc<Self>) {
+        self.start_api_monitor();
+        self.start_automation_monitor();
+    }
+
+    fn start_api_monitor(self: &Arc<Self>) {
         let sup = Arc::clone(self);
         thread::Builder::new()
             .name("sidecar-supervisor".into())
             .spawn(move || sup.monitor_loop())
             .expect("spawn supervisor thread");
+    }
+
+    /// Start the Python automation sidecar monitor thread (P4.5).
+    fn start_automation_monitor(self: &Arc<Self>) {
+        let sup = Arc::clone(self);
+        thread::Builder::new()
+            .name("automation-supervisor".into())
+            .spawn(move || sup.automation_monitor_loop())
+            .expect("spawn automation supervisor thread");
     }
 
     /// Current state, exposed to the SPA through a Tauri command.
@@ -205,10 +351,49 @@ impl Supervisor {
         &self.cfg.data_dir
     }
 
-    /// Stop the sidecar and prevent any further restarts. Idempotent.
+    /// Current state of the Python automation sidecar (P4.5).
+    pub fn automation_info(&self) -> SidecarInfo {
+        let inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+        let running = inner.child.is_some() && !self.stopping.load(Ordering::SeqCst);
+        SidecarInfo {
+            running,
+            port: if running {
+                Some(self.automation_port)
+            } else {
+                None
+            },
+            restarts: self.automation_restarts.load(Ordering::SeqCst),
+            last_error: inner.last_error.clone(),
+        }
+    }
+
+    /// Fixed base URL + bearer token of the Python automation sidecar, once it
+    /// has been spawned at least once (the values are stable across restarts).
+    pub fn automation_endpoint(&self) -> Option<(String, String)> {
+        let inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.child.is_some() && self.automation_port != 0 {
+            Some((
+                format!("http://127.0.0.1:{}", self.automation_port),
+                self.automation_token.clone(),
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// PID of the current automation sidecar process (used by tests to
+    /// simulate a crash).
+    #[cfg(test)]
+    fn automation_child_pid(&self) -> Option<u32> {
+        let inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+        inner.child.as_ref().map(|child| child.id())
+    }
+
+    /// Stop both sidecars and prevent any further restarts. Idempotent.
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         self.kill_current();
+        self.kill_automation();
     }
 
     fn monitor_loop(self: Arc<Self>) {
@@ -271,6 +456,13 @@ impl Supervisor {
             .env("VIBE_LOG_LEVEL", &self.cfg.log_level)
             .env("VIBE_DEFAULT_PROVIDER_URL", &self.cfg.default_provider_url)
             .env("VIBE_DEFAULT_MODEL", &self.cfg.default_model)
+            // P4.5: the Go sidecar calls the Python automation sidecar through
+            // this fixed loopback URL + per-launch token (see automation_*).
+            .env(
+                "VIBE_AUTOMATION_URL",
+                format!("http://127.0.0.1:{}", self.automation_port),
+            )
+            .env("VIBE_AUTOMATION_TOKEN", &self.automation_token)
             .env("VIBE_STDIN_LIVENESS", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -317,18 +509,171 @@ impl Supervisor {
     }
 
     fn wait_healthy(&self, port: u16) -> bool {
+        if self.wait_healthy_path(port, "/api/v1/health") {
+            eprintln!("[supervisor] sidecar healthy on 127.0.0.1:{port}");
+            return true;
+        }
+        false
+    }
+
+    fn wait_healthy_path(&self, port: u16, path: &str) -> bool {
         let deadline = Instant::now() + HEALTH_TIMEOUT;
         while Instant::now() < deadline {
             if self.stopping.load(Ordering::SeqCst) {
                 return false;
             }
-            if http_health_ok(port) {
-                eprintln!("[supervisor] sidecar healthy on 127.0.0.1:{port}");
+            if http_health_ok_path(port, path) {
                 return true;
             }
             thread::sleep(HEALTH_POLL_INTERVAL);
         }
         false
+    }
+
+    // --------------------------------------------------------- automation --
+    // P4.5: the Python automation sidecar runs beside the Go sidecar with its
+    // own fixed loopback port + token, is health-polled at `GET /health` and
+    // restarted with the same budget. It is a separate monitor thread so a
+    // crash on either side never takes the other down.
+
+    fn automation_monitor_loop(self: Arc<Self>) {
+        while !self.stopping.load(Ordering::SeqCst) {
+            match self.spawn_automation_once() {
+                Ok(port) => {
+                    if self.wait_healthy_path(port, "/health") {
+                        eprintln!("[supervisor] automation sidecar healthy on 127.0.0.1:{port}");
+                        self.wait_for_automation_exit();
+                    } else if !self.stopping.load(Ordering::SeqCst) {
+                        self.set_automation_error(format!(
+                            "automation sidecar did not become healthy on port {port}"
+                        ));
+                        self.kill_automation();
+                    }
+                }
+                Err(err) => {
+                    self.set_automation_error(format!("automation spawn failed: {err}"));
+                }
+            }
+
+            if self.stopping.load(Ordering::SeqCst) {
+                break;
+            }
+            if !allow_restart_in(&self.automation_restart_times, &self.automation_restarts) {
+                self.set_automation_error(
+                    "automation sidecar crashed too often (restart limit reached)".into(),
+                );
+                break;
+            }
+            let cooldown_end = Instant::now() + RESTART_COOLDOWN;
+            while Instant::now() < cooldown_end && !self.stopping.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    fn spawn_automation_once(&self) -> std::io::Result<u16> {
+        let port = self.automation_port;
+        if port == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrNotAvailable,
+                "no free loopback port for the automation sidecar",
+            ));
+        }
+        let program = &self.cfg.automation;
+        let mut cmd = Command::new(&program.program);
+        cmd.args(&program.args);
+        if let Some(cwd) = &program.cwd {
+            cmd.current_dir(cwd);
+        }
+        if let Some(path) = &self.cfg.login_path {
+            cmd.env("PATH", path);
+        }
+        cmd.env("VIBE_AUTOMATION_HOST", "127.0.0.1")
+            .env("VIBE_AUTOMATION_PORT", port.to_string())
+            .env("VIBE_AUTOMATION_TOKEN", &self.automation_token)
+            .env(
+                "VIBE_AUTOMATION_LOG_LEVEL",
+                automation_log_level(&self.cfg.log_level),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            // Own process group: a PyInstaller one-file binary is a bootloader
+            // plus the Python worker it spawns; signalling -pid reaches both.
+            .process_group(0);
+        // Die with the app: if the supervisor process disappears (even by
+        // SIGKILL, where no shutdown hook runs), the kernel sends SIGTERM to
+        // the bootloader and it forwards it to its Python worker.
+        // SAFETY: pre_exec runs between fork and exec; prctl is
+        // async-signal-safe and takes only integer constants.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+
+        let child = cmd.spawn()?;
+        let pid = child.id();
+        {
+            let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+            inner.child = Some(child);
+            inner.last_error = None;
+        }
+        eprintln!(
+            "[supervisor] automation spawned {} on 127.0.0.1:{port} (pid {pid})",
+            program.program.display()
+        );
+        Ok(port)
+    }
+
+    /// Block until the automation sidecar exits or shutdown is requested.
+    fn wait_for_automation_exit(&self) {
+        loop {
+            if self.stopping.load(Ordering::SeqCst) {
+                self.kill_automation();
+                return;
+            }
+            let exited = {
+                let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+                match inner.child.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => Some(Some(status.to_string())),
+                        Ok(None) => Some(None),
+                        Err(err) => Some(Some(err.to_string())),
+                    },
+                    None => None,
+                }
+            };
+            match exited {
+                None => return,
+                Some(None) => thread::sleep(Duration::from_millis(100)),
+                Some(Some(status)) => {
+                    eprintln!("[supervisor] automation sidecar exited unexpectedly: {status}");
+                    self.set_automation_error(format!(
+                        "automation sidecar exited unexpectedly: {status}"
+                    ));
+                    let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+                    inner.child = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    fn kill_automation(&self) {
+        let mut child = {
+            let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+            inner.child.take()
+        };
+        if let Some(child) = child.as_mut() {
+            terminate_process_group(child);
+        }
+    }
+
+    fn set_automation_error(&self, msg: String) {
+        let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+        inner.last_error = Some(msg);
     }
 
     /// Block until the sidecar exits or shutdown is requested.
@@ -383,21 +728,55 @@ impl Supervisor {
     }
 
     fn allow_restart(&self) -> bool {
-        let mut times = self.restart_times.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        times.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
-        if times.len() >= MAX_RESTARTS_PER_WINDOW {
-            return false;
-        }
-        times.push(now);
-        self.restarts.fetch_add(1, Ordering::SeqCst);
-        true
+        allow_restart_in(&self.restart_times, &self.restarts)
     }
 
     fn set_error(&self, msg: String) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.last_error = Some(msg);
     }
+}
+
+/// Bounded restart budget: at most [`MAX_RESTARTS_PER_WINDOW`] restarts within
+/// [`RESTART_WINDOW`]. Shared by both sidecars.
+fn allow_restart_in(times: &Mutex<Vec<Instant>>, restarts: &AtomicU32) -> bool {
+    let mut times = times.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    times.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
+    if times.len() >= MAX_RESTARTS_PER_WINDOW {
+        return false;
+    }
+    times.push(now);
+    restarts.fetch_add(1, Ordering::SeqCst);
+    true
+}
+
+/// Terminate a child that leads its own process group (`process_group(0)`):
+/// SIGTERM to the group first (the PyInstaller bootloader forwards it to its
+/// Python worker and uvicorn shuts down cleanly), then SIGKILL to the group
+/// after a short grace period, then reap the direct child.
+fn terminate_process_group(child: &mut Child) {
+    let pid = child.id() as i32;
+    if pid <= 0 {
+        return;
+    }
+    // SAFETY: plain syscall with a negative pid (process group id); errors are
+    // ignored because the group may already be gone.
+    unsafe {
+        libc::kill(-pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            _ => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Capture PATH from the user's login shell (`$SHELL -ilc`), so tools such as
@@ -478,8 +857,14 @@ fn generate_token() -> String {
     out
 }
 
-/// Minimal HTTP/1.1 GET /api/v1/health probe over loopback.
+/// Minimal HTTP/1.1 GET /api/v1/health probe over loopback (Go sidecar).
 fn http_health_ok(port: u16) -> bool {
+    http_health_ok_path(port, "/api/v1/health")
+}
+
+/// Minimal HTTP/1.1 GET probe over loopback; true on a 200 response. Used for
+/// the Go sidecar (`/api/v1/health`) and the Python sidecar (`/health`).
+fn http_health_ok_path(port: u16, path: &str) -> bool {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
         return false;
@@ -487,7 +872,7 @@ fn http_health_ok(port: u16) -> bool {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let req = format!(
-        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(req.as_bytes()).is_err() {
         return false;
@@ -535,9 +920,8 @@ mod tests {
         assert!(!http_health_ok(port));
     }
 
-    #[test]
-    fn restart_budget_allows_three_per_window() {
-        let sup = Supervisor::new(SidecarConfig {
+    fn test_config() -> SidecarConfig {
+        SidecarConfig {
             binary: PathBuf::from("/nonexistent"),
             data_dir: PathBuf::from("/tmp"),
             config_dir: PathBuf::from("/tmp"),
@@ -545,12 +929,257 @@ mod tests {
             default_provider_url: DEFAULT_PROVIDER_URL.into(),
             default_model: DEFAULT_MODEL.into(),
             login_path: None,
-        });
+            automation: Program {
+                program: PathBuf::from("/nonexistent-automation"),
+                args: Vec::new(),
+                cwd: None,
+            },
+        }
+    }
+
+    #[test]
+    fn restart_budget_allows_three_per_window() {
+        let sup = Supervisor::new(test_config());
         assert!(sup.allow_restart());
         assert!(sup.allow_restart());
         assert!(sup.allow_restart());
         assert!(!sup.allow_restart());
         assert_eq!(sup.restarts.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn automation_restart_budget_is_independent_of_the_go_sidecar() {
+        let sup = Supervisor::new(test_config());
+        for _ in 0..MAX_RESTARTS_PER_WINDOW {
+            assert!(allow_restart_in(
+                &sup.automation_restart_times,
+                &sup.automation_restarts
+            ));
+        }
+        assert!(!allow_restart_in(
+            &sup.automation_restart_times,
+            &sup.automation_restarts
+        ));
+        // The Go sidecar's budget is untouched.
+        assert!(sup.allow_restart());
+        assert_eq!(sup.automation_restarts.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn supervisor_allocates_a_fixed_automation_endpoint() {
+        let sup = Supervisor::new(test_config());
+        assert!(sup.automation_port > 0);
+        assert_eq!(sup.automation_token.len(), 64);
+        // Not running yet: no endpoint, info reports stopped.
+        assert!(sup.automation_endpoint().is_none());
+        let info = sup.automation_info();
+        assert!(!info.running);
+        assert!(info.port.is_none());
+        assert_eq!(info.restarts, 0);
+    }
+
+    #[test]
+    fn automation_log_level_maps_go_levels() {
+        assert_eq!(automation_log_level("debug"), "debug");
+        assert_eq!(automation_log_level("info"), "info");
+        assert_eq!(automation_log_level("warn"), "warning");
+        assert_eq!(automation_log_level("error"), "error");
+        assert_eq!(automation_log_level("anything-else"), "info");
+    }
+
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"#!/bin/sh\n").unwrap();
+    }
+
+    #[test]
+    fn pick_automation_program_precedence() {
+        let root = std::env::temp_dir().join(format!("mv-sup-{}", generate_token()));
+        let dev_dist = root.join("dev-dist/vibe-automation");
+        let exe_dir = root.join("exe");
+        let resource_dir = root.join("resources");
+        let venv_python = root.join("venv/bin/python");
+        let module_dir = root.join("automation-py");
+
+        // Nothing exists → system python running the module.
+        let program = pick_automation_program(None, &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, PathBuf::from("python3"));
+        assert_eq!(program.args, vec!["-m".to_string(), "vibe_automation".to_string()]);
+        assert_eq!(program.cwd.as_deref(), Some(module_dir.as_path()));
+
+        // Venv python wins over the system interpreter.
+        touch(&venv_python);
+        let program = pick_automation_program(None, &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, venv_python);
+        assert_eq!(program.cwd.as_deref(), Some(module_dir.as_path()));
+
+        // A bundled binary next to the app executable wins over the venv.
+        touch(&exe_dir.join("vibe-automation"));
+        let program = pick_automation_program(None, &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, exe_dir.join("vibe-automation"));
+        assert!(program.args.is_empty());
+        assert!(program.cwd.is_none());
+
+        // The resource-dir binary is the next fallback (no exe-dir binary).
+        touch(&resource_dir.join("vibe-automation"));
+        let program = pick_automation_program(None, &dev_dist, Some(&root.join("empty-exe")), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, resource_dir.join("vibe-automation"));
+
+        // The dev PyInstaller build wins over everything except the override.
+        touch(&dev_dist);
+        let program = pick_automation_program(None, &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, dev_dist);
+
+        // VIBE_AUTOMATION_BIN overrides everything.
+        let program = pick_automation_program(Some("/custom/vibe-automation"), &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(program.program, PathBuf::from("/custom/vibe-automation"));
+        let blank = pick_automation_program(Some("   "), &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
+        assert_eq!(blank.program, dev_dist);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn http_health_ok_path_checks_the_requested_path() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0u8; 256];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let ok = head.starts_with("GET /health ");
+                let status = if ok { "200 OK" } else { "404 Not Found" };
+                let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").as_bytes());
+            }
+        });
+        assert!(http_health_ok_path(port, "/health"));
+        assert!(!http_health_ok_path(port, "/api/v1/health"));
+        server.join().unwrap();
+        // After the server thread exits, the probe fails closed.
+        assert!(!http_health_ok_path(port, "/health"));
+    }
+
+    #[test]
+    fn terminate_process_group_kills_the_whole_tree() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30 & wait"])
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sh");
+        let pgid = child.id() as i32;
+        thread::sleep(Duration::from_millis(150));
+        terminate_process_group(&mut child);
+        // Both the shell and its background `sleep` share the process group;
+        // after termination nothing in the group is left.
+        let mut alive = true;
+        for _ in 0..20 {
+            // SAFETY: signal 0 only checks for existence of the process group.
+            let rc = unsafe { libc::kill(-pgid, 0) };
+            if rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                alive = false;
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!alive, "process group {pgid} survived terminate_process_group");
+    }
+
+    /// Ensures a supervisor's sidecar children are killed even when a test
+    /// assertion panics (otherwise a stray child keeps the test harness alive).
+    struct ShutdownGuard(Arc<Supervisor>);
+
+    impl Drop for ShutdownGuard {
+        fn drop(&mut self) {
+            self.0.shutdown();
+        }
+    }
+
+    #[test]
+    fn automation_sidecar_is_spawned_health_checked_and_restarted() {
+        // A tiny HTTP server standing in for the Python sidecar: answers 200 on
+        // /health and binds the port the supervisor hands it.
+        let script = r#"
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/health" else 404)
+        self.end_headers()
+        self.wfile.write(b"{}")
+    def log_message(self, *args):
+        pass
+
+HTTPServer(("127.0.0.1", int(os.environ["VIBE_AUTOMATION_PORT"])), H).serve_forever()
+"#;
+        let mut cfg = test_config();
+        cfg.automation = Program {
+            program: PathBuf::from("python3"),
+            args: vec!["-c".into(), script.into()],
+            cwd: None,
+        };
+        let sup = Supervisor::new(cfg);
+        let _guard = ShutdownGuard(Arc::clone(&sup));
+        sup.start_automation_monitor();
+
+        // Becomes healthy on its fixed port + token.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && !http_health_ok_path(sup.automation_port, "/health") {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            http_health_ok_path(sup.automation_port, "/health"),
+            "automation sidecar did not become healthy"
+        );
+        let info = sup.automation_info();
+        assert!(info.running, "automation sidecar not running: {info:?}");
+        assert_eq!(info.port, Some(sup.automation_port));
+        assert_eq!(info.restarts, 0);
+        let (url, token) = sup.automation_endpoint().expect("endpoint");
+        assert_eq!(url, format!("http://127.0.0.1:{}", sup.automation_port));
+        assert_eq!(token, sup.automation_token);
+
+        // Kill it (simulating a crash): the monitor restarts it on the same
+        // port with the same token and the restart counter bumps.
+        let first_pid = sup.automation_child_pid().expect("child pid");
+        // SAFETY: SIGKILL to the test child we just spawned.
+        unsafe {
+            libc::kill(first_pid as i32, libc::SIGKILL);
+        }
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            let info = sup.automation_info();
+            let new_pid = sup.automation_child_pid();
+            if info.running
+                && info.restarts >= 1
+                && new_pid != Some(first_pid)
+                && http_health_ok_path(sup.automation_port, "/health")
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let info = sup.automation_info();
+        assert!(info.running, "automation sidecar was not restarted: {info:?}");
+        assert_eq!(info.restarts, 1);
+        assert_eq!(info.port, Some(sup.automation_port));
+        let second_pid = sup.automation_child_pid().expect("child pid");
+        assert_ne!(first_pid, second_pid, "restart must be a new process");
+        let (url2, token2) = sup.automation_endpoint().expect("endpoint after restart");
+        assert_eq!(url2, url);
+        assert_eq!(token2, token);
+
+        // Shutdown stops it and blocks further restarts.
+        sup.shutdown();
+        assert!(!sup.automation_info().running);
+        assert!(sup.automation_endpoint().is_none());
     }
 
     #[test]

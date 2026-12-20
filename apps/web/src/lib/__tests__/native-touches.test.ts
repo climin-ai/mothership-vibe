@@ -108,6 +108,13 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
     expect(settings).toContain('Keyring');
     expect(settings).toContain('Master key');
     expect(settings).toContain('AES-256-GCM');
+    // P4.5: the Security section reports the automation sidecar's reachability
+    // from GET /system automation.reachable.
+    expect(settings).toContain('Automation sidecar');
+    expect(settings).toContain('system?.automation === undefined');
+    expect(settings).toContain('system.automation.reachable');
+    expect(settings).toContain("'reachable'");
+    expect(settings).toContain("'unreachable'");
     expect(settings).toContain('title="Shell & Sandbox"');
     expect(settings).toContain('label="Desktop notifications"');
     expect(settings).toContain('setPreferences({ notifications: checked })');

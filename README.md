@@ -255,7 +255,7 @@ mothership-vibe/
     ├── desktop/                  # Tauri 2 shell (src-tauri/: supervisor, keyring, dialogs, bootstrap)
     ├── web/                      # React SPA (src/: lib, store, pages, components/{ui,layout,command,canvas,composer,inspector,settings,modals})
     ├── server-go/                # Go API + agent backend
-    └── automation-py/            # Python FastAPI automation sidecar (FastAPI app, workflow registry, pytest)
+    └── automation-py/            # Python FastAPI automation sidecar (FastAPI app, workflow registry, PyInstaller spec + build.sh, pytest)
 ```
 
 Root docs: [PRD.md](PRD.md) · [DESIGN.md](DESIGN.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md) · [languages.md](languages.md) · [cockpit.md](cockpit.md) · [vibe.md](vibe.md) · [future-requirements.md](future-requirements.md) · [PLAN.md](PLAN.md).
@@ -280,7 +280,7 @@ Run from the repository root:
 | `pnpm check:languages` | Run only `scripts/check-languages.mjs` (enforces the `languages.md` §6 hard boundary rules) |
 | `pnpm format` / `pnpm format:check` | Prettier write / check |
 
-Package-level scripts: `apps/web` (`dev`, `build`, `preview`, `typecheck`, `test`) and `apps/desktop` (`dev`, `build`, `tauri`).
+Package-level scripts: `apps/web` (`dev`, `build`, `preview`, `typecheck`, `test`) and `apps/desktop` (`dev`, `build`, `tauri`, `build:automation`). `apps/desktop` `dev`/`build` first run `../automation-py/build.sh` to build and stage the PyInstaller automation binary (`binaries/vibe-automation-<triple>`) that `tauri.conf.json`'s `bundle.externalBin` requires — create `apps/automation-py/.venv` with the `build` extra first (see [docs/SETUP.md](docs/SETUP.md#2-clone-and-install)).
 
 ---
 

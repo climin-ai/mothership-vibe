@@ -17,3 +17,5 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+# Process-group signalling for the Python sidecar (libc is already in the tree).
+libc = "0.2"

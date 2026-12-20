@@ -2,7 +2,7 @@
 
 Exact, tested steps to run the project on your machine. Commands were verified against the repo's real `package.json`, `vite.config.ts`, `vitest.config.ts` and `apps/desktop/src-tauri/tauri.conf.json`.
 
-> **Current state of the repo:** the SPA (`apps/web`), the Tauri 2 shell (`apps/desktop`), the Go API sidecar (`apps/server-go`) and the Python automation sidecar (`apps/automation-py`, scaffolded in P4.1) all run today — see [PLAN.md](../PLAN.md) for what is still pending.
+> **Current state of the repo:** the SPA (`apps/web`), the Tauri 2 shell (`apps/desktop`), the Go API sidecar (`apps/server-go`) and the Python automation sidecar (`apps/automation-py`, built as a PyInstaller binary and supervised by the Tauri shell since P4.5) all run today — see [PLAN.md](../PLAN.md) for what is still pending.
 
 ---
 
@@ -17,7 +17,7 @@ Exact, tested steps to run the project on your machine. Commands were verified a
 | **git** | any recent (tested `2.56.1`) | clone + agent tools | `sudo apt install git` | `sudo dnf install git` | `sudo pacman -S git` | preinstalled / `brew install git` | [git-scm.com](https://git-scm.com) |
 | **ripgrep** (`rg`) | any recent (tested `16.0.0`) | agent `search_code` tool | `sudo apt install ripgrep` | `sudo dnf install ripgrep` | `sudo pacman -S ripgrep` | `brew install ripgrep` | `winget install BurntSushi.ripgrep.MSVC` |
 | **Go** | `1.27+` | Go API sidecar **(once P0.3 lands)** | [go.dev/dl](https://go.dev/dl/) | `sudo dnf install golang` | `sudo pacman -S go` | `brew install go` | [go.dev/dl](https://go.dev/dl/) |
-| **Python** | `3.12+` (tested `3.14.10`) | Python automation sidecar **(once P4.1 lands)** | `sudo apt install python3 python3-venv` | `sudo dnf install python3` | `sudo pacman -S python` | `brew install python` | [python.org](https://python.org) |
+| **Python** | `3.12+` (tested `3.14.10`) + `uv` (or `pip`) | Python automation sidecar source, tests, PyInstaller build | `sudo apt install python3 python3-venv` | `sudo dnf install python3` | `sudo pacman -S python` | `brew install python` | [python.org](https://python.org) |
 | **SQLite** | embedded (`modernc.org/sqlite`) | Database | none — no server, no CLI needed | — | — | — | — |
 
 > **Platform note:** Mothership Vibe v1 targets **Linux desktop** (Wayland and X11). The SPA (`apps/web`) runs on any OS with Node 22+. On **Windows**, use **WSL2** (Ubuntu) for the desktop shell and sidecars; the Tauri window does not build natively on Windows in v1. On **macOS**, the SPA and tests run natively; the Tauri shell is Linux-only for v1.
@@ -39,6 +39,17 @@ pnpm install
 ```
 
 Expected: `Done in … using pnpm v12.29.0`. A message about **"Packages awaiting approval: @ui-sdk/core"** is harmless — `@ui-sdk/core` ships no executable install script, so nothing needs approving.
+
+Then set up the Python automation sidecar and build its binary (Tauri's `externalBin` requires it — `cargo build` fails if it is missing):
+
+```bash
+cd apps/automation-py
+uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev,build]"
+./build.sh
+cd ../..
+```
+
+`./build.sh` runs PyInstaller (`automation-py.spec`) → `apps/automation-py/dist/vibe-automation` (~20 MB, one file) and stages it as `apps/desktop/src-tauri/binaries/vibe-automation-<rust-host-triple>`. It is a no-op when up to date (`FORCE=1 ./build.sh` rebuilds; `SKIP_STAGE=1 ./build.sh` skips the copy). `pnpm dev:desktop` and `pnpm build:desktop` run `../automation-py/build.sh` for you before launching Tauri; `cargo test`/`cargo build` run directly in `apps/desktop/src-tauri` need the staged file to exist already. With pip instead of uv: `python3 -m venv .venv && .venv/bin/pip install -e ".[dev,build]"`.
 
 Windows (PowerShell) is the same except path separators:
 
@@ -106,7 +117,7 @@ Open **http://localhost:5173/** — Vite prints `VITE v6.4.6 ready`, `Local: htt
 pnpm dev:desktop
 ```
 
-First run compiles the Rust crates (several minutes); the window title is **Mothership Vibe**. Without Terminal 1 running, the window cannot load `devUrl`.
+First run compiles the Rust crates (several minutes); the window title is **Mothership Vibe**. Without Terminal 1 running, the window cannot load `devUrl`. The shell then spawns and supervises **both** sidecars — the Go API (`vibe-server`) and the Python automation binary (`vibe-automation`, built by `apps/automation-py/build.sh` first) — each on its own loopback port with its own per-launch bearer token, logging `[supervisor] spawned …` and `[supervisor] automation spawned …` lines to the terminal. Settings → Security shows the automation sidecar as `reachable`.
 
 **Other commands:**
 
@@ -147,8 +158,11 @@ Verified results: `pnpm build:web` ✓, `pnpm test:web` 40/40 files · 493/493 t
 cd apps/server-go && go test ./...
 
 # Python (FastAPI automation sidecar)
-cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/pytest
-# or with pip: python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]" && pytest
+cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev,build]" && .venv/bin/pytest
+# or with pip: python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev,build]" && pytest
+
+# Rust (Tauri shell + sidecar supervisor) — needs the staged automation binary first
+cd apps/automation-py && ./build.sh && cd ../desktop/src-tauri && cargo test
 ```
 
 ---
@@ -172,6 +186,9 @@ cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/pyth
 | 13 | WebKitGTK window blank or flickering on Wayland (GPU/compositing) | WebKitGTK compositing bug on some drivers | Launch with `WEBKIT_DISABLE_COMPOSITING_MODE=1 pnpm dev:desktop` |
 | 14 | `go: command not found` (when you reach P0.3) | Go not installed | Install Go 1.27+ from [go.dev/dl](https://go.dev/dl/) or your distro package manager |
 | 15 | `SQLITE_BUSY` / `database is locked` (once the Go sidecar exists) | Stale sidecar holding the DB, or leftover WAL | Kill stray `vibe-server` processes; if it persists, remove `mothership.db-wal` and `mothership.db-shm` (with the app closed) |
+| 16 | `resource path binaries/vibe-automation-x86_64-unknown-linux-gnu doesn't exist` (tauri-build) | The automation sidecar binary was not staged for `externalBin` | Run `apps/automation-py/build.sh` (after creating `.venv` with the `build` extra); `pnpm dev:desktop` does this automatically |
+| 17 | `build.sh` exits with `missing …/.venv/bin/python` or `PyInstaller is not installed` | Python venv not created, or created without the `build` extra | `cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev,build]"` |
+| 18 | Settings → Security shows Automation sidecar `unreachable` | The Python sidecar failed to start or crashed repeatedly | Check the terminal for `[supervisor] automation …` lines; run `apps/automation-py/dist/vibe-automation` by hand with `VIBE_AUTOMATION_TOKEN=test` to see the Python traceback; `FORCE=1 apps/automation-py/build.sh` after upgrading dependencies |
 
 ---
 
@@ -193,6 +210,7 @@ HEYHIHELLO_TASK
 # one-time
 git clone https://github.com/climin-ai/mothership-vibe.git && cd mothership-vibe
 pnpm install
+(cd apps/automation-py && uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev,build]" && ./build.sh)
 
 # daily
 DEV_HTTPS=false pnpm dev:web     # terminal 1 → http://localhost:5173

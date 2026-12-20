@@ -247,6 +247,8 @@ export interface SystemInfo {
     master_key_created_at?: string;
     encrypted_secret_count: number;
   };
+  /** P4.5: whether the Python automation sidecar answers its health probe. */
+  automation?: { reachable: boolean };
 }
 
 /** Raw GET /api/v1/system payload from the Go sidecar. */
@@ -259,6 +261,7 @@ interface GoSystemResponse {
   shell?: ShellStatusInfo;
   ssd?: { used_bytes: number; total_bytes: number };
   keyring?: SystemInfo['keyring'];
+  automation?: { reachable?: boolean };
 }
 
 /** App-level settings (GET/PATCH /api/v1/settings, docs/API.md §10). */
@@ -685,6 +688,7 @@ export const api = {
         data_dir: raw.data_dir,
         config_dir: raw.config_dir,
         keyring: raw.keyring,
+        ...(raw.automation ? { automation: { reachable: Boolean(raw.automation.reachable) } } : {}),
       };
     },
   },

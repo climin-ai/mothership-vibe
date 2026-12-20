@@ -220,7 +220,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: composer mode `Run /next` (visible in Code Mode when `has_plan_md`), inspector Files panel `PLAN.md` queue card, refresh after completion.
   - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `inspector/FilesPanel.tsx`, `apps/web/src/store/session-store.tsx`.
   - Verify: clicking Run `/next` starts a turn with the slice prompt and checks the box on success; queue shows next slice.
-- [ ] **P4.5 — Rust spawns Python sidecar + PyInstaller** · Deps: P4.1
+- [x] **P4.5 — Rust spawns Python sidecar + PyInstaller** · Deps: P4.1
   - Build: supervisor spawns both sidecars with their own port/token; PyInstaller spec + build script; `externalBin` entry.
   - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `tauri.conf.json`, `apps/automation-py/automation-py.spec`.
   - Verify: packaged run starts both sidecars; `/system` reports `automation.reachable: true`; killing Python restarts it.
