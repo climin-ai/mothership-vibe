@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import type { OrbState } from 'thinking-orbs';
 
 /**
  * G8 — derive the live model activity phase from `useChat()` status and the
@@ -83,6 +84,27 @@ export function deriveAgentActivity(
     label: 'Writing…',
     detail: 'Writing reply',
   };
+}
+
+const DETAIL_ORB_STATE: Record<string, OrbState> = {
+  'Searching code': 'searching',
+  'Running command': 'solving',
+  'Writing file': 'composing',
+  'Reading file': 'working',
+  'Listing files': 'working',
+  'Checking changes': 'working',
+};
+
+/**
+ * Thinking-orbs state for the live activity row (Libraries.dev): names what
+ * the agent is doing so the orb's animation matches the label beside it.
+ */
+export function orbStateForActivity(activity: AgentActivity): OrbState {
+  const byDetail = DETAIL_ORB_STATE[activity.detail];
+  if (byDetail) return byDetail;
+  if (activity.phase === 'thinking') return 'breathing';
+  if (activity.phase === 'writing') return 'composing';
+  return 'working';
 }
 
 /**

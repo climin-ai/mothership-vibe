@@ -156,7 +156,10 @@ describe('G8 layout polish contracts', () => {
     const strip = source('components/composer/ActivityStrip.tsx');
     expect(strip).toContain('role="status"');
     expect(strip).toContain('data-activity-strip={activity.phase}');
-    expect(strip).toContain('<VibeWaveform />');
+    expect(strip).toContain('<ThinkingOrb');
+    expect(strip).toContain('state={orbStateForActivity(activity)}');
+    expect(strip).toContain('size={20}');
+    expect(strip).toContain('theme="auto"');
     // Plain-language activity only: no tok/s readout above the composer.
     expect(strip).not.toContain('tok/s');
   });
