@@ -271,7 +271,7 @@ One row per participant in a Force run (the Coordinator and each Worker).
 Constraint: `CHECK (role <> 'worker' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`.
 
 ### 2.13 `force_board`
-Append-only shared board mirroring `board.jsonl` on disk (DB is the queryable copy; the file is the append log).
+Append-only shared board mirroring `board.jsonl` on disk (DB is the queryable copy; the file is the append log). Each `board.jsonl` line is `{ "seq", "id", "agent", "channel", "mentions", "text", "time" }` — PRD §5.1 D3's `{seq, agent, text, time}` plus the row's `id`, `channel` and parsed `mentions` — appended in `seq` order under the same lock that assigns the sequence (`internal/force/board.go`); `members.json` in the run directory mirrors the `force_members` roster.
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |

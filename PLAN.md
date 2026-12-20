@@ -245,7 +245,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: create/remove per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under `VIBE_DATA_DIR/force/<run>/worktrees`; dirty-tree / non-git guard; cleanup on finish.
   - Files: `internal/force/worktree.go`, `internal/services/git.go`, tests.
   - Verify: unit test creates 3 worktrees on a temp repo; dirty tree → 422; cleanup removes dirs, keeps branches.
-- [ ] **P5.3 — Board service + Force tools** · Deps: P5.1
+- [x] **P5.3 — Board service + Force tools** · Deps: P5.1
   - Build: append-only `board.jsonl` + `members.json` mirror and `force_board` rows; `@name`/`@all` mentions, channels `ALL|DEFAULT|TOPIC`; tools `board_post`, `board_read`, `force_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete`.
   - Files: `internal/force/board.go`, `internal/tools/force_tools.go`, tests.
   - Verify: seq monotonic; mention wake-up unblocks `force_wait`; tasks claimable once.

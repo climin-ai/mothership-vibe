@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,5 +168,64 @@ func TestDefaultToolSpecs(t *testing.T) {
 	fetchProps, _ := fetch["properties"].(map[string]any)
 	if _, ok := fetchProps["url"]; !ok {
 		t.Fatalf("web_fetch properties = %v", fetch["properties"])
+	}
+}
+
+func TestDefaultToolSpecsForceTools(t *testing.T) {
+	names := []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete"}
+	specs := DefaultToolSpecs(names)
+	if len(specs) != len(names) {
+		t.Fatalf("specs = %d, want %d", len(specs), len(names))
+	}
+	byName := map[string]ToolSpec{}
+	for _, s := range specs {
+		byName[s.Function.Name] = s
+		if s.Function.Description == "" || strings.Contains(s.Function.Description, "workspace tool") {
+			t.Fatalf("spec %s has no Force description: %q", s.Function.Name, s.Function.Description)
+		}
+	}
+	required := map[string][]string{
+		"board_post":    {"text"},
+		"board_read":    nil,
+		"force_wait":    {"mode"},
+		"task_claim":    nil,
+		"task_complete": {"task_id"},
+	}
+	for name, want := range required {
+		params := byName[name].Function.Parameters
+		got, _ := params["required"].([]string)
+		if len(got) != len(want) {
+			t.Fatalf("%s required = %v, want %v", name, params["required"], want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s required = %v, want %v", name, got, want)
+			}
+		}
+		if params["additionalProperties"] != false {
+			t.Fatalf("%s must disallow additional properties", name)
+		}
+	}
+	waitProps, _ := byName["force_wait"].Function.Parameters["properties"].(map[string]any)
+	mode, _ := waitProps["mode"].(map[string]any)
+	if fmt.Sprint(mode["enum"]) != "[MENTIONS ANYTHING WORKING]" {
+		t.Fatalf("force_wait mode enum = %v", mode["enum"])
+	}
+	completeProps, _ := byName["task_complete"].Function.Parameters["properties"].(map[string]any)
+	status, _ := completeProps["status"].(map[string]any)
+	if fmt.Sprint(status["enum"]) != "[done failed]" {
+		t.Fatalf("task_complete status enum = %v", status["enum"])
+	}
+	postProps, _ := byName["board_post"].Function.Parameters["properties"].(map[string]any)
+	channel, _ := postProps["channel"].(map[string]any)
+	if fmt.Sprint(channel["enum"]) != "[ALL DEFAULT TOPIC]" {
+		t.Fatalf("board_post channel enum = %v", channel["enum"])
+	}
+	// The system prompt lists the Force tools with their summaries.
+	static, _ := BuildSystemPrompt(PromptOptions{Mode: "force", ToolNames: names})
+	for _, want := range []string{"board_post: post a message", "force_wait: wait until woken", "task_complete: mark a task"} {
+		if !strings.Contains(static, want) {
+			t.Fatalf("system prompt missing %q", want)
+		}
 	}
 }

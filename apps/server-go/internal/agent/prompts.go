@@ -133,6 +133,16 @@ func toolSummary(name string) string {
 		return "run a shell command in the workspace (denylist, timeout and output caps apply; disabled by default)."
 	case "web_fetch":
 		return "fetch a public http(s) URL as plain text (SSRF-guarded, 50 KB cap)."
+	case "board_post":
+		return "post a message to the shared Force board (@name / @all mentions; channels ALL, DEFAULT, TOPIC)."
+	case "board_read":
+		return "read the shared Force board (optional since_seq, channel, agent and limit filters)."
+	case "force_wait":
+		return "wait until woken: MENTIONS (you or @all are mentioned), ANYTHING (any new message) or WORKING (another member is working)."
+	case "task_claim":
+		return "claim a Force task: a specific task_id or the oldest open task."
+	case "task_complete":
+		return "mark a task you claimed as done or failed, with an optional summary."
 	default:
 		return "workspace tool."
 	}
@@ -251,6 +261,78 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 						"url": map[string]any{"type": "string", "description": "Public http:// or https:// URL (standard ports only)."},
 					},
 					"required":             []string{"url"},
+					"additionalProperties": false,
+				},
+			}})
+		case "board_post":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "board_post",
+				Description: "Post a message to the shared Force board. @name and @all in the text are parsed as mentions.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"text":     map[string]any{"type": "string", "description": "Message text (max 4000 characters)."},
+						"channel":  map[string]any{"type": "string", "enum": []string{"ALL", "DEFAULT", "TOPIC"}, "description": "Channel (default DEFAULT)."},
+						"mentions": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Extra member names to mention (optional; @name in text also works)."},
+					},
+					"required":             []string{"text"},
+					"additionalProperties": false,
+				},
+			}})
+		case "board_read":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "board_read",
+				Description: "Read the shared Force board ordered by sequence number. Channel ALL (default) shows every channel.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"since_seq": map[string]any{"type": "integer", "minimum": 0, "description": "Only messages with seq greater than this."},
+						"channel":   map[string]any{"type": "string", "enum": []string{"ALL", "DEFAULT", "TOPIC"}, "description": "Channel filter (ALL = every channel)."},
+						"agent":     map[string]any{"type": "string", "description": "Only messages from this author."},
+						"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum messages (default 50)."},
+					},
+					"additionalProperties": false,
+				},
+			}})
+		case "force_wait":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "force_wait",
+				Description: "Block until woken: MENTIONS (a message mentions you or @all), ANYTHING (any new message) or WORKING (another member is working).",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"mode":            map[string]any{"type": "string", "enum": []string{"MENTIONS", "ANYTHING", "WORKING"}, "description": "Wake condition."},
+						"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Maximum wait in seconds (default 30)."},
+						"since_seq":       map[string]any{"type": "integer", "minimum": 0, "description": "Check messages after this seq before blocking."},
+					},
+					"required":             []string{"mode"},
+					"additionalProperties": false,
+				},
+			}})
+		case "task_claim":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "task_claim",
+				Description: "Claim a Force task: a specific task_id, or the oldest open task when omitted. A task can be claimed once.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"task_id": map[string]any{"type": "string", "description": "Task ID to claim (optional)."},
+					},
+					"additionalProperties": false,
+				},
+			}})
+		case "task_complete":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "task_complete",
+				Description: "Mark a task you claimed as done (default) or failed, with an optional summary.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"task_id": map[string]any{"type": "string", "description": "Task ID to complete."},
+						"status":  map[string]any{"type": "string", "enum": []string{"done", "failed"}, "description": "Outcome (default done)."},
+						"summary": map[string]any{"type": "string", "description": "Short result summary (max 4000 characters)."},
+					},
+					"required":             []string{"task_id"},
 					"additionalProperties": false,
 				},
 			}})

@@ -1916,11 +1916,11 @@ func (q *Queries) GetForceMemberBySession(ctx context.Context, sessionID string)
 	return scanForceMember(row)
 }
 
-// ListForceMembers returns a run's roster in creation order (coordinator first).
+// ListForceMembers returns a run's roster in insertion order (coordinator first).
 func (q *Queries) ListForceMembers(ctx context.Context, forceRunID string) ([]ForceMember, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT `+forceMemberCols+` FROM force_members WHERE force_run_id = ?
-		 ORDER BY created_at ASC, id ASC`, forceRunID)
+		 ORDER BY rowid ASC`, forceRunID)
 	if err != nil {
 		return nil, err
 	}
@@ -2130,11 +2130,11 @@ func (q *Queries) GetForceTask(ctx context.Context, id string) (*ForceTask, erro
 	return scanForceTask(row)
 }
 
-// ListForceTasks returns a run's tasks in creation order.
+// ListForceTasks returns a run's tasks in insertion (creation) order.
 func (q *Queries) ListForceTasks(ctx context.Context, forceRunID string) ([]ForceTask, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT `+forceTaskCols+` FROM force_tasks WHERE force_run_id = ?
-		 ORDER BY created_at ASC, id ASC`, forceRunID)
+		 ORDER BY rowid ASC`, forceRunID)
 	if err != nil {
 		return nil, err
 	}
