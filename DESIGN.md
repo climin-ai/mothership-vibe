@@ -12,7 +12,7 @@
 ## 1. Brand Feel & Design Principles
 
 ### Brand Feel
-**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Carbon** surfaces (`#121314` → `#1E2022` → `#2A2C2E`), hairline dividers, one crisp deep-blue primary accent (`#0047AB`) with a bright-orange companion (`#E66A3B`), color-card code and diff hues (emerald, crimson, warm yellow), restrained spotlight and mesh gradients as ambient light, high-contrast Instrument Sans typography, and JetBrains Mono for code and telemetry. Light mode is its **Linen** twin — warm paper surfaces (`#F8F7F4` → `#F2F0EB`) with the same primary, accent and code/diff colours. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
+**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Carbon** surfaces (`#121314` → `#1E2022` → `#2A2C2E`), hairline dividers, one crisp deep-blue primary accent (`#0047AB`) with a bright-orange companion (`#E66A3B`), color-card code and diff hues (emerald, crimson, warm yellow), restrained spotlight and mesh gradients as ambient light, high-contrast DM Sans typography, and JetBrains Mono for code and telemetry. Light mode is its **Slate** twin — cool grey surfaces (`#F2F5F7` canvas → `#E6EBEF` sidebar/chat box, text `#272F36`) with the same primary, accent and code/diff colours. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
 
 The brand mark is the **official Mothership Vibe logo**: a magenta rocket on a teal → amber gradient tile (`apps/web/public/mothership-logo.png`, rendered through `VibeGlyph`; the Tauri app icon `apps/desktop/src-tauri/icons/icon.png` and the package icons under `packaging/icons/hicolor/` use the same artwork). The signature motif is the **Vibe line**: a small primary-accent waveform that appears in the streaming activity strip and as the composer's live indicator.
 
@@ -29,18 +29,18 @@ The window itself is **a flat two-column shell** — a rail panel and a main pan
 
 ## 2. Color Palette
 
-The palette is **Carbon / Linen**, built on the **Carbon** neutral ramp and the accent card (bright orange `#E66A3B`, deep blue `#0047AB`, emerald `#009E60`, warm yellow `#E8D124`, cream `#F2EBD5`, magenta `#DC143C`): **Carbon** for dark mode and **Linen** for light mode.
+The palette is **Carbon / Slate**, built on the **Carbon** neutral ramp (dark) and the **Slate** ramp (light) plus the accent card (bright orange `#E66A3B`, deep blue `#0047AB`, emerald `#009E60`, warm yellow `#E8D124`, cream `#F2EBD5`, magenta `#DC143C`): **Carbon** for dark mode and **Slate** for light mode.
 
 | Palette | Canvas | Sidebar / chat box | Primary | Accent | Text |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Carbon** (dark) | `#121314` | `#1E2022` | `#0047AB` | `#E66A3B` | `#F8F7F4` |
-| **Linen** (light) | `#F8F7F4` | `#F2F0EB` | `#0047AB` | `#E66A3B` | `#121314` |
+| **Slate** (light) | `#F2F5F7` | `#E6EBEF` | `#0047AB` | `#E66A3B` | `#272F36` |
 
-Carbon is the Carbon neutral ramp (`#121314` canvas, `#1E2022` sidebar and chat box, `#2A2C2E` elevated, `#F8F7F4` text) with deep-blue primary, orange companion accent and the color-card syntax/diff hues. Linen is the warm paper twin (`#F8F7F4` canvas, `#F2F0EB` sidebar and chat box, `#121314` text) with the same primary, accent and syntax/diff hues. Three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
+Carbon is the Carbon neutral ramp (`#121314` canvas, `#1E2022` sidebar and chat box, `#2A2C2E` elevated, `#F8F7F4` text) with deep-blue primary, orange companion accent and the color-card syntax/diff hues. Slate is the cool grey twin (`#F2F5F7` canvas, `#E6EBEF` sidebar and chat box, `#D3DBE2` elevated, `#272F36` text) with the same primary, accent and syntax/diff hues. Three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
 
 ### 2.1 Rules: one primary accent, light as atmosphere, translucency only when floating
 
-* **Chrome stays on the theme's surface ramp.** Backgrounds, surfaces, borders and text use the Carbon neutral ramp (dark) or the Linen paper ramp (light). A screen whose *surfaces* read blue, orange, green or red has gone too far.
+* **Chrome stays on the theme's surface ramp.** Backgrounds, surfaces, borders and text use the Carbon neutral ramp (dark) or the Slate grey ramp (light). A screen whose *surfaces* read blue, orange, green or red has gone too far.
 * **The primary accent is the only action colour.** `--primary` (deep blue `#0047AB` in both themes) marks the primary action (`Send`, `Stop`, `Open folder`, `New session`, `New chat`, `Apply selected`), the streaming state and selected markers. It is never a card background or a general decoration colour.
 * **The companion accent lights, never fills.** `--brand-accent` (bright orange `#E66A3B` in both themes) is the second brand colour. It powers the dark-mode focus ring (`--ring`; light mode uses deep blue `#0047AB` to hold 3:1), the ambient gradient's second light and the heatmap's hot end. It never fills a button, a badge or a surface.
 * **Semantic colour carries meaning only:** emerald for success / done / passing check, yellow/amber for warning / waiting / truncation, crimson/magenta for failure / error / blocked. Never decoration.
@@ -83,45 +83,45 @@ Carbon is the Carbon neutral ramp (`#121314` canvas, `#1E2022` sidebar and chat 
 | Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(0, 71, 171, 0.28), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(230, 106, 59, 0.14), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(0, 71, 171, 0.10), transparent 70%)` | — | Welcome / onboarding and empty states only |
 | Backdrop | `--backdrop` | `rgba(0, 0, 0, 0.62)` | — | Modal, palette and inspector overlay scrim backdrop |
 
-### 2.3 Light Mode — Linen (explicit choice)
+### 2.3 Light Mode — Slate (explicit choice)
 
-The same identity on the Linen paper foundation: `#F8F7F4` canvas, `#F2F0EB` sidebar and chat box, `#121314` text, the same deep-blue primary, orange companion accent and syntax/diff hues. Every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
+The same identity on the Slate foundation: `#F2F5F7` canvas, `#E6EBEF` sidebar and chat box, `#D3DBE2` elevated, `#272F36` text, the same deep-blue primary, orange companion accent and syntax/diff hues. Every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
 
 | Role | Token | Value | Measured |
 | :--- | :--- | :--- | :--- |
-| Background (canvas) | `--background` | `#F8F7F4` | — |
-| Sidebar / chat box | `--sidebar` | `#F2F0EB` | — |
-| Card | `--card` | `#F2F0EB` | `16.33:1` foreground |
-| Elevated | `--muted` / `--secondary` / `--accent` | `#E7E3DC` | neutral |
-| Input fill | `--input` | `#EBE7E0` | — |
-| Popover / dialog | `--popover` | `#FFFFFF` | `18.60:1` foreground |
-| Floating overlay | `--overlay-surface` | `rgba(242, 240, 235, 0.94)` + `backdrop-blur-xl` | — |
-| Hairline border | `--border` | `rgba(18, 19, 20, 0.12)` | `#E1DEDA` on card |
-| Interactive boundary | `--border-strong` | `rgba(18, 19, 20, 0.48)` | `3.20:1` on card |
-| Foreground | `--foreground` | `#121314` | `16.33:1` on card |
-| Muted foreground | `--muted-foreground` | `#5C5B56` | `5.98:1` on card |
-| Text muted | `--text-muted` | `#8A857B` | `3.22:1` on card — **decorative only** |
+| Background (canvas) | `--background` | `#F2F5F7` | — |
+| Sidebar / chat box | `--sidebar` | `#E6EBEF` | — |
+| Card | `--card` | `#E6EBEF` | `11.31:1` foreground |
+| Elevated | `--muted` / `--secondary` / `--accent` | `#D3DBE2` | neutral |
+| Input fill | `--input` | `#DCE3E9` | — |
+| Popover / dialog | `--popover` | `#FFFFFF` | `13.97:1` foreground |
+| Floating overlay | `--overlay-surface` | `rgba(230, 235, 239, 0.94)` + `backdrop-blur-xl` | — |
+| Hairline border | `--border` | `rgba(39, 47, 54, 0.12)` | `#D8DFE4` on card |
+| Interactive boundary | `--border-strong` | `rgba(39, 47, 54, 0.55)` | `3.17:1` on card |
+| Foreground | `--foreground` | `#272F36` | `11.31:1` on card |
+| Muted foreground | `--muted-foreground` | `#4E5B66` | `5.81:1` on card |
+| Text muted | `--text-muted` | `#64707B` | `4.22:1` on card — **decorative only** |
 | Primary fill | `--primary` | `#0047AB` | white `8.44:1` |
 | Primary hover | `--primary-hover` | `#003B8E` | white `10.42:1` |
-| Primary text | `--primary-text` | `#0047AB` | `7.41:1` on card |
-| Primary wash | `--primary-surface` | `rgba(0, 71, 171, 0.10)` | wash over card; text `6.29:1` |
+| Primary text | `--primary-text` | `#0047AB` | `7.03:1` on card |
+| Primary wash | `--primary-surface` | `rgba(0, 71, 171, 0.10)` | wash over card; text `5.99:1` |
 | Primary border | `--primary-border` | `rgba(0, 71, 171, 0.40)` | — |
 | Companion accent | `--brand-accent` | `#E66A3B` | graphic use only |
-| Focus ring | `--ring` | `#0047AB` | `7.41:1` on card, `6.60:1` on muted |
-| Destructive text | `--destructive` | `#B0102E` | `6.23:1` on card |
+| Focus ring | `--ring` | `#0047AB` | `7.03:1` on card, `6.03:1` on muted |
+| Destructive text | `--destructive` | `#B0102E` | `5.91:1` on card |
 | Destructive fill | `--destructive-fill` | `#C93A3F` | white `5.05:1` |
 | Destructive hover | `--destructive-fill-hover` | `#DC2626` | white `4.83:1` |
 | Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.90)` | — |
 | Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(0, 71, 171, 0.10), transparent 70%)` | — |
 | Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(0, 71, 171, 0.10), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(230, 106, 59, 0.08), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(0, 71, 171, 0.05), transparent 70%)` | — |
-| Backdrop | `--backdrop` | `rgba(18, 19, 20, 0.32)` | — |
+| Backdrop | `--backdrop` | `rgba(39, 47, 54, 0.32)` | — |
 
 ### 2.3.1 Input fill vs interactive boundary
 
 `--input` and `--border-strong` are deliberately two tokens:
 
-* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `6.85:1` dark, `5.52:1` light).
-* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.66:1` dark, `3.20:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
+* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `6.85:1` dark, `5.38:1` light).
+* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.66:1` dark, `3.17:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
 
 ### 2.4 Semantic extensions
 
@@ -177,34 +177,34 @@ Rules:
 3. **Both themes define every token.** A missing declaration is a bug, not a fallback. `--radius` is declared once on `:root`.
 4. **One component tree.** Appearance is expressed only through CSS custom properties.
 5. **Gradients and translucency follow §2.1 in both themes.** No appearance introduces blur on in-flow surfaces, coloured shadows or glows.
-6. **The accents follow the theme.** Both themes use deep blue `#0047AB` primary and bright orange `#E66A3B` companion accent; Carbon uses the orange focus ring and Linen uses the deep-blue focus ring. Where a card value cannot meet a contrast threshold, an accessible variant of the same hue is used for that role only.
+6. **The accents follow the theme.** Both themes use deep blue `#0047AB` primary and bright orange `#E66A3B` companion accent; Carbon uses the orange focus ring and Slate uses the deep-blue focus ring. Where a card value cannot meet a contrast threshold, an accessible variant of the same hue is used for that role only.
 
 ### 2.7 Measured contrast outcomes
 
 Measured from the resolved sRGB values with WCAG 2.x relative luminance; alpha composited in gamma-encoded sRGB (as browsers do). Asserted by the theme-token tests in `apps/web/src/lib/__tests__/theme-tokens.test.ts`.
 
-| Pair | Carbon (dark) | Linen (light) |
+| Pair | Carbon (dark) | Slate (light) |
 | :--- | ---: | ---: |
-| Body text / card | `15.26:1` | `16.33:1` |
-| Body text / background | `17.36:1` | `17.36:1` |
-| Secondary text / card | `7.56:1` | `5.98:1` |
-| Secondary text / background | `8.60:1` | `6.35:1` |
-| Secondary text / input fill | `6.85:1` | `5.52:1` |
-| Primary text / card | `6.85:1` | `7.41:1` |
-| Primary text / primary wash over card | `6.18:1` | `6.29:1` |
+| Body text / card | `15.26:1` | `11.31:1` |
+| Body text / background | `17.36:1` | `12.40:1` |
+| Secondary text / card | `7.56:1` | `5.81:1` |
+| Secondary text / background | `8.60:1` | `6.37:1` |
+| Secondary text / input fill | `6.85:1` | `5.38:1` |
+| Primary text / card | `6.85:1` | `7.03:1` |
+| Primary text / primary wash over card | `6.18:1` | `5.99:1` |
 | White on primary fill | `8.44:1` | `8.44:1` |
 | White on primary hover | `10.42:1` | `10.42:1` |
-| Focus ring / card | `5.05:1` | `7.41:1` |
-| Focus ring / muted | `4.33:1` | `6.60:1` |
-| Interactive boundary / card | `3.66:1` | `3.20:1` |
-| Interactive boundary / background | `3.74:1` | `3.24:1` |
+| Focus ring / card | `5.05:1` | `7.03:1` |
+| Focus ring / muted | `4.33:1` | `6.03:1` |
+| Interactive boundary / card | `3.66:1` | `3.17:1` |
+| Interactive boundary / background | `3.74:1` | `3.27:1` |
 | Success text / success bg | `8.15:1` | `4.81:1` |
 | Warning text / warning bg | `9.88:1` | `5.33:1` |
 | Error text / error bg | `6.31:1` | `6.08:1` |
-| Diff addition text / addition bg over card | `7.11:1` | `5.09:1` |
-| Diff deletion text / deletion bg over card | `6.05:1` | `5.93:1` |
+| Diff addition text / addition bg over card | `7.11:1` | `4.85:1` |
+| Diff deletion text / deletion bg over card | `6.05:1` | `5.63:1` |
 | White on destructive fill / hover | `5.05:1` / `4.83:1` | `5.05:1` / `4.83:1` |
-| Text muted / card *(decorative only)* | `3.71:1` | `3.22:1` |
+| Text muted / card *(decorative only)* | `3.71:1` | `4.22:1` |
 
 The token set passes every required pair in both themes (body and secondary text on background/card/muted/sidebar/popover, placeholder on input, primary and hover button text, primary text on washes, success/warning/error families, diff additions/deletions/hunk headers, focus rings, interactive boundaries).
 
@@ -213,10 +213,10 @@ The token set passes every required pair in both themes (body and secondary text
 ## 3. Typography
 
 Only **two** font families are permitted:
-* **UI / Sans:** `'Instrument Sans Variable', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif`
+* **UI / Sans:** `'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, sans-serif`
 * **Code / Telemetry / Mono:** `'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`
 
-Both are bundled locally via `@fontsource-variable/instrument-sans` and `@fontsource-variable/jetbrains-mono` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Instrument Sans 400 / 500 / 600, JetBrains Mono 400 / 500), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
+Both are bundled locally via `@fontsource-variable/dm-sans` and `@fontsource-variable/jetbrains-mono` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (DM Sans 450 / 550 / 600, JetBrains Mono 400 / 500), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
 
 ### Label case rule
 * **Micro-labels are uppercase with wide tracking.** `text-micro` labels use `uppercase tracking-[0.06em]` (section labels, table headers, inspector tab labels, palette section headers).
@@ -229,12 +229,12 @@ Both are bundled locally via `@fontsource-variable/instrument-sans` and `@fontso
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `text-display` | `22px` | `28px` | `600` | `-0.02em` | Welcome / onboarding headings, empty-state titles, Force run title |
 | `text-title` | `15px` | `22px` | `600` | `-0.01em` | Dialog headers, inspector panel titles, Settings section titles |
-| `text-body` | `13px` | `20px` | `400` | `0` | Agent narrative, composer, paragraphs, settings copy |
-| `text-ui` | `12.5px` | `18px` | `500` | `0` | Rail items, buttons, menu items, table cells |
+| `text-body` | `13px` | `20px` | `450` | `0` | Agent narrative, composer, paragraphs, settings copy |
+| `text-ui` | `12.5px` | `18px` | `550` | `0` | Rail items, buttons, menu items, table cells |
 | `text-code` | `12px` | `18px` | `400` | `0` | Shell output, diff, file paths, board messages, code blocks |
-| `text-micro` | `11px` | `14px` | `500` | `0.06em` if uppercase | Section labels, badges, readouts, `kbd` chips |
+| `text-micro` | `11px` | `14px` | `550` | `0.06em` if uppercase | Section labels, badges, readouts, `kbd` chips |
 
-Numbers use `tabular-nums` and one format across a screen. Weights in use: `400` (regular), `500` (medium), `600` (semibold). No `700+` in UI.
+Numbers use `tabular-nums` and one format across a screen. Weights in use: `450` (body), `550` (UI/micro), `600` (titles). No `700+` in UI.
 
 ---
 
@@ -490,7 +490,7 @@ Data widgets show telemetry only — they never carry actions other than opening
 The Cockpit (DESIGN.md §6.9, [cockpit.md](cockpit.md)) uses two card kinds on the `--background` canvas over the ambient `--gradient-mesh` band behind its header only.
 
 * **Mode card** (Chat / Code / Vibe) — one large button surface: `bg-card border border-border rounded-xl p-5 shadow-highlight`, hover `bg-muted`, focus ring on the card (`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`). Contents: a 36px icon tile (`rounded-lg border border-border bg-primary-surface text-primary-text`, Neat Icons), the mode name (`text-title font-semibold text-foreground`), a one-line promise (`text-body text-muted-foreground`), a "Best for" line (`text-micro text-muted-foreground`), a primary `Start` button with an explicit accessible name (`Start Chat mode`, `Start Code mode`, `Start Vibe mode`), and a quiet `Continue: <session>` link when a recent session exists in that mode. States: Ready; No provider key (Start stays enabled and leads to provider setup first); Vibe before VB-0 — card disabled with a neutral `Coming soon` badge (`border-border bg-muted text-muted-foreground`), not colour alone; no hover motion beyond the token colour change.
-* **Shortcut card** (Providers / Appearance / Usage) — a live status card that is itself a button opening Settings on its section: `bg-card border border-border rounded-lg p-3 shadow-highlight`, hover `bg-muted`, focus ring. Contents: icon + label (`text-ui font-medium text-foreground`), status line (`text-micro text-muted-foreground`), value in `font-mono tabular-nums` where numeric. Providers shows `Climin AI connected` (or the active provider name) or `Add your API key`; while no provider has a key the card uses the warning family (`border-warning-border bg-warning-bg text-warning-text`) with an icon and text, never colour alone. Appearance shows the current preference (Dark / Light / System) and the palette name (Carbon for dark, Linen for light). Usage shows tokens used in the last 7 days with a tiny meter; with no data it shows `—`, never `0`.
+* **Shortcut card** (Providers / Appearance / Usage) — a live status card that is itself a button opening Settings on its section: `bg-card border border-border rounded-lg p-3 shadow-highlight`, hover `bg-muted`, focus ring. Contents: icon + label (`text-ui font-medium text-foreground`), status line (`text-micro text-muted-foreground`), value in `font-mono tabular-nums` where numeric. Providers shows `Climin AI connected` (or the active provider name) or `Add your API key`; while no provider has a key the card uses the warning family (`border-warning-border bg-warning-bg text-warning-text`) with an icon and text, never colour alone. Appearance shows the current preference (Dark / Light / System) and the palette name (Carbon for dark, Slate for light). Usage shows tokens used in the last 7 days with a tiny meter; with no data it shows `—`, never `0`.
 * **Layout:** header row — title `Cockpit` (`text-display`) and the optional `Continue: <session>` link; wide (`lg+`): three mode cards in one row (`grid-cols-3 gap-4`), three shortcut cards in a row below (`grid-cols-3 gap-3`); narrow: one column, mode cards first, shortcut cards after. Cards never widen the page; long session names truncate with a `title`.
 * **Keyboard:** `1` `2` `3` start Chat, Code and Vibe from anywhere on the Cockpit (when the mode is available); Tab order is the three mode cards, then the three shortcut cards; Enter/Space activate.
 
@@ -623,7 +623,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 1. Colours come only from §2 tokens — no new HEX, no opacity hacks outside the declared translucent tokens, no ad-hoc gradients or glows.
 2. Gradients appear only via `--gradient-spotlight` / `--gradient-mesh` on the window backdrop, welcome surface and empty-canvas states, behind content.
 3. Translucency and `backdrop-blur` appear only on floating layers (command palette, popovers, menus, toasts) and in the declared translucent border/wash tokens — never on in-flow surfaces; the floating rail and main panels are opaque panels with hairlines and the `8px` gutter.
-4. Fonts are only Instrument Sans Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
+4. Fonts are only DM Sans Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
 5. Spacing uses the 4px grid; radii, shadows and motion come from §4; breakpoints/container queries from §4.
 6. Icons come only from Neat Icons (`@neaticons/react`) per §3 Iconography — Rounded Line, 16px default, `currentColor`, no other icon library, no emoji icons; brand logos only from SVGL (`@svgl/<name>`), never tokenised.
 7. Animation uses Animate UI / Motion per §4 — transform/opacity only, strong ease-out, keyboard actions never wait, hover motion gated, reduced motion automatic; no hand-written tw-animate-css classes.

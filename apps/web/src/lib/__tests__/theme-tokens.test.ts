@@ -10,7 +10,7 @@ import { contrastRatio, over, resolveColour, type Srgb } from '../theme-contrast
  * missing from one theme, an alias that points at nothing, or a colour that
  * silently drops below its contrast threshold fails without any visible error.
  * These tests read the real source files and compute WCAG ratios from the real
- * resolved colours, so the Carbon (dark) and Linen (light) palettes cannot
+ * resolved colours, so the Carbon (dark) and Slate (light) palettes cannot
  * drift from DESIGN.md §2.7.
  */
 
@@ -264,10 +264,10 @@ const DOCUMENTED_DARK = [
   7.11, 6.05, 5.05, 4.83, 3.71,
 ];
 
-/** The light column of DESIGN.md §2.7 (Linen). */
+/** The light column of DESIGN.md §2.7 (Slate). */
 const DOCUMENTED_LIGHT = [
-  16.33, 17.36, 5.98, 6.35, 5.52, 7.41, 6.29, 8.44, 10.42, 7.41, 6.6, 3.2, 3.24, 4.81, 5.33, 6.08,
-  5.09, 5.93, 5.05, 4.83, 3.22,
+  11.31, 12.4, 5.81, 6.37, 5.38, 7.03, 5.99, 8.44, 10.42, 7.03, 6.03, 3.17, 3.27, 4.81, 5.33, 6.08,
+  4.85, 5.63, 5.05, 4.83, 4.22,
 ];
 
 /** Every required token-level pair (DESIGN.md §2.7 closing paragraph). */
@@ -380,7 +380,7 @@ describe('colour maths', () => {
 });
 
 describe('Sleek Pro theme token contract', () => {
-  it('finds the Carbon (dark), Linen (light), alias and motion blocks', () => {
+  it('finds the Carbon (dark), Slate (light), alias and motion blocks', () => {
     expect(lightBlock, ':root light theme block').toBeDefined();
     expect(darkBlock, '.dark theme block').toBeDefined();
     expect(aliasBlock, ':root alias block').toBeDefined();
@@ -405,7 +405,7 @@ describe('Sleek Pro theme token contract', () => {
     }
   });
 
-  it('uses the exact Carbon and Linen anchor colours', () => {
+  it('uses the exact Carbon and Slate anchor colours', () => {
     // DESIGN.md §2 anchor table.
     expect(dark.get('--background')).toBe('#121314');
     expect(dark.get('--card')).toBe('#1e2022');
@@ -414,12 +414,12 @@ describe('Sleek Pro theme token contract', () => {
     expect(dark.get('--brand-accent')).toBe('#e66a3b');
     expect(dark.get('--foreground')).toBe('#f8f7f4');
 
-    expect(light.get('--background')).toBe('#f8f7f4');
-    expect(light.get('--card')).toBe('#f2f0eb');
-    expect(light.get('--sidebar')).toBe('#f2f0eb');
+    expect(light.get('--background')).toBe('#f2f5f7');
+    expect(light.get('--card')).toBe('#e6ebef');
+    expect(light.get('--sidebar')).toBe('#e6ebef');
     expect(light.get('--primary')).toBe('#0047ab');
     expect(light.get('--brand-accent')).toBe('#e66a3b');
-    expect(light.get('--foreground')).toBe('#121314');
+    expect(light.get('--foreground')).toBe('#272f36');
   });
 
   it('declares a theme-independent radius once, on the root', () => {
@@ -571,9 +571,9 @@ describe('Sleek Pro theme token contract', () => {
 });
 
 describe('Sleek Pro typography contract', () => {
-  it('declares Instrument Sans Variable for UI and JetBrains Mono Variable for code', () => {
+  it('declares DM Sans Variable for UI and JetBrains Mono Variable for code', () => {
     expect(cleanCss).toMatch(
-      /--font-sans:\s*'Instrument Sans Variable', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;/,
+      /--font-sans:\s*'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, sans-serif;/,
     );
     expect(cleanCss).toMatch(
       /--font-mono:\s*'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;/,
@@ -581,10 +581,11 @@ describe('Sleek Pro typography contract', () => {
   });
 
   it('bundles both families locally via @fontsource-variable', () => {
-    expect(entry).toContain("import '@fontsource-variable/instrument-sans';");
+    expect(entry).toContain("import '@fontsource-variable/dm-sans';");
     expect(entry).toContain("import '@fontsource-variable/jetbrains-mono';");
     expect(entry).not.toContain('@fontsource/geist');
     expect(entry).not.toContain('@fontsource-variable/inter');
+    expect(entry).not.toContain('@fontsource-variable/instrument-sans');
     expect(entry).not.toContain('public-sans');
   });
 

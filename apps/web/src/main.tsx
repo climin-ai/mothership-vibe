@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client';
 
 // DESIGN.md §3 — fonts are bundled locally and served from the app origin so the
 // production CSP can stay `default-src 'self'` with no external font hosts.
-// Instrument Sans Variable carries the UI at every weight the type scale uses
-// (400 body, 500 UI/micro, 600 titles); JetBrains Mono Variable carries code,
-// diffs and telemetry.
-import '@fontsource-variable/instrument-sans';
+// DM Sans Variable carries the UI at every weight the type scale uses (450
+// body, 550 UI/micro, 600 titles); JetBrains Mono Variable carries code, diffs
+// and telemetry.
+import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/jetbrains-mono';
 
 import { AnimateUIProvider } from '@animate-ui/react/provider';
