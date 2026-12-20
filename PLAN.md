@@ -257,7 +257,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `POST /force`, `GET /force`, `GET /force/{id}`, `GET /force/{id}/stream` (member/board/task/budget/run events), `POST /force/{id}/message`, `POST /force/{id}/stop`, `DELETE /force/{id}`.
   - Files: `internal/httpapi/force.routes.go`, tests.
   - Verify: `curl -N` stream shows member status changes; message appends to board; stop marks run `stopped`.
-- [ ] **P5.6 — Per-worker diffs + apply selected** · Deps: P5.4
+- [x] **P5.6 — Per-worker diffs + apply selected** · Deps: P5.4
   - Build: `GET /force/{id}/diffs`; `POST /force/{id}/apply` applies selected branches into main tree as one snapshot (no auto-merge; conflicts → 409 report), records `turn_snapshots`.
   - Files: `internal/force/apply.go`, `internal/httpapi/force.routes.go`, tests.
   - Verify: apply 2 clean workers → main tree updated + snapshot_id; conflicting edits → 409 with paths, tree untouched.

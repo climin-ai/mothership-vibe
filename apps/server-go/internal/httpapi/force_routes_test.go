@@ -306,7 +306,8 @@ func newForceRouteEnv(t *testing.T, llm *forceRouteLLM) *forceRouteEnv {
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc,
-		Force: handler,
+		Snapshots: services.NewSnapshotService(q),
+		Force:     handler,
 	})
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
@@ -427,6 +428,8 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 		{http.MethodGet, "/api/v1/force/fr_x/stream"},
 		{http.MethodPost, "/api/v1/force/fr_x/message"},
 		{http.MethodPost, "/api/v1/force/fr_x/stop"},
+		{http.MethodGet, "/api/v1/force/fr_x/diffs"},
+		{http.MethodPost, "/api/v1/force/fr_x/apply"},
 		{http.MethodDelete, "/api/v1/force/fr_x"},
 	} {
 		rec := httptest.NewRecorder()
@@ -570,6 +573,8 @@ func TestForceRoutesUnavailableWithoutHandler(t *testing.T) {
 		{http.MethodGet, "/api/v1/force/fr_x/stream", ""},
 		{http.MethodPost, "/api/v1/force/fr_x/message", "{}"},
 		{http.MethodPost, "/api/v1/force/fr_x/stop", "{}"},
+		{http.MethodGet, "/api/v1/force/fr_x/diffs", ""},
+		{http.MethodPost, "/api/v1/force/fr_x/apply", "{}"},
 		{http.MethodDelete, "/api/v1/force/fr_x", ""},
 	} {
 		rec := httptest.NewRecorder()
@@ -1064,4 +1069,202 @@ func TestForceSSEBrokerDropsOldestButNeverTerminal(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("subscribers left = %d", n)
 	}
+}
+
+func TestForceDiffsAndApplyRoutes(t *testing.T) {
+	llm := newForceRouteLLM(t)
+	env := newForceRouteEnv(t, llm)
+
+	run := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "Add retry logic", "worker_count": 2}))
+	env.waitRun(t, run.ID)
+	var detail force.RunDTO
+	rec := env.do(t, http.MethodGet, "/api/v1/force/"+run.ID, "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
+	var w1, w2 force.MemberDTO
+	for _, m := range detail.Members {
+		switch m.Name {
+		case "worker-1":
+			w1 = m
+		case "worker-2":
+			w2 = m
+		}
+	}
+
+	// GET /force/{id}/diffs: per-worker + merged-candidate summaries.
+	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/diffs", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET diffs = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var diffs force.ForceDiffsDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &diffs); err != nil {
+		t.Fatalf("decode diffs: %v", err)
+	}
+	if len(diffs.Workers) != 2 || diffs.Workers[0].Name != "worker-1" || diffs.Workers[1].Name != "worker-2" {
+		t.Fatalf("workers = %+v", diffs.Workers)
+	}
+	for i, w := range diffs.Workers {
+		if w.FilesChanged != 1 || w.Additions != 1 || w.Deletions != 0 || !strings.HasPrefix(w.Diff.SnapshotID, "snap_") || len(w.Diff.Files) != 1 {
+			t.Fatalf("worker[%d] diff = %+v", i, w)
+		}
+		if w.Diff.Files[0].Path != w.Name+".txt" || w.Diff.Files[0].Status != "added" {
+			t.Fatalf("worker[%d] file = %+v", i, w.Diff.Files[0])
+		}
+	}
+	if diffs.Merged == nil || diffs.Merged.FilesChanged != 2 || diffs.Merged.Additions != 2 || len(diffs.Merged.Conflicts) != 0 {
+		t.Fatalf("merged = %+v", diffs.Merged)
+	}
+
+	// POST /force/{id}/apply: applies both clean workers as one snapshot.
+	rec = env.do(t, http.MethodPost, "/api/v1/force/"+run.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{w1.ID, w2.ID}}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST apply = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var applied force.ApplyResultDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &applied); err != nil {
+		t.Fatalf("decode apply: %v", err)
+	}
+	if applied.ForceRunID != run.ID || len(applied.AppliedMembers) != 2 || applied.FilesChanged != 2 ||
+		!strings.HasPrefix(applied.SnapshotID, "snap_") || !strings.HasPrefix(applied.TurnSnapshotID, "ts_") || len(applied.Conflicts) != 0 {
+		t.Fatalf("apply = %+v", applied)
+	}
+	for _, name := range []string{"worker-1.txt", "worker-2.txt"} {
+		if _, err := os.Stat(filepath.Join(env.repo, name)); err != nil {
+			t.Fatalf("main tree missing %s: %v", name, err)
+		}
+	}
+	// The workspace review diff is bound to the returned snapshot id.
+	rec = env.do(t, http.MethodGet, "/api/v1/workspaces/ws_1/diff", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET workspace diff = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var review services.DiffResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &review)
+	if review.SnapshotID != applied.SnapshotID || len(review.Files) != 2 {
+		t.Fatalf("review diff = %q (apply %q), %d files", review.SnapshotID, applied.SnapshotID, len(review.Files))
+	}
+	// The recorded turn snapshot reverts the whole apply as one turn.
+	rec = env.do(t, http.MethodPost, "/api/v1/workspaces/ws_1/revert", jsonBody(map[string]any{"turn_snapshot_id": applied.TurnSnapshotID, "confirm": true}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("revert apply snapshot = %d (%s)", rec.Code, rec.Body.String())
+	}
+	for _, name := range []string{"worker-1.txt", "worker-2.txt"} {
+		if _, err := os.Stat(filepath.Join(env.repo, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still present after revert: %v", name, err)
+		}
+	}
+
+	// Conflict: both workers edit the same file → 409 with details.conflicts,
+	// main tree untouched.
+	run2 := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "Edit a.txt", "worker_count": 2}))
+	env.waitRun(t, run2.ID)
+	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run2.ID, "")
+	detail = force.RunDTO{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
+	var c1, c2, coord2 force.MemberDTO
+	for _, m := range detail.Members {
+		switch m.Name {
+		case "worker-1":
+			c1 = m
+		case "worker-2":
+			c2 = m
+		case "coordinator":
+			coord2 = m
+		}
+	}
+	commitInWorktree := func(wt, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte(content), 0o644); err != nil {
+			t.Fatalf("write a.txt: %v", err)
+		}
+		for _, args := range [][]string{{"add", "a.txt"}, {"commit", "-q", "-m", "edit a.txt"}} {
+			cmd := exec.Command("git", append([]string{"-C", wt}, args...)...)
+			cmd.Env = append(os.Environ(),
+				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v (%s)", args, err, out)
+			}
+		}
+	}
+	commitInWorktree(*c1.WorktreePath, "from worker-1\n")
+	commitInWorktree(*c2.WorktreePath, "from worker-2\n")
+	rec = env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID, c2.ID}}))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("conflicting apply = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var conflictEnv struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Details struct {
+				Conflicts []force.ApplyConflict `json:"conflicts"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &conflictEnv); err != nil {
+		t.Fatalf("decode conflict: %v", err)
+	}
+	if conflictEnv.Error.Code != CodeConflict || len(conflictEnv.Error.Details.Conflicts) != 1 ||
+		conflictEnv.Error.Details.Conflicts[0].Path != "a.txt" ||
+		len(conflictEnv.Error.Details.Conflicts[0].Members) != 2 {
+		t.Fatalf("conflict envelope = %+v (%s)", conflictEnv, rec.Body.String())
+	}
+	if raw, err := os.ReadFile(filepath.Join(env.repo, "a.txt")); err != nil || string(raw) != "alpha\n" {
+		t.Fatalf("main a.txt = %q, %v (must be untouched)", raw, err)
+	}
+	out, err := exec.Command("git", "-C", env.repo, "status", "--porcelain").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("main tree dirty after conflict: %q, %v", out, err)
+	}
+	// The diffs endpoint reports the conflict in the merged candidate.
+	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run2.ID+"/diffs", "")
+	diffs = force.ForceDiffsDTO{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &diffs)
+	if diffs.Merged == nil || len(diffs.Merged.Conflicts) != 1 || diffs.Merged.Conflicts[0].Path != "a.txt" {
+		t.Fatalf("merged conflicts = %+v", diffs.Merged)
+	}
+
+	// Validation.
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{}})); rec.Code != http.StatusBadRequest || errorCode(t, rec) != CodeValidationError {
+		t.Fatalf("empty worker_ids = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", "{bad"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed apply = %d", rec.Code)
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID}, "extra": 1})); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field apply = %d", rec.Code)
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{"fm_missing"}})); rec.Code != http.StatusNotFound || errorCode(t, rec) != CodeNotFound {
+		t.Fatalf("unknown member apply = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{coord2.ID}})); rec.Code != http.StatusBadRequest {
+		t.Fatalf("coordinator apply = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodGet, "/api/v1/force/fr_missing/diffs", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("diffs missing = %d", rec.Code)
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/fr_missing/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID}})); rec.Code != http.StatusNotFound {
+		t.Fatalf("apply missing = %d", rec.Code)
+	}
+
+	// Active run → diffs and apply are 409.
+	llm.mu.Lock()
+	llm.callSeq = 0
+	llm.blockAfter = 0
+	llm.entered = make(chan struct{})
+	llm.enteredOnce = sync.Once{}
+	llm.mu.Unlock()
+	active := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "active", "worker_count": 1}))
+	select {
+	case <-llm.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("run never reached the model")
+	}
+	if rec := env.do(t, http.MethodGet, "/api/v1/force/"+active.ID+"/diffs", ""); rec.Code != http.StatusConflict || errorCode(t, rec) != CodeConflict {
+		t.Fatalf("diffs active = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+active.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID}})); rec.Code != http.StatusConflict {
+		t.Fatalf("apply active = %d (%s)", rec.Code, rec.Body.String())
+	}
+	env.rt.Stop(active.ID)
+	env.waitRun(t, active.ID)
 }

@@ -66,6 +66,12 @@ func newForceFakeLLM(t *testing.T) *forceFakeLLM {
 
 func (f *forceFakeLLM) baseURL() string { return f.srv.URL + "/v1" }
 
+func (f *forceFakeLLM) setBlockAfter(n int) {
+	f.mu.Lock()
+	f.blockAfter = n
+	f.mu.Unlock()
+}
+
 func (f *forceFakeLLM) serve(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Messages []agent.Message `json:"messages"`

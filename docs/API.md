@@ -782,6 +782,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 ```
 On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.ts", "members": ["fm_2", "fm_4"] } ] }`.
 * **Errors:** `400` (empty/invalid worker list), `404`, `409 CONFLICT` (run not completed / conflict / dirty tree), `422` (members have no commits), `401`.
+* **Implementation (P5.6):** `internal/force/apply.go`. When a worker finishes, the runtime commits whatever it changed in its worktree to its branch (`force(<run>): <worker> work`; protected paths `.git`/`.env*` are never staged) so the branch is what diffs/apply read. Apply requires `status = completed`, worker members of this run (coordinator ids → 400, unknown → 404), a clean main tree, and every selected branch descending from the current HEAD with at least one commit (`422 <name> has no commits to apply`). If two selected workers changed the same path → `409 CONFLICT` with `details.conflicts` and nothing written. Otherwise the changed files are written from each branch into the main working tree (deletions remove the file; the index is untouched so the change shows as a normal working-tree change), a pre-apply `turn_snapshots` row is captured (revert it with `POST /workspaces/{id}/revert {turn_snapshot_id, confirm:true}` to undo the whole apply), and `snapshot_id` is the `GET /workspaces/{id}/diff` snapshot of the applied tree.
 
 ### 9.8 `DELETE /api/v1/force/{id}`
 * **Purpose:** Soft-delete a finished Force run (hide from history; worktrees cleaned up).
@@ -814,6 +815,7 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
   "files_changed": 4, "additions": 120, "deletions": 18, "diff": { "snapshot_id": "snap_...", "files": [ … ] } } ] }
 ```
 * **Errors:** `404`, `409 CONFLICT` (run not finished), `401`.
+* **Implementation (P5.6):** each worker entry's `diff` is computed between the worker branch and its merge-base with the workspace HEAD (same shape as the review diff: `snapshot_id`, `files` with hunks, `collapsed_files`, `truncated`, `bytes`; lockfiles collapsed, protected paths filtered). `merged` summarizes applying every worker together: distinct `files_changed` + summed `additions`/`deletions` and the `conflicts` list (`{path, members}`) for paths changed by more than one worker.
 
 ---
 

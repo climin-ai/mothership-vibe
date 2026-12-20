@@ -198,6 +198,8 @@ func mountForceRoutes(api chi.Router, deps Deps) {
 		api.Get("/force/{id}/stream", unavailable)
 		api.Post("/force/{id}/message", unavailable)
 		api.Post("/force/{id}/stop", unavailable)
+		api.Get("/force/{id}/diffs", unavailable)
+		api.Post("/force/{id}/apply", unavailable)
 		api.Delete("/force/{id}", unavailable)
 		return
 	}
@@ -207,5 +209,7 @@ func mountForceRoutes(api chi.Router, deps Deps) {
 	api.Get("/force/{id}/stream", deps.Force.Stream)
 	api.Post("/force/{id}/message", deps.Force.Message)
 	api.Post("/force/{id}/stop", deps.Force.Stop)
+	api.Get("/force/{id}/diffs", deps.Force.Diffs)
+	api.Post("/force/{id}/apply", deps.Force.Apply)
 	api.Delete("/force/{id}", deps.Force.Delete)
 }

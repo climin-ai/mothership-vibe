@@ -446,6 +446,39 @@ func (h *ForceHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GET /api/v1/force/{id}/diffs — per-worker diffs + merged-candidate summary
+// (docs/API.md §9.11).
+func (h *ForceHandler) Diffs(w http.ResponseWriter, r *http.Request) {
+	dto, err := h.runtime.Diffs(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto)
+}
+
+type forceApplyRequest struct {
+	WorkerIDs []string `json:"worker_ids"`
+}
+
+// POST /api/v1/force/{id}/apply — apply selected worker branches into the main
+// working tree as one snapshot (docs/API.md §9.7). Conflicts answer 409 with
+// details.conflicts and leave the tree untouched.
+func (h *ForceHandler) Apply(w http.ResponseWriter, r *http.Request) {
+	runID := chi.URLParam(r, "id")
+	var req forceApplyRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+		return
+	}
+	dto, err := h.runtime.Apply(r.Context(), runID, req.WorkerIDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto)
+}
+
 type forceDeleteResponse struct {
 	ID               string `json:"id"`
 	DeletedAt        string `json:"deleted_at"`

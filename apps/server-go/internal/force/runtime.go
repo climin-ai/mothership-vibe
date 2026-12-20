@@ -172,6 +172,9 @@ type RuntimeDeps struct {
 	// Registry is the shared locked-tool registry; each member gets a clone with
 	// the Force tools registered.
 	Registry *tools.Registry
+	// Snapshots records the pre-apply turn snapshot and computes the review
+	// snapshot for POST /force/{id}/apply (nil → built from Queries).
+	Snapshots *services.SnapshotService
 	// OnEvent receives live run events (P5.5 SSE). It may be called from
 	// multiple goroutines; use SetEventSink to attach later.
 	OnEvent func(runID string, ev RunEvent)
@@ -282,6 +285,9 @@ type runPlan struct {
 func NewRuntime(deps RuntimeDeps) *Runtime {
 	if deps.Registry == nil {
 		deps.Registry = tools.NewRegistry()
+	}
+	if deps.Snapshots == nil && deps.Queries != nil {
+		deps.Snapshots = services.NewSnapshotService(deps.Queries)
 	}
 	r := &Runtime{deps: deps, active: make(map[string]*activeRun), onEvent: deps.OnEvent}
 	if deps.Board != nil {
@@ -978,6 +984,10 @@ func turnCapCode(err error) string {
 }
 
 func (run *runtimeRun) runWorker(m *memberCtx) {
+	// Whatever the worker changed in its worktree is committed to its branch
+	// when the worker ends, so the per-worker diff and apply (P5.6) read the
+	// branch. Protected paths are never committed.
+	defer run.commitWorkerWork(m)
 	run.setMemberStatus(m, "working")
 	registry := run.memberRegistry(m.row.Name)
 	m.systemPrompt = buildMemberSystemPrompt(run.plan, m, registry)

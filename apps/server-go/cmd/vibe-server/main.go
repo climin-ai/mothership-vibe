@@ -216,6 +216,7 @@ func run() error {
 		Settings:     settingsSvc,
 		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
 		Registry:     registry,
+		Snapshots:    snapshotSvc,
 	})
 	forceHandler := httpapi.NewForceHandler(forceRuntime, forceBoard)
 

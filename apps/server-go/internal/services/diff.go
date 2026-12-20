@@ -197,6 +197,76 @@ func (s *SnapshotService) reviewWithTreesLocked(ctx context.Context, workspaceID
 	}, baseTree, targetTree, nil
 }
 
+// DiffRefs computes the review-shaped diff between two commits or refs in the
+// workspace repository (same payload as Diff; used by the Force per-worker
+// diffs, docs/API.md §9.11). Lockfiles are collapsed, protected paths are
+// filtered and the unified diff is capped at DiffPreviewCapBytes.
+func (s *SnapshotService) DiffRefs(ctx context.Context, workspaceID, baseRef, targetRef string) (*DiffResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+	repoRoot, err := s.repoRoot(ctx, ws.LocalPath)
+	if err != nil {
+		return nil, err
+	}
+	baseOut, _, err := s.git(ctx, repoRoot, nil, "rev-parse", "--verify", baseRef+"^{tree}")
+	if err != nil {
+		return nil, conflictErr("Base commit %s could not be read: %s", baseRef, err.Error())
+	}
+	targetOut, _, err := s.git(ctx, repoRoot, nil, "rev-parse", "--verify", targetRef+"^{tree}")
+	if err != nil {
+		return nil, conflictErr("Commit %s could not be read: %s", targetRef, err.Error())
+	}
+	baseTree, targetTree := strings.TrimSpace(baseOut), strings.TrimSpace(targetOut)
+	raw, totalBytes, _, err := s.gitCapped(ctx, repoRoot, DiffPreviewCapBytes, "diff",
+		"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", baseTree, targetTree)
+	if err != nil {
+		return nil, err
+	}
+	truncated := totalBytes > DiffPreviewCapBytes
+	if truncated {
+		if idx := bytes.LastIndexByte(raw, '\n'); idx >= 0 {
+			raw = raw[:idx+1]
+		}
+	}
+	files, collapsed := parseUnifiedDiff(string(raw))
+	if files == nil {
+		files = []DiffFile{}
+	}
+	if collapsed == nil {
+		collapsed = []DiffFile{}
+	}
+	lsTree, _, err := s.git(ctx, repoRoot, nil, "ls-tree", "-r", "-z", targetTree)
+	if err != nil {
+		return nil, err
+	}
+	head := s.head(ctx, repoRoot)
+	branch := ""
+	if out, _, berr := s.git(ctx, repoRoot, nil, "symbolic-ref", "--short", "HEAD"); berr == nil {
+		branch = strings.TrimSpace(out)
+	}
+	if branch == "" {
+		branch = ws.DefaultBranch
+	}
+	return &DiffResult{
+		WorkspaceID:    ws.ID,
+		SnapshotID:     computeSnapshotID(ws.ID, baseRef, baseTree, targetTree, lsTree),
+		Head:           head,
+		Branch:         branch,
+		Clean:          len(files) == 0 && len(collapsed) == 0,
+		Truncated:      truncated,
+		Bytes:          totalBytes,
+		Files:          files,
+		CollapsedFiles: collapsed,
+	}, nil
+}
+
 // computeSnapshotID binds a review to the workspace, HEAD, both trees and the
 // full target file list (path + content hash), so the same tree yields the same
 // id and any file change yields a new one.
