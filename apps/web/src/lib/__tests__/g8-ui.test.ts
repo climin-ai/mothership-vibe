@@ -133,12 +133,12 @@ describe('G8 layout polish contracts', () => {
     expect(details).not.toContain('timelineWidthClass');
   });
 
-  it('wires the live activity indicator and activity strip from useChat status', () => {
+  it('wires a single live activity indicator in the feed from useChat status', () => {
     const workspace = source('components/canvas/AgentWorkspace.tsx');
     expect(workspace).toContain('status={status}');
-    expect(workspace).toContain('deriveAgentActivity(status, messages as UIMessage[])');
-    expect(workspace).toContain('<ActivityStrip');
-    expect(workspace).toContain('streaming && activity ?');
+    // One thinking row only: the strip above the composer is gone.
+    expect(workspace).not.toContain('ActivityStrip');
+    expect(workspace).not.toContain('deriveAgentActivity');
 
     const feed = source('components/canvas/AgentFeed.tsx');
     expect(feed).toContain('status?: string');
@@ -150,17 +150,13 @@ describe('G8 layout polish contracts', () => {
     expect(indicator).toContain('aria-live="polite"');
     expect(indicator).toContain('data-agent-activity={activity.phase}');
     expect(indicator).toContain('rounded-lg border border-border bg-card px-3.5 py-2.5');
-    expect(indicator).toContain('<VibeWaveform />');
+    expect(indicator).toContain('<ThinkingOrb');
+    expect(indicator).toContain('state={orbStateForActivity(activity)}');
+    expect(indicator).toContain('size={20}');
+    expect(indicator).toContain('theme="auto"');
+    expect(indicator).toContain('aria-hidden="true"');
     expect(indicator).toContain('text-primary-text');
-
-    const strip = source('components/composer/ActivityStrip.tsx');
-    expect(strip).toContain('role="status"');
-    expect(strip).toContain('data-activity-strip={activity.phase}');
-    expect(strip).toContain('<ThinkingOrb');
-    expect(strip).toContain('state={orbStateForActivity(activity)}');
-    expect(strip).toContain('size={20}');
-    expect(strip).toContain('theme="auto"');
-    // Plain-language activity only: no tok/s readout above the composer.
-    expect(strip).not.toContain('tok/s');
+    // Plain-language activity only: no tok/s readout.
+    expect(indicator).not.toContain('tok/s');
   });
 });

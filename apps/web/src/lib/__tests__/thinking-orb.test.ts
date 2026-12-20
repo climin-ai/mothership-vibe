@@ -13,21 +13,29 @@ const manifest = JSON.parse(fs.readFileSync(path.join(webRoot, 'package.json'), 
 const assistant = (parts: UIMessage['parts']): UIMessage =>
   ({ id: 'a', role: 'assistant', parts }) as UIMessage;
 
-describe('Thinking orb in the activity strip', () => {
+describe('Thinking orb in the canvas activity row', () => {
   it('installs the thinking-orbs package', () => {
     expect(manifest.dependencies?.['thinking-orbs']).toBeDefined();
   });
 
   it('renders an inline ThinkingOrb wired to the live activity', () => {
-    const strip = source('src/components/composer/ActivityStrip.tsx');
-    expect(strip).toContain("import { ThinkingOrb } from 'thinking-orbs';");
-    expect(strip).toContain('<ThinkingOrb');
-    expect(strip).toContain('state={orbStateForActivity(activity)}');
-    expect(strip).toContain('size={20}');
-    expect(strip).toContain('theme="auto"');
-    expect(strip).toContain('aria-hidden="true"');
+    const indicator = source('src/components/canvas/AgentActivityIndicator.tsx');
+    expect(indicator).toContain("import { ThinkingOrb } from 'thinking-orbs';");
+    expect(indicator).toContain('<ThinkingOrb');
+    expect(indicator).toContain('state={orbStateForActivity(activity)}');
+    expect(indicator).toContain('size={20}');
+    expect(indicator).toContain('theme="auto"');
+    expect(indicator).toContain('aria-hidden="true"');
     // The documented prop is `theme`; `dark` is not a prop of the package.
-    expect(strip).not.toContain('dark=');
+    expect(indicator).not.toContain('dark=');
+  });
+
+  it('keeps only one thinking row (no strip above the composer)', () => {
+    const workspace = source('src/components/canvas/AgentWorkspace.tsx');
+    expect(workspace).not.toContain('ActivityStrip');
+    expect(fs.existsSync(path.join(webRoot, 'src/components/composer/ActivityStrip.tsx'))).toBe(
+      false,
+    );
   });
 
   it('maps each activity to the orb state that names it', () => {

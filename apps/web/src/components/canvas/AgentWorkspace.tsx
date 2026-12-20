@@ -39,8 +39,6 @@ import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
-import { ActivityStrip } from '@/components/composer/ActivityStrip';
-import { deriveAgentActivity } from '@/lib/agent-activity';
 import {
   FORCE_DEFAULT_MAX_TURNS,
   clampMaxTurns,
@@ -1123,7 +1121,6 @@ function AgentCanvas({
   }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
-  const activity = deriveAgentActivity(status, messages as UIMessage[]);
 
   return (
     <>
@@ -1177,12 +1174,6 @@ function AgentCanvas({
           </div>
         ) : null}
       </div>
-
-      {streaming && activity ? (
-        <div className={cn('mx-auto w-full min-w-0 px-6 pb-1.5 sm:px-8', timelineMaxWidth)}>
-          <ActivityStrip activity={activity} />
-        </div>
-      ) : null}
 
       <FloatingComposer
         value={input}
