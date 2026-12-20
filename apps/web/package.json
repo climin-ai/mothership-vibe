@@ -1,6 +1,6 @@
 {
   "name": "@mothership/web",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Mothership Vibe SPA \u2014 React, Vite, Tailwind and the Sleek Pro design system (Velvet dark + Glacier light).",

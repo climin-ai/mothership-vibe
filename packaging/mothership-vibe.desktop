@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Mothership Vibe
+GenericName=AI Coding Agent
+Comment=Linux desktop AI coding agent with a multi-agent Force
+Exec=mothership-vibe
+Icon=mothership-vibe
+Terminal=false
+Categories=Development;IDE;
+Keywords=ai;agent;coding;code;developer;editor;force;git;
+StartupNotify=true
+StartupWMClass=mothership-vibe

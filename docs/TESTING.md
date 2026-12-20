@@ -580,7 +580,7 @@ cd apps/desktop/src-tauri && cargo test
 
 ## 7. Manual QA checklist (pre-release)
 
-Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/AppImage):
+Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/`.pkg.tar.zst` from `packaging/nfpm.yaml`):
 
 **Install & first run**
 - [ ] App installs and launches from the desktop menu (single instance; second launch focuses the window)

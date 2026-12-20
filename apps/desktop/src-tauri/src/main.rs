@@ -59,6 +59,12 @@ fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 fn main() {
+    // `--version` / `-V` prints the package version and exits headless (used by
+    // the release-workflows container smoke tests and packagers).
+    if std::env::args().skip(1).any(|arg| arg == "--version" || arg == "-V") {
+        println!("mothership-vibe {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     tauri::Builder::default()
         // Native folder picker (xdg-desktop-portal / GTK dialog).
         .plugin(tauri_plugin_dialog::init())

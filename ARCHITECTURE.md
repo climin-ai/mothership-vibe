@@ -23,7 +23,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 | **Validation & contracts** | **Zod schemas in `packages/shared`** (TS) + Go structs mirroring them | Single contract reference for tool args, API payloads and enums; no drift between web and Go. |
 | **Secrets & crypto** | **OS keyring (Rust `keyring` crate) + AES-256-GCM in Go** | Master key never touches disk; provider keys and PATs encrypted at rest. |
 | **Host tools** | `git` CLI, `ripgrep` (`rg`), `bubblewrap` (`bwrap`) + Landlock + seccomp | Battle-tested native binaries for worktrees/diffs/search and kernel-level command containment. |
-| **Packaging** | `tauri build` → AppImage, `.deb`, `.rpm` + PKGBUILD | One build produces every Linux package format; Arch/CachyOS gets a native PKGBUILD. |
+| **Packaging** | `nfpm` (single `packaging/nfpm.yaml`) → `.deb`, `.rpm`, `.pkg.tar.zst`; shared `zvirox/release-workflows` reusable workflow | Locked Zvirox release policy: exactly three native x86_64 packages per `v*` tag (deb, rpm, prebuilt Arch/CachyOS `.pkg.tar.zst`) + `SHA256SUMS`; AppImage, Flatpak, Snap, tarballs and AUR/PKGBUILD are retired. |
 | **Testing** | Go `testing` (table-driven), Vitest (web), pytest (Python), `agent-desktop` CLI (E2E) | Matches each language's default tooling; E2E drives the real window over AT-SPI. |
 
 **Why not the alternatives:** Electron (heavier, no Rust-native shell); Tauri without sidecars (would mean rewriting the backend in Rust — slower to ship, less familiar); Node/Hono backend (duplicate of Mothership Code — PRD locks Go for API speed and Python for automation); Postgres (a desktop app needs an embedded DB, not a server).

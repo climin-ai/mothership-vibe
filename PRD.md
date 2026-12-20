@@ -176,8 +176,8 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 - I3. Packaged as a PyInstaller sidecar binary.
 
 #### J. Packaging & distribution
-- J1. `tauri build` artifacts: AppImage, `.deb`, `.rpm`; desktop entry + icons.
-- J2. PKGBUILD for Arch/CachyOS.
+- J1. **Locked Zvirox release policy:** every `v*` tag ships exactly three native x86_64 packages built by `nfpm` from one manifest (`packaging/nfpm.yaml`) — `.deb`, `.rpm` and `.pkg.tar.zst` (Arch / CachyOS) — plus `SHA256SUMS`; desktop entry + icons; AppImage, Flatpak, Snap, plain tarballs and AUR/PKGBUILD are retired.
+- J2. Releases are published by the shared reusable workflow `zvirox/release-workflows/.github/workflows/linux-release.yml` (recipe: `recipes/mothership-vibe/`): tag ↔ manifest version parity plus clean-container install / `ldd` / desktop / `--version` / remove checks on Ubuntu 22.04/24.04, Fedora and Arch.
 - J3. E2E smoke test of the packaged app driven by the `agent-desktop` CLI.
 
 ### 5.2 V2 — Should-have
@@ -392,7 +392,7 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 5. **License/name conflict:** confirm `mothership-vibe` branding vs `Mothership Code` in docs and app IDs.
 6. **Telemetry:** confirm zero analytics in MVP (only local logs) — any opt-in crash reports needed for the beta?
 7. **Default provider (resolved):** **Climin AI Gateway** ships as the default provider on first run — base URL `https://api.climin.ai/v1`, default model `climin/code-fast`, seeded provider `prov_climin` (`is_default = 1`). Fireworks Nexus and Custom remain presets; `VIBE_DEFAULT_PROVIDER_URL` / `VIBE_DEFAULT_MODEL` can override for development.
-8. **Beta channel:** AppImage-first or distro packages (.deb/.rpm/PKGBUILD) for the first release?
+8. **Beta channel:** settled by the locked release policy — the three nfpm packages (`.deb`, `.rpm`, `.pkg.tar.zst`) are the only release artifacts.
 
 ---
 

@@ -286,6 +286,8 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: a packaged, installable Linux app with complete docs.*
 
+> **Packaging policy (locked — `zvirox/release-workflows` README + `recipes/mothership-vibe/`):** every `v*` tag ships **exactly three** native x86_64 packages built by `nfpm` from one manifest (`packaging/nfpm.yaml`) — `mothership-vibe_<version>_amd64.deb`, `mothership-vibe-<version>-1.x86_64.rpm` and `mothership-vibe-<version>-1-x86_64.pkg.tar.zst` (Arch / CachyOS / Manjaro / EndeavourOS) — plus `SHA256SUMS` (and `SHA256SUMS.sig` when `SIGNING_KEY` is set). AppImage, Flatpak, Snap, plain `.tar.gz` archives and AUR/PKGBUILD are retired. The reusable `zvirox/release-workflows/.github/workflows/linux-release.yml` enforces tag ↔ manifest version parity (`apps/web/package.json`, `tauri.conf.json`, `Cargo.toml`) and verifies install / `ldd` / desktop entry / `--version` / clean removal in `ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest` and `archlinux:latest` containers.
+
 - [ ] **P6.1 — Settings polish** · Deps: P2.3, P5.5
   - Build: Shell & Sandbox section (toggle, timeout, sandbox mode, engaged layers), Security section (keyring status, encrypted secret count), default provider selection.
   - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `internal/httpapi/system.routes.go`.
@@ -294,28 +296,28 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: Edit/View wrappers, zoom shortcuts, tray (`Open`, `Open Folder…`, `Quit`), notification copy (`Run complete`, `PR created`, `Force finished`).
   - Files: `apps/desktop/src-tauri/src/main.rs`, `notifications.rs`.
   - Verify: menu shortcuts work in the window; tray shows menu; notifications appear on completion.
-- [ ] **P6.3 — Tauri packaging** · Deps: P4.5, P5.7
-  - Build: `tauri build` → AppImage, `.deb`, `.rpm`; icons, desktop entry, `externalBin` for Go + Python binaries.
-  - Files: `apps/desktop/src-tauri/tauri.conf.json`, `icons/`, `apps/desktop/package.json`.
-  - Verify: install the `.deb` in a clean user profile → app launches, both sidecars start, a chat turn works.
-- [ ] **P6.4 — PKGBUILD (Arch/CachyOS)** · Deps: P6.3
-  - Build: `PKGBUILD` installing the release binaries + desktop entry.
-  - Files: `packaging/PKGBUILD`.
-  - Verify: `makepkg -si` builds and installs; `mothership-vibe` launches.
+- [ ] **P6.3 — nfpm packaging (deb, rpm, pkg.tar.zst)** · Deps: P4.5, P5.7
+  - Build: production Tauri build that embeds the web SPA (copy `apps/web/dist` → `apps/desktop/dist`, `cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features tauri/custom-protocol`), the static Go sidecar (`CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o target/release/vibe-server ./cmd/vibe-server`) and the PyInstaller automation sidecar (`apps/automation-py/build.sh` → `target/release/vibe-automation`); one `nfpm` manifest (`packaging/nfpm.yaml`, already added with desktop entry, hicolor icons 32–512, postinstall/preremove and LICENSE) producing the `.deb`, `.rpm` and `.pkg.tar.zst` — no AppImage/Flatpak/tarball; package `/usr/bin/mothership-vibe`, `/usr/bin/vibe-automation`, `/usr/lib/mothership-vibe/vibe-server`; `mothership-vibe --version` (done); version parity across `apps/web/package.json`, `packages/shared/package.json`, `apps/desktop/package.json`, `tauri.conf.json` and `Cargo.toml` (aligned to `0.1.0`).
+  - Files: `packaging/**`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/src/main.rs`, `apps/desktop/src-tauri/src/supervisor.rs`, `apps/web/package.json`, `apps/desktop/package.json`, `packages/shared/package.json`.
+  - Verify: `VERSION=0.1.0 nfpm pkg --config packaging/nfpm.yaml --packager deb|rpm|archlinux` builds the three packages with the expected file list; install the `.deb` in a clean user profile → the app launches from the embedded SPA, both sidecars start (`/usr/lib/mothership-vibe/vibe-server`, `/usr/bin/vibe-automation`), a chat turn works.
+- [ ] **P6.4 — Release workflow integration (`zvirox/release-workflows`)** · Deps: P6.3
+  - Build: `.github/workflows/release.yml` calls `zvirox/release-workflows/.github/workflows/linux-release.yml@v1` with the Mothership Vibe recipe (`recipes/mothership-vibe/` in the release-workflows repo): `package_manager: pnpm`, `pnpm_version: 12.29.0`, `frontend_dir: apps/web`, `go_version: 1.27.x`, `extra_binaries_cmd` (Go + `uv`/PyInstaller), `build_cmd` (frontend copy + `--features tauri/custom-protocol`), `binary_path: apps/desktop/src-tauri/target/release/mothership-vibe`, `nfpm_config: packaging/nfpm.yaml`, `check_version_flag: true`, explicit `SIGNING_KEY*` secrets. The reusable workflow gained `pnpm_version` and `go_version` inputs for multi-toolchain apps.
+  - Files: `.github/workflows/release.yml`, `packaging/**` (mirrors `recipes/mothership-vibe/`), `zvirox/release-workflows` (`linux-release.yml`, `recipes/mothership-vibe/`).
+  - Verify: pushing a `v0.1.0-rc.1` tag runs validate-version → build → nfpm → container smoke tests (ubuntu 22.04/24.04, fedora, archlinux) → GitHub pre-release with the three packages + `SHA256SUMS`; the `.pkg.tar.zst` installs on Arch/CachyOS.
 - [ ] **P6.5 — Packaged E2E smoke via `agent-desktop`** · Deps: P6.3
-  - Build: drive the installed app over AT-SPI: open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence; screenshots.
+  - Build: drive the installed app (the `.deb` or `.pkg.tar.zst` from P6.3/P6.4) over AT-SPI: open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence; screenshots.
   - Files: `docs/TESTING.md`.
   - Verify: full checklist green; screenshots captured for README.
 - [ ] **P6.6 — Final docs** · Deps: P6.5
   - Build: `docs/TESTING.md`, `docs/SECURITY.md`, `docs/ENVIRONMENT.md`; README screenshots replace placeholders; update PLAN checkboxes.
   - Files: `docs/*.md`, `README.md`, `PLAN.md`.
   - Verify: links valid; every checkbox reflects reality.
-- [ ] **P6.7 — v0.1.0 release** · Deps: P6.3–P6.6
-  - Build: tag, GitHub Release with `.deb`/`.rpm`/AppImage + `SHA256SUMS`.
+- [ ] **P6.7 — v0.1.0 release** · Deps: P6.4–P6.6
+  - Build: bump the version in every manifest, tag `v0.1.0`, let the reusable release workflow publish the GitHub Release with `mothership-vibe_0.1.0_amd64.deb`, `mothership-vibe-0.1.0-1.x86_64.rpm`, `mothership-vibe-0.1.0-1-x86_64.pkg.tar.zst` and `SHA256SUMS` (+ `SHA256SUMS.sig`).
   - Files: release assets.
-  - Verify: fresh download → install → run checklist.
+  - Verify: fresh download → install on Debian/Ubuntu, Fedora and Arch/CachyOS → run the packaged E2E checklist.
 
-**Definition of Done — Phase 6:** packaged artifacts install and pass the full E2E checklist on a clean profile; docs are complete and accurate; v0.1.0 is tagged and released.
+**Definition of Done — Phase 6:** the three nfpm packages (`.deb`, `.rpm`, `.pkg.tar.zst`) build from the reusable release workflow with matching manifest versions, install and pass the full E2E checklist on a clean profile; docs are complete and accurate; v0.1.0 is tagged and released.
 
 ---
 
@@ -415,7 +417,7 @@ C0 → C1 → C2 ; C0 → VB-0 → C3 (needs C2) ; VB-0 → VB-1/VB-2/VB-11/VB-6
 VB-11 + VB-2 + VB-6 → VB-4 ; VB-5 → VB-7 ; VB-3 → VB-10
 ```
 
-**Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (PKGBUILD) is independent of P6.5.
+**Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (release workflow) is independent of P6.5.
 
 ## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
 

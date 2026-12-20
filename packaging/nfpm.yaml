@@ -1,0 +1,67 @@
+name: mothership-vibe
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: "1"
+section: devel
+maintainer: Prakash <zvirox@proton.me>
+description: Linux desktop AI coding agent (Tauri 2 shell, Go API sidecar, Python automation sidecar, multi-agent Force)
+homepage: https://github.com/climin-ai/mothership-vibe
+license: MIT
+
+contents:
+  # Tauri shell (embeds the web SPA with --features tauri/custom-protocol).
+  - src: apps/desktop/src-tauri/target/release/mothership-vibe
+    dst: /usr/bin/mothership-vibe
+    file_info: { mode: 0755 }
+  # Python automation sidecar (PyInstaller one-file); the supervisor looks for
+  # `vibe-automation` next to the app executable.
+  - src: target/release/vibe-automation
+    dst: /usr/bin/vibe-automation
+    file_info: { mode: 0755 }
+  # Go API sidecar; Tauri's Linux resource dir is /usr/lib/<package name>.
+  - src: target/release/vibe-server
+    dst: /usr/lib/mothership-vibe/vibe-server
+    file_info: { mode: 0755 }
+  - src: packaging/mothership-vibe.desktop
+    dst: /usr/share/applications/mothership-vibe.desktop
+  - src: packaging/icons/hicolor/32x32/apps/mothership-vibe.png
+    dst: /usr/share/icons/hicolor/32x32/apps/mothership-vibe.png
+  - src: packaging/icons/hicolor/64x64/apps/mothership-vibe.png
+    dst: /usr/share/icons/hicolor/64x64/apps/mothership-vibe.png
+  - src: packaging/icons/hicolor/128x128/apps/mothership-vibe.png
+    dst: /usr/share/icons/hicolor/128x128/apps/mothership-vibe.png
+  - src: packaging/icons/hicolor/256x256/apps/mothership-vibe.png
+    dst: /usr/share/icons/hicolor/256x256/apps/mothership-vibe.png
+  - src: packaging/icons/hicolor/512x512/apps/mothership-vibe.png
+    dst: /usr/share/icons/hicolor/512x512/apps/mothership-vibe.png
+  - src: LICENSE
+    dst: /usr/share/doc/mothership-vibe/LICENSE
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/doc/mothership-vibe/LICENSE
+    packager: rpm
+  - src: LICENSE
+    dst: /usr/share/licenses/mothership-vibe/LICENSE
+    packager: archlinux
+
+scripts:
+  postinstall: packaging/scripts/postinstall.sh
+  preremove: packaging/scripts/preremove.sh
+
+overrides:
+  deb:
+    depends:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0
+      - libayatana-appindicator3-1
+  rpm:
+    depends:
+      - webkit2gtk4.1
+      - gtk3
+      - libayatana-appindicator-gtk3
+  archlinux:
+    depends:
+      - webkit2gtk-4.1
+      - gtk3
+      - libayatana-appindicator

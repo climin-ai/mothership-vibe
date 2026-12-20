@@ -509,17 +509,20 @@ impl Supervisor {
     }
 
     fn wait_healthy(&self, port: u16) -> bool {
-        if self.wait_healthy_path(port, "/api/v1/health") {
+        if self.wait_healthy_path(port, "/api/v1/health", &|| self.go_child_exited()) {
             eprintln!("[supervisor] sidecar healthy on 127.0.0.1:{port}");
             return true;
         }
         false
     }
 
-    fn wait_healthy_path(&self, port: u16, path: &str) -> bool {
+    /// Poll `GET path` on the loopback port until it answers 200, the child
+    /// exits, shutdown starts or `HEALTH_TIMEOUT` elapses. Checking the child
+    /// avoids waiting out the whole timeout for a process that already died.
+    fn wait_healthy_path(&self, port: u16, path: &str, exited: &dyn Fn() -> bool) -> bool {
         let deadline = Instant::now() + HEALTH_TIMEOUT;
         while Instant::now() < deadline {
-            if self.stopping.load(Ordering::SeqCst) {
+            if self.stopping.load(Ordering::SeqCst) || exited() {
                 return false;
             }
             if http_health_ok_path(port, path) {
@@ -528,6 +531,25 @@ impl Supervisor {
             thread::sleep(HEALTH_POLL_INTERVAL);
         }
         false
+    }
+
+    /// True when the Go sidecar has already exited (or was never spawned).
+    fn go_child_exited(&self) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match inner.child.as_mut() {
+            Some(child) => !matches!(child.try_wait(), Ok(None)),
+            None => true,
+        }
+    }
+
+    /// True when the Python automation sidecar has already exited (or was
+    /// never spawned).
+    fn automation_child_exited(&self) -> bool {
+        let mut inner = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+        match inner.child.as_mut() {
+            Some(child) => !matches!(child.try_wait(), Ok(None)),
+            None => true,
+        }
     }
 
     // --------------------------------------------------------- automation --
@@ -540,7 +562,7 @@ impl Supervisor {
         while !self.stopping.load(Ordering::SeqCst) {
             match self.spawn_automation_once() {
                 Ok(port) => {
-                    if self.wait_healthy_path(port, "/health") {
+                    if self.wait_healthy_path(port, "/health", &|| self.automation_child_exited()) {
                         eprintln!("[supervisor] automation sidecar healthy on 127.0.0.1:{port}");
                         self.wait_for_automation_exit();
                     } else if !self.stopping.load(Ordering::SeqCst) {

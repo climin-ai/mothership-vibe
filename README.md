@@ -179,7 +179,7 @@ flowchart LR
 | **Database** | SQLite (pure-Go driver, WAL + FTS5) | Embedded storage: providers, workspaces, sessions, messages, runs, tool calls, Force tables |
 | **Secrets** | OS keyring (`keyring` crate) + AES-256-GCM | Master key in the keyring; provider keys and PATs encrypted at rest |
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |
-| **Packaging** | `tauri build` → AppImage, `.deb`, `.rpm` + PKGBUILD | Native Linux packages |
+| **Packaging** | `nfpm` (one manifest) → `.deb`, `.rpm`, `.pkg.tar.zst`; shared `zvirox/release-workflows` | Three native Linux packages per release (no AppImage/Flatpak/tarball/AUR) |
 
 > **Project status:** Phases 0–3 are complete (Tauri shell, Go API + agent + tools + policy + diff/PR + snapshots + attachments + FTS/context tools, web Vibe Shell); Phase 4 (Python automation sidecar) is under way; Phase 7 (the Cockpit landing dashboard and Vibe Mode — [cockpit.md](cockpit.md), [vibe.md](vibe.md)) is scheduled as post-v1 slices. Remaining work is tracked as checkbox slices in [PLAN.md](PLAN.md).
 

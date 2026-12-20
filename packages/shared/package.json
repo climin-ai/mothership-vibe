@@ -1,6 +1,6 @@
 {
   "name": "@mothership/shared",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Shared Zod schemas and types for the Mothership Code API, agent tools and UI.",

@@ -39,6 +39,7 @@ logs/
 !.vscode/extensions.json
 
 # Rust / Tauri
+target/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 # Sidecar binaries staged for Tauri externalBin (built by apps/automation-py/build.sh)

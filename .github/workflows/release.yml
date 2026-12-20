@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Locked Zvirox Linux release policy (zvirox/release-workflows README):
+    # exactly three x86_64 packages from one nfpm manifest — .deb, .rpm and
+    # .pkg.tar.zst (Arch / CachyOS) — plus SHA256SUMS (and .sig when signed).
+    # AppImage, Flatpak, Snap, plain tarballs and AUR are retired.
+    uses: zvirox/release-workflows/.github/workflows/linux-release.yml@v1
+    with:
+      app_name: ${{ github.event.repository.name }}
+      package_manager: pnpm
+      pnpm_version: "12.29.0"
+      frontend_dir: apps/web
+      runs_on: ubuntu-22.04
+      go_version: "1.27.x"
+      check_version_flag: true
+      # Go API sidecar (static, pure Go) + Python automation sidecar
+      # (PyInstaller one-file; build.sh also stages it for Tauri's externalBin).
+      extra_binaries_cmd: |
+        set -euo pipefail
+        mkdir -p target/release
+        (cd apps/server-go && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../../target/release/vibe-server ./cmd/vibe-server)
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        export PATH="$HOME/.local/bin:$PATH"
+        (cd apps/automation-py && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev,build]" && bash build.sh)
+        cp -f apps/automation-py/dist/vibe-automation target/release/vibe-automation
+      # Production Tauri build: embed the built web SPA (custom-protocol) and
+      # the staged Python sidecar (externalBin) into the release binary.
+      build_cmd: |
+        set -euo pipefail
+        rm -rf apps/desktop/dist && mkdir -p apps/desktop/dist
+        cp -a apps/web/dist/. apps/desktop/dist/
+        cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features tauri/custom-protocol
+      binary_path: apps/desktop/src-tauri/target/release/mothership-vibe
+      nfpm_config: packaging/nfpm.yaml
+    # Explicit secrets only: the reusable workflow references exactly these
+    # three; `inherit` would leak every repo secret to it.
+    secrets:
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+      SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
