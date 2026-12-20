@@ -362,15 +362,16 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 
 ### 5.12 `GET /api/v1/workspaces/{id}/plan`
 * **Purpose:** `PLAN.md` slice queue for the inspector Files panel and the `/next` composer mode.
-* **Auth:** Bearer token. **Maps to:** PRD §5.1 I2 · `workspaces` (`has_plan_md`; file read via automation sidecar).
+* **Auth:** Bearer token. **Maps to:** PRD §5.1 I2 · `workspaces` (`has_plan_md`; Go reads the workspace `PLAN.md` through its jailed read — `O_NOFOLLOW`, regular file only, ≤ 1 MB — and the Python automation sidecar parses the checkboxes, P4.3).
 * **200 response:**
 ```json
 { "has_plan_md": true, "path": "PLAN.md",
-  "slices": [ { "line": 12, "title": "M2.2 Scaffold apps/server-go", "checked": true },
-              { "line": 13, "title": "M2.3 Port SQLite schema", "checked": false } ],
-  "next": { "line": 13, "title": "M2.3 Port SQLite schema" } }
+  "slices": [ { "line": 12, "title": "M2.2 Scaffold apps/server-go", "checked": true, "phase": "Phase 2 — Go API" },
+              { "line": 13, "title": "M2.3 Port SQLite schema", "checked": false, "phase": "Phase 2 — Go API", "verify_command": "go test ./..." } ],
+  "next": { "line": 13, "title": "M2.3 Port SQLite schema", "phase": "Phase 2 — Go API", "verify_command": "go test ./..." } }
 ```
-* **Errors:** `404`, `401`, `503` (automation sidecar unavailable).
+`slices` lists every top-level task in file order (`line`, `title`, `checked`, optional `phase`/`verify_command`); `next` is the first unchecked slice or `null`. A workspace without `PLAN.md` returns `has_plan_md: false`, `slices: []`, `next: null`. The queue always reflects the file on disk (a completed slice shows `checked: true` on the next read).
+* **Errors:** `404` (workspace), `422 UNPROCESSABLE` (`PLAN.md` is a symlink/non-regular file or larger than 1 MB), `503` (automation sidecar unavailable), `401`.
 
 ---
 
@@ -645,18 +646,18 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Request body:** `{ "workspace_id": "ws_..." }`
 * **200 response:**
 ```json
-{ "has_plan_md": true, "slice": { "line": 13, "title": "M2.3 Port SQLite schema" }, "prompt_context": "…bounded slice context…" }
+{ "has_plan_md": true, "slice": { "line": 13, "title": "M2.3 Port SQLite schema", "phase": "Phase 2 — Go API", "verify_command": "go test ./..." }, "prompt_context": "…bounded slice context…" }
 ```
-`slice` is `null` with `has_plan_md: true` when everything is checked; `has_plan_md: false` when no PLAN.md exists. **Implementation (P4.2):** Go reads the workspace `PLAN.md` through its jailed workspace file access and sends the text to the Python sidecar's `POST /automations/next` (§8.3) — Python parses the checkboxes and returns the slice, prompt context and the full slice list; Go adds `line` to the slice and never lets Python touch the file (languages.md §6.3).
-* **Errors:** `400`, `404`, `422 UNPROCESSABLE` (not a git repo / PLAN.md unreadable / PLAN.md larger than 1 MB), `503 SERVICE_UNAVAILABLE` (automation sidecar down), `401`.
+`slice` is `null` with `has_plan_md: true` when everything is checked; `has_plan_md: false` when no PLAN.md exists (the request still reaches the sidecar, so a down sidecar is always a `503`). **Implementation (P4.2/P4.3):** Go reads the workspace `PLAN.md` through its jailed workspace file access (`O_NOFOLLOW`, regular file only, ≤ 1 MB) and sends the text to the Python sidecar's `POST /automations/next` (§8.3) — Python parses the checkboxes and returns the slice, prompt context and the full slice list; Go adds `line` to the slice and never lets Python touch the file (languages.md §6.3). The Go sidecar reaches Python through `VIBE_AUTOMATION_URL` + `VIBE_AUTOMATION_TOKEN` (loopback only, 10 s timeout); when unset, the automation routes answer `503`.
+* **Errors:** `400` (malformed body / missing `workspace_id`), `404` (workspace), `422 UNPROCESSABLE` (not a git repo / PLAN.md is a symlink or non-regular file / PLAN.md larger than 1 MB), `503 SERVICE_UNAVAILABLE` (automation sidecar down, not configured, or rejected the Go sidecar's token), `401`.
 
 ### 8.2 `POST /api/v1/automations/next/complete`
 * **Purpose:** Mark a slice checkbox checked after the agent turn succeeded.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 I2, Flow 4 · `workspaces` (`has_plan_md`).
 * **Request body:** `{ "workspace_id": "ws_...", "line": 13, "run_id": "run_..." }`
-* **200 response:** `{ "workspace_id": "ws_...", "line": 13, "checked": true, "next": { "line": 14, "title": "M2.4 …" } }`
-* **Implementation (P4.2):** Go reads `PLAN.md`, calls the Python sidecar's `POST /automations/next/complete` with the text + `line`, then writes the returned `content` back through its jailed write path. Python's flip is idempotent and reports `changed: false` when the line was already `- [x]`; Go maps that to the `409 CONFLICT` below (and returns `409` when the line is not a task checkbox).
-* **Errors:** `400`, `404`, `409 CONFLICT` (line already checked / does not match the slice), `503`, `401`.
+* **200 response:** `{ "workspace_id": "ws_...", "line": 13, "checked": true, "next": { "line": 14, "title": "M2.4 …", "phase": "…", "verify_command": "…" } }` (`next` is `null` when that was the last unchecked slice).
+* **Implementation (P4.2/P4.3):** Go reads `PLAN.md` (jailed read), calls the Python sidecar's `POST /automations/next/complete` with the text + `line`, then writes the returned `content` back atomically through its jailed write (temp file in the workspace root + rename; the existing file must be a regular file and keeps its mode). Python's flip is idempotent and reports `changed: false` when the line was already `- [x]`; Go maps that to the `409 CONFLICT` below (and returns `409` when the line is not a task checkbox or there is no PLAN.md).
+* **Errors:** `400` (malformed body / missing `workspace_id` / `line < 1`), `404` (workspace), `409 CONFLICT` (line already checked / does not match the slice / no PLAN.md), `422 UNPROCESSABLE` (line out of range / PLAN.md not a regular file or too large), `503`, `401`.
 
 ### 8.3 Internal Python sidecar API (Go → Python, not exposed to the SPA)
 * `GET /health` — liveness (no auth): `{ "status": "ok", "service": "vibe-automation", "version": "0.1.0", "workflows": ["…"] }`.
@@ -666,6 +667,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * `POST /automations/next/complete` (P4.2) — body `{ "content": "<PLAN.md text>", "line": 8 }` → `200 { "content": "<updated text>", "line": 8, "checked": true, "changed": true, "next": { "line": 12, "title": "1.3 — Routes", "phase": "…", "verify_command": null } | null }`. Flips only the leading `- [ ]` on that line to `- [x]` (trailing text and CRLF/LF line endings preserved); **idempotent** — an already-checked line returns the content unchanged with `changed: false`; `next` is the first unchecked task in the updated content. Errors: `409 CONFLICT` (the line is not a task checkbox), `422 VALIDATION_ERROR` (line out of range), `422 PLAN_TOO_LARGE`.
 * Generic registry: the same logic is reachable as workflows `next` (`params = { content, plan_path?, workspace_path? }`) and `next.complete` (`params = { content, line }`) through `POST /workflows/run`.
 * Auth: `Authorization: Bearer <VIBE_AUTOMATION_TOKEN>` (timing-safe `hmac.compare_digest`); missing/wrong/bare token → `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer`; non-loopback peer → `403 FORBIDDEN` (defense in depth behind the loopback bind); errors use the standard envelope `{ "error": { "code", "message" } }`. Env config (P4.1): `VIBE_AUTOMATION_TOKEN` required (fail closed, exit 2), `VIBE_AUTOMATION_PORT` (default `47614`), `VIBE_AUTOMATION_HOST` (loopback only: `127.0.0.1` / `localhost` / `::1`), `VIBE_AUTOMATION_LOG_LEVEL` (default `info`). OpenAPI/docs routes are disabled on the internal app.
+* **Go client (P4.3):** `internal/automation` (`Client{BaseURL, Token, HTTP}` with a 10 s default timeout; `Next`, `Complete`, `Health`; structured `*Error{StatusCode, Code, Message}` for non-2xx envelopes, `ErrUnavailable` for transport/timeout/malformed/oversized responses) reads `VIBE_AUTOMATION_URL` + `VIBE_AUTOMATION_TOKEN` (URL must be loopback http(s); token required when the URL is set; unset URL disables the routes → `503`). `GET /api/v1/system` reports `automation.reachable` by probing `GET /health` (1.5 s timeout). `internal/automation/planfile.go` implements the jailed PLAN.md read (`O_NOFOLLOW`, regular file only, ≤ 1 MB) and atomic write (temp file + rename, mode preserved).
 
 ---
 

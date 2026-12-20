@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
@@ -44,14 +45,21 @@ type shellStatus struct {
 	Available []string `json:"available"`
 }
 
+// automationStatus is the automation-sidecar block of GET /api/v1/system
+// (docs/API.md §3.2): whether the Python sidecar answers its health probe.
+type automationStatus struct {
+	Reachable bool `json:"reachable"`
+}
+
 // systemResponse is the authenticated capability report.
 type systemResponse struct {
-	Version           string        `json:"version"`
-	DataDir           string        `json:"data_dir"`
-	ConfigDir         string        `json:"config_dir"`
-	RunCommandEnabled bool          `json:"run_command_enabled"`
-	Shell             shellStatus   `json:"shell"`
-	Keyring           keyringStatus `json:"keyring"`
+	Version           string           `json:"version"`
+	DataDir           string           `json:"data_dir"`
+	ConfigDir         string           `json:"config_dir"`
+	RunCommandEnabled bool             `json:"run_command_enabled"`
+	Shell             shellStatus      `json:"shell"`
+	Keyring           keyringStatus    `json:"keyring"`
+	Automation        automationStatus `json:"automation"`
 }
 
 // systemHandler serves GET /api/v1/system (authenticated).
@@ -93,6 +101,12 @@ func systemHandler(deps Deps) http.HandlerFunc {
 		if timeout <= 0 {
 			timeout = 60
 		}
+		reachable := false
+		if deps.Automation != nil {
+			probeCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			reachable = deps.Automation.Health(probeCtx) == nil
+			cancel()
+		}
 		writeJSON(w, http.StatusOK, systemResponse{
 			Version:           deps.Version,
 			DataDir:           deps.DataDir,
@@ -105,7 +119,8 @@ func systemHandler(deps Deps) http.HandlerFunc {
 				Layers:         layers,
 				Available:      available,
 			},
-			Keyring: ks,
+			Keyring:    ks,
+			Automation: automationStatus{Reachable: reachable},
 		})
 	}
 }

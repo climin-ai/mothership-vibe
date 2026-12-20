@@ -49,6 +49,11 @@ type Config struct {
 	// https://api.github.com). Tests and live smoke runs point it at a local
 	// fake GitHub server.
 	GitHubAPIBase string
+	// AutomationURL and AutomationToken point at the Python automation sidecar
+	// (VIBE_AUTOMATION_URL / VIBE_AUTOMATION_TOKEN, loopback only). Both empty
+	// means the automation routes answer 503.
+	AutomationURL   string
+	AutomationToken string
 }
 
 const (
@@ -177,6 +182,26 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			return nil, fmt.Errorf("VIBE_GITHUB_API_BASE: must be an http(s) URL, got %q", v)
 		}
 		cfg.GitHubAPIBase = strings.TrimRight(raw, "/")
+	}
+
+	// Python automation sidecar (docs/API.md §8.3): optional; when the URL is
+	// set it must be loopback http(s) and carry the per-launch bearer token.
+	if v, ok := lookup("VIBE_AUTOMATION_URL"); ok && strings.TrimSpace(v) != "" {
+		raw := strings.TrimSpace(v)
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("VIBE_AUTOMATION_URL: must be an http(s) URL, got %q", v)
+		}
+		if err := ValidateLoopbackHost(u.Hostname()); err != nil {
+			return nil, fmt.Errorf("VIBE_AUTOMATION_URL: %w", err)
+		}
+		cfg.AutomationURL = strings.TrimRight(raw, "/")
+	}
+	if v, ok := lookup("VIBE_AUTOMATION_TOKEN"); ok {
+		cfg.AutomationToken = strings.TrimSpace(v)
+	}
+	if cfg.AutomationURL != "" && cfg.AutomationToken == "" {
+		return nil, fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

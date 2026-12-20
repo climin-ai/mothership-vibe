@@ -207,7 +207,8 @@ mothership-vibe/
 │   │       │   ├── budgets.go          # worker cap, turn cap, wall-clock, token/cost ceiling
 │   │       │   └── apply.go            # Apply selected worker branches as one snapshot
 │   │       ├── automation/
-│   │       │   └── client.go           # Loopback HTTP client to Python sidecar (timeouts)
+│   │       │   ├── client.go           # Loopback HTTP client to Python sidecar (timeouts, token)
+│   │       │   └── planfile.go         # Jailed PLAN.md read (O_NOFOLLOW, 1 MB cap) + atomic write
 │   │       └── __tests__/              # *_test.go co-located per package
 │   │
 │   ├── automation-py/                  # Python automation sidecar

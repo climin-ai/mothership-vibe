@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/automation"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
@@ -57,6 +58,9 @@ type Deps struct {
 	PRs *services.PRService
 	// Attachments serves the session attachment upload/list/raw/delete routes.
 	Attachments *services.AttachmentsService
+	// Automation is the loopback client for the Python automation sidecar
+	// (nil → /automations/* and /workspaces/{id}/plan return 503).
+	Automation *automation.Client
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -101,6 +105,10 @@ func NewRouter(deps Deps) http.Handler {
 		api.Post("/workspaces/{id}/revert", revertWorkspaceHandler(deps))
 		api.Post("/workspaces/{id}/pr", createPRHandler(deps))
 		api.Get("/workspaces/{id}/prs", listPRsHandler(deps))
+		api.Get("/workspaces/{id}/plan", workspacePlanHandler(deps))
+
+		api.Post("/automations/next", automationNextHandler(deps))
+		api.Post("/automations/next/complete", automationNextCompleteHandler(deps))
 
 		api.Get("/sessions", listSessionsHandler(deps))
 		api.Post("/sessions", createSessionHandler(deps))

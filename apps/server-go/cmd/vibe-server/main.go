@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/automation"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/config"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/httpapi"
@@ -190,6 +191,16 @@ func run() error {
 			}
 		}
 	}()
+	// Python automation sidecar client (/next, PLAN.md slice queue). When
+	// VIBE_AUTOMATION_URL is unset the routes report 503.
+	var automationClient *automation.Client
+	if cfg.AutomationURL != "" {
+		automationClient = automation.NewClient(cfg.AutomationURL, cfg.AutomationToken)
+		logger.Info("automation sidecar configured", "url", cfg.AutomationURL)
+	} else {
+		logger.Warn("automation sidecar not configured — /next and PLAN.md routes are unavailable")
+	}
+
 	chatHandler := httpapi.NewChatHandler(httpapi.ChatDeps{
 		Queries:      queries,
 		Secrets:      secretStore,
@@ -239,6 +250,7 @@ func run() error {
 		Snapshots:           snapshotSvc,
 		PRs:                 prSvc,
 		Attachments:         attachmentSvc,
+		Automation:          automationClient,
 	})
 	server := &http.Server{
 		Handler:           router,

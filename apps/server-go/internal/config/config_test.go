@@ -334,3 +334,87 @@ func TestLoadGitHubAPIBase(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAutomationConfig(t *testing.T) {
+	tmp := t.TempDir()
+	base := map[string]string{
+		"VIBE_DATA_DIR":   filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR": filepath.Join(tmp, "config"),
+	}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+
+	// Unset → automation disabled (routes answer 503).
+	cfg, err := Load(lookupFrom(with(nil)))
+	if err != nil {
+		t.Fatalf("default automation config: %v", err)
+	}
+	if cfg.AutomationURL != "" || cfg.AutomationToken != "" {
+		t.Fatalf("automation defaults = %q %q, want empty", cfg.AutomationURL, cfg.AutomationToken)
+	}
+
+	// URL + token are parsed; a trailing slash is trimmed.
+	cfg, err = Load(lookupFrom(with(map[string]string{
+		"VIBE_AUTOMATION_URL":   " http://127.0.0.1:47614/ ",
+		"VIBE_AUTOMATION_TOKEN": "  automation-token-value  ",
+	})))
+	if err != nil {
+		t.Fatalf("automation config: %v", err)
+	}
+	if cfg.AutomationURL != "http://127.0.0.1:47614" {
+		t.Fatalf("AutomationURL = %q", cfg.AutomationURL)
+	}
+	if cfg.AutomationToken != "automation-token-value" {
+		t.Fatalf("AutomationToken = %q", cfg.AutomationToken)
+	}
+
+	// Token without URL is ignored (automation stays disabled).
+	cfg, err = Load(lookupFrom(with(map[string]string{"VIBE_AUTOMATION_TOKEN": "orphan-token"})))
+	if err != nil {
+		t.Fatalf("orphan token: %v", err)
+	}
+	if cfg.AutomationURL != "" {
+		t.Fatalf("AutomationURL = %q, want empty", cfg.AutomationURL)
+	}
+
+	// URL without token fails closed.
+	if _, err := Load(lookupFrom(with(map[string]string{"VIBE_AUTOMATION_URL": "http://127.0.0.1:47614"}))); err == nil || !strings.Contains(err.Error(), "VIBE_AUTOMATION_TOKEN") {
+		t.Fatalf("missing token error = %v", err)
+	}
+
+	// Invalid URLs and non-loopback hosts fail closed.
+	for _, bad := range []string{
+		"not a url",
+		"ftp://127.0.0.1:47614",
+		"http://192.168.1.20:47614",
+		"http://example.com:47614",
+		"http://0.0.0.0:47614",
+		"http://:47614",
+	} {
+		_, err := Load(lookupFrom(with(map[string]string{
+			"VIBE_AUTOMATION_URL":   bad,
+			"VIBE_AUTOMATION_TOKEN": "token",
+		})))
+		if err == nil || !strings.Contains(err.Error(), "VIBE_AUTOMATION_URL") {
+			t.Errorf("URL %q error = %v, want VIBE_AUTOMATION_URL error", bad, err)
+		}
+	}
+
+	// localhost and ::1 loopback forms are accepted.
+	for _, good := range []string{"http://localhost:47614", "http://[::1]:47614"} {
+		if _, err := Load(lookupFrom(with(map[string]string{
+			"VIBE_AUTOMATION_URL":   good,
+			"VIBE_AUTOMATION_TOKEN": "token",
+		}))); err != nil {
+			t.Errorf("URL %q: unexpected error %v", good, err)
+		}
+	}
+}

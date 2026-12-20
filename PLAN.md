@@ -212,7 +212,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `POST /automations/next` (parse checkboxes → first unchecked slice + prompt context), `POST /automations/next/complete` (mark checkbox), pytest against real `PLAN.md` fixtures.
   - Files: `vibe_automation/workflows/next.py`, `tests/test_next.py`.
   - Verify: returns the first unchecked slice from a fixture; complete flips `- [ ]` → `- [x]` idempotently.
-- [ ] **P4.3 — Go automation client + routes** · Deps: P4.2
+- [x] **P4.3 — Go automation client + routes** · Deps: P4.2
   - Build: loopback HTTP client with timeouts/token; `POST /api/v1/automations/next`, `POST /api/v1/automations/next/complete`, `GET /api/v1/workspaces/{id}/plan`.
   - Files: `internal/automation/client.go`, `internal/httpapi/workspaces.routes.go`.
   - Verify: routes proxy to Python; sidecar down → 503; plan queue matches file.
