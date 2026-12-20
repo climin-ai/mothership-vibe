@@ -249,7 +249,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: append-only `board.jsonl` + `members.json` mirror and `force_board` rows; `@name`/`@all` mentions, channels `ALL|DEFAULT|TOPIC`; tools `board_post`, `board_read`, `force_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete`.
   - Files: `internal/force/board.go`, `internal/tools/force_tools.go`, tests.
   - Verify: seq monotonic; mention wake-up unblocks `force_wait`; tasks claimable once.
-- [ ] **P5.4 — Force runtime + budgets** · Deps: P5.2, P5.3
+- [x] **P5.4 — Force runtime + budgets** · Deps: P5.2, P5.3
   - Build: run lifecycle (`planning → running → completed/stopped/failed`), Coordinator session spawns N workers (1–8), worker loop scoped to its worktree, per-worker turn cap, wall-clock timeout, token/cost ceiling (soft-warn 80% → hard-stop), per-agent doom-loop breaker.
   - Files: `internal/force/runtime.go`, `internal/force/budgets.go`, `internal/agent/orchestrator.go`.
   - Verify: fake-LLM test: 2 workers run, board messages flow, ceiling stops the run; statuses recorded.

@@ -16,8 +16,6 @@ import (
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
-func strPtr(s string) *string { return &s }
-
 type boardTestEnv struct {
 	board   *BoardService
 	q       *db.Queries

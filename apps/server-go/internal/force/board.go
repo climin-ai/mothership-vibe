@@ -139,6 +139,10 @@ type BoardService struct {
 	// waitMu guards waiters (never held while doing DB or file I/O).
 	waitMu  sync.Mutex
 	waiters map[string]map[*waiter]struct{}
+	// hookMu guards the live-event hooks (called outside every board lock).
+	hookMu   sync.RWMutex
+	postHook func(runID string, entry db.ForceBoardEntry)
+	taskHook func(runID string, task db.ForceTask)
 }
 
 // Compile-time check: the board service is the production ForceBoardHost.
@@ -150,6 +154,41 @@ func NewBoardService(q *db.Queries, dataDir string) *BoardService {
 		q:       q,
 		dataDir: dataDir,
 		waiters: make(map[string]map[*waiter]struct{}),
+	}
+}
+
+// SetPostHook registers a callback invoked after every board entry is stored
+// (the Force runtime forwards it as a live "board" event). The callback runs
+// outside every board lock and may be called from multiple goroutines.
+func (s *BoardService) SetPostHook(fn func(runID string, entry db.ForceBoardEntry)) {
+	s.hookMu.Lock()
+	s.postHook = fn
+	s.hookMu.Unlock()
+}
+
+// SetTaskHook registers a callback invoked after a task is created, claimed or
+// completed (the Force runtime forwards it as a live "task" event).
+func (s *BoardService) SetTaskHook(fn func(runID string, task db.ForceTask)) {
+	s.hookMu.Lock()
+	s.taskHook = fn
+	s.hookMu.Unlock()
+}
+
+func (s *BoardService) firePost(runID string, entry db.ForceBoardEntry) {
+	s.hookMu.RLock()
+	fn := s.postHook
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(runID, entry)
+	}
+}
+
+func (s *BoardService) fireTask(runID string, task db.ForceTask) {
+	s.hookMu.RLock()
+	fn := s.taskHook
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(runID, task)
 	}
 }
 
@@ -302,6 +341,7 @@ func (s *BoardService) Post(ctx context.Context, in PostInput) (*db.ForceBoardEn
 		return nil, err
 	}
 	s.notifyPost(in.RunID, entry, mentions)
+	s.firePost(in.RunID, *entry)
 	return entry, nil
 }
 
@@ -665,6 +705,7 @@ func (s *BoardService) CreateTask(ctx context.Context, in TaskInput) (*db.ForceT
 	if err := s.q.CreateForceTask(ctx, task); err != nil {
 		return nil, err
 	}
+	s.fireTask(in.RunID, *task)
 	return task, nil
 }
 
@@ -732,6 +773,7 @@ func (s *BoardService) ClaimTask(ctx context.Context, runID, member, taskID stri
 			return tools.ForceTask{}, err
 		}
 	}
+	s.fireTask(runID, *claimed)
 	return toToolsTask(claimed), nil
 }
 
@@ -788,6 +830,7 @@ func (s *BoardService) CompleteTask(ctx context.Context, runID, member, taskID, 
 	if err != nil {
 		return tools.ForceTask{}, err
 	}
+	s.fireTask(runID, *updated)
 	return toToolsTask(updated), nil
 }
 

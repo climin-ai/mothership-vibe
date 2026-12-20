@@ -78,6 +78,15 @@ type RunRequest struct {
 	// means every tool call executes without asking.
 	OnApproval func(ctx context.Context, req ApprovalRequest) ApprovalResult
 	OnEvent    func(Event)
+	// OnUsage, when set, is called after every model call with the cumulative
+	// usage of this turn. A non-nil error stops the loop immediately and is
+	// returned from Run (the Force runtime uses it to hard-stop a run at the
+	// token ceiling mid-turn).
+	OnUsage func(usage Usage) error
+	// Registry, when set, overrides the orchestrator's tool registry for this
+	// run (the Force runtime passes a per-member clone with the Force tools
+	// registered; nil uses the orchestrator's own registry).
+	Registry *tools.Registry
 	// Hooks runs the workspace's lifecycle hooks (hooks.json); nil disables
 	// hooks for the run.
 	Hooks *policy.HookSet
@@ -202,6 +211,10 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		msgs = append(msgs, Message{Role: "system", Content: req.SystemPrompt})
 	}
 	msgs = append(msgs, req.Messages...)
+	registry := o.registry
+	if req.Registry != nil {
+		registry = req.Registry
+	}
 
 	for step := 1; step <= maxSteps; step++ {
 		if err := ctx.Err(); err != nil {
@@ -252,6 +265,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		}
 		if err != nil {
 			return res, err
+		}
+		if req.OnUsage != nil {
+			if uerr := req.OnUsage(res.Usage); uerr != nil {
+				return res, uerr
+			}
 		}
 		if req.Hooks != nil {
 			in := hookBase
@@ -334,11 +352,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 				}
 			}
 			if approved {
-				if o.registry == nil {
+				if registry == nil {
 					tr = tools.ToolResult{OK: false, Output: "tool registry unavailable"}
 				} else {
 					args := json.RawMessage(tc.Function.Arguments)
-					tr = o.registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
+					tr = registry.Execute(ctx, tc.Function.Name, req.WorkspaceRoot, args)
 					executed = true
 				}
 			}

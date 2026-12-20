@@ -108,6 +108,22 @@ func (r *Registry) Register(t Tool) {
 	r.tools[t.Name()] = t
 }
 
+// Clone returns a registry with the same tools and sandbox capabilities, so a
+// caller (the Force runtime) can register extra tools for one agent without
+// affecting the shared registry. The tool instances are shared; they are safe
+// for concurrent use.
+func (r *Registry) Clone() *Registry {
+	c := &Registry{
+		tools:       make(map[string]Tool, len(r.tools)),
+		order:       append([]string(nil), r.order...),
+		sandboxCaps: r.sandboxCaps,
+	}
+	for name, t := range r.tools {
+		c.tools[name] = t
+	}
+	return c
+}
+
 func (r *Registry) Get(name string) (Tool, bool) {
 	t, ok := r.tools[name]
 	return t, ok

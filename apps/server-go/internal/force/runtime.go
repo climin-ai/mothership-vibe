@@ -1,0 +1,1509 @@
+package force
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/policy"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
+)
+
+// Force run limits (docs/API.md §9.1).
+const (
+	// DefaultMaxTurnsPerWorker is the per-worker turn cap when the request omits it.
+	DefaultMaxTurnsPerWorker = 20
+	// MaxMaxTurnsPerWorker is the largest accepted per-worker turn cap.
+	MaxMaxTurnsPerWorker = 200
+	// MaxWallClockSeconds is the largest accepted wall-clock timeout (24 h).
+	MaxWallClockSeconds = 24 * 3600
+	// MaxGoalChars caps the goal prompt.
+	MaxGoalChars = 8000
+	// MaxCoordinatorTasks caps how many tasks the coordinator's plan may create.
+	MaxCoordinatorTasks = 32
+	// workerMaxSteps and coordinatorMaxSteps bound the tool loop inside one turn.
+	workerMaxSteps      = 16
+	coordinatorMaxSteps = 8
+	// toolPreviewChars caps tool_calls.output_preview.
+	toolPreviewChars = 4096
+	// maxTitleChars caps a derived run/task title.
+	maxTitleChars = 80
+)
+
+// Run event payloads (docs/API.md §9.4: member, board, task, budget, run).
+type (
+	// RunStatusEvent is the payload of a "run" event.
+	RunStatusEvent struct {
+		ID         string  `json:"id"`
+		Status     string  `json:"status"`
+		StartedAt  *string `json:"started_at,omitempty"`
+		FinishedAt *string `json:"finished_at,omitempty"`
+		ErrorCode  *string `json:"error_code,omitempty"`
+	}
+	// MemberEvent is the payload of a "member" event.
+	MemberEvent struct {
+		ID         string  `json:"id"`
+		Name       string  `json:"name"`
+		Role       string  `json:"role"`
+		Status     string  `json:"status"`
+		TokensUsed int     `json:"tokens_used"`
+		CostUSD    float64 `json:"cost_usd"`
+		TurnsUsed  int     `json:"turns_used"`
+		ErrorCode  *string `json:"error_code,omitempty"`
+	}
+	// BoardEvent is the payload of a "board" event.
+	BoardEvent struct {
+		ID        string   `json:"id"`
+		Seq       int      `json:"seq"`
+		Agent     string   `json:"agent"`
+		Channel   string   `json:"channel"`
+		Mentions  []string `json:"mentions"`
+		Text      string   `json:"text"`
+		CreatedAt string   `json:"created_at"`
+	}
+	// TaskEvent is the payload of a "task" event.
+	TaskEvent struct {
+		ID                string  `json:"id"`
+		Title             string  `json:"title"`
+		Status            string  `json:"status"`
+		ClaimedByMemberID *string `json:"claimed_by_member_id,omitempty"`
+	}
+)
+
+// RunEvent is one live Force run event. Type is run | member | board | task |
+// budget; Data is the matching payload struct above (BudgetEvent for budget).
+type RunEvent struct {
+	Type string
+	Data any
+}
+
+// DTOs (docs/API.md §9.3).
+type (
+	// MemberDTO is the public Force member shape.
+	MemberDTO struct {
+		ID           string  `json:"id"`
+		ForceRunID   string  `json:"force_run_id"`
+		SessionID    string  `json:"session_id"`
+		Name         string  `json:"name"`
+		Role         string  `json:"role"`
+		Status       string  `json:"status"`
+		BranchName   *string `json:"branch_name"`
+		WorktreePath *string `json:"worktree_path"`
+		TokensUsed   int     `json:"tokens_used"`
+		CostUSD      float64 `json:"cost_usd"`
+		TurnsUsed    int     `json:"turns_used"`
+		ErrorCode    *string `json:"error_code"`
+		FinishedAt   *string `json:"finished_at"`
+		CreatedAt    string  `json:"created_at"`
+		UpdatedAt    string  `json:"updated_at"`
+	}
+	// TaskDTO is the public Force task shape.
+	TaskDTO struct {
+		ID                string  `json:"id"`
+		ForceRunID        string  `json:"force_run_id"`
+		Title             string  `json:"title"`
+		Description       string  `json:"description"`
+		Status            string  `json:"status"`
+		ClaimedByMemberID *string `json:"claimed_by_member_id"`
+		ResultSummary     *string `json:"result_summary"`
+		CreatedAt         string  `json:"created_at"`
+		UpdatedAt         string  `json:"updated_at"`
+	}
+	// RunDTO is the public Force run shape.
+	RunDTO struct {
+		ID                   string      `json:"id"`
+		WorkspaceID          string      `json:"workspace_id"`
+		CoordinatorSessionID *string     `json:"coordinator_session_id"`
+		Title                string      `json:"title"`
+		Goal                 string      `json:"goal"`
+		Status               string      `json:"status"`
+		WorkerCount          int         `json:"worker_count"`
+		MaxTurnsPerWorker    int         `json:"max_turns_per_worker"`
+		WallClockSeconds     int         `json:"wall_clock_seconds"`
+		TokenCeiling         int         `json:"token_ceiling"`
+		TokensUsed           int         `json:"tokens_used"`
+		CostUSD              float64     `json:"cost_usd"`
+		ErrorCode            *string     `json:"error_code"`
+		StartedAt            *string     `json:"started_at"`
+		FinishedAt           *string     `json:"finished_at"`
+		CreatedAt            string      `json:"created_at"`
+		UpdatedAt            string      `json:"updated_at"`
+		Members              []MemberDTO `json:"members,omitempty"`
+		Tasks                []TaskDTO   `json:"tasks,omitempty"`
+	}
+)
+
+// LaunchInput is the body of POST /api/v1/force (docs/API.md §9.1). Zero
+// budgets and worker_count fall back to app settings / defaults.
+type LaunchInput struct {
+	WorkspaceID       string
+	Goal              string
+	WorkerCount       int
+	MaxTurnsPerWorker int
+	WallClockSeconds  int
+	TokenCeiling      int
+	ProviderID        string
+	ModelID           string
+}
+
+// RuntimeDeps are the collaborators of the Force runtime.
+type RuntimeDeps struct {
+	Queries      *db.Queries
+	Board        *BoardService
+	Worktrees    *WorktreeManager
+	Orchestrator *agent.Orchestrator
+	Secrets      *secrets.Store
+	Settings     *services.SettingsService
+	// Policy is the deployment policy (shell toggle is refreshed from Settings
+	// when Settings is set).
+	Policy policy.Config
+	Rules  policy.RuleSet
+	// Registry is the shared locked-tool registry; each member gets a clone with
+	// the Force tools registered.
+	Registry *tools.Registry
+	// OnEvent receives live run events (P5.5 SSE). It may be called from
+	// multiple goroutines; use SetEventSink to attach later.
+	OnEvent func(runID string, ev RunEvent)
+}
+
+// Runtime launches and supervises Force runs: lifecycle (planning → running →
+// completed/stopped/failed), the coordinator and worker loops, budgets and the
+// per-agent doom-loop breaker.
+type Runtime struct {
+	deps RuntimeDeps
+	mu   sync.Mutex
+	// active holds the currently executing runs.
+	active map[string]*activeRun
+
+	eventMu sync.RWMutex
+	onEvent func(runID string, ev RunEvent)
+}
+
+type activeRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	ctrl   *runControl
+}
+
+// runControl records why a run stopped and cancels its context.
+type runControl struct {
+	mu     sync.Mutex
+	reason string
+	cancel context.CancelFunc
+}
+
+func (c *runControl) stop(reason string) {
+	c.mu.Lock()
+	if c.reason == "" {
+		c.reason = reason
+	}
+	c.mu.Unlock()
+	c.cancel()
+}
+
+func (c *runControl) stopReason() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reason
+}
+
+type memberSeed struct {
+	row     db.ForceMember
+	session db.Session
+}
+
+// runPlan is everything the run goroutine needs after launch.
+type runPlan struct {
+	runID            string
+	workspaceID      string
+	workspaceName    string
+	workspacePath    string
+	defaultBranch    string
+	goal             string
+	title            string
+	providerID       string
+	providerBaseURL  string
+	apiKey           string
+	modelID          string
+	workerCount      int
+	maxTurns         int
+	wallClockSeconds int
+	tokenCeiling     int
+	coordinator      memberSeed
+	workers          []memberSeed
+}
+
+// NewRuntime wires the Force runtime.
+func NewRuntime(deps RuntimeDeps) *Runtime {
+	if deps.Registry == nil {
+		deps.Registry = tools.NewRegistry()
+	}
+	r := &Runtime{deps: deps, active: make(map[string]*activeRun), onEvent: deps.OnEvent}
+	if deps.Board != nil {
+		deps.Board.SetPostHook(func(runID string, entry db.ForceBoardEntry) {
+			r.emit(runID, RunEvent{Type: "board", Data: boardEventFromEntry(entry)})
+		})
+		deps.Board.SetTaskHook(func(runID string, task db.ForceTask) {
+			r.emit(runID, RunEvent{Type: "task", Data: taskEventFromTask(task)})
+		})
+	}
+	return r
+}
+
+// SetEventSink replaces the live-event callback (nil disables events).
+func (r *Runtime) SetEventSink(fn func(runID string, ev RunEvent)) {
+	r.eventMu.Lock()
+	r.onEvent = fn
+	r.eventMu.Unlock()
+}
+
+func (r *Runtime) emit(runID string, ev RunEvent) {
+	r.eventMu.RLock()
+	sink := r.onEvent
+	r.eventMu.RUnlock()
+	if sink != nil {
+		sink(runID, ev)
+	}
+}
+
+func boardEventFromEntry(e db.ForceBoardEntry) BoardEvent {
+	return BoardEvent{
+		ID:        e.ID,
+		Seq:       e.Seq,
+		Agent:     e.Agent,
+		Channel:   e.Channel,
+		Mentions:  decodeMentions(e.MentionsJSON),
+		Text:      e.Text,
+		CreatedAt: e.CreatedAt,
+	}
+}
+
+func taskEventFromTask(t db.ForceTask) TaskEvent {
+	return TaskEvent{ID: t.ID, Title: t.Title, Status: t.Status, ClaimedByMemberID: t.ClaimedByMemberID}
+}
+
+func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+func strPtr(s string) *string { return &s }
+
+// ------------------------------------------------------------------- launch
+
+// Start validates a launch request, creates the run row, the coordinator and
+// worker sessions/members and the per-worker worktrees, then runs the Force in
+// the background. It returns the run as soon as the goroutine is launched.
+func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
+	if r.deps.Queries == nil || r.deps.Board == nil || r.deps.Worktrees == nil || r.deps.Orchestrator == nil {
+		return nil, services.UnprocessableErr("Force runtime is not configured")
+	}
+	goal := strings.TrimSpace(in.Goal)
+	if goal == "" {
+		return nil, services.ValidationErr("goal is required")
+	}
+	if len([]rune(goal)) > MaxGoalChars {
+		return nil, services.ValidationErr("goal must be at most %d characters", MaxGoalChars)
+	}
+	wsID := strings.TrimSpace(in.WorkspaceID)
+	if wsID == "" {
+		return nil, services.ValidationErr("workspace_id is required")
+	}
+	ws, err := r.deps.Queries.GetWorkspace(ctx, wsID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, services.NotFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+
+	settings := services.Settings{ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800, ForceTokenCeiling: 2_000_000}
+	if r.deps.Settings != nil {
+		settings = r.deps.Settings.Snapshot()
+	}
+	maxWorkers := settings.ForceMaxWorkers
+	if maxWorkers < 1 || maxWorkers > 8 {
+		maxWorkers = 8
+	}
+	workerCount := in.WorkerCount
+	if workerCount == 0 {
+		workerCount = settings.ForceDefaultWorkers
+		if workerCount < 1 {
+			workerCount = 3
+		}
+	}
+	if workerCount < 1 || workerCount > maxWorkers {
+		return nil, services.ValidationErr("worker_count must be between 1 and %d", maxWorkers)
+	}
+	maxTurns := in.MaxTurnsPerWorker
+	if maxTurns == 0 {
+		maxTurns = DefaultMaxTurnsPerWorker
+	}
+	if maxTurns < 1 || maxTurns > MaxMaxTurnsPerWorker {
+		return nil, services.ValidationErr("max_turns_per_worker must be between 1 and %d", MaxMaxTurnsPerWorker)
+	}
+	wallClock := in.WallClockSeconds
+	if wallClock == 0 {
+		wallClock = settings.ForceWallClockSeconds
+		if wallClock < 1 {
+			wallClock = 1800
+		}
+	}
+	if wallClock < 1 || wallClock > MaxWallClockSeconds {
+		return nil, services.ValidationErr("wall_clock_seconds must be between 1 and %d", MaxWallClockSeconds)
+	}
+	ceiling := in.TokenCeiling
+	if ceiling == 0 {
+		ceiling = settings.ForceTokenCeiling
+		if ceiling < 1 {
+			ceiling = 2_000_000
+		}
+	}
+	if ceiling < 1 {
+		return nil, services.ValidationErr("token_ceiling must be positive")
+	}
+
+	provider, err := r.resolveProvider(ctx, in.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	apiKey, err := r.providerKey(provider)
+	if err != nil {
+		return nil, err
+	}
+	modelID := strings.TrimSpace(in.ModelID)
+	if modelID == "" {
+		modelID = provider.DefaultModel
+	}
+
+	// Workspace guard: git repository, clean tree, at least one commit.
+	if _, err := r.deps.Worktrees.GuardWorkspace(ctx, ws.LocalPath); err != nil {
+		return nil, err
+	}
+	// One active run per workspace (docs/API.md §9.1: 409 CONFLICT).
+	existing, _, err := r.deps.Queries.ListForceRuns(ctx, db.ListParams{Limit: 200}, db.ForceRunFilter{WorkspaceID: ws.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range existing {
+		if run.Status == "planning" || run.Status == "running" {
+			return nil, services.ConflictErr("A Force run is already active for this workspace")
+		}
+	}
+
+	runID := newForceID("fr")
+	workerNames := make([]string, workerCount)
+	for i := range workerNames {
+		workerNames[i] = fmt.Sprintf("worker-%d", i+1)
+	}
+	worktrees, err := r.deps.Worktrees.CreateRun(ctx, ws.LocalPath, runID, workerNames)
+	if err != nil {
+		return nil, err
+	}
+
+	title := runTitle(goal)
+	runRow := &db.ForceRun{
+		ID:                runID,
+		WorkspaceID:       ws.ID,
+		Title:             title,
+		Goal:              goal,
+		Status:            "planning",
+		WorkerCount:       workerCount,
+		MaxTurnsPerWorker: maxTurns,
+		WallClockSeconds:  wallClock,
+		TokenCeiling:      ceiling,
+	}
+	providerID := provider.ID
+	coordSession := db.Session{
+		ID: newForceID("sess"), WorkspaceID: strPtr(ws.ID), Kind: "force", ForceRunID: strPtr(runID),
+		ForceRole: strPtr("coordinator"), ProviderID: &providerID, Title: "Coordinator",
+		ModelID: modelID, Mode: "force", ReasoningEffort: "max", PermissionMode: "folder_jail",
+	}
+	coordMember := db.ForceMember{
+		ID: newForceID("fm"), ForceRunID: runID, SessionID: coordSession.ID,
+		Name: "coordinator", Role: "coordinator", Status: "idle",
+	}
+	workerSeeds := make([]memberSeed, 0, workerCount)
+	for i, name := range workerNames {
+		wt := worktrees[i]
+		session := db.Session{
+			ID: newForceID("sess"), WorkspaceID: strPtr(ws.ID), Kind: "force", ForceRunID: strPtr(runID),
+			ForceRole: strPtr("worker"), BranchName: strPtr(wt.Branch), WorktreePath: strPtr(wt.Path),
+			ProviderID: &providerID, Title: name, ModelID: modelID, Mode: "force",
+			ReasoningEffort: "max", PermissionMode: "folder_jail",
+		}
+		member := db.ForceMember{
+			ID: newForceID("fm"), ForceRunID: runID, SessionID: session.ID, Name: name, Role: "worker",
+			Status: "idle", BranchName: strPtr(wt.Branch), WorktreePath: strPtr(wt.Path),
+		}
+		workerSeeds = append(workerSeeds, memberSeed{row: member, session: session})
+	}
+
+	if err := r.createRunRows(ctx, runRow, coordSession, coordMember, workerSeeds); err != nil {
+		_, _ = r.deps.Worktrees.RemoveRun(context.WithoutCancel(ctx), ws.LocalPath, runID)
+		return nil, err
+	}
+	_ = r.deps.Board.SyncMembers(ctx, runID)
+
+	plan := &runPlan{
+		runID:            runID,
+		workspaceID:      ws.ID,
+		workspaceName:    ws.Name,
+		workspacePath:    ws.LocalPath,
+		defaultBranch:    ws.DefaultBranch,
+		goal:             goal,
+		title:            title,
+		providerID:       provider.ID,
+		providerBaseURL:  provider.BaseURL,
+		apiKey:           apiKey,
+		modelID:          modelID,
+		workerCount:      workerCount,
+		maxTurns:         maxTurns,
+		wallClockSeconds: wallClock,
+		tokenCeiling:     ceiling,
+		coordinator:      memberSeed{row: coordMember, session: coordSession},
+		workers:          workerSeeds,
+	}
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	ctrl := &runControl{cancel: cancel}
+	ar := &activeRun{cancel: cancel, done: make(chan struct{}), ctrl: ctrl}
+	r.mu.Lock()
+	r.active[runID] = ar
+	r.mu.Unlock()
+	go func() {
+		defer close(ar.done)
+		defer cancel()
+		r.execute(runCtx, plan, ctrl)
+		r.mu.Lock()
+		delete(r.active, runID)
+		r.mu.Unlock()
+	}()
+	return r.Get(ctx, runID)
+}
+
+// createRunRows inserts the run, the coordinator session/member and every
+// worker session/member in one transaction.
+func (r *Runtime) createRunRows(ctx context.Context, run *db.ForceRun, coordSession db.Session, coordMember db.ForceMember, workers []memberSeed) error {
+	tx, err := r.deps.Queries.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.deps.Queries.WithTx(tx)
+	if err := qtx.CreateForceRun(ctx, run); err != nil {
+		return err
+	}
+	if err := qtx.CreateSession(ctx, &coordSession); err != nil {
+		return err
+	}
+	if err := qtx.CreateForceMember(ctx, &coordMember); err != nil {
+		return err
+	}
+	for i := range workers {
+		if err := qtx.CreateSession(ctx, &workers[i].session); err != nil {
+			return err
+		}
+		if err := qtx.CreateForceMember(ctx, &workers[i].row); err != nil {
+			return err
+		}
+	}
+	if err := qtx.UpdateForceRun(ctx, &db.ForceRun{
+		ID: run.ID, CoordinatorSessionID: strPtr(coordSession.ID), Title: run.Title, Goal: run.Goal,
+		Status: run.Status, WorkerCount: run.WorkerCount, MaxTurnsPerWorker: run.MaxTurnsPerWorker,
+		WallClockSeconds: run.WallClockSeconds, TokenCeiling: run.TokenCeiling,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *Runtime) resolveProvider(ctx context.Context, providerID string) (*db.Provider, error) {
+	if id := strings.TrimSpace(providerID); id != "" {
+		p, err := r.deps.Queries.GetProvider(ctx, id)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return nil, services.NotFoundErr("Provider not found")
+			}
+			return nil, err
+		}
+		return p, nil
+	}
+	items, _, err := r.deps.Queries.ListProviders(ctx, db.ListParams{Limit: 200})
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, services.UnprocessableErr("No provider is configured; add a provider first")
+	}
+	for i := range items {
+		if items[i].IsDefault {
+			return &items[i], nil
+		}
+	}
+	return &items[0], nil
+}
+
+func (r *Runtime) providerKey(p *db.Provider) (string, error) {
+	if p.APIKeyEncrypted == nil || *p.APIKeyEncrypted == "" {
+		return "", services.UnprocessableErr("Provider has no API key configured")
+	}
+	if r.deps.Secrets == nil || !r.deps.Secrets.Available() {
+		return "", &services.ServiceError{Kind: services.ErrServiceUnavailable, Message: "Keyring unavailable — API key cannot be read"}
+	}
+	key, err := r.deps.Secrets.Decrypt(*p.APIKeyEncrypted)
+	if err != nil {
+		return "", &services.ServiceError{Kind: services.ErrServiceUnavailable, Message: "Stored API key could not be decrypted"}
+	}
+	return key, nil
+}
+
+// Stop cancels an active run (it ends as stopped). It reports whether the run
+// was active.
+func (r *Runtime) Stop(runID string) bool {
+	r.mu.Lock()
+	ar := r.active[runID]
+	r.mu.Unlock()
+	if ar == nil {
+		return false
+	}
+	ar.ctrl.stop(StopStopped)
+	return true
+}
+
+// Active reports whether a run is currently executing.
+func (r *Runtime) Active(runID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.active[runID]
+	return ok
+}
+
+// Wait blocks until the run's goroutine has finished (run finalized and
+// removed from the active set). It returns a not-found error when the run is
+// not active.
+func (r *Runtime) Wait(ctx context.Context, runID string) error {
+	r.mu.Lock()
+	ar := r.active[runID]
+	r.mu.Unlock()
+	if ar == nil {
+		return services.NotFoundErr("Force run is not active")
+	}
+	select {
+	case <-ar.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Shutdown stops every active run and waits for them to finish.
+func (r *Runtime) Shutdown() {
+	r.mu.Lock()
+	active := make([]*activeRun, 0, len(r.active))
+	for _, ar := range r.active {
+		active = append(active, ar)
+	}
+	r.mu.Unlock()
+	for _, ar := range active {
+		ar.ctrl.stop(StopStopped)
+	}
+	for _, ar := range active {
+		<-ar.done
+	}
+}
+
+// ------------------------------------------------------------------ queries
+
+// Get returns one active (not soft-deleted) Force run with its roster and tasks.
+func (r *Runtime) Get(ctx context.Context, runID string) (*RunDTO, error) {
+	row, err := r.deps.Queries.GetForceRun(ctx, runID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, services.NotFoundErr("Force run not found")
+		}
+		return nil, err
+	}
+	members, err := r.deps.Queries.ListForceMembers(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := r.deps.Queries.ListForceTasks(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	dto := toRunDTO(row)
+	dto.Members = make([]MemberDTO, 0, len(members))
+	for i := range members {
+		dto.Members = append(dto.Members, toMemberDTO(&members[i]))
+	}
+	dto.Tasks = make([]TaskDTO, 0, len(tasks))
+	for i := range tasks {
+		dto.Tasks = append(dto.Tasks, toTaskDTO(&tasks[i]))
+	}
+	return &dto, nil
+}
+
+// List returns active Force runs newest-first, optionally filtered by
+// workspace and status.
+func (r *Runtime) List(ctx context.Context, params db.ListParams, workspaceID, status string) ([]RunDTO, *string, error) {
+	rows, next, err := r.deps.Queries.ListForceRuns(ctx, params, db.ForceRunFilter{
+		WorkspaceID: strings.TrimSpace(workspaceID),
+		Status:      strings.TrimSpace(status),
+	})
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, services.ValidationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	out := make([]RunDTO, 0, len(rows))
+	for i := range rows {
+		out = append(out, toRunDTO(&rows[i]))
+	}
+	return out, next, nil
+}
+
+func toRunDTO(r *db.ForceRun) RunDTO {
+	return RunDTO{
+		ID:                   r.ID,
+		WorkspaceID:          r.WorkspaceID,
+		CoordinatorSessionID: r.CoordinatorSessionID,
+		Title:                r.Title,
+		Goal:                 r.Goal,
+		Status:               r.Status,
+		WorkerCount:          r.WorkerCount,
+		MaxTurnsPerWorker:    r.MaxTurnsPerWorker,
+		WallClockSeconds:     r.WallClockSeconds,
+		TokenCeiling:         r.TokenCeiling,
+		TokensUsed:           r.TokensUsed,
+		CostUSD:              r.CostUSD,
+		ErrorCode:            r.ErrorCode,
+		StartedAt:            r.StartedAt,
+		FinishedAt:           r.FinishedAt,
+		CreatedAt:            r.CreatedAt,
+		UpdatedAt:            r.UpdatedAt,
+	}
+}
+
+func toMemberDTO(m *db.ForceMember) MemberDTO {
+	return MemberDTO{
+		ID:           m.ID,
+		ForceRunID:   m.ForceRunID,
+		SessionID:    m.SessionID,
+		Name:         m.Name,
+		Role:         m.Role,
+		Status:       m.Status,
+		BranchName:   m.BranchName,
+		WorktreePath: m.WorktreePath,
+		TokensUsed:   m.TokensUsed,
+		CostUSD:      m.CostUSD,
+		TurnsUsed:    m.TurnsUsed,
+		ErrorCode:    m.ErrorCode,
+		FinishedAt:   m.FinishedAt,
+		CreatedAt:    m.CreatedAt,
+		UpdatedAt:    m.UpdatedAt,
+	}
+}
+
+func toTaskDTO(t *db.ForceTask) TaskDTO {
+	return TaskDTO{
+		ID:                t.ID,
+		ForceRunID:        t.ForceRunID,
+		Title:             t.Title,
+		Description:       t.Description,
+		Status:            t.Status,
+		ClaimedByMemberID: t.ClaimedByMemberID,
+		ResultSummary:     t.ResultSummary,
+		CreatedAt:         t.CreatedAt,
+		UpdatedAt:         t.UpdatedAt,
+	}
+}
+
+// ---------------------------------------------------------------- execution
+
+// memberCtx is one participant's runtime state (coordinator or worker).
+type memberCtx struct {
+	row           db.ForceMember
+	session       db.Session
+	ctx           context.Context
+	cancel        context.CancelFunc
+	breaker       *DoomLoopBreaker
+	root          string
+	mode          policy.PermissionMode
+	role          string
+	systemPrompt  string
+	doomTripped   atomic.Bool
+	firstTurnDone bool
+}
+
+func newMemberCtx(parent context.Context, seed memberSeed, role, root string, mode policy.PermissionMode) *memberCtx {
+	ctx, cancel := context.WithCancel(parent)
+	return &memberCtx{
+		row:     seed.row,
+		session: seed.session,
+		ctx:     ctx,
+		cancel:  cancel,
+		breaker: NewDoomLoopBreaker(0),
+		root:    root,
+		mode:    mode,
+		role:    role,
+	}
+}
+
+// runtimeRun is one executing Force run.
+type runtimeRun struct {
+	r        *Runtime
+	plan     *runPlan
+	ctrl     *runControl
+	budgets  *Budgets
+	mu       sync.Mutex
+	coordErr error
+}
+
+func (run *runtimeRun) stopped(m *memberCtx) bool {
+	return run.ctrl.stopReason() != "" || m.ctx.Err() != nil
+}
+
+func (run *runtimeRun) emitMember(row *db.ForceMember) {
+	run.r.emit(run.plan.runID, RunEvent{Type: "member", Data: MemberEvent{
+		ID: row.ID, Name: row.Name, Role: row.Role, Status: row.Status,
+		TokensUsed: row.TokensUsed, CostUSD: row.CostUSD, TurnsUsed: row.TurnsUsed, ErrorCode: row.ErrorCode,
+	}})
+}
+
+// execute runs one Force run: wall-clock timer, coordinator (planning, then
+// workers, then consolidation) and finalization.
+func (r *Runtime) execute(ctx context.Context, plan *runPlan, ctrl *runControl) {
+	run := &runtimeRun{r: r, plan: plan, ctrl: ctrl}
+	run.budgets = NewBudgets(plan.maxTurns, plan.wallClockSeconds, plan.tokenCeiling, func(ev BudgetEvent) {
+		r.emit(plan.runID, RunEvent{Type: "budget", Data: ev})
+	})
+	wallTimer := time.AfterFunc(time.Until(run.budgets.Deadline()), func() { ctrl.stop(StopWallClockTimeout) })
+	defer wallTimer.Stop()
+
+	coord := newMemberCtx(ctx, plan.coordinator, "coordinator", plan.workspacePath, policy.ModeReadOnly)
+	workers := make([]*memberCtx, 0, len(plan.workers))
+	for _, seed := range plan.workers {
+		root := ""
+		if seed.row.WorktreePath != nil {
+			root = *seed.row.WorktreePath
+		}
+		workers = append(workers, newMemberCtx(ctx, seed, "worker", root, policy.ModeFolderJail))
+	}
+	defer run.finalize()
+	defer func() {
+		coord.cancel()
+		for _, w := range workers {
+			w.cancel()
+		}
+	}()
+	r.emit(plan.runID, RunEvent{Type: "run", Data: RunStatusEvent{ID: plan.runID, Status: "planning"}})
+	run.runCoordinator(ctx, coord, workers)
+}
+
+func (run *runtimeRun) runCoordinator(ctx context.Context, coord *memberCtx, workers []*memberCtx) {
+	r := run.r
+	registry := run.memberRegistry(coord.row.Name)
+	coord.systemPrompt = buildMemberSystemPrompt(run.plan, coord, registry)
+
+	// --- Planning phase (run status: planning) ------------------------------
+	run.setMemberStatus(coord, "working")
+	planPrompt := buildCoordinatorPlanPrompt(run.plan)
+	history := []agent.Message{{Role: "user", Content: planPrompt}}
+	if err := run.budgets.AllowCoordinatorTurn(); err != nil {
+		run.finishMember(coord, "stopped", turnCapCode(err))
+		return
+	}
+	out := run.runTurn(coord.ctx, coord, registry, history, planPrompt, coordinatorMaxSteps)
+	history = append(history, out.newMessages...)
+	if out.err != nil {
+		run.coordinatorTurnFailed(coord, out.err)
+		return
+	}
+	if run.stopped(coord) {
+		run.finishMember(coord, "stopped", "")
+		return
+	}
+	for _, t := range parsePlannedTasks(out.text, run.plan.goal) {
+		if _, err := r.deps.Board.CreateTask(ctx, TaskInput{RunID: run.plan.runID, Title: t.Title, Description: t.Description}); err != nil {
+			slog.Warn("force: task could not be created", "run", run.plan.runID, "error", err)
+		}
+	}
+
+	// --- Running phase: workers execute in parallel ---------------------------
+	run.markRunning()
+	run.setMemberStatus(coord, "waiting")
+	var wg sync.WaitGroup
+	for _, w := range workers {
+		wg.Add(1)
+		go func(w *memberCtx) {
+			defer wg.Done()
+			run.runWorker(w)
+		}(w)
+	}
+	wg.Wait()
+	if run.stopped(coord) {
+		run.finishMember(coord, "stopped", "")
+		return
+	}
+
+	// --- Consolidation --------------------------------------------------------
+	run.setMemberStatus(coord, "working")
+	if err := run.budgets.AllowCoordinatorTurn(); err != nil {
+		run.finishMember(coord, "stopped", turnCapCode(err))
+		return
+	}
+	summaryPrompt := buildCoordinatorSummaryPrompt()
+	history = append(history, agent.Message{Role: "user", Content: summaryPrompt})
+	out = run.runTurn(coord.ctx, coord, registry, history, summaryPrompt, coordinatorMaxSteps)
+	if out.err != nil {
+		run.coordinatorTurnFailed(coord, out.err)
+		return
+	}
+	if run.stopped(coord) {
+		run.finishMember(coord, "stopped", "")
+		return
+	}
+	run.finishMember(coord, "done", "")
+}
+
+func (run *runtimeRun) coordinatorTurnFailed(coord *memberCtx, err error) {
+	if run.stopped(coord) || errors.Is(err, ErrTokenCeiling) {
+		run.finishMember(coord, "stopped", "")
+		return
+	}
+	run.mu.Lock()
+	run.coordErr = err
+	run.mu.Unlock()
+	slog.Warn("force: coordinator turn failed", "run", run.plan.runID, "error", err)
+	run.finishMember(coord, "failed", "COORDINATOR_FAILED")
+}
+
+func turnCapCode(err error) string {
+	if errors.Is(err, ErrTurnCap) {
+		return StopTurnCap
+	}
+	return ""
+}
+
+func (run *runtimeRun) runWorker(m *memberCtx) {
+	run.setMemberStatus(m, "working")
+	registry := run.memberRegistry(m.row.Name)
+	m.systemPrompt = buildMemberSystemPrompt(run.plan, m, registry)
+	prompt := buildWorkerPrompt(run.plan, m)
+	history := []agent.Message{{Role: "user", Content: prompt}}
+	first := true
+	for {
+		if err := run.budgets.AllowWorkerTurn(m.row.Name); err != nil {
+			run.finishMember(m, "stopped", turnCapCode(err))
+			return
+		}
+		if run.stopped(m) {
+			run.finishMember(m, "stopped", "")
+			return
+		}
+		pctx := context.WithoutCancel(m.ctx)
+		if err := run.r.deps.Queries.AddForceMemberUsage(pctx, m.row.ID, 0, 0, 1); err != nil {
+			slog.Warn("force: could not count worker turn", "run", run.plan.runID, "member", m.row.Name, "error", err)
+		}
+		newPrompt := ""
+		if first {
+			newPrompt = prompt
+			first = false
+		}
+		out := run.runTurn(m.ctx, m, registry, history, newPrompt, workerMaxSteps)
+		history = append(history, out.newMessages...)
+		if out.err != nil {
+			switch {
+			case m.doomTripped.Load():
+				slog.Warn("force: doom-loop breaker tripped", "run", run.plan.runID, "member", m.row.Name)
+				run.finishMember(m, "failed", StopDoomLoop)
+			case run.stopped(m) || errors.Is(out.err, ErrTokenCeiling):
+				run.finishMember(m, "stopped", "")
+			default:
+				slog.Warn("force: worker turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
+				run.finishMember(m, "failed", "LLM_ERROR")
+			}
+			return
+		}
+		if run.stopped(m) {
+			run.finishMember(m, "stopped", "")
+			return
+		}
+		if out.finishReason != "max_steps" {
+			run.finishMember(m, "done", "")
+			return
+		}
+		// max_steps: the model still wanted to keep working — another turn if the cap allows.
+	}
+}
+
+// turnOutcome is the result of one orchestrator turn.
+type turnOutcome struct {
+	text         string
+	newMessages  []agent.Message
+	usage        agent.Usage
+	finishReason string
+	err          error
+}
+
+// storedPart mirrors the UI Message Stream part shape stored in
+// messages.parts_json for assistant messages (text + tool parts).
+type storedPart struct {
+	Type       string          `json:"type"`
+	Text       string          `json:"text,omitempty"`
+	ToolCallID string          `json:"toolCallId,omitempty"`
+	State      string          `json:"state,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	ErrorText  string          `json:"errorText,omitempty"`
+}
+
+type toolOutcome struct {
+	tr     tools.ToolResult
+	output string
+}
+
+// runTurn executes one orchestrator turn for a member: persists the user
+// prompt (when newUserPrompt is non-empty), the run row, every tool call and
+// the assistant messages, and accounts usage against the run budgets.
+func (run *runtimeRun) runTurn(ctx context.Context, m *memberCtx, registry *tools.Registry, history []agent.Message, newUserPrompt string, maxSteps int) turnOutcome {
+	r := run.r
+	q := r.deps.Queries
+	plan := run.plan
+	pctx := context.WithoutCancel(ctx)
+	started := time.Now()
+
+	stampBase := time.Now().UTC().Truncate(time.Millisecond)
+	seq := 0
+	nextStamp := func() string {
+		t := stampBase.Add(time.Duration(seq) * time.Millisecond)
+		seq++
+		return t.Format("2006-01-02T15:04:05.000Z")
+	}
+	if newUserPrompt != "" {
+		if err := q.InsertMessage(pctx, &db.Message{
+			ID: newForceID("msg"), SessionID: m.session.ID, Role: "user", Content: newUserPrompt, CreatedAt: nextStamp(),
+		}); err != nil {
+			slog.Warn("force: user message could not be persisted", "run", plan.runID, "error", err)
+		}
+	}
+	runRec := &db.RunRecord{
+		ID: newForceID("run"), SessionID: m.session.ID, ForceRunID: &plan.runID,
+		ProviderID: &plan.providerID, ModelID: plan.modelID, Status: "running",
+	}
+	if err := q.CreateRun(pctx, runRec); err != nil {
+		return turnOutcome{err: err}
+	}
+
+	pending := make(map[string]*toolOutcome)
+	onEvent := func(ev agent.Event) {
+		if ev.Type != "tool_result" {
+			return
+		}
+		ok := ev.OK != nil && *ev.OK
+		m.breaker.AfterCall(ev.ToolName, ev.Arguments, ok)
+		tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked, SandboxLayer: ev.SandboxLayer, ExitCode: ev.ExitCode}
+		pending[ev.ToolCallID] = &toolOutcome{tr: tr, output: ev.Output}
+		status := "success"
+		switch {
+		case ev.Blocked != "":
+			status = "blocked"
+		case !ok:
+			status = "error"
+		}
+		preview := ev.Output
+		if len(preview) > toolPreviewChars {
+			preview = preview[:toolPreviewChars]
+		}
+		var layer *string
+		if ev.SandboxLayer != "" {
+			l := ev.SandboxLayer
+			layer = &l
+		}
+		rec := &db.ToolCallRecord{
+			ID: newForceID("tc"), RunID: runRec.ID, ToolName: ev.ToolName, ArgsJSON: ev.Arguments,
+			Status: status, ApprovalStatus: "not_required", SandboxLayer: layer, ExitCode: ev.ExitCode,
+			OutputPreview: &preview, DurationMS: ev.DurationMS,
+		}
+		if err := q.CreateToolCall(pctx, rec); err != nil {
+			slog.Warn("force: tool call could not be persisted", "run", plan.runID, "error", err)
+		}
+	}
+
+	lastTokens := 0
+	onUsage := func(u agent.Usage) error {
+		total := u.InputTokens + u.OutputTokens
+		delta := total - lastTokens
+		if delta < 0 {
+			delta = 0
+		}
+		lastTokens = total
+		if delta == 0 {
+			return nil
+		}
+		_, exceeded := run.budgets.AddUsage(m.row.Name, delta, 0)
+		if err := q.AddForceMemberUsage(pctx, m.row.ID, delta, 0, 0); err != nil {
+			slog.Warn("force: member usage update failed", "run", plan.runID, "error", err)
+		}
+		if err := q.AddForceRunUsage(pctx, plan.runID, delta, 0); err != nil {
+			slog.Warn("force: run usage update failed", "run", plan.runID, "error", err)
+		}
+		if row, err := q.GetForceMember(pctx, m.row.ID); err == nil {
+			run.emitMember(row)
+		}
+		if exceeded {
+			run.ctrl.stop(StopTokenCeiling)
+			return ErrTokenCeiling
+		}
+		return nil
+	}
+
+	gate := func(_ context.Context, call agent.ApprovalRequest) agent.ApprovalResult {
+		if isForceTool(call.ToolName) {
+			return agent.ApprovalResult{Approved: true, ApprovalStatus: "not_required"}
+		}
+		if blocked, reason, tripped := m.breaker.BeforeCall(call.ToolName, call.Arguments); blocked {
+			if tripped {
+				m.doomTripped.Store(true)
+				m.cancel()
+			}
+			return agent.ApprovalResult{Approved: false, ApprovalStatus: "not_required", Blocked: "doom_loop", Reason: reason}
+		}
+		cfg := r.deps.Policy
+		if r.deps.Settings != nil {
+			cfg.ShellEnabled = r.deps.Settings.Snapshot().ShellEnabled
+		}
+		resource, callPath := policyResource(call.ToolName, call.Arguments, m.root)
+		decision := policy.Evaluate(cfg, policy.Request{
+			Mode: m.mode, Tool: call.ToolName, Resource: resource, Path: callPath,
+			Workspace: m.root, Rules: r.deps.Rules,
+		})
+		switch decision.Effect {
+		case policy.EffectDeny:
+			return agent.ApprovalResult{Approved: false, ApprovalStatus: "not_required", Blocked: decision.Blocked, Reason: decision.Reason}
+		case policy.EffectAsk:
+			return agent.ApprovalResult{
+				Approved: false, ApprovalStatus: "not_required", Blocked: "approval_required",
+				Reason: decision.Reason + " (approval is not available in a Force run)",
+			}
+		default:
+			return agent.ApprovalResult{Approved: true, ApprovalStatus: "not_required"}
+		}
+	}
+
+	res, err := r.deps.Orchestrator.Run(ctx, agent.RunRequest{
+		ProviderBaseURL: plan.providerBaseURL,
+		APIKey:          plan.apiKey,
+		Model:           plan.modelID,
+		ReasoningEffort: "max",
+		SystemPrompt:    m.systemPrompt,
+		Messages:        history,
+		WorkspaceRoot:   m.root,
+		Tools:           agent.DefaultToolSpecs(registry.Names()),
+		MaxSteps:        maxSteps,
+		OnApproval:      gate,
+		OnEvent:         onEvent,
+		OnUsage:         onUsage,
+		Registry:        registry,
+		SessionID:       m.session.ID,
+		RunID:           runRec.ID,
+		Prompt:          newUserPrompt,
+		SessionStart:    !m.firstTurnDone,
+	})
+	m.firstTurnDone = true
+
+	// Persist assistant messages (text + tool parts) for session replay.
+	for _, msg := range res.NewMessages {
+		if msg.Role != "assistant" {
+			continue
+		}
+		parts := make([]storedPart, 0, 1+len(msg.ToolCalls))
+		if msg.Content != "" {
+			parts = append(parts, storedPart{Type: "text", Text: msg.Content})
+		}
+		for _, tc := range msg.ToolCalls {
+			input := json.RawMessage(tc.Function.Arguments)
+			if !json.Valid(input) {
+				input = json.RawMessage("{}")
+			}
+			part := storedPart{Type: "tool-" + tc.Function.Name, ToolCallID: tc.ID, Input: input}
+			if outcome, ok := pending[tc.ID]; ok {
+				if outcome.tr.OK || outcome.tr.Blocked != "" {
+					part.State = "output-available"
+					if b, merr := json.Marshal(outcome.tr); merr == nil {
+						part.Output = b
+					}
+				} else {
+					part.State = "output-error"
+					part.ErrorText = "error: " + outcome.output
+				}
+			} else {
+				part.State = "output-available"
+				part.Output = json.RawMessage(`{"ok":true,"output":""}`)
+			}
+			parts = append(parts, part)
+		}
+		partsJSON, merr := json.Marshal(parts)
+		var partsPtr *string
+		if merr == nil {
+			partsPtr = strPtr(string(partsJSON))
+		}
+		if ierr := q.InsertMessage(pctx, &db.Message{
+			ID: newForceID("msg"), SessionID: m.session.ID, Role: "assistant", Content: msg.Content,
+			PartsJSON: partsPtr, RunID: &runRec.ID, CreatedAt: nextStamp(),
+		}); ierr != nil {
+			slog.Warn("force: assistant message could not be persisted", "run", plan.runID, "error", ierr)
+		}
+	}
+
+	// Finish the run row with telemetry.
+	durationMS := int(time.Since(started).Milliseconds())
+	runRec.InputTokens = res.Usage.InputTokens
+	runRec.OutputTokens = res.Usage.OutputTokens
+	runRec.CacheReadTokens = res.Usage.CacheReadTokens
+	if res.ContextTokens > 0 {
+		ct := res.ContextTokens
+		runRec.ContextTokens = &ct
+	}
+	runRec.DurationMS = durationMS
+	if durationMS > 0 && res.Usage.OutputTokens > 0 {
+		runRec.TokensPerSec = float64(res.Usage.OutputTokens) / (float64(durationMS) / 1000.0)
+	}
+	runRec.Status = "completed"
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrTokenCeiling), ctx.Err() != nil:
+			runRec.Status = "aborted"
+		default:
+			runRec.Status = "failed"
+			runRec.ErrorCode = strPtr("LLM_ERROR")
+		}
+	}
+	if ferr := q.FinishRun(pctx, runRec); ferr != nil {
+		slog.Warn("force: run row could not be finished", "run", plan.runID, "error", ferr)
+	}
+
+	var text string
+	for _, msg := range res.NewMessages {
+		if msg.Role == "assistant" && strings.TrimSpace(msg.Content) != "" {
+			text = msg.Content
+		}
+	}
+	return turnOutcome{text: text, newMessages: res.NewMessages, usage: res.Usage, finishReason: res.FinishReason, err: err}
+}
+
+// ----------------------------------------------------------- status updates
+
+func (run *runtimeRun) markRunning() {
+	pctx := context.Background()
+	q := run.r.deps.Queries
+	row, err := q.GetForceRun(pctx, run.plan.runID)
+	if err != nil {
+		return
+	}
+	now := timestamp()
+	row.Status = "running"
+	row.StartedAt = &now
+	if err := q.UpdateForceRun(pctx, row); err != nil {
+		slog.Warn("force: run status update failed", "run", run.plan.runID, "error", err)
+		return
+	}
+	run.r.emit(run.plan.runID, RunEvent{Type: "run", Data: RunStatusEvent{ID: row.ID, Status: row.Status, StartedAt: row.StartedAt}})
+}
+
+func (run *runtimeRun) setMemberStatus(m *memberCtx, status string) {
+	pctx := context.Background()
+	q := run.r.deps.Queries
+	row, err := q.GetForceMember(pctx, m.row.ID)
+	if err != nil {
+		return
+	}
+	row.Status = status
+	if err := q.UpdateForceMember(pctx, row); err != nil {
+		slog.Warn("force: member status update failed", "run", run.plan.runID, "member", m.row.Name, "error", err)
+		return
+	}
+	m.row = *row
+	_ = run.r.deps.Board.SyncMembers(pctx, run.plan.runID)
+	run.emitMember(row)
+}
+
+func (run *runtimeRun) finishMember(m *memberCtx, status, errorCode string) {
+	pctx := context.Background()
+	q := run.r.deps.Queries
+	row, err := q.GetForceMember(pctx, m.row.ID)
+	if err != nil {
+		return
+	}
+	now := timestamp()
+	row.Status = status
+	row.FinishedAt = &now
+	row.ErrorCode = nil
+	if errorCode != "" {
+		row.ErrorCode = strPtr(errorCode)
+	}
+	if err := q.UpdateForceMember(pctx, row); err != nil {
+		slog.Warn("force: member finish update failed", "run", run.plan.runID, "member", m.row.Name, "error", err)
+		return
+	}
+	m.row = *row
+	_ = run.r.deps.Board.SyncMembers(pctx, run.plan.runID)
+	run.emitMember(row)
+}
+
+// finalize settles the run status, stops any straggling member, writes the
+// roster mirror and emits the terminal run event.
+func (run *runtimeRun) finalize() {
+	r := run.r
+	q := r.deps.Queries
+	pctx := context.Background()
+	reason := run.ctrl.stopReason()
+	run.mu.Lock()
+	coordErr := run.coordErr
+	run.mu.Unlock()
+
+	status := "completed"
+	var errCode *string
+	switch {
+	case reason == StopTokenCeiling:
+		status, errCode = "stopped", strPtr(StopTokenCeiling)
+	case reason == StopWallClockTimeout:
+		status, errCode = "stopped", strPtr(StopWallClockTimeout)
+	case reason == StopStopped:
+		status = "stopped"
+	case coordErr != nil:
+		status, errCode = "failed", strPtr("COORDINATOR_FAILED")
+	}
+	now := timestamp()
+	row, err := q.GetForceRun(pctx, run.plan.runID)
+	if err != nil {
+		slog.Warn("force: run row missing at finalize", "run", run.plan.runID, "error", err)
+		return
+	}
+	// Safety net: a member still active when the run ends is stopped.
+	members, _ := q.ListForceMembers(pctx, run.plan.runID)
+	for i := range members {
+		m := &members[i]
+		if m.Status == "idle" || m.Status == "working" || m.Status == "waiting" {
+			fin := now
+			m.Status = "stopped"
+			m.FinishedAt = &fin
+			if uerr := q.UpdateForceMember(pctx, m); uerr != nil {
+				slog.Warn("force: straggler update failed", "run", run.plan.runID, "member", m.Name, "error", uerr)
+				continue
+			}
+			run.emitMember(m)
+		}
+	}
+	row.Status = status
+	row.ErrorCode = errCode
+	row.FinishedAt = &now
+	if err := q.UpdateForceRun(pctx, row); err != nil {
+		slog.Warn("force: run finalize failed", "run", run.plan.runID, "error", err)
+	}
+	_ = r.deps.Board.SyncMembers(pctx, run.plan.runID)
+	r.deps.Board.CloseRun(run.plan.runID)
+	r.emit(run.plan.runID, RunEvent{Type: "run", Data: RunStatusEvent{
+		ID: row.ID, Status: row.Status, FinishedAt: row.FinishedAt, ErrorCode: row.ErrorCode,
+	}})
+}
+
+// ------------------------------------------------------------------ prompts
+
+func runTitle(goal string) string {
+	line := ""
+	for _, l := range strings.Split(goal, "\n") {
+		if t := strings.TrimSpace(l); t != "" {
+			line = t
+			break
+		}
+	}
+	line = strings.Join(strings.Fields(line), " ")
+	if line == "" {
+		return "Force run"
+	}
+	runes := []rune(line)
+	if len(runes) > maxTitleChars {
+		line = string(runes[:maxTitleChars-1]) + "…"
+	}
+	return line
+}
+
+func buildMemberSystemPrompt(plan *runPlan, m *memberCtx, registry *tools.Registry) string {
+	branch := plan.defaultBranch
+	if m.row.BranchName != nil && *m.row.BranchName != "" {
+		branch = *m.row.BranchName
+	}
+	static, dynamic := agent.BuildSystemPrompt(agent.PromptOptions{
+		WorkspacePath:  m.root,
+		WorkspaceName:  plan.workspaceName,
+		IsGitRepo:      true,
+		Branch:         branch,
+		Mode:           "force",
+		PermissionMode: string(m.mode),
+		ToolNames:      registry.Names(),
+		AgentsMD:       agent.LoadAgentsMD(m.root, 0),
+		Now:            time.Now(),
+	})
+	return agent.CombinedSystemPrompt(static, dynamic) + "\n\n" + forceRoleInstructions(plan, m)
+}
+
+func forceRoleInstructions(plan *runPlan, m *memberCtx) string {
+	if m.role == "coordinator" {
+		return fmt.Sprintf(
+			"You are the coordinator of a Force run with %d worker(s) (worker-1 … worker-%d). Each worker runs in its own isolated git worktree; you do not edit files yourself. Follow the instructions in each user message exactly. You can read the board with board_read and post with board_post.",
+			plan.workerCount, plan.workerCount,
+		)
+	}
+	branch := ""
+	if m.row.BranchName != nil {
+		branch = *m.row.BranchName
+	}
+	return fmt.Sprintf(
+		"You are %s, a worker in a Force run. You work ONLY inside your isolated git worktree (%s, branch %s); never touch the main working tree.\n"+
+			"Force workflow:\n"+
+			"- Claim work with task_claim (no arguments = oldest open task; task_id = a specific task). A task can be claimed once.\n"+
+			"- Do the work with the file tools inside your worktree.\n"+
+			"- Finish a task with task_complete (task_id, optional status done|failed, summary).\n"+
+			"- Share progress on the shared board: board_post (text, channel ALL|DEFAULT|TOPIC; @name and @all mentions), board_read, force_wait (mode MENTIONS|ANYTHING|WORKING).\n"+
+			"- When no tasks remain, reply with a short final summary of what you did.",
+		m.row.Name, m.root, branch,
+	)
+}
+
+func buildCoordinatorPlanPrompt(plan *runPlan) string {
+	return fmt.Sprintf(
+		"Goal: %s\n\nWorkspace: %s (%s).\nBreak this goal into concrete, independent tasks for %d worker(s) working in parallel in isolated git worktrees. Use as few tasks as needed to cover the goal (at most %d).\nReply with ONLY a JSON array of objects: [{\"title\": \"...\", \"description\": \"...\"}]. Do not include any other text.",
+		plan.goal, plan.workspaceName, plan.workspacePath, plan.workerCount, MaxCoordinatorTasks,
+	)
+}
+
+func buildCoordinatorSummaryPrompt() string {
+	return "All workers have finished. Read the board with board_read and the task list if useful, then reply with a concise summary: what was accomplished, which tasks are done or incomplete, and anything the user should review before applying worker branches."
+}
+
+func buildWorkerPrompt(plan *runPlan, m *memberCtx) string {
+	branch := ""
+	if m.row.BranchName != nil {
+		branch = *m.row.BranchName
+	}
+	return fmt.Sprintf(
+		"You are %s in Force run %q.\nGoal: %s\nYour worktree: %s (branch %s).\n\nCall task_claim now to claim an open task, do the work in your worktree, post progress to the board (board_post; @coordinator to report), and call task_complete when the task is done. When no tasks remain, reply with a short final summary.",
+		m.row.Name, plan.title, plan.goal, m.root, branch,
+	)
+}
+
+type plannedTask struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+// parsePlannedTasks extracts the coordinator's JSON task array from its reply.
+// When the reply has no parseable tasks, the goal becomes a single task so the
+// workers always have something to claim.
+func parsePlannedTasks(text, goal string) []plannedTask {
+	start := strings.Index(text, "[")
+	end := strings.LastIndex(text, "]")
+	if start >= 0 && end > start {
+		var raw []plannedTask
+		if err := json.Unmarshal([]byte(text[start:end+1]), &raw); err == nil {
+			out := make([]plannedTask, 0, len(raw))
+			for _, t := range raw {
+				title := strings.TrimSpace(t.Title)
+				if title == "" {
+					continue
+				}
+				desc := strings.TrimSpace(t.Description)
+				if runes := []rune(title); len(runes) > MaxTaskTitleChars {
+					title = string(runes[:MaxTaskTitleChars])
+				}
+				if runes := []rune(desc); len(runes) > MaxTaskDescriptionChars {
+					desc = string(runes[:MaxTaskDescriptionChars])
+				}
+				out = append(out, plannedTask{Title: title, Description: desc})
+				if len(out) >= MaxCoordinatorTasks {
+					break
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	return []plannedTask{{Title: runTitle(goal), Description: goal}}
+}
+
+// ------------------------------------------------------------------ helpers
+
+func (run *runtimeRun) memberRegistry(name string) *tools.Registry {
+	base := run.r.deps.Registry
+	if base == nil {
+		base = tools.NewRegistry()
+	}
+	registry := base.Clone()
+	if err := tools.RegisterForceTools(registry, run.r.deps.Board, run.plan.runID, name, tools.ForceToolOptions{}); err != nil {
+		slog.Warn("force: could not register Force tools", "run", run.plan.runID, "member", name, "error", err)
+	}
+	return registry
+}
+
+func isForceTool(name string) bool {
+	switch name {
+	case "board_post", "board_read", "force_wait", "task_claim", "task_complete":
+		return true
+	default:
+		return false
+	}
+}
+
+// policyResource extracts the policy resource and absolute path for a tool call
+// (mirrors the chat route's policyCall).
+func policyResource(tool, argsJSON, workspaceRoot string) (resource, callPath string) {
+	var args struct {
+		Path    string `json:"path"`
+		Cwd     string `json:"cwd"`
+		Command string `json:"command"`
+		URL     string `json:"url"`
+	}
+	_ = json.Unmarshal([]byte(argsJSON), &args)
+	resolve := func(p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		if filepath.IsAbs(p) || workspaceRoot == "" {
+			return filepath.Clean(p)
+		}
+		return filepath.Join(workspaceRoot, p)
+	}
+	switch tool {
+	case "read_file", "write_file":
+		return args.Path, resolve(args.Path)
+	case "list_files", "search_code":
+		p := strings.TrimSpace(args.Path)
+		if p == "" {
+			p = "."
+		}
+		return p, resolve(p)
+	case "run_command":
+		cwd := resolve(args.Cwd)
+		if cwd == "" {
+			cwd = workspaceRoot
+		}
+		return args.Command, cwd
+	case "web_fetch":
+		return strings.TrimSpace(args.URL), ""
+	default:
+		return "", ""
+	}
+}

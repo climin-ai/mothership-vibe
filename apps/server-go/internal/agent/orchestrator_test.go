@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -269,4 +270,86 @@ func TestOrchestratorCancelledContext(t *testing.T) {
 		t.Fatal("expected context error")
 	}
 	_ = fmt.Sprintf
+}
+
+// staticTool is a minimal Tool for registry-override tests.
+type staticTool struct {
+	name   string
+	result tools.ToolResult
+}
+
+func (t staticTool) Name() string { return t.name }
+func (t staticTool) Execute(context.Context, string, json.RawMessage) tools.ToolResult {
+	return t.result
+}
+
+func TestOnUsageStopsTheLoop(t *testing.T) {
+	root := workspaceWithFile(t)
+	srv := newScriptedServer(t,
+		[]string{
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":10}}`,
+		},
+		[]string{`{"choices":[{"delta":{"content":"never reached"}}]}`, `{"choices":[{"delta":{},"finish_reason":"stop"}]}`},
+	)
+	stop := errors.New("ceiling reached")
+	var seen []Usage
+	orch := NewOrchestrator(testClient(), tools.NewRegistry())
+	res, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: srv.baseURL(), APIKey: "k", Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "go"}},
+		Tools:    DefaultToolSpecs([]string{"read_file"}),
+		OnUsage: func(u Usage) error {
+			seen = append(seen, u)
+			return stop
+		},
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("Run err = %v, want the OnUsage error", err)
+	}
+	if srv.count() != 1 {
+		t.Fatalf("provider requests = %d, want 1 (the loop must stop right after the usage callback)", srv.count())
+	}
+	if len(seen) != 1 || seen[0].InputTokens != 50 || seen[0].OutputTokens != 10 {
+		t.Fatalf("usage callbacks = %+v", seen)
+	}
+	if res.Steps != 1 {
+		t.Fatalf("steps = %d, want 1", res.Steps)
+	}
+}
+
+func TestPerRequestRegistryOverridesTools(t *testing.T) {
+	root := workspaceWithFile(t)
+	srv := newScriptedServer(t,
+		[]string{
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"custom_tool","arguments":"{}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+		},
+		[]string{`{"choices":[{"delta":{"content":"ok"}}]}`, `{"choices":[{"delta":{},"finish_reason":"stop"}]}`},
+	)
+	custom := tools.NewRegistry()
+	custom.Register(staticTool{name: "custom_tool", result: tools.ToolResult{OK: true, Output: "custom output"}})
+	// The orchestrator's own registry does not know custom_tool; the request's
+	// registry must be used for execution instead.
+	orch := NewOrchestrator(testClient(), tools.NewRegistry())
+	var output string
+	_, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: srv.baseURL(), APIKey: "k", Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "go"}},
+		Tools:    DefaultToolSpecs([]string{"custom_tool"}),
+		Registry: custom,
+		OnEvent: func(ev Event) {
+			if ev.Type == "tool_result" {
+				output = ev.Output
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if output != "custom output" {
+		t.Fatalf("tool output = %q, want custom output", output)
+	}
 }
