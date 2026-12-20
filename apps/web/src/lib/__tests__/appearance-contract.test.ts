@@ -222,7 +222,10 @@ describe('E3 responsive layout contract', () => {
     expect(header).toContain("aria-label={maximized ? 'Restore window' : 'Maximize window'}");
     expect(header).toContain('aria-label="Close window"');
     expect(header).toContain('hover:bg-destructive-fill hover:text-primary-foreground');
-    expect(header).toContain('h-10 w-10');
+    // Compact square window controls (32px hit area, 2px gap).
+    expect(header).toContain('h-8 w-8');
+    expect(header).toContain('gap-0.5');
+    expect(header).not.toContain('h-10 w-10 items-center justify-center');
     // The header clips its own overflow so the cluster cannot widen the page.
     expect(header).toContain('overflow-hidden');
   });

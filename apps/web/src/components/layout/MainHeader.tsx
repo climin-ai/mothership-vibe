@@ -348,14 +348,14 @@ export function MainHeader() {
           <LayoutSidebar aria-hidden="true" className="h-4 w-4" />
         </button>
 
-        <div className="ms-1 flex shrink-0 items-center" data-window-controls>
+        <div className="ms-1 flex shrink-0 items-center gap-0.5" data-window-controls>
           <button
             type="button"
             aria-label="Minimize window"
             title="Minimize"
             onClick={() => void windowMinimize()}
             className={cn(
-              'flex h-10 w-10 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              'flex h-8 w-8 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
               FOCUS_RING,
             )}
           >
@@ -367,7 +367,7 @@ export function MainHeader() {
             title={maximized ? 'Restore' : 'Maximize'}
             onClick={() => void handleToggleMaximize()}
             className={cn(
-              'flex h-10 w-10 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              'flex h-8 w-8 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
               FOCUS_RING,
             )}
           >
@@ -379,7 +379,7 @@ export function MainHeader() {
             title="Close"
             onClick={() => void windowClose()}
             className={cn(
-              'flex h-10 w-10 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-destructive-fill hover:text-primary-foreground',
+              'flex h-8 w-8 items-center justify-center text-muted-foreground transition-colors duration-150 hover:bg-destructive-fill hover:text-primary-foreground',
               FOCUS_RING,
             )}
           >
