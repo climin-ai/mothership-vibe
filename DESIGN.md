@@ -12,7 +12,7 @@
 ## 1. Brand Feel & Design Principles
 
 ### Brand Feel
-**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Velvet** plum surfaces (`#120A14` → `#1E1222` → `#2A1B2F`), translucent hairline borders, one crisp berry primary accent (`#C8407A`) with a blush companion, restrained spotlight and mesh gradients as ambient light, high-contrast Inter typography, and JetBrains Mono for code and telemetry. Light mode is its **Glacier** twin — ice-blue surfaces, ocean-blue primary (`#1E6FA8`) and a coral companion accent. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
+**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Velvet** plum surfaces (`#120A14` → `#1E1222` → `#2A1B2F`), translucent hairline borders, one crisp berry primary accent (`#C8407A`) with a blush companion, restrained spotlight and mesh gradients as ambient light, high-contrast Instrument Sans typography, and JetBrains Mono for code and telemetry. Light mode is its **Glacier** twin — ice-blue surfaces, ocean-blue primary (`#1E6FA8`) and a coral companion accent. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
 
 The brand mark is the **official Mothership Vibe logo**: a magenta rocket on a teal → amber gradient tile (`apps/web/public/mothership-logo.png`, rendered through `VibeGlyph`; the Tauri app icon `apps/desktop/src-tauri/icons/icon.png` and the package icons under `packaging/icons/hicolor/` use the same artwork). The signature motif is the **Vibe line**: a small primary-accent waveform that appears in the streaming activity strip and as the composer's live indicator.
 
@@ -212,10 +212,10 @@ The token set passes every required pair in both themes (body and secondary text
 ## 3. Typography
 
 Only **two** font families are permitted:
-* **UI / Sans:** `'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif`
+* **UI / Sans:** `'Instrument Sans Variable', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif`
 * **Code / Telemetry / Mono:** `'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`
 
-Both are bundled locally via `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Inter 400 / 500 / 600, JetBrains Mono 400 / 500), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
+Both are bundled locally via `@fontsource-variable/instrument-sans` and `@fontsource-variable/jetbrains-mono` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Instrument Sans 400 / 500 / 600, JetBrains Mono 400 / 500), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
 
 ### Label case rule
 * **Micro-labels are uppercase with wide tracking.** `text-micro` labels use `uppercase tracking-[0.06em]` (section labels, table headers, inspector tab labels, palette section headers).
@@ -622,7 +622,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 1. Colours come only from §2 tokens — no new HEX, no opacity hacks outside the declared translucent tokens, no ad-hoc gradients or glows.
 2. Gradients appear only via `--gradient-spotlight` / `--gradient-mesh` on the window backdrop, welcome surface and empty-canvas states, behind content.
 3. Translucency and `backdrop-blur` appear only on floating layers (command palette, popovers, menus, toasts) and in the declared translucent border/wash tokens — never on in-flow surfaces; the floating rail and main panels are opaque panels with hairlines and the `8px` gutter.
-4. Fonts are only Inter Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
+4. Fonts are only Instrument Sans Variable and JetBrains Mono Variable; sizes, line heights and tracking come from the §3 type scale. Micro-labels uppercase; everything else sentence case.
 5. Spacing uses the 4px grid; radii, shadows and motion come from §4; breakpoints/container queries from §4.
 6. Icons come only from Neat Icons (`@neaticons/react`) per §3 Iconography — Rounded Line, 16px default, `currentColor`, no other icon library, no emoji icons; brand logos only from SVGL (`@svgl/<name>`), never tokenised.
 7. Animation uses Animate UI / Motion per §4 — transform/opacity only, strong ease-out, keyboard actions never wait, hover motion gated, reduced motion automatic; no hand-written tw-animate-css classes.

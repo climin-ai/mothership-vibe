@@ -569,9 +569,9 @@ describe('Sleek Pro theme token contract', () => {
 });
 
 describe('Sleek Pro typography contract', () => {
-  it('declares Inter Variable for UI and JetBrains Mono Variable for code', () => {
+  it('declares Instrument Sans Variable for UI and JetBrains Mono Variable for code', () => {
     expect(cleanCss).toMatch(
-      /--font-sans:\s*'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;/,
+      /--font-sans:\s*'Instrument Sans Variable', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;/,
     );
     expect(cleanCss).toMatch(
       /--font-mono:\s*'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;/,
@@ -579,9 +579,10 @@ describe('Sleek Pro typography contract', () => {
   });
 
   it('bundles both families locally via @fontsource-variable', () => {
-    expect(entry).toContain("import '@fontsource-variable/inter';");
+    expect(entry).toContain("import '@fontsource-variable/instrument-sans';");
     expect(entry).toContain("import '@fontsource-variable/jetbrains-mono';");
     expect(entry).not.toContain('@fontsource/geist');
+    expect(entry).not.toContain('@fontsource-variable/inter');
     expect(entry).not.toContain('public-sans');
   });
 
