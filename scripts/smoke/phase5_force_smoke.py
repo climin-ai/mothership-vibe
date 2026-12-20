@@ -2,9 +2,10 @@
 """Phase 5 E2E smoke for Mothership Vibe (P5.9): multi-agent Force.
 
 Definition of Done — Phase 5 (PLAN.md): a Force run launches from the composer,
-Coordinator + Workers execute in isolated worktrees over the shared board, the
-panel shows live status/tokens/budgets, workers can be messaged/stopped, the
-run obeys budgets, selected workers can be applied as one snapshot into the
+the major (Coordinator) + privates (Workers) execute in isolated worktrees over
+the shared board and the captain (verifier) reviews the private branches, the
+panel shows live status/tokens/budgets, members can be messaged/stopped, the
+run obeys budgets, selected privates can be applied as one snapshot into the
 normal diff → PR flow; runs persist and reopen read-only.
 
 What this script does, from a brand-new profile directory:
@@ -18,15 +19,16 @@ What this script does, from a brand-new profile directory:
   3. launches the real Tauri app (`pnpm dev` in apps/desktop) on the fresh
      profile, adds a provider pointing at the fake LLM, opens the scratch repo
      and saves a workspace GitHub token — all through the UI;
-  4. switches the composer to Force mode, sets 2 workers and launches a run
-     (workers hold after posting to the board);
+  4. switches the composer to Force mode, sets 2 privates and launches a run
+     (privates hold after posting to the board);
   5. asserts the panel streams the roster + board while the run is active
-     (`Force · 2 working`, both worker posts), messages worker-1 from the panel
-     and checks the user message lands on the board with its mention;
-  6. releases the workers, waits for completion (members/tasks done) and
-     asserts NOTHING was merged without Apply: the main tree is clean and has
-     no worker files while the worker branches carry the commits;
-  7. opens Review & apply, checks both workers, applies them as one snapshot
+     (`Force · 2 working`, both private posts), messages private-1 from the
+     panel and checks the user message lands on the board with its mention;
+  6. releases the privates, waits for the captain's verify_report + completion
+     (all members/tasks done, verdict pass) and asserts NOTHING was merged
+     without Apply: the main tree is clean and has no private files while the
+     private branches carry the commits;
+  7. opens Review & apply, checks both privates, applies them as one snapshot
      and asserts both files appear in the main tree and the diff card;
   8. fills the ship form and opens a PR (fake GitHub), asserting the branch
      was pushed to the bare remote and the pull_requests row exists;
@@ -400,11 +402,11 @@ class ForceSmoke(p1.Phase1Smoke):
         return (result.stdout + result.stderr).strip()
 
     def step_force_launch_and_board(self) -> None:
-        self.log("step 4/8: Force mode, 2 workers, launch and stream roster + board")
+        self.log("step 4/8: Force mode, 2 privates, launch and stream roster + board")
         self.switch_to_force_mode()
         entry = self.wait_find(role="entry", name="Prompt the agent", timeout=10)
-        self.click(self.wait_find(role="button", name="Fewer workers", timeout=10))  # 3 -> 2
-        self.wait_text("Workers: 2", timeout=10)
+        self.click(self.wait_find(role="button", name="Fewer privates", timeout=10))  # 3 -> 2
+        self.wait_text("Privates: 2", timeout=10)
         if not self.has_text("wall clock") or not self.has_text("tokens"):
             self.fail("Force launch row budgets readout (wall clock / tokens) missing")
         self.screenshot("01-force-launch-row.png")
@@ -427,7 +429,7 @@ class ForceSmoke(p1.Phase1Smoke):
         self.run_id = run[0]
         self.log(f"launched Force run {self.run_id}")
         self.wait_run(self.run_id, ("running",))
-        # Workers post to the board and then hold.
+        # Privates post to the board and then hold.
         self.wait_for(
             lambda: self.query(
                 "select count(*) from force_board where force_run_id = ?", (self.run_id,)
@@ -435,12 +437,12 @@ class ForceSmoke(p1.Phase1Smoke):
             >= 2,
             timeout=25,
             interval=0.3,
-            description="2 worker board posts",
+            description="2 private board posts",
         )
         self.wait_text("Force · Add retry logic to the client", timeout=15)
         self.wait_text("Force · 2 working", timeout=15, description="header Force indicator")
-        self.wait_text("wrote worker-1.txt", timeout=15)
-        self.wait_text("wrote worker-2.txt", timeout=15)
+        self.wait_text("wrote private-1.txt", timeout=15)
+        self.wait_text("wrote private-2.txt", timeout=15)
         members = self.query(
             "select name, status from force_members where force_run_id = ? order by created_at",
             (self.run_id,),
@@ -451,15 +453,15 @@ class ForceSmoke(p1.Phase1Smoke):
         ):
             self.fail(f"member statuses while running = {members}")
         self.screenshot("02-force-panel-live.png")
-        self.log("panel streams roster (2 working, coordinator waiting) and both board posts")
+        self.log("panel streams roster (major waiting, captain idle, 2 privates working) and both board posts")
 
     def step_message_worker(self) -> None:
-        self.log("step 5/8: message worker-1 from the panel")
+        self.log("step 5/8: message private-1 from the panel")
         buttons = self.find(role="button", name="Message")
         if len(buttons) < 2:
             self.fail(f"expected Message buttons on the roster cards, found {len(buttons)}")
-        self.click(buttons[1])  # coordinator, worker-1, worker-2
-        msg_entry = self.wait_find(role="entry", name="Message worker-1", timeout=10)
+        self.click(buttons[2])  # major, captain, private-1, private-2
+        msg_entry = self.wait_find(role="entry", name="Message private-1", timeout=10)
         self.fill(msg_entry, "Focus on the timeout first")
         self.click(self.wait_find(role="button", name="Send", timeout=10))
         self.wait_for(
@@ -475,14 +477,14 @@ class ForceSmoke(p1.Phase1Smoke):
             "select mentions_json from force_board where force_run_id = ? and agent = 'user'",
             (self.run_id,),
         )[0][0]
-        if "worker-1" not in mentions:
-            self.fail(f"user message mentions = {mentions!r}, want worker-1")
+        if "private-1" not in mentions:
+            self.fail(f"user message mentions = {mentions!r}, want private-1")
         self.wait_text("Focus on the timeout first", timeout=10)
         self.screenshot("03-force-message.png")
-        self.log("user message appended to the board with its @worker-1 mention")
+        self.log("user message appended to the board with its @private-1 mention")
 
     def step_release_and_review_diffs(self) -> None:
-        self.log("step 6/8: release workers; nothing is merged without Apply")
+        self.log("step 6/8: release privates; nothing is merged without Apply")
         head_before = self.git("rev-parse", "HEAD")
         self.control(release=True)
         self.wait_run(self.run_id, ("completed",), timeout=40)
@@ -490,32 +492,43 @@ class ForceSmoke(p1.Phase1Smoke):
         members = self.query(
             "select status from force_members where force_run_id = ?", (self.run_id,)
         )
-        if sorted(m[0] for m in members) != ["done", "done", "done"]:
+        if sorted(m[0] for m in members) != ["done", "done", "done", "done"]:
             self.fail(f"member statuses after completion = {members}")
+        verdict = self.query("select verdict from force_runs where id = ?", (self.run_id,))[0][0]
+        if verdict != "pass":
+            self.fail(f"captain verdict = {verdict!r}, want 'pass'")
+        board_after = self.query(
+            "select agent, text, mentions_json from force_board where force_run_id = ? order by seq",
+            (self.run_id,),
+        )
+        report = board_after[-1]
+        if report[0] != "captain" or not report[1].startswith("VERDICT: PASS") or "major" not in report[2]:
+            self.fail(f"captain report row = {report!r}")
+        self.wait_text("Captain: PASS", timeout=10)
         tasks = self.query("select status from force_tasks where force_run_id = ?", (self.run_id,))
         if len(tasks) != 2 or any(t[0] != "done" for t in tasks):
             self.fail(f"tasks after completion = {tasks}")
-        # Nothing merged without Apply: the main tree is clean, has no worker
-        # files and HEAD has not moved, while the worker branches carry commits.
+        # Nothing merged without Apply: the main tree is clean, has no private
+        # files and HEAD has not moved, while the private branches carry commits.
         if self.git("status", "--porcelain") != "":
             self.fail(f"main tree changed before Apply: {self.git('status', '--porcelain')!r}")
-        for name in ("worker-1.txt", "worker-2.txt"):
+        for name in ("private-1.txt", "private-2.txt"):
             if (self.repo / name).exists():
                 self.fail(f"{name} appeared in the main tree before Apply")
         if self.git("rev-parse", "HEAD") != head_before:
             self.fail("main HEAD moved before Apply")
-        for worker in ("worker-1", "worker-2"):
-            content = self.git("show", f"vibe/force-{self.run_id}/{worker}:{worker}.txt")
-            if content != f"work by {worker}":
-                self.fail(f"{worker} branch content = {content!r}")
+        for private in ("private-1", "private-2"):
+            content = self.git("show", f"vibe/force-{self.run_id}/{private}:{private}.txt")
+            if content != f"work by {private}":
+                self.fail(f"{private} branch content = {content!r}")
         self.screenshot("04-force-complete.png")
-        self.log("run completed; main tree untouched while worker branches hold the work")
+        self.log("run completed with captain verdict PASS; main tree untouched while private branches hold the work")
 
     def step_apply_and_pr(self) -> None:
-        self.log("step 7/8: Review & apply both workers, then Commit & Open PR")
+        self.log("step 7/8: Review & apply both privates, then Commit & Open PR")
         self.click(self.wait_find(role="button", name="Review & apply", timeout=15))
-        self.wait_text("Apply selected workers", timeout=10)
-        for name in ("Apply worker-1", "Apply worker-2"):
+        self.wait_text("Apply selected privates", timeout=10)
+        for name in ("Apply private-1", "Apply private-2"):
             box = self.wait_find(role="check box", name=name, timeout=10)
             x, y, _, h = self.extents(box)
             self.click_xy(x + 8, y + h // 2)
@@ -528,7 +541,7 @@ class ForceSmoke(p1.Phase1Smoke):
         self.screenshot("05-apply-dialog.png")
         self.click(self.wait_find(role="button", name="Apply selected", timeout=10))
         self.wait_gone(role="button", name="Apply selected", description="apply dialog closed")
-        for name in ("worker-1.txt", "worker-2.txt"):
+        for name in ("private-1.txt", "private-2.txt"):
             self.wait_for(
                 lambda n=name: (self.repo / n).exists(),
                 timeout=10,
@@ -536,13 +549,13 @@ class ForceSmoke(p1.Phase1Smoke):
                 description=f"{name} applied to the main tree",
             )
         status = self.git("status", "--porcelain")
-        if "worker-1.txt" not in status or "worker-2.txt" not in status:
+        if "private-1.txt" not in status or "private-2.txt" not in status:
             self.fail(f"git status after Apply = {status!r}")
         self.wait_text("Changed files", timeout=15)
-        self.wait_text("worker-1.txt", timeout=15)
-        self.wait_text("worker-2.txt", timeout=15)
+        self.wait_text("private-1.txt", timeout=15)
+        self.wait_text("private-2.txt", timeout=15)
         self.screenshot("06-diff-card.png")
-        self.log("Apply wrote both worker files into the main tree; diff card shows them")
+        self.log("Apply wrote both private files into the main tree; diff card shows them")
 
         self.scroll_until_visible(role="button", contains="Commit & Open PR")
         self.fill(self.wait_find(role="entry", name="Branch name", timeout=10), "vibe/force-smoke")
@@ -611,9 +624,11 @@ class ForceSmoke(p1.Phase1Smoke):
         self.click(row)
         self.wait_text("Force · Add retry logic to the client", timeout=15)
         self.wait_text("Read-only · finished", timeout=15)
-        self.wait_text("wrote worker-1.txt", timeout=15)
-        self.wait_text("wrote worker-2.txt", timeout=15)
-        self.wait_text("Worker diffs", timeout=15)
+        self.wait_text("wrote private-1.txt", timeout=15)
+        self.wait_text("wrote private-2.txt", timeout=15)
+        self.wait_text("VERDICT: PASS", timeout=15)
+        self.wait_text("Captain: PASS", timeout=15)
+        self.wait_text("Private diffs", timeout=15)
         for name in ("Stop force", "Message", "Stop"):
             if self.find(role="button", name=name):
                 self.fail(f"read-only Force panel still shows a {name!r} button")
@@ -621,17 +636,17 @@ class ForceSmoke(p1.Phase1Smoke):
         board_rows = self.query(
             "select count(*) from force_board where force_run_id = ?", (self.run_id,)
         )[0][0]
-        if board_rows != 3:  # 2 worker posts + the user message
-            self.fail(f"history board rows = {board_rows}, want 3")
+        if board_rows != 4:  # 2 private posts + the user message + the captain report
+            self.fail(f"history board rows = {board_rows}, want 4")
         self.screenshot("08-reopened-readonly.png")
         self.log("reopened read-only: badge shown, roster/board/diffs intact, no action buttons")
 
-        # Second run in block mode → Stop force. The worker count resets to
+        # Second run in block mode → Stop force. The private count resets to
         # the default (3) on a fresh launch, so step it down to 2 again.
         self.control(mode="block")
         self.switch_to_force_mode()
-        self.click(self.wait_find(role="button", name="Fewer workers", timeout=10))
-        self.wait_text("Workers: 2", timeout=10)
+        self.click(self.wait_find(role="button", name="Fewer privates", timeout=10))
+        self.wait_text("Privates: 2", timeout=10)
         entry = self.wait_find(role="entry", name="Prompt the agent", timeout=10)
         self.fill(entry, "Second goal to stop")
         self.click(self.wait_find(role="button", name="Launch force", timeout=10))
@@ -674,9 +689,9 @@ class ForceSmoke(p1.Phase1Smoke):
                 "select status from force_members where force_run_id = ?", (second_id,)
             )
         ]
-        # A worker that had already finished before the stop may be `done`;
+        # A member that had already finished before the stop may be `done`;
         # nothing may still be running or waiting, and the stop must have
-        # stopped at least the coordinator and one worker.
+        # stopped at least the major and one other member.
         if any(s not in ("stopped", "done") for s in statuses) or statuses.count("stopped") < 2:
             self.fail(f"member statuses after Stop force = {statuses}")
         self.wait_text_gone("Stop force?", description="Stop dialog closed")

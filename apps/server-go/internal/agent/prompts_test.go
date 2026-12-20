@@ -172,7 +172,7 @@ func TestDefaultToolSpecs(t *testing.T) {
 }
 
 func TestDefaultToolSpecsForceTools(t *testing.T) {
-	names := []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete"}
+	names := []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete", "branch_diff", "verify_report"}
 	specs := DefaultToolSpecs(names)
 	if len(specs) != len(names) {
 		t.Fatalf("specs = %d, want %d", len(specs), len(names))
@@ -190,6 +190,8 @@ func TestDefaultToolSpecsForceTools(t *testing.T) {
 		"force_wait":    {"mode"},
 		"task_claim":    nil,
 		"task_complete": {"task_id"},
+		"branch_diff":   nil,
+		"verify_report": {"verdict", "summary"},
 	}
 	for name, want := range required {
 		params := byName[name].Function.Parameters
@@ -221,9 +223,14 @@ func TestDefaultToolSpecsForceTools(t *testing.T) {
 	if fmt.Sprint(channel["enum"]) != "[ALL DEFAULT TOPIC]" {
 		t.Fatalf("board_post channel enum = %v", channel["enum"])
 	}
+	reportProps, _ := byName["verify_report"].Function.Parameters["properties"].(map[string]any)
+	verdict, _ := reportProps["verdict"].(map[string]any)
+	if fmt.Sprint(verdict["enum"]) != "[pass fail]" {
+		t.Fatalf("verify_report verdict enum = %v", verdict["enum"])
+	}
 	// The system prompt lists the Force tools with their summaries.
 	static, _ := BuildSystemPrompt(PromptOptions{Mode: "force", ToolNames: names})
-	for _, want := range []string{"board_post: post a message", "force_wait: wait until woken", "task_complete: mark a task"} {
+	for _, want := range []string{"board_post: post a message", "force_wait: wait until woken", "task_complete: mark a task", "branch_diff: read the review diff", "verify_report: record your pass/fail verdict"} {
 		if !strings.Contains(static, want) {
 			t.Fatalf("system prompt missing %q", want)
 		}

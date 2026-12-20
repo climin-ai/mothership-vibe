@@ -58,12 +58,12 @@ export function StopForceDialog() {
           <p className="text-body text-muted-foreground">
             Stopping{' '}
             <span className="font-medium text-foreground">{target?.title ?? 'this Force run'}</span>{' '}
-            cancels every running worker. Partial work already committed on their branches is kept
-            for review.
+            cancels every running private and the captain. Partial work already committed on the
+            private branches is kept for review.
           </p>
 
           {activeMembers.length > 0 ? (
-            <ul aria-label="Active workers" className="mt-3 space-y-1">
+            <ul aria-label="Active members" className="mt-3 space-y-1">
               {activeMembers.map((member) => (
                 <li
                   key={member.id}

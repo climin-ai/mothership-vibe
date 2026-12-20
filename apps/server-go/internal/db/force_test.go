@@ -8,8 +8,20 @@ import (
 	"testing"
 )
 
-// forceSeed creates a workspace, one Force run and the coordinator + two
-// worker sessions and members used by the Force query and constraint tests.
+// migrationIndex returns the index of the named migration in Migrations.
+func migrationIndex(t *testing.T, id string) int {
+	t.Helper()
+	for i, m := range Migrations {
+		if m.ID == id {
+			return i
+		}
+	}
+	t.Fatalf("migration %s not found", id)
+	return -1
+}
+
+// forceSeed creates a workspace, one Force run and the major, captain + two
+// private sessions and members used by the Force query and constraint tests.
 func forceSeed(t *testing.T, q *Queries) {
 	t.Helper()
 	ctx := context.Background()
@@ -20,20 +32,18 @@ func forceSeed(t *testing.T, q *Queries) {
 		t.Fatalf("force run: %v", err)
 	}
 	for _, m := range []struct {
-		id, session, name, role, branch, worktree string
+		id, session, name, role, title, branch, worktree string
 	}{
-		{"fm_c", "sess_c", "coordinator", "coordinator", "", ""},
-		{"fm_w1", "sess_w1", "worker-1", "worker", "vibe/force-fr_1/worker-1", "/data/force/fr_1/worktrees/worker-1"},
-		{"fm_w2", "sess_w2", "worker-2", "worker", "vibe/force-fr_1/worker-2", "/data/force/fr_1/worktrees/worker-2"},
+		{"fm_major", "sess_major", "major", "major", "Major", "", ""},
+		{"fm_captain", "sess_captain", "captain", "captain", "Captain", "", ""},
+		{"fm_p1", "sess_p1", "private-1", "private", "private-1", "vibe/force-fr_1/private-1", "/data/force/fr_1/worktrees/private-1"},
+		{"fm_p2", "sess_p2", "private-2", "private", "private-2", "vibe/force-fr_1/private-2", "/data/force/fr_1/worktrees/private-2"},
 	} {
 		sess := &Session{
 			ID: m.session, WorkspaceID: strPtr("ws_1"), Kind: "force", ForceRunID: strPtr("fr_1"),
-			ForceRole: strPtr(m.role), ModelID: "climin/code-fast", Mode: "force",
+			ForceRole: strPtr(m.role), Title: m.title, ModelID: "climin/code-fast", Mode: "force",
 		}
-		if m.role == "coordinator" {
-			sess.Title = "Coordinator"
-		} else {
-			sess.Title = m.name
+		if m.role == "private" {
 			sess.BranchName = strPtr(m.branch)
 			sess.WorktreePath = strPtr(m.worktree)
 		}
@@ -41,7 +51,7 @@ func forceSeed(t *testing.T, q *Queries) {
 			t.Fatalf("session %s: %v", m.session, err)
 		}
 		member := &ForceMember{ID: m.id, ForceRunID: "fr_1", SessionID: m.session, Name: m.name, Role: m.role}
-		if m.role == "worker" {
+		if m.role == "private" {
 			member.BranchName = strPtr(m.branch)
 			member.WorktreePath = strPtr(m.worktree)
 		}
@@ -53,9 +63,9 @@ func forceSeed(t *testing.T, q *Queries) {
 	if err != nil {
 		t.Fatalf("get force run: %v", err)
 	}
-	run.CoordinatorSessionID = strPtr("sess_c")
+	run.CoordinatorSessionID = strPtr("sess_major")
 	if err := q.UpdateForceRun(ctx, run); err != nil {
-		t.Fatalf("link coordinator: %v", err)
+		t.Fatalf("link major session: %v", err)
 	}
 }
 
@@ -163,14 +173,21 @@ func TestForceMigrationSchema(t *testing.T) {
 	}
 	assertNoFKViolations(t, conn)
 
-	// Migration 016 is recorded once; a second Run is a no-op.
-	var applied int
-	if err := conn.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM schema_migrations WHERE id = '016_create_force_tables'`).Scan(&applied); err != nil {
-		t.Fatalf("schema_migrations: %v", err)
+	// Migration 017 added the verdict column and rebuilt the rank tables.
+	if !tableColumns(t, conn, "force_runs")["verdict"] {
+		t.Fatal("force_runs.verdict missing")
 	}
-	if applied != 1 {
-		t.Fatalf("016_create_force_tables recorded %d times, want 1", applied)
+
+	// Migrations 016 and 017 are recorded once; a second Run is a no-op.
+	for _, id := range []string{"016_create_force_tables", "017_force_ranks_and_verifier"} {
+		var applied int
+		if err := conn.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM schema_migrations WHERE id = ?`, id).Scan(&applied); err != nil {
+			t.Fatalf("schema_migrations: %v", err)
+		}
+		if applied != 1 {
+			t.Fatalf("%s recorded %d times, want 1", id, applied)
+		}
 	}
 	if err := Run(ctx, conn, Migrations); err != nil {
 		t.Fatalf("second Run: %v", err)
@@ -181,7 +198,7 @@ func TestForceMigrationRebuildPreservesExistingData(t *testing.T) {
 	conn := openTestDB(t)
 	ctx := context.Background()
 	// Apply everything before the Force migration (001–015).
-	if err := Run(ctx, conn, Migrations[:len(Migrations)-1]); err != nil {
+	if err := Run(ctx, conn, Migrations[:migrationIndex(t, "016_create_force_tables")]); err != nil {
 		t.Fatalf("Run pre-force migrations: %v", err)
 	}
 	// Raw SQL: the queries below always write the Force columns added by 016.
@@ -279,14 +296,17 @@ func TestForceCheckConstraints(t *testing.T) {
 		sql  string
 		want string
 	}{
-		{"member role", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_extra', 'lead', 'lead')`, "CHECK constraint failed"},
-		{"member status", `INSERT INTO force_members (id, force_run_id, session_id, name, role, status, branch_name, worktree_path) VALUES ('x', 'fr_1', 'sess_c', 'w', 'worker', 'bogus', 'b', 'w')`, "CHECK constraint failed"},
-		{"worker without branch", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_c', 'w', 'worker')`, "CHECK constraint failed"},
-		{"worker without worktree", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name) VALUES ('x', 'fr_1', 'sess_c', 'w', 'worker', 'b')`, "CHECK constraint failed"},
-		{"member name duplicate", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_c', 'coordinator', 'coordinator')`, "UNIQUE constraint failed"},
-		{"member session duplicate", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name, worktree_path) VALUES ('x', 'fr_1', 'sess_w1', 'worker-9', 'worker', 'b', 'w')`, "UNIQUE constraint failed"},
-		{"member missing run", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_missing', 'sess_c2', 'c', 'coordinator')`, "FOREIGN KEY constraint failed"},
+		{"member role old worker", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name, worktree_path) VALUES ('x', 'fr_1', 'sess_extra', 'worker-9', 'worker', 'b', 'w')`, "CHECK constraint failed"},
+		{"member role old coordinator", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_extra', 'coordinator', 'coordinator')`, "CHECK constraint failed"},
+		{"member role unknown", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_extra', 'lead', 'lead')`, "CHECK constraint failed"},
+		{"member status", `INSERT INTO force_members (id, force_run_id, session_id, name, role, status, branch_name, worktree_path) VALUES ('x', 'fr_1', 'sess_major', 'private-9', 'private', 'bogus', 'b', 'w')`, "CHECK constraint failed"},
+		{"private without branch", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_major', 'private-9', 'private')`, "CHECK constraint failed"},
+		{"private without worktree", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name) VALUES ('x', 'fr_1', 'sess_major', 'private-9', 'private', 'b')`, "CHECK constraint failed"},
+		{"member name duplicate", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_1', 'sess_major', 'major', 'major')`, "UNIQUE constraint failed"},
+		{"member session duplicate", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name, worktree_path) VALUES ('x', 'fr_1', 'sess_p1', 'private-9', 'private', 'b', 'w')`, "UNIQUE constraint failed"},
+		{"member missing run", `INSERT INTO force_members (id, force_run_id, session_id, name, role) VALUES ('x', 'fr_missing', 'sess_c2', 'captain', 'captain')`, "FOREIGN KEY constraint failed"},
 		{"run status", `INSERT INTO force_runs (id, workspace_id, title, goal, status) VALUES ('fr_x', 'ws_1', 't', 'g', 'paused')`, "CHECK constraint failed"},
+		{"run verdict", `INSERT INTO force_runs (id, workspace_id, title, goal, verdict) VALUES ('fr_x', 'ws_1', 't', 'g', 'maybe')`, "CHECK constraint failed"},
 		{"run worker_count 0", `INSERT INTO force_runs (id, workspace_id, title, goal, worker_count) VALUES ('fr_x', 'ws_1', 't', 'g', 0)`, "CHECK constraint failed"},
 		{"run worker_count 9", `INSERT INTO force_runs (id, workspace_id, title, goal, worker_count) VALUES ('fr_x', 'ws_1', 't', 'g', 9)`, "CHECK constraint failed"},
 		{"run max_turns 0", `INSERT INTO force_runs (id, workspace_id, title, goal, max_turns_per_worker) VALUES ('fr_x', 'ws_1', 't', 'g', 0)`, "CHECK constraint failed"},
@@ -318,18 +338,20 @@ func TestForceCheckConstraints(t *testing.T) {
 		name string
 		sql  string
 	}{
-		{"coordinator without branch", `INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, model_id, mode) VALUES ('sess_c3', 'ws_1', 'force', 'fr_1', 'coordinator', 'm', 'force')`},
-		{"worker with branch and worktree", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name, worktree_path) VALUES ('fm_c2', 'fr_1', 'sess_c3', 'worker-9', 'worker', 'vibe/force-fr_1/worker-9', '/data/w9')`},
+		{"major without branch", `INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, model_id, mode) VALUES ('sess_c3', 'ws_1', 'force', 'fr_1', 'major', 'm', 'force')`},
+		{"private session", `INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, model_id, mode) VALUES ('sess_c4', 'ws_1', 'force', 'fr_1', 'private', 'm', 'force')`},
+
+		{"private with branch and worktree", `INSERT INTO force_members (id, force_run_id, session_id, name, role, branch_name, worktree_path) VALUES ('fm_c2', 'fr_1', 'sess_c4', 'private-9', 'private', 'vibe/force-fr_1/private-9', '/data/w9')`},
 		{"board entry defaults", `INSERT INTO force_board (id, force_run_id, seq, agent, text) VALUES ('fb_ok', 'fr_1', 1, 'user', 'hi')`},
 		{"task open", `INSERT INTO force_tasks (id, force_run_id, title) VALUES ('ft_ok', 'fr_1', 'Do it')`},
-		{"force tool call", `INSERT INTO runs (id, session_id, model_id) VALUES ('run_ok', 'sess_w1', 'm')`},
+		{"force tool call", `INSERT INTO runs (id, session_id, model_id) VALUES ('run_ok', 'sess_p1', 'm')`},
 	}
 	for _, tc := range good {
 		if _, err := conn.ExecContext(ctx, tc.sql); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 	}
-	for _, tool := range []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete"} {
+	for _, tool := range []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete", "branch_diff", "verify_report"} {
 		if _, err := conn.ExecContext(ctx,
 			`INSERT INTO tool_calls (id, run_id, tool_name, args_json) VALUES (?, 'run_ok', ?, '{}')`,
 			"tc_"+tool, tool); err != nil {
@@ -352,10 +374,10 @@ func TestForceCheckConstraints(t *testing.T) {
 
 	// Cascade: deleting a member session removes the member; deleting the run
 	// cascades members, board and tasks.
-	if _, err := conn.ExecContext(ctx, `DELETE FROM sessions WHERE id = 'sess_w2'`); err != nil {
-		t.Fatalf("delete worker session: %v", err)
+	if _, err := conn.ExecContext(ctx, `DELETE FROM sessions WHERE id = 'sess_p2'`); err != nil {
+		t.Fatalf("delete private session: %v", err)
 	}
-	if _, err := q.GetForceMember(ctx, "fm_w2"); !errors.Is(err, ErrNotFound) {
+	if _, err := q.GetForceMember(ctx, "fm_p2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("member after session delete = %v, want ErrNotFound", err)
 	}
 	if _, err := conn.ExecContext(ctx, `DELETE FROM sessions WHERE force_run_id = 'fr_1'`); err != nil {
@@ -392,8 +414,17 @@ func TestForceRunQueries(t *testing.T) {
 	}
 	if got.Status != "planning" || got.WorkerCount != 3 || got.MaxTurnsPerWorker != 20 ||
 		got.WallClockSeconds != 1800 || got.TokenCeiling != 2000000 || got.DeletedAt != nil ||
-		got.StartedAt != nil || got.FinishedAt != nil {
+		got.StartedAt != nil || got.FinishedAt != nil || got.Verdict != nil {
 		t.Fatalf("defaults = %+v", got)
+	}
+	if updatedAt, err := q.SetForceRunVerdict(ctx, "fr_1", "pass"); err != nil || updatedAt == "" {
+		t.Fatalf("SetForceRunVerdict = %q, %v", updatedAt, err)
+	}
+	if got, _ = q.GetForceRun(ctx, "fr_1"); got.Verdict == nil || *got.Verdict != "pass" {
+		t.Fatalf("verdict after SetForceRunVerdict = %+v", got)
+	}
+	if _, err := q.SetForceRunVerdict(ctx, "fr_missing", "fail"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetForceRunVerdict missing = %v, want ErrNotFound", err)
 	}
 
 	// Update lifecycle + totals, then add usage atomically.
@@ -476,33 +507,39 @@ func TestForceMemberBoardAndTaskQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListForceMembers: %v", err)
 	}
-	if len(members) != 3 || members[0].Name != "coordinator" || members[1].Name != "worker-1" || members[2].Name != "worker-2" {
+	if len(members) != 4 || members[0].Name != "major" || members[1].Name != "captain" || members[2].Name != "private-1" || members[3].Name != "private-2" {
 		t.Fatalf("roster = %+v", members)
 	}
-	if members[0].BranchName != nil || members[0].WorktreePath != nil || members[1].BranchName == nil || *members[1].BranchName != "vibe/force-fr_1/worker-1" {
-		t.Fatalf("member branch/worktree = %+v", members)
+	if members[0].Role != "major" || members[1].Role != "captain" || members[2].Role != "private" || members[3].Role != "private" {
+		t.Fatalf("roles = %+v", members)
+	}
+	if members[0].BranchName != nil || members[0].WorktreePath != nil || members[1].BranchName != nil || members[1].WorktreePath != nil {
+		t.Fatalf("major/captain must not have a branch or worktree: %+v", members[:2])
+	}
+	if members[2].BranchName == nil || *members[2].BranchName != "vibe/force-fr_1/private-1" {
+		t.Fatalf("member branch/worktree = %+v", members[2])
 	}
 	if members[0].Status != "idle" || members[0].TurnsUsed != 0 || members[0].TokensUsed != 0 {
 		t.Fatalf("member defaults = %+v", members[0])
 	}
-	bySession, err := q.GetForceMemberBySession(ctx, "sess_w1")
-	if err != nil || bySession.ID != "fm_w1" {
+	bySession, err := q.GetForceMemberBySession(ctx, "sess_p1")
+	if err != nil || bySession.ID != "fm_p1" {
 		t.Fatalf("GetForceMemberBySession = %+v, %v", bySession, err)
 	}
 
-	m := members[1]
+	m := members[2]
 	m.Status = "working"
 	m.ErrorCode = nil
 	if err := q.UpdateForceMember(ctx, &m); err != nil {
 		t.Fatalf("UpdateForceMember: %v", err)
 	}
-	if err := q.AddForceMemberUsage(ctx, "fm_w1", 1200, 0.25, 1); err != nil {
+	if err := q.AddForceMemberUsage(ctx, "fm_p1", 1200, 0.25, 1); err != nil {
 		t.Fatalf("AddForceMemberUsage: %v", err)
 	}
-	if err := q.AddForceMemberUsage(ctx, "fm_w1", 800, 0.5, 1); err != nil {
+	if err := q.AddForceMemberUsage(ctx, "fm_p1", 800, 0.5, 1); err != nil {
 		t.Fatalf("AddForceMemberUsage: %v", err)
 	}
-	reloadedMember, err := q.GetForceMember(ctx, "fm_w1")
+	reloadedMember, err := q.GetForceMember(ctx, "fm_p1")
 	if err != nil || reloadedMember.Status != "working" || reloadedMember.TokensUsed != 2000 || reloadedMember.CostUSD != 0.75 || reloadedMember.TurnsUsed != 2 {
 		t.Fatalf("member after usage = %+v, %v", reloadedMember, err)
 	}
@@ -519,11 +556,11 @@ func TestForceMemberBoardAndTaskQueries(t *testing.T) {
 		if seq != i+1 {
 			t.Fatalf("seq = %d, want %d", seq, i+1)
 		}
-		entry := &ForceBoardEntry{ID: "fb_" + string(rune('a'+i)), ForceRunID: "fr_1", Seq: seq, Agent: "worker-1", Text: text}
+		entry := &ForceBoardEntry{ID: "fb_" + string(rune('a'+i)), ForceRunID: "fr_1", Seq: seq, Agent: "private-1", Text: text}
 		if i == 2 {
-			entry.Agent = "coordinator"
+			entry.Agent = "major"
 			entry.Channel = "TOPIC"
-			entry.MentionsJSON = `["worker-1"]`
+			entry.MentionsJSON = `["private-1"]`
 		}
 		if err := q.CreateForceBoardEntry(ctx, entry); err != nil {
 			t.Fatalf("CreateForceBoardEntry: %v", err)
@@ -561,8 +598,8 @@ func TestForceMemberBoardAndTaskQueries(t *testing.T) {
 	if err != nil || len(other) != 0 {
 		t.Fatalf("empty channel filter = %+v, %v", other, err)
 	}
-	topic, _, err = q.ListForceBoardEntries(ctx, "fr_1", ForceBoardFilter{Channel: "TOPIC", Agent: "coordinator"}, ListParams{})
-	if err != nil || len(topic) != 1 || topic[0].Seq != 3 || topic[0].MentionsJSON != `["worker-1"]` {
+	topic, _, err = q.ListForceBoardEntries(ctx, "fr_1", ForceBoardFilter{Channel: "TOPIC", Agent: "major"}, ListParams{})
+	if err != nil || len(topic) != 1 || topic[0].Seq != 3 || topic[0].MentionsJSON != `["private-1"]` {
 		t.Fatalf("topic filter = %+v, %v", topic, err)
 	}
 	since, _, err := q.ListForceBoardEntries(ctx, "fr_1", ForceBoardFilter{SinceSeq: 3}, ListParams{})
@@ -583,38 +620,38 @@ func TestForceMemberBoardAndTaskQueries(t *testing.T) {
 	if err != nil || len(tasks) != 2 || tasks[0].Status != "open" || tasks[0].ClaimedByMemberID != nil {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	claimed, err := q.ClaimForceTask(ctx, "ft_1", "fm_w1")
-	if err != nil || claimed.Status != "claimed" || claimed.ClaimedByMemberID == nil || *claimed.ClaimedByMemberID != "fm_w1" {
+	claimed, err := q.ClaimForceTask(ctx, "ft_1", "fm_p1")
+	if err != nil || claimed.Status != "claimed" || claimed.ClaimedByMemberID == nil || *claimed.ClaimedByMemberID != "fm_p1" {
 		t.Fatalf("ClaimForceTask = %+v, %v", claimed, err)
 	}
-	if _, err := q.ClaimForceTask(ctx, "ft_1", "fm_w2"); !errors.Is(err, ErrConflict) {
+	if _, err := q.ClaimForceTask(ctx, "ft_1", "fm_p2"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second claim = %v, want ErrConflict", err)
 	}
-	if _, err := q.ClaimForceTask(ctx, "ft_missing", "fm_w1"); !errors.Is(err, ErrNotFound) {
+	if _, err := q.ClaimForceTask(ctx, "ft_missing", "fm_p1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("claim missing = %v, want ErrNotFound", err)
 	}
-	if err := q.CompleteForceTask(ctx, "ft_1", "fm_w2", "done", strPtr("nope")); !errors.Is(err, ErrConflict) {
+	if err := q.CompleteForceTask(ctx, "ft_1", "fm_p2", "done", strPtr("nope")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("complete by non-claimer = %v, want ErrConflict", err)
 	}
-	if err := q.CompleteForceTask(ctx, "ft_1", "fm_w1", "blocked", nil); err == nil {
+	if err := q.CompleteForceTask(ctx, "ft_1", "fm_p1", "blocked", nil); err == nil {
 		t.Fatal("CompleteForceTask with invalid status must error")
 	}
-	if err := q.CompleteForceTask(ctx, "ft_1", "fm_w1", "done", strPtr("Extracted retry client")); err != nil {
+	if err := q.CompleteForceTask(ctx, "ft_1", "fm_p1", "done", strPtr("Extracted retry client")); err != nil {
 		t.Fatalf("CompleteForceTask: %v", err)
 	}
 	done, _ := q.GetForceTask(ctx, "ft_1")
 	if done.Status != "done" || done.ResultSummary == nil || *done.ResultSummary != "Extracted retry client" {
 		t.Fatalf("completed task = %+v", done)
 	}
-	if err := q.CompleteForceTask(ctx, "ft_missing", "fm_w1", "done", nil); !errors.Is(err, ErrNotFound) {
+	if err := q.CompleteForceTask(ctx, "ft_missing", "fm_p1", "done", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("complete missing = %v, want ErrNotFound", err)
 	}
-	if err := q.CompleteForceTask(ctx, "ft_2", "fm_w1", "done", nil); !errors.Is(err, ErrConflict) {
+	if err := q.CompleteForceTask(ctx, "ft_2", "fm_p1", "done", nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("complete open task = %v, want ErrConflict", err)
 	}
 
 	// Force runs link to their turns through runs.force_run_id.
-	if err := q.CreateRun(ctx, &RunRecord{ID: "run_f", SessionID: "sess_w1", ForceRunID: strPtr("fr_1"), ModelID: "m"}); err != nil {
+	if err := q.CreateRun(ctx, &RunRecord{ID: "run_f", SessionID: "sess_p1", ForceRunID: strPtr("fr_1"), ModelID: "m"}); err != nil {
 		t.Fatalf("CreateRun with force_run_id: %v", err)
 	}
 	runRec, err := q.GetRun(ctx, "run_f")
@@ -624,6 +661,79 @@ func TestForceMemberBoardAndTaskQueries(t *testing.T) {
 	var indexed int
 	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE force_run_id = 'fr_1'`).Scan(&indexed); err != nil || indexed != 1 {
 		t.Fatalf("runs by force_run_id = %d, %v", indexed, err)
+	}
+}
+
+func TestForceRanksMigrationConvertsExistingRuns(t *testing.T) {
+	conn := openTestDB(t)
+	ctx := context.Background()
+	// Apply 001–016, seed a pre-ranks Force run (coordinator + worker-N), then apply 017.
+	if err := Run(ctx, conn, Migrations[:migrationIndex(t, "017_force_ranks_and_verifier")]); err != nil {
+		t.Fatalf("Run up to 016: %v", err)
+	}
+	seed := []string{
+		`INSERT INTO workspaces (id, name, slug, local_path) VALUES ('ws_1', 'app', 'app', '/home/u/app')`,
+		`INSERT INTO force_runs (id, workspace_id, coordinator_session_id, title, goal, status) VALUES ('fr_old', 'ws_1', NULL, 'Old run', 'Goal', 'completed')`,
+		`INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, title, model_id, mode) VALUES ('sess_c', 'ws_1', 'force', 'fr_old', 'coordinator', 'Coordinator', 'm', 'force')`,
+		`INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, branch_name, worktree_path, title, model_id, mode) VALUES ('sess_w1', 'ws_1', 'force', 'fr_old', 'worker', 'vibe/force-fr_old/worker-1', '/data/force/fr_old/worktrees/worker-1', 'worker-1', 'm', 'force')`,
+		`UPDATE force_runs SET coordinator_session_id = 'sess_c' WHERE id = 'fr_old'`,
+		`INSERT INTO force_members (id, force_run_id, session_id, name, role, status, branch_name, worktree_path) VALUES ('fm_c', 'fr_old', 'sess_c', 'coordinator', 'coordinator', 'done', NULL, NULL)`,
+		`INSERT INTO force_members (id, force_run_id, session_id, name, role, status, branch_name, worktree_path) VALUES ('fm_w1', 'fr_old', 'sess_w1', 'worker-1', 'worker', 'done', 'vibe/force-fr_old/worker-1', '/data/force/fr_old/worktrees/worker-1')`,
+		`INSERT INTO force_board (id, force_run_id, seq, agent, mentions_json, text) VALUES ('fb_1', 'fr_old', 1, 'worker-1', '["coordinator"]', '@coordinator wrote worker-1.txt')`,
+		`INSERT INTO force_board (id, force_run_id, seq, agent, mentions_json, text) VALUES ('fb_2', 'fr_old', 2, 'coordinator', '["worker-1"]', 'Looks good')`,
+		`INSERT INTO runs (id, session_id, force_run_id, model_id) VALUES ('run_old', 'sess_w1', 'fr_old', 'm')`,
+		`INSERT INTO tool_calls (id, run_id, tool_name, args_json) VALUES ('tc_old', 'run_old', 'board_post', '{}')`,
+	}
+	for _, stmt := range seed {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed %q: %v", stmt, err)
+		}
+	}
+
+	if err := Run(ctx, conn, Migrations); err != nil {
+		t.Fatalf("Run 017: %v", err)
+	}
+	q := NewQueries(conn)
+
+	members, err := q.ListForceMembers(ctx, "fr_old")
+	if err != nil || len(members) != 2 {
+		t.Fatalf("members = %+v, %v", members, err)
+	}
+	if members[0].Name != "major" || members[0].Role != "major" || members[0].Status != "done" {
+		t.Fatalf("converted major = %+v", members[0])
+	}
+	if members[1].Name != "private-1" || members[1].Role != "private" || members[1].BranchName == nil || *members[1].BranchName != "vibe/force-fr_old/worker-1" {
+		t.Fatalf("converted private = %+v", members[1])
+	}
+	sessMajor, err := q.GetSession(ctx, "sess_c")
+	if err != nil || sessMajor.ForceRole == nil || *sessMajor.ForceRole != "major" || sessMajor.Title != "Major" {
+		t.Fatalf("converted major session = %+v, %v", sessMajor, err)
+	}
+	sessPrivate, err := q.GetSession(ctx, "sess_w1")
+	if err != nil || sessPrivate.ForceRole == nil || *sessPrivate.ForceRole != "private" || sessPrivate.Title != "private-1" {
+		t.Fatalf("converted private session = %+v, %v", sessPrivate, err)
+	}
+	entries, _, err := q.ListForceBoardEntries(ctx, "fr_old", ForceBoardFilter{}, ListParams{})
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("board = %+v, %v", entries, err)
+	}
+	if entries[0].Agent != "private-1" || entries[0].MentionsJSON != `["major"]` {
+		t.Fatalf("converted board[0] = %+v", entries[0])
+	}
+	if entries[1].Agent != "major" || entries[1].MentionsJSON != `["private-1"]` {
+		t.Fatalf("converted board[1] = %+v", entries[1])
+	}
+	run, err := q.GetForceRun(ctx, "fr_old")
+	if err != nil || run.Verdict != nil {
+		t.Fatalf("converted run = %+v, %v", run, err)
+	}
+	if calls, err := q.ListToolCalls(ctx, "run_old"); err != nil || len(calls) != 1 || calls[0].ToolName != "board_post" {
+		t.Fatalf("tool calls after rebuild = %+v, %v", calls, err)
+	}
+	assertNoFKViolations(t, conn)
+	var fk int
+	if err := conn.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil || fk != 1 {
+		t.Fatalf("foreign_keys = %d, %v after 017 (want 1)", fk, err)
 	}
 }
 

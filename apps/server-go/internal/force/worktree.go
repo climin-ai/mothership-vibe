@@ -29,7 +29,7 @@ const (
 )
 
 // Run IDs are generated internally (fr_<hex>); worker names are
-// coordinator / worker-<n>. Both are validated before they become path
+// major / captain / private-<n>. Both are validated before they become path
 // segments or branch names.
 var (
 	runIDPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)

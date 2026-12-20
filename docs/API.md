@@ -680,7 +680,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 ## 9. Endpoints — Force (multi-agent)
 
 ### 9.1 `POST /api/v1/force`
-* **Purpose:** Launch a Force run: validates the workspace, creates the run, coordinator session and N worker sessions/worktrees.
+* **Purpose:** Launch a Force run: validates the workspace, creates the run, the major session, the captain session (verifier) and N private sessions/worktrees.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D1–D3, Flow 5 · `force_runs`, `force_members`, `sessions`, `workspaces`.
 * **Request body:**
 ```json
@@ -695,14 +695,17 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
   "model_id": "climin/code-fast"
 }
 ```
-`worker_count` 1–8 (default 3); budgets default from `app_settings`/env.
+`worker_count` 1–8 (default 3) is the number of **privates**; budgets default from `app_settings`/env. Every run also gets one **major** (`major`, plans and consolidates) and one **captain** (`captain`, verifies the private branches).
 * **201 response:**
 ```json
 {
   "id": "fr_01J...", "workspace_id": "ws_...", "title": "Refactor the API client…", "goal": "Refactor the API client and add tests",
   "status": "planning", "worker_count": 3, "max_turns_per_worker": 20, "wall_clock_seconds": 1800,
-  "token_ceiling": 2000000, "tokens_used": 0, "cost_usd": 0.0,
-  "coordinator_session_id": "sess_...", "members": [ { "id": "fm_...", "name": "coordinator", "role": "coordinator", "session_id": "sess_...", "status": "idle" } ],
+  "token_ceiling": 2000000, "tokens_used": 0, "cost_usd": 0.0, "verdict": null,
+  "coordinator_session_id": "sess_...",
+  "members": [ { "id": "fm_...", "name": "major", "role": "major", "session_id": "sess_...", "status": "idle" },
+               { "id": "fm_...", "name": "captain", "role": "captain", "session_id": "sess_...", "status": "idle" },
+               { "id": "fm_...", "name": "private-1", "role": "private", "session_id": "sess_...", "status": "idle" } ],
   "created_at": "2026-12-19T12:00:00.000Z"
 }
 ```
@@ -712,7 +715,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 * **Purpose:** Force run history for a workspace (Force panel history / sidebar).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D8 · `force_runs`.
 * **Query:** `workspace_id` (optional), `limit`, `cursor`, `sort` (`created_at` default `-created_at`), `status`.
-* **200 response:** list envelope of force-run summaries (`id`, `title`, `status`, `worker_count`, `tokens_used`, `started_at`, `finished_at`, `created_at`).
+* **200 response:** list envelope of force-run summaries (`id`, `title`, `status`, `worker_count`, `tokens_used`, `verdict`, `started_at`, `finished_at`, `created_at`).
 * **Errors:** `400`, `401`.
 
 ### 9.3 `GET /api/v1/force/{id}`
@@ -723,11 +726,13 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 {
   "id": "fr_...", "workspace_id": "ws_...", "title": "…", "goal": "…", "status": "running",
   "worker_count": 3, "tokens_used": 41200, "cost_usd": 0.0, "token_ceiling": 2000000,
-  "wall_clock_seconds": 1800, "started_at": "2026-12-19T12:00:05.000Z", "finished_at": null,
-  "members": [ { "id": "fm_1", "name": "coordinator", "role": "coordinator", "session_id": "sess_c", "status": "working",
+  "wall_clock_seconds": 1800, "started_at": "2026-12-19T12:00:05.000Z", "finished_at": null, "verdict": null,
+  "members": [ { "id": "fm_1", "name": "major", "role": "major", "session_id": "sess_m", "status": "waiting",
                  "branch_name": null, "worktree_path": null, "tokens_used": 12000, "cost_usd": 0.0, "turns_used": 2, "error_code": null },
-               { "id": "fm_2", "name": "worker-1", "role": "worker", "session_id": "sess_w1", "status": "working",
-                 "branch_name": "vibe/force-fr_01J/worker-1", "worktree_path": "/home/zvirox/.local/share/mothership-vibe/force/fr_01J/worktrees/worker-1",
+               { "id": "fm_2", "name": "captain", "role": "captain", "session_id": "sess_cap", "status": "idle",
+                 "branch_name": null, "worktree_path": null, "tokens_used": 0, "cost_usd": 0.0, "turns_used": 0, "error_code": null },
+               { "id": "fm_3", "name": "private-1", "role": "private", "session_id": "sess_p1", "status": "working",
+                 "branch_name": "vibe/force-fr_01J/private-1", "worktree_path": "/home/zvirox/.local/share/mothership-vibe/force/fr_01J/worktrees/private-1",
                  "tokens_used": 14600, "cost_usd": 0.0, "turns_used": 3, "error_code": null } ],
   "tasks": [ { "id": "ft_1", "title": "Extract retry client", "status": "claimed", "claimed_by_member_id": "fm_2" } ]
 }
@@ -741,38 +746,42 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 * **200 response:** SSE events:
   ```
   event: member
-  data: {"id":"fm_2","name":"worker-1","status":"working","tokens_used":14600,"turns_used":3}
+  data: {"id":"fm_3","name":"private-1","role":"private","status":"working","tokens_used":14600,"turns_used":3}
 
   event: board
-  data: {"id":"fb_...","seq":7,"agent":"worker-1","channel":"DEFAULT","mentions":["coordinator"],"text":"Done with task 1"}
+  data: {"id":"fb_...","seq":7,"agent":"private-1","channel":"DEFAULT","mentions":["major"],"text":"@major Done with task 1"}
 
   event: task
-  data: {"id":"ft_1","status":"done","claimed_by_member_id":"fm_2"}
+  data: {"id":"ft_1","status":"done","claimed_by_member_id":"fm_3"}
 
   event: budget
   data: {"tokens_used":1600000,"token_ceiling":2000000,"warning":true}
 
   event: run
+  data: {"id":"fr_...","status":"running","verdict":"pass"}
+
+  event: run
   data: {"id":"fr_...","status":"completed","finished_at":"2026-12-19T12:04:12.000Z"}
   ```
+  A `run` event with `verdict` is emitted when the captain records its pass/fail report (`verify_report`); the snapshot `run` event carries `verdict` too once reported.
 * **Errors (before stream):** `404`, `401`.
 
 ### 9.5 `POST /api/v1/force/{id}/message`
-* **Purpose:** Send a message from the user (as `user`) to a member (or the coordinator) on the board.
+* **Purpose:** Send a message from the user (as `user`) to a member (or the major) on the board.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D5 (steer) · `force_board`.
-* **Request body:** `{ "to": "worker-1", "text": "Focus on the retry timeout first" }` (`to` optional → coordinator).
-* **201 response:** `{ "id": "fb_...", "seq": 9, "agent": "user", "channel": "DEFAULT", "mentions": ["worker-1"], "text": "…", "created_at": "…" }`
+* **Request body:** `{ "to": "private-1", "text": "Focus on the retry timeout first" }` (`to` optional → `major`; `captain`, `private-N` and `major` are all valid recipients).
+* **201 response:** `{ "id": "fb_...", "seq": 9, "agent": "user", "channel": "DEFAULT", "mentions": ["private-1"], "text": "…", "created_at": "…" }`
 * **Errors:** `400`, `404` (run/member), `409 CONFLICT` (run not active), `401`.
 
 ### 9.6 `POST /api/v1/force/{id}/stop`
-* **Purpose:** Stop the whole run (or one member via `member_id`); marks stopped, cancels worker contexts, keeps partial results.
+* **Purpose:** Stop the whole run (or one member via `member_id`); marks stopped, cancels member contexts, keeps partial results.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D5, §6.6 `Stop force?` · `force_runs`, `force_members`, `runs`.
 * **Request body:** `{ "member_id": "fm_2" }` (optional; omit to stop the run).
 * **200 response:** `{ "id": "fr_...", "status": "stopped", "stopped_members": ["fm_2", "fm_3"], "finished_at": "2026-12-19T12:05:00.000Z" }`
 * **Errors:** `404`, `409 CONFLICT` (already terminal), `401`.
 
 ### 9.7 `POST /api/v1/force/{id}/apply`
-* **Purpose:** Apply selected workers' branches into the main working tree as **one snapshot** (never auto-merge); conflicts return a report and leave the tree untouched.
+* **Purpose:** Apply selected privates' branches into the main working tree as **one snapshot** (never auto-merge); conflicts return a report and leave the tree untouched.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D7, Flow 5 · `force_runs`, `force_members`, `turn_snapshots`, `workspaces`.
 * **Request body:** `{ "worker_ids": ["fm_2", "fm_4"] }`
 * **200 response:**
@@ -782,7 +791,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 ```
 On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.ts", "members": ["fm_2", "fm_4"] } ] }`.
 * **Errors:** `400` (empty/invalid worker list), `404`, `409 CONFLICT` (run not completed / conflict / dirty tree), `422` (members have no commits), `401`.
-* **Implementation (P5.6):** `internal/force/apply.go`. When a worker finishes, the runtime commits whatever it changed in its worktree to its branch (`force(<run>): <worker> work`; protected paths `.git`/`.env*` are never staged) so the branch is what diffs/apply read. Apply requires `status = completed`, worker members of this run (coordinator ids → 400, unknown → 404), a clean main tree, and every selected branch descending from the current HEAD with at least one commit (`422 <name> has no commits to apply`). If two selected workers changed the same path → `409 CONFLICT` with `details.conflicts` and nothing written. Otherwise the changed files are written from each branch into the main working tree (deletions remove the file; the index is untouched so the change shows as a normal working-tree change), a pre-apply `turn_snapshots` row is captured (revert it with `POST /workspaces/{id}/revert {turn_snapshot_id, confirm:true}` to undo the whole apply), and `snapshot_id` is the `GET /workspaces/{id}/diff` snapshot of the applied tree.
+* **Implementation (P5.6, P5.10):** `internal/force/apply.go`. When a private finishes, the runtime commits whatever it changed in its worktree to its branch (`force(<run>): <private> work`; protected paths `.git`/`.env*` are never staged) so the branch is what diffs/apply read. Apply requires `status = completed`, **private** members of this run (major or captain ids → 400, unknown → 404), a clean main tree, and every selected branch descending from the current HEAD with at least one commit (`422 <name> has no commits to apply`). If two selected privates changed the same path → `409 CONFLICT` with `details.conflicts` and nothing written. Otherwise the changed files are written from each branch into the main working tree (deletions remove the file; the index is untouched so the change shows as a normal working-tree change), a pre-apply `turn_snapshots` row is captured (revert it with `POST /workspaces/{id}/revert {turn_snapshot_id, confirm:true}` to undo the whole apply), and `snapshot_id` is the `GET /workspaces/{id}/diff` snapshot of the applied tree.
 
 ### 9.8 `DELETE /api/v1/force/{id}`
 * **Purpose:** Soft-delete a finished Force run (hide from history; worktrees cleaned up).
@@ -790,7 +799,7 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 * **200 response:** `{ "id": "fr_...", "deleted_at": "2026-12-19T12:10:00.000Z", "worktrees_removed": 3 }`
 * **Errors:** `404`, `409 CONFLICT` (run still active), `401`.
 
-* **Implementation (P5.5):** `internal/httpapi/force.routes.go` serves §9.1–§9.8 (board/tasks/diffs endpoints §9.9–§9.11 arrive with P5.8/P5.6). `GET /force/{id}/stream` writes `event: run|member|board|task|budget` frames (each `data:` is the JSON payload shown above), first sends a snapshot (`run`, every `member`, every `task`, then the board entries), sends `: ping` heartbeats every 15 s, and closes after the terminal `run` event (a finished run streams its snapshot and closes). `POST /force/{id}/message` defaults `to` to `coordinator`, validates the member (404), and answers `409` when the run is no longer active; `@name`/`@all` tokens in the text are parsed as mentions too. `POST /force/{id}/stop` without `member_id` stops the whole run and waits up to 5 s for it to settle (`stopped_members` lists the members that were still active); with `member_id` only that member is cancelled and finishes `stopped` (the coordinator cannot be stopped alone — stopping it stops the run). `DELETE /force/{id}` refuses active runs (`409`), removes the worktree directories (branches kept) and soft-deletes the row; it still cleans worktrees when the workspace row was removed. All routes answer `503 SERVICE_UNAVAILABLE` when the Force runtime is not configured.
+* **Implementation (P5.5):** `internal/httpapi/force.routes.go` serves §9.1–§9.8 (board/tasks/diffs endpoints §9.9–§9.11 arrive with P5.8/P5.6). `GET /force/{id}/stream` writes `event: run|member|board|task|budget` frames (each `data:` is the JSON payload shown above), first sends a snapshot (`run`, every `member`, every `task`, then the board entries), sends `: ping` heartbeats every 15 s, and closes after the terminal `run` event (a finished run streams its snapshot and closes). `POST /force/{id}/message` defaults `to` to `major`, validates the member (404), and answers `409` when the run is no longer active; `@name`/`@all` tokens in the text are parsed as mentions too. `POST /force/{id}/stop` without `member_id` stops the whole run and waits up to 5 s for it to settle (`stopped_members` lists the members that were still active); with `member_id` only that member is cancelled and finishes `stopped` (the major cannot be stopped alone — stopping it stops the run; the captain can be stopped alone). `DELETE /force/{id}` refuses active runs (`409`), removes the worktree directories (branches kept) and soft-deletes the row; it still cleans worktrees when the workspace row was removed. All routes answer `503 SERVICE_UNAVAILABLE` when the Force runtime is not configured.
 
 ### 9.9 `GET /api/v1/force/{id}/board`
 * **Purpose:** Board feed with filtering (Force panel).
@@ -800,7 +809,7 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 * **Errors:** `400`, `404`, `401`.
 
 ### 9.10 `GET /api/v1/force/{id}/tasks`
-* **Purpose:** Task list for the Force panel / coordinator view.
+* **Purpose:** Task list for the Force panel / major view.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D4 · `force_tasks`.
 * **Query:** `status`, `limit`, `cursor`.
 * **200 response:** list envelope of tasks.
@@ -808,15 +817,22 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 * **Implementation (P5.8):** both §9.9 and §9.10 are served for active and finished runs (`404` for an unknown or soft-deleted run). `GET /force/{id}/board` rows are `{id, seq, agent, channel, mentions_json, text, created_at}` ordered by `seq` ascending; `channel=ALL` (or omitted) shows every channel, `DEFAULT`/`TOPIC` filter to that channel; `agent`, `since_seq` and `limit` (default 100, 1–500) filter; `cursor` pages via `next_cursor`/`has_more`; invalid values → `400 VALIDATION_ERROR`. `GET /force/{id}/tasks` returns the run's tasks (`{items, next_cursor, has_more}`) in creation order. The SPA's `force-store` uses `GET /force/{id}/board` when a finished run is re-opened read-only (active runs stream live over §9.4).
 
 ### 9.11 `GET /api/v1/force/{id}/diffs`
-* **Purpose:** Per-worker diff summary + merged-candidate diff summary for the review step.
+* **Purpose:** Per-private diff summary + merged-candidate diff summary for the review step.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 D7 · `force_members`, `workspaces` (git worktrees).
 * **200 response:**
 ```json
-{ "workers": [ { "member_id": "fm_2", "name": "worker-1", "branch_name": "vibe/force-fr_01J/worker-1",
+{ "workers": [ { "member_id": "fm_3", "name": "private-1", "branch_name": "vibe/force-fr_01J/private-1",
   "files_changed": 4, "additions": 120, "deletions": 18, "diff": { "snapshot_id": "snap_...", "files": [ … ] } } ] }
 ```
 * **Errors:** `404`, `409 CONFLICT` (run not finished), `401`.
-* **Implementation (P5.6):** each worker entry's `diff` is computed between the worker branch and its merge-base with the workspace HEAD (same shape as the review diff: `snapshot_id`, `files` with hunks, `collapsed_files`, `truncated`, `bytes`; lockfiles collapsed, protected paths filtered). `merged` summarizes applying every worker together: distinct `files_changed` + summed `additions`/`deletions` and the `conflicts` list (`{path, members}`) for paths changed by more than one worker.
+* **Implementation (P5.6, P5.10):** each private entry's `diff` is computed between the private branch and its merge-base with the workspace HEAD (same shape as the review diff: `snapshot_id`, `files` with hunks, `collapsed_files`, `truncated`, `bytes`; lockfiles collapsed, protected paths filtered); only `private` members appear. `merged` summarizes applying every private together: distinct `files_changed` + summed `additions`/`deletions` and the `conflicts` list (`{path, members}`) for paths changed by more than one private.
+
+### 9.12 Force ranks, captain verification and `verify_report` (P5.10)
+Every Force run has three ranks: the **major** (`major`, role `major`; plans the goal into tasks and consolidates; read-only in the main workspace), one **captain** (`captain`, role `captain`; the verifier) and N **privates** (`private-1` … `private-N`, role `private`; each in its own worktree + branch `vibe/force-<run>/<private-N>`). Member names, session titles (`Major`, `Captain`, `private-N`), board handles and `@mentions` use the ranks.
+
+Run order: major plans → privates run in parallel (claim, work, `task_complete`, auto-commit to their branches) → **captain verifies** → major consolidates the summary → run `completed`.
+
+The captain runs in the main workspace with `read_only` permission and its own tool set: `board_post`, `board_read`, `branch_diff` (`{ "member"?: "private-1" }` → files/stats/hunks of that private's branch, or of every private when omitted; read-only, 48 KB cap) and `verify_report` (`{ "verdict": "pass" | "fail", "summary": "…" }`). `verify_report` records `force_runs.verdict`, posts `VERDICT: PASS — <summary>` / `VERDICT: FAIL — <summary>` to the board as `captain` with an explicit `@major` mention, and emits a `run` event carrying `verdict` (the run status stays `running`). The captain is bounded by `max_turns_per_worker`, the wall clock and the token ceiling; a captain failure is recorded on its roster card (`failed` + `error_code`) and does not fail the run (the verdict stays `null`). `GET /force/{id}` and the SSE snapshot expose `verdict` on the run.
 
 ---
 

@@ -30,7 +30,9 @@ import {
   FORCE_MIN_WORKERS,
   FORCE_RUN_STATUSES,
   FORCE_TASK_STATUSES,
-  FORCE_COORDINATOR_NAME,
+  FORCE_MAJOR_NAME,
+  FORCE_CAPTAIN_NAME,
+  FORCE_VERDICTS,
   FORCE_DEFAULTS,
   FORCE_LIMITS,
   forceApplySchema,
@@ -46,8 +48,9 @@ import {
   forceStopSchema,
   forceTaskRowSchema,
   forceTaskStatusSchema,
-  forceWorkerBranch,
-  forceWorkerName,
+  forcePrivateBranch,
+  forcePrivateName,
+  forceVerdictSchema,
 } from '../force.schema';
 import {
   CODE_SESSION_MODES,
@@ -367,7 +370,8 @@ describe('Vibe workspace/session enums (PRD §5.1 E1/G3)', () => {
 describe('Force contracts (PRD §5.1 D)', () => {
   it('enumerates run, member, channel and task states', () => {
     expect(FORCE_RUN_STATUSES).toEqual(['planning', 'running', 'completed', 'stopped', 'failed']);
-    expect(FORCE_MEMBER_ROLES).toEqual(['coordinator', 'worker']);
+    expect(FORCE_MEMBER_ROLES).toEqual(['major', 'captain', 'private']);
+    expect(FORCE_VERDICTS).toEqual(['pass', 'fail']);
     expect(FORCE_MEMBER_STATUSES).toEqual([
       'idle',
       'working',
@@ -379,7 +383,12 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(FORCE_CHANNELS).toEqual(['ALL', 'DEFAULT', 'TOPIC']);
     expect(FORCE_TASK_STATUSES).toEqual(['open', 'claimed', 'done', 'failed']);
     expect(forceRunStatusSchema.parse('running')).toBe('running');
-    expect(forceMemberRoleSchema.parse('worker')).toBe('worker');
+    expect(forceMemberRoleSchema.parse('major')).toBe('major');
+    expect(forceMemberRoleSchema.parse('captain')).toBe('captain');
+    expect(forceMemberRoleSchema.parse('private')).toBe('private');
+    expect(forceVerdictSchema.parse('pass')).toBe('pass');
+    expect(() => forceMemberRoleSchema.parse('worker')).toThrow();
+    expect(() => forceVerdictSchema.parse('maybe')).toThrow();
     expect(forceChannelSchema.parse('DEFAULT')).toBe('DEFAULT');
     expect(forceTaskStatusSchema.parse('claimed')).toBe('claimed');
     expect(() => forceChannelSchema.parse('RANDOM')).toThrow();
@@ -415,13 +424,15 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(forceStopSchema.safeParse({ member_id: 'fm_1' }).success).toBe(true);
   });
 
-  it('force member names and worker branches follow the DB schema', () => {
-    expect(FORCE_COORDINATOR_NAME).toBe('coordinator');
-    expect(forceWorkerName(1)).toBe('worker-1');
-    expect(forceWorkerName(8)).toBe('worker-8');
-    expect(forceWorkerBranch('fr_01J', 'worker-2')).toBe('vibe/force-fr_01J/worker-2');
-    expect(forceMemberNameSchema.safeParse('coordinator').success).toBe(true);
-    expect(forceMemberNameSchema.safeParse('worker-3').success).toBe(true);
+  it('force member names and private branches follow the DB schema', () => {
+    expect(FORCE_MAJOR_NAME).toBe('major');
+    expect(FORCE_CAPTAIN_NAME).toBe('captain');
+    expect(forcePrivateName(1)).toBe('private-1');
+    expect(forcePrivateName(8)).toBe('private-8');
+    expect(forcePrivateBranch('fr_01J', 'private-2')).toBe('vibe/force-fr_01J/private-2');
+    expect(forceMemberNameSchema.safeParse('major').success).toBe(true);
+    expect(forceMemberNameSchema.safeParse('captain').success).toBe(true);
+    expect(forceMemberNameSchema.safeParse('private-3').success).toBe(true);
     expect(forceMemberNameSchema.safeParse('Worker 3').success).toBe(false);
     expect(forceMemberNameSchema.safeParse('').success).toBe(false);
     expect(forceMemberNameSchema.safeParse('a'.repeat(33)).success).toBe(false);
@@ -449,6 +460,7 @@ describe('Force contracts (PRD §5.1 D)', () => {
       tokens_used: 0,
       cost_usd: 0,
       error_code: null,
+      verdict: null,
       started_at: null,
       finished_at: null,
       created_at: '2026-12-19T12:00:00.000Z',
@@ -461,13 +473,15 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(forceRunRowSchema.safeParse({ ...run, status: 'paused' }).success).toBe(false);
     expect(forceRunRowSchema.safeParse({ ...run, tokens_used: -1 }).success).toBe(false);
     expect(forceRunRowSchema.safeParse({ ...run, token_ceiling: 0 }).success).toBe(false);
+    expect(forceRunRowSchema.safeParse({ ...run, verdict: 'pass' }).success).toBe(true);
+    expect(forceRunRowSchema.safeParse({ ...run, verdict: 'maybe' }).success).toBe(false);
 
     const member = {
       id: 'fm_1',
       force_run_id: 'fr_1',
       session_id: 'sess_c',
-      name: 'coordinator',
-      role: 'coordinator',
+      name: 'major',
+      role: 'major',
       status: 'idle',
       branch_name: null,
       worktree_path: null,
@@ -482,15 +496,18 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(forceMemberRowSchema.safeParse(member).success).toBe(true);
     expect(forceMemberRowSchema.safeParse({ ...member, role: 'lead' }).success).toBe(false);
     expect(
-      forceMemberRowSchema.safeParse({ ...member, name: 'worker-1', role: 'worker' }).success,
+      forceMemberRowSchema.safeParse({ ...member, name: 'captain', role: 'captain' }).success,
+    ).toBe(true);
+    expect(
+      forceMemberRowSchema.safeParse({ ...member, name: 'private-1', role: 'private' }).success,
     ).toBe(false);
     expect(
       forceMemberRowSchema.safeParse({
         ...member,
-        name: 'worker-1',
-        role: 'worker',
-        branch_name: 'vibe/force-fr_1/worker-1',
-        worktree_path: '/data/force/fr_1/worktrees/worker-1',
+        name: 'private-1',
+        role: 'private',
+        branch_name: 'vibe/force-fr_1/private-1',
+        worktree_path: '/data/force/fr_1/worktrees/private-1',
       }).success,
     ).toBe(true);
 
@@ -500,7 +517,7 @@ describe('Force contracts (PRD §5.1 D)', () => {
       seq: 1,
       agent: 'user',
       channel: 'DEFAULT',
-      mentions_json: '["worker-1"]',
+      mentions_json: '["private-1"]',
       text: 'Focus on retries',
       created_at: '2026-12-19T12:00:00.000Z',
       updated_at: '2026-12-19T12:00:00.000Z',

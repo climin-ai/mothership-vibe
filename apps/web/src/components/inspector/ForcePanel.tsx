@@ -19,9 +19,11 @@ import {
   forceElapsedSeconds,
   forceErrorMessage,
   forceMemberDotClass,
+  forceMemberRoleLabel,
   forceMemberStatusLabel,
   forceRunDotClass,
   forceRunStatusLabel,
+  forceVerdictLabel,
   formatDuration,
   formatTimeUTC,
   formatTokens,
@@ -56,13 +58,13 @@ function useNowMs(active: boolean): number {
 }
 
 /**
- * Inspector Force panel (DESIGN.md §5.5, §5.12, §6.4): run header with status
- * and `Stop force`, budgets readout, roster cards (or the roster table above
- * four workers) with `Message` / `Stop` per agent, the board feed with channel
- * filter tabs and mention graph, and the per-worker diffs. Active runs stream
- * live from the Force store; a finished run re-opens read-only (roster, board
- * and diffs intact, no Message/Stop/apply buttons) with a `Delete run` action
- * (soft-delete + worktree cleanup, P5.8).
+ * Inspector Force panel (DESIGN.md §5.5, §5.12, §6.4): run header with status,
+ * the captain's verdict badge and `Stop force`, budgets readout, roster cards
+ * (or the roster table above four privates) with `Message` / `Stop` per agent,
+ * the board feed with channel filter tabs and mention graph, and the
+ * per-private diffs. Active runs stream live from the Force store; a finished
+ * run re-opens read-only (roster, board and diffs intact, no Message/Stop/apply
+ * buttons) with a `Delete run` action (soft-delete + worktree cleanup, P5.8).
  */
 export function ForcePanel() {
   const {
@@ -221,15 +223,15 @@ export function ForcePanel() {
         </span>
         <h2 className="text-display text-foreground">No Force run yet</h2>
         <p className="max-w-xs text-body text-muted-foreground">
-          Force runs a coordinator with parallel workers on separate branches. Launch one from the
-          composer; its roster and board appear here.
+          Force runs a major with a captain and parallel privates on separate branches. Launch one
+          from the composer; its roster and board appear here.
         </p>
       </div>
     );
   }
 
   const members = run.members ?? [];
-  const workerMembers = members.filter((member) => member.role === 'worker');
+  const workerMembers = members.filter((member) => member.role === 'private');
   const useTable = workerMembers.length > 4;
   const elapsed = forceElapsedSeconds(run, nowMs);
   const budgetPercent = forceBudgetPercent(run);
@@ -296,6 +298,15 @@ export function ForcePanel() {
                 <span className="font-mono" data-force-readonly>
                   · Read-only · finished {formatRelativeTime(run.finished_at ?? run.updated_at)}
                 </span>
+              ) : null}
+              {run.verdict ? (
+                <Badge
+                  variant={run.verdict === 'pass' ? 'default' : 'destructive'}
+                  className="font-mono text-micro"
+                  data-force-verdict={run.verdict}
+                >
+                  Captain: {forceVerdictLabel(run.verdict)}
+                </Badge>
               ) : null}
               {run.error_code ? (
                 <Badge variant="destructive" className="font-mono text-micro">
@@ -434,8 +445,16 @@ export function ForcePanel() {
                         </span>
                       </td>
                       <td className="px-2.5 py-1.5">
-                        <Badge variant={member.role === 'coordinator' ? 'default' : 'secondary'}>
-                          {member.role === 'coordinator' ? 'Coordinator' : 'Worker'}
+                        <Badge
+                          variant={
+                            member.role === 'major'
+                              ? 'default'
+                              : member.role === 'captain'
+                                ? 'outline'
+                                : 'secondary'
+                          }
+                        >
+                          {forceMemberRoleLabel(member.role)}
                         </Badge>
                       </td>
                       <td className="px-2.5 py-1.5">
@@ -454,7 +473,7 @@ export function ForcePanel() {
                         {formatTokens(member.tokens_used)}
                       </td>
                       <td className="px-2.5 py-1.5 text-end font-mono text-micro tabular-nums">
-                        {member.role === 'worker' ? (diff ? diff.files_changed : '—') : '—'}
+                        {member.role === 'private' ? (diff ? diff.files_changed : '—') : '—'}
                       </td>
                     </tr>
                   );
@@ -489,8 +508,16 @@ export function ForcePanel() {
                     <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
                       {member.name}
                     </span>
-                    <Badge variant={member.role === 'coordinator' ? 'default' : 'secondary'}>
-                      {member.role === 'coordinator' ? 'Coordinator' : 'Worker'}
+                    <Badge
+                      variant={
+                        member.role === 'major'
+                          ? 'default'
+                          : member.role === 'captain'
+                            ? 'outline'
+                            : 'secondary'
+                      }
+                    >
+                      {forceMemberRoleLabel(member.role)}
                     </Badge>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-micro">
@@ -500,7 +527,7 @@ export function ForcePanel() {
                     <span className="font-mono tabular-nums text-muted-foreground">
                       {formatTokens(member.tokens_used)} tokens
                     </span>
-                    {member.role === 'worker' ? (
+                    {member.role === 'private' ? (
                       <span className="font-mono tabular-nums text-muted-foreground">
                         {diff ? (
                           <>
@@ -601,11 +628,11 @@ export function ForcePanel() {
         )}
       </section>
 
-      {/* Worker diffs (read-only history view; apply lives on the canvas card) */}
+      {/* Private diffs (read-only history view; apply lives on the canvas card) */}
       {readOnly ? (
-        <section aria-label="Worker diffs" className="flex flex-col gap-1.5">
+        <section aria-label="Private diffs" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-micro uppercase text-muted-foreground">Worker diffs</h3>
+            <h3 className="text-micro uppercase text-muted-foreground">Private diffs</h3>
           </div>
           {diffsLoading && !diffs ? (
             <p role="status" className="text-micro text-muted-foreground">
@@ -680,8 +707,8 @@ export function ForcePanel() {
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             <p className="text-body text-muted-foreground">
               <span className="font-medium text-foreground">{run.title}</span> will be hidden from
-              history and its worktrees removed. Worker branches are kept, and the roster, board and
-              transcripts stay in the database.
+              history and its worktrees removed. Private branches are kept, and the roster, board
+              and transcripts stay in the database.
             </p>
             {deleteError ? (
               <p

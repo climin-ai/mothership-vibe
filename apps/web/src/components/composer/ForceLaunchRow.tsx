@@ -10,8 +10,8 @@ import {
 } from '@/lib/force-ui';
 
 /**
- * P5.7 — inline Force configuration row (DESIGN.md §6.4): worker count
- * stepper 1–8, max turns per worker and the active budgets readout. Shown
+ * P5.7 — inline Force configuration row (DESIGN.md §6.4): private count
+ * stepper 1–8, max turns per private and the active budgets readout. Shown
  * inside the composer when the mode is `Force`.
  */
 export interface ForceLaunchRowProps {
@@ -56,12 +56,12 @@ export function ForceLaunchRow({
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="flex items-center gap-1.5">
-          <span className="text-micro uppercase text-muted-foreground">Workers</span>
+          <span className="text-micro uppercase text-muted-foreground">Privates</span>
           <div className="flex items-center gap-0.5 rounded-md border border-border bg-card p-0.5">
             <button
               type="button"
-              aria-label="Fewer workers"
-              title="Fewer workers"
+              aria-label="Fewer privates"
+              title="Fewer privates"
               disabled={controlsDisabled || workerCount <= FORCE_MIN_WORKERS}
               onClick={() => step(-1)}
               className={cn(
@@ -72,7 +72,7 @@ export function ForceLaunchRow({
               <Minus aria-hidden="true" className="h-3 w-3" />
             </button>
             <span
-              aria-label={`Workers: ${workerCount}`}
+              aria-label={`Privates: ${workerCount}`}
               aria-live="polite"
               className="min-w-6 text-center font-mono text-code tabular-nums text-foreground"
             >
@@ -80,8 +80,8 @@ export function ForceLaunchRow({
             </span>
             <button
               type="button"
-              aria-label="More workers"
-              title="More workers"
+              aria-label="More privates"
+              title="More privates"
               disabled={controlsDisabled || workerCount >= upper}
               onClick={() => step(1)}
               className={cn(
@@ -103,7 +103,7 @@ export function ForceLaunchRow({
             step={1}
             value={maxTurns}
             disabled={controlsDisabled}
-            aria-label="Max turns per worker"
+            aria-label="Max turns per private"
             onChange={(event) => {
               const next = Number.parseInt(event.target.value, 10);
               if (Number.isFinite(next)) onMaxTurnsChange(clampMaxTurns(next));
@@ -130,7 +130,8 @@ export function ForceLaunchRow({
         </p>
       ) : (
         <p className="text-micro text-muted-foreground">
-          A coordinator plans the goal into tasks; each worker runs in its own git worktree.
+          A major plans the goal into tasks; each private runs in its own git worktree and the
+          captain verifies their branches.
         </p>
       )}
     </div>

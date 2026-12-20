@@ -143,6 +143,10 @@ func toolSummary(name string) string {
 		return "claim a Force task: a specific task_id or the oldest open task."
 	case "task_complete":
 		return "mark a task you claimed as done or failed, with an optional summary."
+	case "branch_diff":
+		return "read the review diff of one private branch (or every private branch) — read-only."
+	case "verify_report":
+		return "record your pass/fail verdict and post the verification report to the board."
 	default:
 		return "workspace tool."
 	}
@@ -333,6 +337,32 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 						"summary": map[string]any{"type": "string", "description": "Short result summary (max 4000 characters)."},
 					},
 					"required":             []string{"task_id"},
+					"additionalProperties": false,
+				},
+			}})
+		case "branch_diff":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "branch_diff",
+				Description: "Read the review diff (files, stats and hunks) of one private's branch, or of every private branch when member is omitted. Read-only.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"member": map[string]any{"type": "string", "description": "Private member name (e.g. private-1); omit for every private."},
+					},
+					"additionalProperties": false,
+				},
+			}})
+		case "verify_report":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "verify_report",
+				Description: "Record your pass/fail verdict on the run and post the verification report to the shared board (mentions @major).",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"verdict": map[string]any{"type": "string", "enum": []string{"pass", "fail"}, "description": "Verification verdict."},
+						"summary": map[string]any{"type": "string", "description": "Concise pass/fail report (max 4000 characters)."},
+					},
+					"required":             []string{"verdict", "summary"},
 					"additionalProperties": false,
 				},
 			}})

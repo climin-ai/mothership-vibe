@@ -30,18 +30,20 @@ import (
 
 // ------------------------------------------------------------ fake LLM (Force)
 
-var forceWorkerNamePattern = regexp.MustCompile(`You are (worker-\d+), a worker in a Force run`)
+var forceWorkerNamePattern = regexp.MustCompile(`You are (private-\d+), a private in a Force run`)
 
 // forceRouteLLM is a stateful OpenAI-compatible fake for the Force routes:
-// the coordinator answers planning/summary prompts; workers advance their
-// task lifecycle from the tool results in their conversation. When blockAfter
-// is >= 0, requests from that index on hang until the client cancels.
+// the major answers planning/summary prompts; privates advance their task
+// lifecycle from the tool results in their conversation; the captain runs
+// branch_diff → verify_report → final report. When blockAfter is >= 0,
+// requests from that index on hang until the client cancels.
 type forceRouteLLM struct {
 	mu               sync.Mutex
 	planText         string
 	summary          string
 	coordinatorUsage int
 	workerUsage      int
+	captainUsage     int
 	blockAfter       int
 	entered          chan struct{}
 	enteredOnce      sync.Once
@@ -57,6 +59,7 @@ func newForceRouteLLM(t *testing.T) *forceRouteLLM {
 		summary:          "Summary: both tasks completed. Review worker branches before applying.",
 		coordinatorUsage: 20,
 		workerUsage:      30,
+		captainUsage:     20,
 		blockAfter:       -1,
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -112,7 +115,7 @@ func (f *forceRouteLLM) respond(msgs []agent.Message) []string {
 	if len(msgs) > 0 && msgs[0].Role == "system" {
 		system = msgs[0].Content
 	}
-	if strings.Contains(system, "You are the coordinator of a Force run") {
+	if strings.Contains(system, "You are the major of a Force run") {
 		text := f.summary
 		for i := len(msgs) - 1; i >= 0; i-- {
 			if msgs[i].Role == "user" {
@@ -124,7 +127,20 @@ func (f *forceRouteLLM) respond(msgs []agent.Message) []string {
 		}
 		return f.textFrames(text, f.coordinatorUsage)
 	}
-	worker := "worker-1"
+	if strings.Contains(system, "You are captain, the verifier in a Force run") {
+		last := msgs[len(msgs)-1]
+		if last.Role == "user" {
+			return f.toolCallFrames("branch_diff", `{}`, f.captainUsage)
+		}
+		if last.Role == "tool" {
+			switch forceToolNameFor(msgs, last.ToolCallID) {
+			case "branch_diff":
+				return f.toolCallFrames("verify_report", `{"verdict":"pass","summary":"Both private branches verified."}`, f.captainUsage)
+			}
+		}
+		return f.textFrames("VERDICT: PASS — all private branches verified.", f.captainUsage)
+	}
+	worker := "private-1"
 	if m := forceWorkerNamePattern.FindStringSubmatch(system); len(m) == 2 {
 		worker = m[1]
 	}
@@ -142,7 +158,7 @@ func (f *forceRouteLLM) respond(msgs []agent.Message) []string {
 		}
 		return f.toolCallFrames("write_file", fmt.Sprintf(`{"path":%q,"content":%q}`, worker+".txt", "work by "+worker), f.workerUsage)
 	case "write_file":
-		return f.toolCallFrames("board_post", fmt.Sprintf(`{"text":"@coordinator %s wrote %s.txt"}`, worker, worker), f.workerUsage)
+		return f.toolCallFrames("board_post", fmt.Sprintf(`{"text":"@major %s wrote %s.txt"}`, worker, worker), f.workerUsage)
 	case "board_post":
 		return f.toolCallFrames("task_complete", fmt.Sprintf(`{"task_id":%q,"summary":%q}`, forceClaimedTaskID(msgs), worker+" finished"), f.workerUsage)
 	default:
@@ -453,7 +469,7 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &launched); err != nil {
 		t.Fatalf("decode launch: %v", err)
 	}
-	if !strings.HasPrefix(launched.ID, "fr_") || launched.Status != "planning" || launched.WorkerCount != 2 || len(launched.Members) != 3 {
+	if !strings.HasPrefix(launched.ID, "fr_") || launched.Status != "planning" || launched.WorkerCount != 2 || len(launched.Members) != 4 {
 		t.Fatalf("launch = %+v", launched)
 	}
 	runID := launched.ID
@@ -468,10 +484,13 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
 		t.Fatalf("decode detail: %v", err)
 	}
-	if detail.Status != "completed" || detail.TokensUsed != 340 || detail.StartedAt == nil || detail.FinishedAt == nil {
+	if detail.Status != "completed" || detail.TokensUsed != 400 || detail.StartedAt == nil || detail.FinishedAt == nil {
 		t.Fatalf("detail = %+v", detail)
 	}
-	if len(detail.Members) != 3 || len(detail.Tasks) != 2 {
+	if detail.Verdict == nil || *detail.Verdict != "pass" {
+		t.Fatalf("detail verdict = %v, want pass", detail.Verdict)
+	}
+	if len(detail.Members) != 4 || len(detail.Tasks) != 2 {
 		t.Fatalf("detail members/tasks = %d/%d", len(detail.Members), len(detail.Tasks))
 	}
 	for _, m := range detail.Members {
@@ -604,7 +623,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 	defer cancel()
 	defer func() { _ = resp.Body.Close() }()
 
-	// The stream must show member status changes: worker-1 becomes working.
+	// The stream must show member status changes: private-1 becomes working.
 	events := readSSEUntil(t, resp.Body, func(ev sseEvent) bool {
 		if ev.Event != "member" {
 			return false
@@ -613,7 +632,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		if err := json.Unmarshal([]byte(ev.Data), &m); err != nil {
 			t.Fatalf("member event: %v", err)
 		}
-		return m.Name == "worker-1" && m.Status == "working"
+		return m.Name == "private-1" && m.Status == "working"
 	})
 	var sawRunRunning, sawWorkerWorking, sawCoordWaiting bool
 	for _, ev := range events {
@@ -627,10 +646,10 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		case "member":
 			var m force.MemberEvent
 			_ = json.Unmarshal([]byte(ev.Data), &m)
-			if m.Name == "worker-1" && m.Status == "working" {
+			if m.Name == "private-1" && m.Status == "working" {
 				sawWorkerWorking = true
 			}
-			if m.Name == "coordinator" && m.Status == "waiting" {
+			if m.Name == "major" && m.Status == "waiting" {
 				sawCoordWaiting = true
 			}
 		}
@@ -640,7 +659,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 	}
 
 	// A user message appends to the board and streams as a board event.
-	rec := env.do(t, http.MethodPost, "/api/v1/force/"+runID+"/message", jsonBody(map[string]any{"to": "worker-1", "text": "Focus on the timeout first"}))
+	rec := env.do(t, http.MethodPost, "/api/v1/force/"+runID+"/message", jsonBody(map[string]any{"to": "private-1", "text": "Focus on the timeout first"}))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST message = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -649,7 +668,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		t.Fatalf("decode message: %v", err)
 	}
 	if msg.Agent != "user" || msg.Channel != "DEFAULT" || msg.Seq != 1 || msg.Text != "Focus on the timeout first" ||
-		len(msg.Mentions) != 1 || msg.Mentions[0] != "worker-1" || !strings.HasPrefix(msg.ID, "fb_") {
+		len(msg.Mentions) != 1 || msg.Mentions[0] != "private-1" || !strings.HasPrefix(msg.ID, "fb_") {
 		t.Fatalf("message response = %+v", msg)
 	}
 	events = readSSEUntil(t, resp.Body, func(ev sseEvent) bool {
@@ -670,7 +689,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		}
 	}
 	if boardEvent == nil || boardEvent.Text != "Focus on the timeout first" || boardEvent.Channel != "DEFAULT" ||
-		len(boardEvent.Mentions) != 1 || boardEvent.Mentions[0] != "worker-1" {
+		len(boardEvent.Mentions) != 1 || boardEvent.Mentions[0] != "private-1" {
 		t.Fatalf("board event = %+v (events %+v)", boardEvent, events)
 	}
 
@@ -683,7 +702,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &stop); err != nil {
 		t.Fatalf("decode stop: %v", err)
 	}
-	if stop.ID != runID || stop.Status != "stopped" || stop.FinishedAt == nil || len(stop.StoppedMembers) != 2 {
+	if stop.ID != runID || stop.Status != "stopped" || stop.FinishedAt == nil || len(stop.StoppedMembers) != 3 {
 		t.Fatalf("stop response = %+v", stop)
 	}
 	events = readSSEUntil(t, resp.Body, func(ev sseEvent) bool {
@@ -707,7 +726,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		case "member":
 			var m force.MemberEvent
 			_ = json.Unmarshal([]byte(events[i].Data), &m)
-			if m.Name == "worker-1" && m.Status == "stopped" {
+			if m.Name == "private-1" && m.Status == "stopped" {
 				sawStoppedMember = true
 			}
 		}
@@ -716,7 +735,7 @@ func TestForceStreamShowsMemberStatusChangesAndMessageAndStop(t *testing.T) {
 		t.Fatalf("terminal run event missing: %+v", events)
 	}
 	if !sawStoppedMember {
-		t.Fatalf("worker-1 stopped member event missing: %+v", events)
+		t.Fatalf("private-1 stopped member event missing: %+v", events)
 	}
 	// After the terminal event the server closes the stream (EOF).
 	rest := readSSE(t, resp.Body)
@@ -776,7 +795,7 @@ func TestForceStreamFinishedRunSnapshot(t *testing.T) {
 	if counts["run"] != 1 || statuses["completed"] != launched.ID {
 		t.Fatalf("snapshot run events = %+v (%+v)", counts, events)
 	}
-	if counts["member"] != 3 || counts["task"] != 2 || counts["board"] != 2 {
+	if counts["member"] != 4 || counts["task"] != 2 || counts["board"] != 3 {
 		t.Fatalf("snapshot counts = %+v", counts)
 	}
 }
@@ -818,20 +837,20 @@ func TestForceMessageValidation(t *testing.T) {
 	if rec := env.do(t, http.MethodPost, base, jsonBody(map[string]any{"text": "hi", "extra": 1})); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d", rec.Code)
 	}
-	if rec := env.do(t, http.MethodPost, base, jsonBody(map[string]any{"to": "worker-9", "text": "hi"})); rec.Code != http.StatusNotFound || errorCode(t, rec) != CodeNotFound {
+	if rec := env.do(t, http.MethodPost, base, jsonBody(map[string]any{"to": "private-9", "text": "hi"})); rec.Code != http.StatusNotFound || errorCode(t, rec) != CodeNotFound {
 		t.Fatalf("unknown member = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := env.do(t, http.MethodPost, "/api/v1/force/fr_missing/message", jsonBody(map[string]any{"text": "hi"})); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown run = %d", rec.Code)
 	}
-	// No `to` → the coordinator; @mention in text is merged.
-	rec := env.do(t, http.MethodPost, base, jsonBody(map[string]any{"text": "@worker-1 please sync with the coordinator"}))
+	// No `to` → the major; @mention in text is merged.
+	rec := env.do(t, http.MethodPost, base, jsonBody(map[string]any{"text": "@private-1 please sync with the major"}))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("message default recipient = %d (%s)", rec.Code, rec.Body.String())
 	}
 	var msg forceMessageResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &msg)
-	if len(msg.Mentions) != 2 || msg.Mentions[0] != "coordinator" || msg.Mentions[1] != "worker-1" {
+	if len(msg.Mentions) != 2 || msg.Mentions[0] != "major" || msg.Mentions[1] != "private-1" {
 		t.Fatalf("mentions = %+v", msg.Mentions)
 	}
 }
@@ -871,7 +890,7 @@ func TestForceStopValidationAndMemberStop(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &detail)
 		working := 0
 		for _, m := range detail.Members {
-			if m.Name != "coordinator" && m.Status == "working" {
+			if m.Name != "major" && m.Status == "working" {
 				working++
 			}
 		}
@@ -883,9 +902,9 @@ func TestForceStopValidationAndMemberStop(t *testing.T) {
 	var w1, w2 force.MemberDTO
 	for _, m := range detail.Members {
 		switch m.Name {
-		case "worker-1":
+		case "private-1":
 			w1 = m
-		case "worker-2":
+		case "private-2":
 			w2 = m
 		}
 	}
@@ -915,13 +934,13 @@ func TestForceStopValidationAndMemberStop(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
 	for _, m := range detail.Members {
 		switch m.Name {
-		case "worker-1":
+		case "private-1":
 			if m.Status != "stopped" {
-				t.Fatalf("worker-1 = %+v, want stopped", m)
+				t.Fatalf("private-1 = %+v, want stopped", m)
 			}
-		case "worker-2":
+		case "private-2":
 			if m.Status != "working" {
-				t.Fatalf("worker-2 = %+v, want still working", m)
+				t.Fatalf("private-2 = %+v, want still working", m)
 			}
 		}
 	}
@@ -1049,7 +1068,7 @@ func TestForceSSEBrokerDropsOldestButNeverTerminal(t *testing.T) {
 	ch, cancel := h.subscribe("fr_x")
 	defer cancel()
 	for i := 0; i < forceStreamBuffer; i++ {
-		h.publish("fr_x", force.RunEvent{Type: "member", Data: force.MemberEvent{Name: "worker-1", Status: "working"}})
+		h.publish("fr_x", force.RunEvent{Type: "member", Data: force.MemberEvent{Name: "private-1", Status: "working"}})
 	}
 	// A non-terminal event on a full queue is dropped.
 	h.publish("fr_x", force.RunEvent{Type: "board", Data: force.BoardEvent{Seq: 99}})
@@ -1088,14 +1107,14 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 	var w1, w2 force.MemberDTO
 	for _, m := range detail.Members {
 		switch m.Name {
-		case "worker-1":
+		case "private-1":
 			w1 = m
-		case "worker-2":
+		case "private-2":
 			w2 = m
 		}
 	}
 
-	// GET /force/{id}/diffs: per-worker + merged-candidate summaries.
+	// GET /force/{id}/diffs: per-private + merged-candidate summaries.
 	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/diffs", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET diffs = %d (%s)", rec.Code, rec.Body.String())
@@ -1104,7 +1123,7 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &diffs); err != nil {
 		t.Fatalf("decode diffs: %v", err)
 	}
-	if len(diffs.Workers) != 2 || diffs.Workers[0].Name != "worker-1" || diffs.Workers[1].Name != "worker-2" {
+	if len(diffs.Workers) != 2 || diffs.Workers[0].Name != "private-1" || diffs.Workers[1].Name != "private-2" {
 		t.Fatalf("workers = %+v", diffs.Workers)
 	}
 	for i, w := range diffs.Workers {
@@ -1132,7 +1151,7 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 		!strings.HasPrefix(applied.SnapshotID, "snap_") || !strings.HasPrefix(applied.TurnSnapshotID, "ts_") || len(applied.Conflicts) != 0 {
 		t.Fatalf("apply = %+v", applied)
 	}
-	for _, name := range []string{"worker-1.txt", "worker-2.txt"} {
+	for _, name := range []string{"private-1.txt", "private-2.txt"} {
 		if _, err := os.Stat(filepath.Join(env.repo, name)); err != nil {
 			t.Fatalf("main tree missing %s: %v", name, err)
 		}
@@ -1152,7 +1171,7 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revert apply snapshot = %d (%s)", rec.Code, rec.Body.String())
 	}
-	for _, name := range []string{"worker-1.txt", "worker-2.txt"} {
+	for _, name := range []string{"private-1.txt", "private-2.txt"} {
 		if _, err := os.Stat(filepath.Join(env.repo, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s still present after revert: %v", name, err)
 		}
@@ -1165,15 +1184,17 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run2.ID, "")
 	detail = force.RunDTO{}
 	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
-	var c1, c2, coord2 force.MemberDTO
+	var c1, c2, coord2, captain2 force.MemberDTO
 	for _, m := range detail.Members {
 		switch m.Name {
-		case "worker-1":
+		case "private-1":
 			c1 = m
-		case "worker-2":
+		case "private-2":
 			c2 = m
-		case "coordinator":
+		case "major":
 			coord2 = m
+		case "captain":
+			captain2 = m
 		}
 	}
 	commitInWorktree := func(wt, content string) {
@@ -1190,8 +1211,8 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 			}
 		}
 	}
-	commitInWorktree(*c1.WorktreePath, "from worker-1\n")
-	commitInWorktree(*c2.WorktreePath, "from worker-2\n")
+	commitInWorktree(*c1.WorktreePath, "from private-1\n")
+	commitInWorktree(*c2.WorktreePath, "from private-2\n")
 	rec = env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID, c2.ID}}))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("conflicting apply = %d (%s)", rec.Code, rec.Body.String())
@@ -1242,7 +1263,10 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 		t.Fatalf("unknown member apply = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{coord2.ID}})); rec.Code != http.StatusBadRequest {
-		t.Fatalf("coordinator apply = %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("major apply = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+run2.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{captain2.ID}})); rec.Code != http.StatusBadRequest {
+		t.Fatalf("captain apply = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := env.do(t, http.MethodGet, "/api/v1/force/fr_missing/diffs", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("diffs missing = %d", rec.Code)
@@ -1295,22 +1319,26 @@ func TestForceBoardAndTasksRoutes(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &board); err != nil {
 		t.Fatalf("decode board: %v", err)
 	}
-	if len(board.Items) != 2 || board.HasMore || board.NextCursor != nil {
+	if len(board.Items) != 3 || board.HasMore || board.NextCursor != nil {
 		t.Fatalf("board = %+v", board)
 	}
-	if board.Items[0].Seq != 1 || board.Items[1].Seq != 2 {
-		t.Fatalf("board seqs = %d,%d", board.Items[0].Seq, board.Items[1].Seq)
+	if board.Items[0].Seq != 1 || board.Items[1].Seq != 2 || board.Items[2].Seq != 3 {
+		t.Fatalf("board seqs = %d,%d,%d", board.Items[0].Seq, board.Items[1].Seq, board.Items[2].Seq)
 	}
 	agents := map[string]bool{}
-	for _, item := range board.Items {
+	for _, item := range board.Items[:2] {
 		agents[item.Agent] = true
-		if item.ID == "" || item.Channel != "DEFAULT" || item.MentionsJSON != `["coordinator"]` ||
+		if item.ID == "" || item.Channel != "DEFAULT" || item.MentionsJSON != `["major"]` ||
 			!strings.Contains(item.Text, "wrote") || item.CreatedAt == "" {
 			t.Fatalf("board item = %+v", item)
 		}
 	}
-	if !agents["worker-1"] || !agents["worker-2"] {
+	if !agents["private-1"] || !agents["private-2"] {
 		t.Fatalf("board agents = %v", agents)
+	}
+	if report := board.Items[2]; report.Agent != "captain" || report.MentionsJSON != `["major"]` ||
+		!strings.HasPrefix(report.Text, "VERDICT: PASS") {
+		t.Fatalf("captain report = %+v", report)
 	}
 
 	// Filters: channel (ALL = every channel), agent, since_seq, limit + cursor.
@@ -1326,30 +1354,33 @@ func TestForceBoardAndTasksRoutes(t *testing.T) {
 		}
 		return out
 	}
-	if got := getBoard("channel=ALL"); len(got.Items) != 2 {
+	if got := getBoard("channel=ALL"); len(got.Items) != 3 {
 		t.Fatalf("channel=ALL items = %d", len(got.Items))
 	}
-	if got := getBoard("channel=DEFAULT"); len(got.Items) != 2 {
+	if got := getBoard("channel=DEFAULT"); len(got.Items) != 3 {
 		t.Fatalf("channel=DEFAULT items = %d", len(got.Items))
 	}
 	if got := getBoard("channel=TOPIC"); len(got.Items) != 0 {
 		t.Fatalf("channel=TOPIC items = %d", len(got.Items))
 	}
-	// The two workers post concurrently, so the author of seq 2 is whichever
-	// worker finished second.
+	// The two privates post concurrently, so the author of seq 2 is whichever
+	// private finished second.
 	secondAgent := board.Items[1].Agent
 	if got := getBoard("agent=" + url.QueryEscape(secondAgent)); len(got.Items) != 1 || got.Items[0].Seq != 2 {
 		t.Fatalf("agent filter (%s) = %+v", secondAgent, got.Items)
 	}
-	if got := getBoard("since_seq=1"); len(got.Items) != 1 || got.Items[0].Seq != 2 {
+	if got := getBoard("agent=captain"); len(got.Items) != 1 || got.Items[0].Seq != 3 {
+		t.Fatalf("agent filter (captain) = %+v", got.Items)
+	}
+	if got := getBoard("since_seq=1"); len(got.Items) != 2 || got.Items[0].Seq != 2 || got.Items[1].Seq != 3 {
 		t.Fatalf("since_seq filter = %+v", got.Items)
 	}
 	page1 := getBoard("limit=1")
 	if len(page1.Items) != 1 || page1.Items[0].Seq != 1 || !page1.HasMore || page1.NextCursor == nil {
 		t.Fatalf("page 1 = %+v", page1)
 	}
-	page2 := getBoard("limit=1&cursor=" + url.QueryEscape(*page1.NextCursor))
-	if len(page2.Items) != 1 || page2.Items[0].Seq != 2 || page2.HasMore || page2.NextCursor != nil {
+	page2 := getBoard("limit=2&cursor=" + url.QueryEscape(*page1.NextCursor))
+	if len(page2.Items) != 2 || page2.Items[0].Seq != 2 || page2.Items[1].Seq != 3 || page2.HasMore || page2.NextCursor != nil {
 		t.Fatalf("page 2 = %+v", page2)
 	}
 

@@ -357,3 +357,125 @@ func TestForceTaskTools(t *testing.T) {
 		t.Fatalf("complete error = %+v", res)
 	}
 }
+
+func TestCaptainTools(t *testing.T) {
+	host := &fakeForceHost{}
+	if err := RegisterCaptainTools(nil, host, "fr_1", "captain", CaptainToolOptions{}); err == nil {
+		t.Fatal("nil registry must error")
+	}
+	r := NewRegistry()
+	if err := RegisterCaptainTools(r, nil, "fr_1", "captain", CaptainToolOptions{}); err == nil {
+		t.Fatal("nil host must error")
+	}
+	for _, tc := range []struct{ runID, member string }{{"", "captain"}, {"fr_1", ""}, {"  ", "captain"}} {
+		if err := RegisterCaptainTools(r, host, tc.runID, tc.member, CaptainToolOptions{}); err == nil {
+			t.Fatalf("runID=%q member=%q must error", tc.runID, tc.member)
+		}
+	}
+
+	var diffCalls []string
+	var reportCalls [][2]string
+	diffErr := error(nil)
+	fresh := NewRegistry()
+	if err := RegisterCaptainTools(fresh, host, "fr_1", "captain", CaptainToolOptions{
+		BranchDiff: func(_ context.Context, member string) (string, error) {
+			diffCalls = append(diffCalls, member)
+			if diffErr != nil {
+				return "", diffErr
+			}
+			return "private-1 (branch vibe/force-fr_1/private-1): 1 file +1 −0", nil
+		},
+		Report: func(_ context.Context, verdict, summary string) (string, error) {
+			reportCalls = append(reportCalls, [2]string{verdict, summary})
+			return "verdict recorded: PASS — posted #1", nil
+		},
+	}); err != nil {
+		t.Fatalf("RegisterCaptainTools: %v", err)
+	}
+	want := []string{"board_post", "board_read", "branch_diff", "verify_report"}
+	names := fresh.Names()
+	if len(names) != 7+len(want) {
+		t.Fatalf("names = %v, want 7 locked + %v", names, want)
+	}
+	for i := range want {
+		if names[7+i] != want[i] {
+			t.Fatalf("names = %v, want trailing %v", names, want)
+		}
+	}
+	for _, absent := range []string{"task_claim", "task_complete", "force_wait"} {
+		if _, ok := fresh.Get(absent); ok {
+			t.Fatalf("captain registry must not include %s", absent)
+		}
+	}
+	// Re-registering replaces in place.
+	rereg := NewRegistry()
+	if err := RegisterCaptainTools(rereg, host, "fr_1", "captain", CaptainToolOptions{}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if err := RegisterCaptainTools(rereg, host, "fr_2", "captain", CaptainToolOptions{}); err != nil {
+		t.Fatalf("re-register: %v", err)
+	}
+	if got := rereg.Names(); len(got) != 7+len(want) {
+		t.Fatalf("names after re-register = %v", got)
+	}
+
+	// branch_diff: no member → all privates; member → one; output passes through.
+	res := fresh.Execute(context.Background(), "branch_diff", "", json.RawMessage(`{}`))
+	if !res.OK || res.Output != "private-1 (branch vibe/force-fr_1/private-1): 1 file +1 −0" {
+		t.Fatalf("branch_diff = %+v", res)
+	}
+	res = fresh.Execute(context.Background(), "branch_diff", "", json.RawMessage(`{"member":" private-2 "}`))
+	if !res.OK || len(diffCalls) != 2 || diffCalls[0] != "" || diffCalls[1] != "private-2" {
+		t.Fatalf("branch_diff member calls = %v (%+v)", diffCalls, res)
+	}
+	for _, args := range []string{`{"extra":1}`, `{"member":`} {
+		if res := fresh.Execute(context.Background(), "branch_diff", "", json.RawMessage(args)); res.OK {
+			t.Fatalf("branch_diff %s: expected error result, got %+v", args, res)
+		}
+	}
+	diffErr = errors.New("unknown private \"private-9\"")
+	if res := fresh.Execute(context.Background(), "branch_diff", "", json.RawMessage(`{"member":"private-9"}`)); res.OK || !strings.Contains(res.Output, "unknown private") {
+		t.Fatalf("branch_diff error = %+v", res)
+	}
+	// A nil callback is a clean error result, not a panic.
+	noCB := NewRegistry()
+	if err := RegisterCaptainTools(noCB, host, "fr_1", "captain", CaptainToolOptions{}); err != nil {
+		t.Fatalf("RegisterCaptainTools nil callbacks: %v", err)
+	}
+	if res := noCB.Execute(context.Background(), "branch_diff", "", json.RawMessage(`{}`)); res.OK || !strings.Contains(res.Output, "not available") {
+		t.Fatalf("branch_diff nil callback = %+v", res)
+	}
+	if res := noCB.Execute(context.Background(), "verify_report", "", json.RawMessage(`{"verdict":"pass","summary":"ok"}`)); res.OK || !strings.Contains(res.Output, "not available") {
+		t.Fatalf("verify_report nil callback = %+v", res)
+	}
+
+	// verify_report: verdict normalized, summary trimmed, validation errors.
+	res = fresh.Execute(context.Background(), "verify_report", "", json.RawMessage(`{"verdict":" PASS ","summary":"  both privates verified  "}`))
+	if !res.OK || res.Output != "verdict recorded: PASS — posted #1" {
+		t.Fatalf("verify_report = %+v", res)
+	}
+	if len(reportCalls) != 1 || reportCalls[0] != [2]string{"pass", "both privates verified"} {
+		t.Fatalf("report calls = %v", reportCalls)
+	}
+	res = fresh.Execute(context.Background(), "verify_report", "", json.RawMessage(`{"verdict":"fail","summary":"tests missing"}`))
+	if !res.OK || len(reportCalls) != 2 || reportCalls[1] != [2]string{"fail", "tests missing"} {
+		t.Fatalf("verify_report fail = %+v (%v)", res, reportCalls)
+	}
+	bad := []struct{ name, args string }{
+		{"missing verdict", `{"summary":"ok"}`},
+		{"bad verdict", `{"verdict":"maybe","summary":"ok"}`},
+		{"missing summary", `{"verdict":"pass"}`},
+		{"blank summary", `{"verdict":"pass","summary":"   "}`},
+		{"long summary", `{"verdict":"pass","summary":"` + strings.Repeat("x", ForceTaskSummaryMaxChars+1) + `"}`},
+		{"unknown field", `{"verdict":"pass","summary":"ok","extra":1}`},
+		{"bad json", `{"verdict":`},
+	}
+	for _, tc := range bad {
+		if res := fresh.Execute(context.Background(), "verify_report", "", json.RawMessage(tc.args)); res.OK {
+			t.Fatalf("%s: expected error result, got %+v", tc.name, res)
+		}
+	}
+	if len(reportCalls) != 2 {
+		t.Fatalf("invalid verify_report calls must not reach the callback: %v", reportCalls)
+	}
+}

@@ -42,16 +42,16 @@ func TestWorkerWorkIsCommittedToBranch(t *testing.T) {
 	llm := newForceFakeLLM(t)
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	run := finishedRun(t, env, llm, 2)
-	w1 := memberByName(t, run, "worker-1")
-	w2 := memberByName(t, run, "worker-2")
+	w1 := memberByName(t, run, "private-1")
+	w2 := memberByName(t, run, "private-2")
 
 	for _, tc := range []struct {
 		branch string
 		file   string
 		want   string
 	}{
-		{*w1.BranchName, "worker-1.txt", "work by worker-1"},
-		{*w2.BranchName, "worker-2.txt", "work by worker-2"},
+		{*w1.BranchName, "private-1.txt", "work by private-1"},
+		{*w2.BranchName, "private-2.txt", "work by private-2"},
 	} {
 		content := runGit(t, env.repo, "show", tc.branch+":"+tc.file)
 		if content != tc.want {
@@ -60,12 +60,12 @@ func TestWorkerWorkIsCommittedToBranch(t *testing.T) {
 	}
 	// The commit message names the run and the worker.
 	msg := runGit(t, env.repo, "log", "-1", "--format=%s", *w1.BranchName)
-	if msg != "force("+run.ID+"): worker-1 work" {
+	if msg != "force("+run.ID+"): private-1 work" {
 		t.Fatalf("commit subject = %q", msg)
 	}
 	// The worker worktree is clean after the commit and the main tree is untouched.
 	if out := runGit(t, *w1.WorktreePath, "status", "--porcelain"); out != "" {
-		t.Fatalf("worker-1 worktree dirty: %q", out)
+		t.Fatalf("private-1 worktree dirty: %q", out)
 	}
 	if out := runGit(t, env.repo, "status", "--porcelain"); out != "" {
 		t.Fatalf("main tree dirty: %q", out)
@@ -76,7 +76,7 @@ func TestCommitWorkerWorkSkipsProtectedPaths(t *testing.T) {
 	llm := newForceFakeLLM(t)
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	run := finishedRun(t, env, llm, 1)
-	w1 := memberByName(t, run, "worker-1")
+	w1 := memberByName(t, run, "private-1")
 	// Simulate a worker that also left a protected file in its worktree.
 	writeRepoFile(t, *w1.WorktreePath, ".env", "SECRET=1\n")
 	writeRepoFile(t, *w1.WorktreePath, "extra.txt", "more work\n")
@@ -112,11 +112,11 @@ func TestDiffsPerWorkerAndMerged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Diffs: %v", err)
 	}
-	if len(diffs.Workers) != 2 || diffs.Workers[0].Name != "worker-1" || diffs.Workers[1].Name != "worker-2" {
+	if len(diffs.Workers) != 2 || diffs.Workers[0].Name != "private-1" || diffs.Workers[1].Name != "private-2" {
 		t.Fatalf("workers = %+v", diffs.Workers)
 	}
 	for i, w := range diffs.Workers {
-		want := run.Members[1+i]
+		want := run.Members[2+i] // [major, captain, private-1, private-2]
 		if w.MemberID != want.ID || w.BranchName != *want.BranchName {
 			t.Fatalf("worker[%d] identity = %+v", i, w)
 		}
@@ -165,8 +165,8 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	ctx := context.Background()
 	run := finishedRun(t, env, llm, 2)
-	w1 := memberByName(t, run, "worker-1")
-	w2 := memberByName(t, run, "worker-2")
+	w1 := memberByName(t, run, "private-1")
+	w2 := memberByName(t, run, "private-2")
 	baseHead := runGit(t, env.repo, "rev-parse", "HEAD")
 
 	// Duplicate ids are deduplicated.
@@ -181,13 +181,13 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 		t.Fatalf("apply result = %+v", res)
 	}
 	// The main tree now has both workers' files (uncommitted changes).
-	if got := readRepoFile(t, env.repo, "worker-1.txt"); got != "work by worker-1" {
-		t.Fatalf("worker-1.txt = %q", got)
+	if got := readRepoFile(t, env.repo, "private-1.txt"); got != "work by private-1" {
+		t.Fatalf("private-1.txt = %q", got)
 	}
-	if got := readRepoFile(t, env.repo, "worker-2.txt"); got != "work by worker-2" {
-		t.Fatalf("worker-2.txt = %q", got)
+	if got := readRepoFile(t, env.repo, "private-2.txt"); got != "work by private-2" {
+		t.Fatalf("private-2.txt = %q", got)
 	}
-	if status := runGit(t, env.repo, "status", "--porcelain"); status != "?? worker-1.txt\n?? worker-2.txt" {
+	if status := runGit(t, env.repo, "status", "--porcelain"); status != "?? private-1.txt\n?? private-2.txt" {
 		t.Fatalf("main status = %q", status)
 	}
 	// The returned snapshot id is the review snapshot of the applied tree.
@@ -209,7 +209,7 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 	}
 	// The worker branches are untouched by apply.
 	if tip := runGit(t, env.repo, "rev-parse", *w1.BranchName); tip == baseHead {
-		t.Fatal("worker-1 branch moved")
+		t.Fatal("private-1 branch moved")
 	}
 	reverted, err := env.rt.deps.Snapshots.Revert(ctx, "ws_1", services.RevertInput{TurnSnapshotID: res.TurnSnapshotID, Confirm: true})
 	if err != nil {
@@ -218,8 +218,8 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 	if !reverted.Clean {
 		t.Fatalf("tree not clean after reverting the apply: %+v", reverted)
 	}
-	if _, err := os.Stat(filepath.Join(env.repo, "worker-1.txt")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("worker-1.txt still present after revert: %v", err)
+	if _, err := os.Stat(filepath.Join(env.repo, "private-1.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private-1.txt still present after revert: %v", err)
 	}
 	if head := runGit(t, env.repo, "rev-parse", "HEAD"); head != baseHead {
 		t.Fatalf("HEAD moved: %s -> %s", baseHead, head)
@@ -227,7 +227,7 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 
 	// Applying only one worker applies only its files.
 	run2 := finishedRun(t, env, llm, 2)
-	w1b := memberByName(t, run2, "worker-1")
+	w1b := memberByName(t, run2, "private-1")
 	res2, err := env.rt.Apply(ctx, run2.ID, []string{w1b.ID})
 	if err != nil {
 		t.Fatalf("Apply single: %v", err)
@@ -235,11 +235,11 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 	if res2.FilesChanged != 1 || len(res2.AppliedMembers) != 1 {
 		t.Fatalf("single apply = %+v", res2)
 	}
-	if _, err := os.Stat(filepath.Join(env.repo, "worker-1.txt")); err != nil {
-		t.Fatalf("worker-1.txt missing after single apply: %v", err)
+	if _, err := os.Stat(filepath.Join(env.repo, "private-1.txt")); err != nil {
+		t.Fatalf("private-1.txt missing after single apply: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(env.repo, "worker-2.txt")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("worker-2.txt must not be applied: %v", err)
+	if _, err := os.Stat(filepath.Join(env.repo, "private-2.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private-2.txt must not be applied: %v", err)
 	}
 }
 
@@ -248,14 +248,14 @@ func TestApplyConflictsReturn409AndLeaveTreeUntouched(t *testing.T) {
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	ctx := context.Background()
 	run := finishedRun(t, env, llm, 2)
-	w1 := memberByName(t, run, "worker-1")
-	w2 := memberByName(t, run, "worker-2")
+	w1 := memberByName(t, run, "private-1")
+	w2 := memberByName(t, run, "private-2")
 
 	// Both workers edit the same tracked file and commit it on their branches.
 	for _, tc := range []struct {
 		wt      string
 		content string
-	}{{*w1.WorktreePath, "from worker-1\n"}, {*w2.WorktreePath, "from worker-2\n"}} {
+	}{{*w1.WorktreePath, "from private-1\n"}, {*w2.WorktreePath, "from private-2\n"}} {
 		writeRepoFile(t, tc.wt, "a.txt", tc.content)
 		runGit(t, tc.wt, "add", "a.txt")
 		runGit(t, tc.wt, "commit", "-q", "-m", "edit a.txt")
@@ -268,7 +268,7 @@ func TestApplyConflictsReturn409AndLeaveTreeUntouched(t *testing.T) {
 		len(diffs.Merged.Conflicts[0].Members) != 2 || diffs.Merged.Conflicts[0].Members[0] != w1.ID || diffs.Merged.Conflicts[0].Members[1] != w2.ID {
 		t.Fatalf("merged conflicts = %+v", diffs.Merged.Conflicts)
 	}
-	if diffs.Merged.FilesChanged != 3 { // a.txt + worker-1.txt + worker-2.txt
+	if diffs.Merged.FilesChanged != 3 { // a.txt + private-1.txt + private-2.txt
 		t.Fatalf("merged files_changed = %d, want 3", diffs.Merged.FilesChanged)
 	}
 	for i, w := range diffs.Workers {
@@ -312,7 +312,7 @@ func TestApplyConflictsReturn409AndLeaveTreeUntouched(t *testing.T) {
 	if res.FilesChanged != 2 {
 		t.Fatalf("files_changed = %d, want 2", res.FilesChanged)
 	}
-	if got := readRepoFile(t, env.repo, "a.txt"); got != "from worker-1\n" {
+	if got := readRepoFile(t, env.repo, "a.txt"); got != "from private-1\n" {
 		t.Fatalf("main a.txt = %q", got)
 	}
 	if _, err := env.rt.Apply(ctx, run.ID, []string{w2.ID}); serviceKind(t, err) != services.ErrConflict {
@@ -325,7 +325,7 @@ func TestApplyDeletionAndProtectedPath(t *testing.T) {
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	ctx := context.Background()
 	run := finishedRun(t, env, llm, 1)
-	w1 := memberByName(t, run, "worker-1")
+	w1 := memberByName(t, run, "private-1")
 
 	// Worker-1 deletes a tracked file and commits.
 	if err := os.Remove(filepath.Join(*w1.WorktreePath, "a.txt")); err != nil {
@@ -351,7 +351,7 @@ func TestApplyDeletionAndProtectedPath(t *testing.T) {
 		t.Fatalf("Apply: %v", err)
 	}
 	if res.FilesChanged != 2 {
-		t.Fatalf("files_changed = %d, want 2 (worker-1.txt + deleted a.txt)", res.FilesChanged)
+		t.Fatalf("files_changed = %d, want 2 (private-1.txt + deleted a.txt)", res.FilesChanged)
 	}
 	if _, err := os.Stat(filepath.Join(env.repo, "a.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a.txt must be deleted in the main tree: %v", err)
@@ -364,7 +364,7 @@ func TestApplyDeletionAndProtectedPath(t *testing.T) {
 
 	// A branch that changes a protected path (.env) is refused.
 	run2 := finishedRun(t, env, llm, 1)
-	w := memberByName(t, run2, "worker-1")
+	w := memberByName(t, run2, "private-1")
 	writeRepoFile(t, *w.WorktreePath, ".env", "SECRET=1\n")
 	runGit(t, *w.WorktreePath, "add", "-A")
 	runGit(t, *w.WorktreePath, "commit", "-q", "-m", "add env")
@@ -386,8 +386,9 @@ func TestApplyValidation(t *testing.T) {
 	ctx := context.Background()
 
 	run := finishedRun(t, env, llm, 1)
-	w1 := memberByName(t, run, "worker-1")
-	coord := memberByName(t, run, "coordinator")
+	w1 := memberByName(t, run, "private-1")
+	coord := memberByName(t, run, "major")
+	captain := memberByName(t, run, "captain")
 
 	if _, err := env.rt.Apply(ctx, "fr_missing", []string{w1.ID}); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("missing run = %v", err)
@@ -402,7 +403,10 @@ func TestApplyValidation(t *testing.T) {
 		t.Fatalf("unknown member = %v", err)
 	}
 	if _, err := env.rt.Apply(ctx, run.ID, []string{coord.ID}); serviceKind(t, err) != services.ErrValidation {
-		t.Fatalf("coordinator id = %v", err)
+		t.Fatalf("major id = %v", err)
+	}
+	if _, err := env.rt.Apply(ctx, run.ID, []string{captain.ID}); serviceKind(t, err) != services.ErrValidation {
+		t.Fatalf("captain id = %v", err)
 	}
 	// A dirty main tree blocks apply.
 	writeRepoFile(t, env.repo, "dirty.txt", "x\n")
@@ -413,12 +417,12 @@ func TestApplyValidation(t *testing.T) {
 		t.Fatalf("clean: %v", err)
 	}
 
-	// A worker that made no changes has no commits to apply (422).
+	// A private that made no changes has no commits to apply (422).
 	llm.workerFn = func(worker string, msgs []agent.Message) []string {
 		return llm.textFrames("nothing to do", 5)
 	}
 	idle := finishedRun(t, env, llm, 1)
-	wIdle := memberByName(t, idle, "worker-1")
+	wIdle := memberByName(t, idle, "private-1")
 	diffs, err := env.rt.Diffs(ctx, idle.ID)
 	if err != nil {
 		t.Fatalf("Diffs idle: %v", err)
@@ -427,7 +431,7 @@ func TestApplyValidation(t *testing.T) {
 		t.Fatalf("idle diffs = %+v", diffs)
 	}
 	if _, err := env.rt.Apply(ctx, idle.ID, []string{wIdle.ID}); serviceKind(t, err) != services.ErrUnprocessable {
-		t.Fatalf("apply idle worker = %v, want ErrUnprocessable", err)
+		t.Fatalf("apply idle private = %v, want ErrUnprocessable", err)
 	}
 
 	// An active run cannot be applied (409) and a stopped run is not completed.

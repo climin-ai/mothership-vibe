@@ -273,6 +273,10 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: scripted smoke: launch Force with 2 workers on a scratch repo → wait → review diffs → apply → PR.
   - Files: `docs/TESTING.md`.
   - Verify: passes via `agent-desktop` CLI; nothing merged without Apply.
+- [x] **P5.10 — Captain (verifier) role + Force ranks** · Deps: P5.9
+  - Build: add the **captain** (verifier) role: after the privates finish, the captain reviews their branches read-only (`branch_diff`) and records a pass/fail verdict (`verify_report`) on the board before the major consolidates and the human reviews; rename the ranks — major (coordinator), captain (verifier), private-N (worker-N) — across schema, board handles/mentions, prompts, UI labels and history (migration 017); `force_runs.verdict`.
+  - Files: `internal/db/migrations.go`, `internal/force/runtime.go`, `internal/force/apply.go`, `internal/tools/force_tools.go`, `internal/agent/prompts.go`, `internal/httpapi/force.routes.go`, `packages/shared/src/force.schema.ts`, `apps/web/src/lib/force-ui.ts`, `apps/web/src/components/**`, `scripts/smoke/**`, docs.
+  - Verify: Go + web + shared tests; Phase 5 smoke shows the captain's verdict and the new rank labels; migration 017 converts existing runs.
 
 **Definition of Done — Phase 5:** a Force run launches from the composer, Coordinator + Workers execute in isolated worktrees over the shared board, the panel shows live status/tokens/budgets, workers can be messaged/stopped, the run obeys budgets, and selected workers can be applied as one snapshot into the normal diff → PR flow; runs persist and reopen read-only.
 

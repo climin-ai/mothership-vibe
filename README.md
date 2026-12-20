@@ -9,7 +9,7 @@
   <h3>Linux desktop AI coding agent with a multi-agent Force</h3>
 
   <p>
-    Open any local folder as a workspace, run a 7-tool agent against any OpenAI-compatible API, fan out a Coordinator + Workers Force in isolated git worktrees, review snapshot-bound diffs and ship GitHub PRs — all from a native Tauri window.
+    Open any local folder as a workspace, run a 7-tool agent against any OpenAI-compatible API, fan out a Major + Captain + Privates Force in isolated git worktrees, review snapshot-bound diffs and ship GitHub PRs — all from a native Tauri window.
   </p>
 
   <p>
@@ -73,7 +73,7 @@
 
 Terminal-only agents are powerful but opaque. Self-hosted web apps (like its sibling [Mothership Code](https://github.com/climin-ai/mother-ship-code)) clone repositories onto a VPS — but your real projects live on your Linux desktop, with your toolchain, your git credentials and your own files.
 
-Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a polyglot native app for Linux. It opens **local folders** as workspaces, streams the agent's work live (tool cards, diffs, tokens/sec, context ring) into a Tauri 2 window, ships changes to GitHub PRs in one click, and can run a **multi-agent Force**: a Coordinator that splits a goal, Workers that execute in parallel in isolated git worktrees over a shared board, and a review step where you decide what lands.
+Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a polyglot native app for Linux. It opens **local folders** as workspaces, streams the agent's work live (tool cards, diffs, tokens/sec, context ring) into a Tauri 2 window, ships changes to GitHub PRs in one click, and can run a **multi-agent Force**: a Major (coordinator) that splits a goal, Privates (workers) that execute in parallel in isolated git worktrees over a shared board, a Captain (verifier) that reviews their branches and posts a pass/fail report, and a review step where you decide what lands.
 
 ---
 
@@ -89,7 +89,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
     <td width="50%" valign="top">
       <img src=".github/assets/screenshots/feature-2-placeholder.svg" alt="Force panel placeholder" width="100%" /><br />
       <strong>Multi-Agent Force</strong><br />
-      Coordinator + Workers (1–8) in isolated git worktrees sharing an append-only board, with live roster, budgets and per-worker diffs.
+      Major + Captain (verifier) + Privates (1–8) in isolated git worktrees sharing an append-only board, with live roster, budgets, a pass/fail captain verdict and per-private diffs.
     </td>
   </tr>
   <tr>
@@ -127,7 +127,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **Three modes** — **Code Mode** (workspace + 7 tools + diff/PR), **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, `.md` export) and **Vibe Mode** (planned — [vibe.md](vibe.md): guided idea → plan → build → preview → ship flow for vibe coders with plain-language summaries, `ask_user` questions, automatic checkpoints and a safety review; Code and Chat defaults never change).
 - **Cockpit landing dashboard** (planned — [cockpit.md](cockpit.md)) — the first screen: three big cards start Chat, Code or Vibe; three small status cards open Settings → Providers, Appearance and Usage (local usage summary from `GET /api/v1/usage/summary`).
 - **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded). (`ask_user` — [vibe.md](vibe.md) VB-11 — is planned as the eighth tool.)
-- **Multi-agent Force** — Coordinator + Workers (1–8) in isolated `git worktree`s (`vibe/force-<run>/<worker>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, per-worker diffs, explicit "apply selected workers".
+- **Multi-agent Force** — Major (planner), Captain (verifier) and Privates (1–8) in isolated `git worktree`s (`vibe/force-<run>/<private-N>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, the captain's `verify_report` pass/fail verdict, per-private diffs, explicit "apply selected privates".
 - **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
@@ -150,16 +150,18 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Goal["Force goal + worker count"] --> Coord["Coordinator session"]
-    Coord --> W1["Worker 1 (git worktree)"]
-    Coord --> W2["Worker 2 (git worktree)"]
-    Coord --> W3["Worker 3 (git worktree)"]
-    W1 <--> Board["board.jsonl (shared board, @mentions)"]
-    W2 <--> Board
-    W3 <--> Board
-    W1 --> Review["Per-worker diffs + merged candidate"]
-    W2 --> Review
-    W3 --> Review
+    Goal["Force goal + private count"] --> Major["Major session (plans + consolidates)"]
+    Major --> P1["Private 1 (git worktree)"]
+    Major --> P2["Private 2 (git worktree)"]
+    Major --> P3["Private 3 (git worktree)"]
+    P1 <--> Board["board.jsonl (shared board, @mentions)"]
+    P2 <--> Board
+    P3 <--> Board
+    P1 --> Captain["Captain (verifier, read-only): branch_diff + verify_report"]
+    P2 --> Captain
+    P3 --> Captain
+    Captain -->|VERDICT: PASS/FAIL on the board| Board
+    Captain --> Review["Per-private diffs + merged candidate"]
     Review -->|explicit Apply selected| Main["Main working tree snapshot"]
     Main --> PR["Diff -> Commit -> GitHub PR"]
 ```
@@ -228,8 +230,8 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 | `VIBE_SHELL_ENABLED` | Deployment toggle for `run_command` (strict `true`/`false`, default off) | `false` |
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Per-call shell timeout (1–600) | `60` |
 | `VIBE_SANDBOX_MODE` | Kernel sandbox mode: `auto`, `off`, `bwrap` | `auto` |
-| `VIBE_FORCE_MAX_WORKERS` | Upper bound on parallel Force workers | `8` |
-| `VIBE_FORCE_DEFAULT_WORKERS` | Default worker count in the composer | `3` |
+| `VIBE_FORCE_MAX_WORKERS` | Upper bound on parallel Force privates | `8` |
+| `VIBE_FORCE_DEFAULT_WORKERS` | Default private count in the composer | `3` |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Force run wall-clock timeout | `1800` |
 | `VIBE_FORCE_TOKEN_CEILING` | Per-run token ceiling (soft-warn 80% → hard-stop) | `2000000` |
 | `VIBE_DEFAULT_PROVIDER_URL` | First-boot default provider base URL (Climin AI Gateway) | `https://api.climin.ai/v1` |
@@ -301,7 +303,7 @@ No. That is Mothership Code (the self-hosted web sibling). Mothership Vibe runs 
 No. `run_command` is off by default (`VIBE_SHELL_ENABLED=false`); when enabled it runs inside the folder with denylist, timeout, output caps, env scrubbing and optional `bwrap` + Landlock + seccomp layers.
 
 **What does "Force" mean?**
-A multi-agent run: one Coordinator splits the goal into tasks, N Workers execute in parallel in isolated git worktrees, all posting to a shared board. Nothing merges automatically — you review per-worker diffs and apply selected workers as one snapshot.
+A multi-agent run: one Major splits the goal into tasks, N Privates execute in parallel in isolated git worktrees, all posting to a shared board, then the Captain (verifier) reviews their branches and posts a pass/fail report. Nothing merges automatically — you review per-private diffs and apply selected privates as one snapshot.
 
 ---
 

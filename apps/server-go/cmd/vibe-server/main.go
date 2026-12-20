@@ -202,7 +202,7 @@ func run() error {
 		logger.Warn("automation sidecar not configured — /next and PLAN.md routes are unavailable")
 	}
 
-	// Force runtime: worktrees, shared board, coordinator + worker loops and
+	// Force runtime: worktrees, shared board, major + captain + private loops and
 	// budgets (docs/API.md §9). The HTTP handler installs the live-event sink
 	// for the SSE stream.
 	forceBoard := force.NewBoardService(queries, cfg.DataDir)

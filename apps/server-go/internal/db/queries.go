@@ -1680,23 +1680,25 @@ type ForceRun struct {
 	TokensUsed           int
 	CostUSD              float64
 	ErrorCode            *string
-	StartedAt            *string
-	FinishedAt           *string
-	CreatedAt            string
-	UpdatedAt            string
-	DeletedAt            *string
+	// Verdict is the captain's verify_report verdict ("pass" | "fail"), or nil.
+	Verdict    *string
+	StartedAt  *string
+	FinishedAt *string
+	CreatedAt  string
+	UpdatedAt  string
+	DeletedAt  *string
 }
 
 const forceRunCols = `id, workspace_id, coordinator_session_id, title, goal, status, worker_count,
 	max_turns_per_worker, wall_clock_seconds, token_ceiling, tokens_used, cost_usd, error_code,
-	started_at, finished_at, created_at, updated_at, deleted_at`
+	verdict, started_at, finished_at, created_at, updated_at, deleted_at`
 
 func scanForceRun(row interface{ Scan(...any) error }) (*ForceRun, error) {
 	var r ForceRun
-	var coord, errCode, started, finished, deleted sql.NullString
+	var coord, errCode, verdict, started, finished, deleted sql.NullString
 	if err := row.Scan(&r.ID, &r.WorkspaceID, &coord, &r.Title, &r.Goal, &r.Status, &r.WorkerCount,
 		&r.MaxTurnsPerWorker, &r.WallClockSeconds, &r.TokenCeiling, &r.TokensUsed, &r.CostUSD,
-		&errCode, &started, &finished, &r.CreatedAt, &r.UpdatedAt, &deleted); err != nil {
+		&errCode, &verdict, &started, &finished, &r.CreatedAt, &r.UpdatedAt, &deleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -1704,6 +1706,7 @@ func scanForceRun(row interface{ Scan(...any) error }) (*ForceRun, error) {
 	}
 	r.CoordinatorSessionID = fromNullString(coord)
 	r.ErrorCode = fromNullString(errCode)
+	r.Verdict = fromNullString(verdict)
 	r.StartedAt = fromNullString(started)
 	r.FinishedAt = fromNullString(finished)
 	r.DeletedAt = fromNullString(deleted)
@@ -1797,11 +1800,11 @@ func (q *Queries) UpdateForceRun(ctx context.Context, r *ForceRun) error {
 	res, err := q.db.ExecContext(ctx, `
 		UPDATE force_runs SET coordinator_session_id = ?, title = ?, status = ?, worker_count = ?,
 			max_turns_per_worker = ?, wall_clock_seconds = ?, token_ceiling = ?, tokens_used = ?,
-			cost_usd = ?, error_code = ?, started_at = ?, finished_at = ?, updated_at = ?
+			cost_usd = ?, error_code = ?, verdict = ?, started_at = ?, finished_at = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		nullString(r.CoordinatorSessionID), r.Title, r.Status, r.WorkerCount,
 		r.MaxTurnsPerWorker, r.WallClockSeconds, r.TokenCeiling, r.TokensUsed, r.CostUSD,
-		nullString(r.ErrorCode), nullString(r.StartedAt), nullString(r.FinishedAt), r.UpdatedAt, r.ID)
+		nullString(r.ErrorCode), nullString(r.Verdict), nullString(r.StartedAt), nullString(r.FinishedAt), r.UpdatedAt, r.ID)
 	if err != nil {
 		return err
 	}
@@ -1809,6 +1812,22 @@ func (q *Queries) UpdateForceRun(ctx context.Context, r *ForceRun) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetForceRunVerdict records the captain's pass/fail verdict on a run and
+// returns the update timestamp.
+func (q *Queries) SetForceRunVerdict(ctx context.Context, id, verdict string) (string, error) {
+	now := nowUTC()
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE force_runs SET verdict = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		verdict, now, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	return now, nil
 }
 
 // AddForceRunUsage atomically adds a turn's tokens and cost to a run's totals.
@@ -1841,7 +1860,7 @@ func (q *Queries) SoftDeleteForceRun(ctx context.Context, id string) (string, er
 	return now, nil
 }
 
-// ForceMember is one participant (coordinator or worker) in a Force run.
+// ForceMember is one participant (major, captain or private) in a Force run.
 type ForceMember struct {
 	ID           string
 	ForceRunID   string
@@ -1916,7 +1935,7 @@ func (q *Queries) GetForceMemberBySession(ctx context.Context, sessionID string)
 	return scanForceMember(row)
 }
 
-// ListForceMembers returns a run's roster in insertion order (coordinator first).
+// ListForceMembers returns a run's roster in insertion order (major, captain, then privates).
 func (q *Queries) ListForceMembers(ctx context.Context, forceRunID string) ([]ForceMember, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT `+forceMemberCols+` FROM force_members WHERE force_run_id = ?
@@ -2074,7 +2093,7 @@ func (q *Queries) ListForceBoardEntries(ctx context.Context, forceRunID string, 
 		func(e *ForceBoardEntry) string { return e.ID })
 }
 
-// ForceTask is one work item the coordinator creates and workers claim.
+// ForceTask is one work item the major creates and privates claim.
 type ForceTask struct {
 	ID                string
 	ForceRunID        string

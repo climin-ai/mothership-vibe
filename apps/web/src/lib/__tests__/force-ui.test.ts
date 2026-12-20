@@ -32,8 +32,10 @@ import {
   forceIndicatorLabel,
   forceLaunchDisabledReason,
   forceMemberDotClass,
+  forceMemberRoleLabel,
   forceMemberStatusLabel,
   forceRunStatusLabel,
+  forceVerdictLabel,
   forceStatusCounts,
   forceStatusLine,
   formatDuration,
@@ -54,11 +56,11 @@ function member(overrides: Partial<ForceMemberDto> = {}): ForceMemberDto {
     id: 'fm_1',
     force_run_id: 'fr_1',
     session_id: 'sess_1',
-    name: 'worker-1',
-    role: 'worker',
+    name: 'private-1',
+    role: 'private',
     status: 'working',
-    branch_name: 'vibe/force-fr_1/worker-1',
-    worktree_path: '/data/force/fr_1/worktrees/worker-1',
+    branch_name: 'vibe/force-fr_1/private-1',
+    worktree_path: '/data/force/fr_1/worktrees/private-1',
     tokens_used: 120,
     cost_usd: 0,
     turns_used: 1,
@@ -85,6 +87,7 @@ function run(overrides: Partial<ForceRunDto> = {}): ForceRunDto {
     tokens_used: 250_000,
     cost_usd: 0,
     error_code: null,
+    verdict: null,
     started_at: '2026-12-19T12:00:00.000Z',
     finished_at: null,
     created_at: '2026-12-19T12:00:00.000Z',
@@ -92,17 +95,26 @@ function run(overrides: Partial<ForceRunDto> = {}): ForceRunDto {
     members: [
       member({
         id: 'fm_c',
-        name: 'coordinator',
-        role: 'coordinator',
+        name: 'major',
+        role: 'major',
         status: 'waiting',
         branch_name: null,
         worktree_path: null,
         tokens_used: 40,
       }),
-      member({ id: 'fm_w1', name: 'worker-1', status: 'working', tokens_used: 120 }),
+      member({
+        id: 'fm_cap',
+        name: 'captain',
+        role: 'captain',
+        status: 'idle',
+        branch_name: null,
+        worktree_path: null,
+        tokens_used: 0,
+      }),
+      member({ id: 'fm_w1', name: 'private-1', status: 'working', tokens_used: 120 }),
       member({
         id: 'fm_w2',
-        name: 'worker-2',
+        name: 'private-2',
         status: 'done',
         tokens_used: 90,
         finished_at: '2026-12-19T12:01:00.000Z',
@@ -117,10 +129,10 @@ function entry(overrides: Partial<ForceBoardEntryDto> = {}): ForceBoardEntryDto 
   return {
     id: 'fb_1',
     seq: 1,
-    agent: 'worker-1',
+    agent: 'private-1',
     channel: 'DEFAULT',
-    mentions: ['coordinator'],
-    text: '@coordinator wrote worker-1.txt',
+    mentions: ['major'],
+    text: '@major wrote private-1.txt',
     created_at: '2026-12-19T12:00:30.000Z',
     ...overrides,
   };
@@ -131,22 +143,28 @@ function diffs(): ForceDiffsResult {
     workers: [
       {
         member_id: 'fm_w1',
-        name: 'worker-1',
-        branch_name: 'vibe/force-fr_1/worker-1',
+        name: 'private-1',
+        branch_name: 'vibe/force-fr_1/private-1',
         files_changed: 1,
         additions: 1,
         deletions: 0,
         diff: {
           snapshot_id: 'snap_a',
           files: [
-            { path: 'worker-1.txt', status: 'added', additions: 1, deletions: 0, collapsed: false },
+            {
+              path: 'private-1.txt',
+              status: 'added',
+              additions: 1,
+              deletions: 0,
+              collapsed: false,
+            },
           ],
         },
       },
       {
         member_id: 'fm_w2',
-        name: 'worker-2',
-        branch_name: 'vibe/force-fr_1/worker-2',
+        name: 'private-2',
+        branch_name: 'vibe/force-fr_1/private-2',
         files_changed: 0,
         additions: 0,
         deletions: 0,
@@ -186,7 +204,15 @@ describe('force-ui helpers', () => {
     expect(forceGoalFromInput('build', 'fix the build')).toBeNull();
   });
 
-  it('derives status labels, dots and counts', () => {
+  it('derives role labels, verdict labels, status labels, dots and counts', () => {
+    expect(forceMemberRoleLabel('major')).toBe('Major');
+    expect(forceMemberRoleLabel('captain')).toBe('Captain');
+    expect(forceMemberRoleLabel('private')).toBe('Private');
+    expect(forceMemberRoleLabel('unknown')).toBe('unknown');
+    expect(forceVerdictLabel('pass')).toBe('PASS');
+    expect(forceVerdictLabel('fail')).toBe('FAIL');
+    expect(forceVerdictLabel(null)).toBeNull();
+    expect(forceVerdictLabel(undefined)).toBeNull();
     expect(forceMemberStatusLabel('working')).toBe('Working');
     expect(forceMemberStatusLabel('done')).toBe('Done');
     expect(forceRunStatusLabel('planning')).toBe('Planning');
@@ -197,8 +223,8 @@ describe('force-ui helpers', () => {
     expect(forceMemberDotClass('waiting')).toBe('bg-warning-text');
     expect(forceMemberDotClass('idle')).toBe('bg-muted-foreground');
     expect(forceStatusCounts(run().members)).toEqual({
-      total: 3,
-      idle: 0,
+      total: 4,
+      idle: 1,
       working: 1,
       waiting: 1,
       done: 1,
@@ -216,7 +242,7 @@ describe('force-ui helpers', () => {
         run({
           members: [
             member({ status: 'done' }),
-            member({ id: 'fm_2', name: 'worker-2', status: 'done' }),
+            member({ id: 'fm_2', name: 'private-2', status: 'done' }),
           ],
         }),
       ),
@@ -257,37 +283,37 @@ describe('force-ui helpers', () => {
     expect(formatTimeUTC(null)).toBe('');
   });
 
-  it('summarizes worker diffs', () => {
+  it('summarizes private diffs', () => {
     expect(workerDiffSummary(diffs().workers[0])).toBe('1 file +1 −0');
     expect(workerDiffSummary(undefined)).toBe('—');
-    expect(findWorkerDiff(diffs(), 'fm_w1')?.name).toBe('worker-1');
+    expect(findWorkerDiff(diffs(), 'fm_w1')?.name).toBe('private-1');
     expect(findWorkerDiff(null, 'fm_w1')).toBeUndefined();
   });
 
   it('splits board text into plain and mention segments', () => {
-    expect(mentionSegments('@coordinator wrote worker-1.txt', ['coordinator'])).toEqual([
-      { text: '@coordinator', mention: true },
-      { text: ' wrote worker-1.txt', mention: false },
+    expect(mentionSegments('@major wrote private-1.txt', ['major'])).toEqual([
+      { text: '@major', mention: true },
+      { text: ' wrote private-1.txt', mention: false },
     ]);
-    expect(mentionSegments('ping @all: standup', ['worker-1'])).toEqual([
+    expect(mentionSegments('ping @all: standup', ['private-1'])).toEqual([
       { text: 'ping ', mention: false },
       { text: '@all', mention: true },
       { text: ': standup', mention: false },
     ]);
     // Emails and unknown names stay plain text when a mention list is known.
-    expect(mentionSegments('mail foo@coordinator.com or @worker-9', ['coordinator'])).toEqual([
-      { text: 'mail foo@coordinator.com or @worker-9', mention: false },
+    expect(mentionSegments('mail foo@major.com or @private-9', ['major'])).toEqual([
+      { text: 'mail foo@major.com or @private-9', mention: false },
     ]);
     // With no mention list, every @token is chipped.
-    expect(mentionSegments('hi @worker-2', [])).toEqual([
+    expect(mentionSegments('hi @private-2', [])).toEqual([
       { text: 'hi ', mention: false },
-      { text: '@worker-2', mention: true },
+      { text: '@private-2', mention: true },
     ]);
   });
 
   it('builds the mention graph line and filters the board by channel', () => {
-    expect(mentionGraph([entry(), entry({ agent: 'coordinator', mentions: ['all'] })])).toBe(
-      '@worker-1 → @coordinator · @coordinator → @all',
+    expect(mentionGraph([entry(), entry({ agent: 'major', mentions: ['all'] })])).toBe(
+      '@private-1 → @major · @major → @all',
     );
     expect(mentionGraph([entry({ mentions: [] })])).toBe('');
     const entries = [
@@ -312,8 +338,8 @@ describe('force-ui helpers', () => {
 
     const updatedMember = applyMemberEvent(run(), {
       id: 'fm_w1',
-      name: 'worker-1',
-      role: 'worker',
+      name: 'private-1',
+      role: 'private',
       status: 'done',
       tokens_used: 150,
       cost_usd: 0,
@@ -322,7 +348,23 @@ describe('force-ui helpers', () => {
     const w1 = updatedMember.members?.find((m) => m.id === 'fm_w1');
     expect(w1?.status).toBe('done');
     expect(w1?.tokens_used).toBe(150);
-    expect(w1?.branch_name).toBe('vibe/force-fr_1/worker-1');
+    expect(w1?.branch_name).toBe('vibe/force-fr_1/private-1');
+    // A member event for an unknown id (e.g. the captain) is appended with the
+    // role from the event and `private` as the fallback role.
+    const withCaptain = applyMemberEvent(run(), {
+      id: 'fm_cap',
+      name: 'captain',
+      role: 'captain',
+      status: 'working',
+    });
+    expect(withCaptain.members?.find((m) => m.id === 'fm_cap')).toMatchObject({
+      name: 'captain',
+      role: 'captain',
+      status: 'working',
+      branch_name: null,
+    });
+    const appended = applyMemberEvent(run(), { id: 'fm_new', name: 'private-3', status: 'idle' });
+    expect(appended.members?.find((m) => m.id === 'fm_new')?.role).toBe('private');
 
     const withTask = applyTaskEvent(run(), {
       id: 'ft_1',
@@ -353,7 +395,7 @@ describe('force-ui helpers', () => {
       {
         error: {
           code: 'CONFLICT',
-          message: 'Selected workers conflict on 1 path(s); nothing was applied',
+          message: 'Selected privates conflict on 1 path(s); nothing was applied',
           details: { conflicts: [{ path: 'a.txt', members: ['fm_w1', 'fm_w2'] }] },
         },
       },
@@ -380,19 +422,19 @@ describe('force-ui helpers', () => {
       boardEntryFromRow({
         id: 'fb_1',
         seq: 3,
-        agent: 'worker-1',
+        agent: 'private-1',
         channel: 'DEFAULT',
-        mentions_json: '["coordinator","all"]',
-        text: '@coordinator hi @all',
+        mentions_json: '["major","all"]',
+        text: '@major hi @all',
         created_at: '2026-12-19T12:00:30.000Z',
       }),
     ).toEqual({
       id: 'fb_1',
       seq: 3,
-      agent: 'worker-1',
+      agent: 'private-1',
       channel: 'DEFAULT',
-      mentions: ['coordinator', 'all'],
-      text: '@coordinator hi @all',
+      mentions: ['major', 'all'],
+      text: '@major hi @all',
       created_at: '2026-12-19T12:00:30.000Z',
     });
     expect(
@@ -408,22 +450,25 @@ describe('force-ui helpers', () => {
     ).toEqual([]);
   });
 
-  it('builds apply dialog rows with change flags', () => {
+  it('builds apply dialog rows with change flags (privates only)', () => {
     const rows = applyWorkerRows(run(), diffs());
     expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.name)).toEqual(['private-1', 'private-2']);
     expect(rows[0]).toMatchObject({
       workerId: 'fm_w1',
-      name: 'worker-1',
+      name: 'private-1',
       filesChanged: 1,
       additions: 1,
       hasChanges: true,
     });
     expect(rows[1]).toMatchObject({
       workerId: 'fm_w2',
-      name: 'worker-2',
+      name: 'private-2',
       filesChanged: 0,
       hasChanges: false,
     });
+    // The major and the captain have no branch and are never apply rows.
+    expect(rows.some((row) => row.member.role !== 'private')).toBe(false);
     expect(applyWorkerRows(null, null)).toEqual([]);
   });
 });
@@ -433,11 +478,11 @@ describe('Force SSE parser', () => {
     const parser = new ForceStreamParser();
     expect(parser.push('event: run\ndata: {"id":"fr_1","sta')).toEqual([]);
     const events = parser.push(
-      'tus":"planning"}\r\n\r\n: ping\n\nevent: member\ndata: {"id":"fm_1","name":"worker-1","status":"working"}\n\n',
+      'tus":"planning"}\r\n\r\n: ping\n\nevent: member\ndata: {"id":"fm_1","name":"private-1","status":"working"}\n\n',
     );
     expect(events).toEqual([
       { event: 'run', data: '{"id":"fr_1","status":"planning"}' },
-      { event: 'member', data: '{"id":"fm_1","name":"worker-1","status":"working"}' },
+      { event: 'member', data: '{"id":"fm_1","name":"private-1","status":"working"}' },
     ]);
     expect(parseForceStreamEvent(events[0]!)).toEqual({
       type: 'run',
@@ -514,14 +559,14 @@ describe('api.force adapter (P5.7)', () => {
     await api.force.launch({ workspace_id: 'ws_1', goal: 'Ship it', worker_count: 2 });
     await api.force.list({ workspace_id: 'ws_1', status: 'running', limit: 10 });
     await api.force.get('fr_1');
-    await api.force.message('fr_1', { to: 'worker-1', text: 'Focus' });
+    await api.force.message('fr_1', { to: 'private-1', text: 'Focus' });
     await api.force.stop('fr_1');
     await api.force.stop('fr_1', 'fm_w1');
     await api.force.diffs('fr_1');
     await api.force.apply('fr_1', ['fm_w1', 'fm_w2']);
     await api.force.board('fr_1', {
       channel: 'DEFAULT',
-      agent: 'worker-1',
+      agent: 'private-1',
       since_seq: 2,
       limit: 10,
       cursor: 'c1',
@@ -538,13 +583,13 @@ describe('api.force adapter (P5.7)', () => {
       'POST /api/v1/force/fr_1/stop',
       'GET /api/v1/force/fr_1/diffs',
       'POST /api/v1/force/fr_1/apply',
-      'GET /api/v1/force/fr_1/board?channel=DEFAULT&agent=worker-1&since_seq=2&limit=10&cursor=c1',
+      'GET /api/v1/force/fr_1/board?channel=DEFAULT&agent=private-1&since_seq=2&limit=10&cursor=c1',
       'GET /api/v1/force/fr_1/tasks',
       'DELETE /api/v1/force/fr_1',
     ]);
     expect(calls.every((c) => c.auth === 'Bearer tok-123')).toBe(true);
     expect(calls[0]?.body).toEqual({ workspace_id: 'ws_1', goal: 'Ship it', worker_count: 2 });
-    expect(calls[3]?.body).toEqual({ to: 'worker-1', text: 'Focus' });
+    expect(calls[3]?.body).toEqual({ to: 'private-1', text: 'Focus' });
     expect(calls[4]?.body).toEqual({});
     expect(calls[5]?.body).toEqual({ member_id: 'fm_w1' });
     expect(calls[7]?.body).toEqual({ worker_ids: ['fm_w1', 'fm_w2'] });
@@ -555,7 +600,7 @@ describe('api.force adapter (P5.7)', () => {
     const encoder = new TextEncoder();
     const chunks = [
       'event: run\ndata: {"id":"fr_1","status":"running"}\n\n',
-      'event: member\ndata: {"id":"fm_w1","name":"worker-1","status":"working"}\n\nevent: board\ndata: {"id":"fb_1","seq":1,"agent":"worker-1","channel":"DEFAULT","mentions":[],"text":"hi","created_at":"2026-12-19T12:00:00.000Z"}\n\n',
+      'event: member\ndata: {"id":"fm_w1","name":"private-1","status":"working"}\n\nevent: board\ndata: {"id":"fb_1","seq":1,"agent":"private-1","channel":"DEFAULT","mentions":[],"text":"hi","created_at":"2026-12-19T12:00:00.000Z"}\n\n',
       ': ping\n\nevent: run\ndata: {"id":"fr_1","status":"completed","finished_at":"2026-12-19T12:01:00.000Z"}\n\n',
     ];
     let capturedUrl = '';
@@ -674,9 +719,11 @@ describe('P5.7 Force UI source contracts', () => {
     const row = source('components/composer/ForceLaunchRow.tsx');
     for (const snippet of [
       'data-force-launch-row',
-      'aria-label="Fewer workers"',
-      'aria-label="More workers"',
-      'aria-label="Max turns per worker"',
+      'aria-label="Fewer privates"',
+      'aria-label="More privates"',
+      'aria-label="Max turns per private"',
+      'Privates: ${workerCount}',
+      'captain verifies',
       'wall clock',
       'tokens',
       'disabledReason',
@@ -712,6 +759,9 @@ describe('P5.7 Force UI source contracts', () => {
       'Review &amp; apply',
       'Open Force panel',
       'applyWorkerRows',
+      'data-force-verdict={run.verdict}',
+      'Captain: {forceVerdictLabel(run.verdict)}',
+      'aria-label="Private diffs"',
     ]) {
       expect(summary).toContain(snippet);
     }
@@ -743,8 +793,10 @@ describe('P5.7 Force UI source contracts', () => {
       'aria-label="Roster"',
       'aria-live="polite"',
       'data-force-member={member.name}',
-      'Coordinator',
-      'Worker',
+      'forceMemberRoleLabel(member.role)',
+      'data-force-verdict={run.verdict}',
+      'Captain: {forceVerdictLabel(run.verdict)}',
+      'aria-label="Private diffs"',
       'Message',
       'Stop',
       'Message ${member.name}',
@@ -802,7 +854,8 @@ describe('P5.7 Force UI source contracts', () => {
     const stop = source('components/modals/StopForceDialog.tsx');
     for (const snippet of [
       'Stop force?',
-      'aria-label="Active workers"',
+      'aria-label="Active members"',
+      'cancels every running private and the captain',
       'Stop force',
       'Stopping…',
       'Cancel',
@@ -813,7 +866,8 @@ describe('P5.7 Force UI source contracts', () => {
     }
     const apply = source('components/modals/ApplyWorkersDialog.tsx');
     for (const snippet of [
-      'Apply selected workers',
+      'Apply selected privates',
+      'aria-label="Privates"',
       'aria-label={`Apply ${row.name}`}',
       'type="checkbox"',
       'Apply selected',

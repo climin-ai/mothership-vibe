@@ -26,22 +26,26 @@ import (
 
 // ------------------------------------------------------------------ fake LLM
 
-var workerNamePattern = regexp.MustCompile(`You are (worker-\d+), a worker in a Force run`)
+var workerNamePattern = regexp.MustCompile(`You are (private-\d+), a private in a Force run`)
 
-// forceFakeLLM is a stateful OpenAI-compatible fake: the coordinator answers
-// planning/summary prompts, and each worker advances its task lifecycle based
-// on the tool results already in its conversation (robust to concurrency).
+// forceFakeLLM is a stateful OpenAI-compatible fake: the major answers
+// planning/summary prompts, each private advances its task lifecycle based on
+// the tool results already in its conversation (robust to concurrency), and
+// the captain runs branch_diff → verify_report → final text.
 type forceFakeLLM struct {
 	mu               sync.Mutex
 	planText         string
 	summary          string
 	coordinatorUsage int
 	workerUsage      int
+	captainUsage     int
 	// blockAfter: when >= 0, requests with index >= blockAfter hang until the
 	// client cancels (Stop / wall-clock tests). 0 blocks every call.
 	blockAfter int
-	// workerFn overrides the worker response frames (doom-loop / turn-cap tests).
+	// workerFn overrides the private response frames (doom-loop / turn-cap tests).
 	workerFn func(worker string, msgs []agent.Message) []string
+	// captainFn overrides the captain response frames.
+	captainFn func(msgs []agent.Message) []string
 
 	entered     chan struct{}
 	enteredOnce sync.Once
@@ -57,6 +61,7 @@ func newForceFakeLLM(t *testing.T) *forceFakeLLM {
 		summary:          "Summary: both tasks completed. Review worker branches before applying.",
 		coordinatorUsage: 20,
 		workerUsage:      30,
+		captainUsage:     20,
 		blockAfter:       -1,
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -112,14 +117,20 @@ func (f *forceFakeLLM) respond(msgs []agent.Message) []string {
 	if len(msgs) > 0 && msgs[0].Role == "system" {
 		system = msgs[0].Content
 	}
-	if strings.Contains(system, "You are the coordinator of a Force run") {
+	if strings.Contains(system, "You are the major of a Force run") {
 		text := f.summary
 		if strings.Contains(lastUserContent(msgs), "Reply with ONLY a JSON array") {
 			text = f.planText
 		}
 		return f.textFrames(text, f.coordinatorUsage)
 	}
-	worker := "worker-1"
+	if strings.Contains(system, "You are captain, the verifier in a Force run") {
+		if f.captainFn != nil {
+			return f.captainFn(msgs)
+		}
+		return f.defaultCaptainFrames(msgs)
+	}
+	worker := "private-1"
 	if m := workerNamePattern.FindStringSubmatch(system); len(m) == 2 {
 		worker = m[1]
 	}
@@ -127,6 +138,25 @@ func (f *forceFakeLLM) respond(msgs []agent.Message) []string {
 		return f.workerFn(worker, msgs)
 	}
 	return f.defaultWorkerFrames(worker, msgs)
+}
+
+// defaultCaptainFrames drives the captain through branch_diff → verify_report → report.
+func (f *forceFakeLLM) defaultCaptainFrames(msgs []agent.Message) []string {
+	last := msgs[len(msgs)-1]
+	if last.Role == "user" {
+		return f.toolCallFrames("branch_diff", `{}`, f.captainUsage)
+	}
+	if last.Role != "tool" {
+		return f.textFrames("VERDICT: PASS — all private branches verified.", f.captainUsage)
+	}
+	switch lastToolName(msgs, last.ToolCallID) {
+	case "branch_diff":
+		return f.toolCallFrames("verify_report", `{"verdict":"pass","summary":"Both private branches verified."}`, f.captainUsage)
+	case "verify_report":
+		return f.textFrames("VERDICT: PASS — all private branches verified.", f.captainUsage)
+	default:
+		return f.textFrames("VERDICT: PASS — all private branches verified.", f.captainUsage)
+	}
 }
 
 func lastUserContent(msgs []agent.Message) string {
@@ -181,7 +211,7 @@ func (f *forceFakeLLM) defaultWorkerFrames(worker string, msgs []agent.Message) 
 		if !strings.HasPrefix(last.Content, "Created ") && !strings.HasPrefix(last.Content, "Updated ") {
 			return f.textFrames(worker+" could not write.", f.workerUsage)
 		}
-		return f.toolCallFrames("board_post", fmt.Sprintf(`{"text":"@coordinator %s wrote %s.txt"}`, worker, worker), f.workerUsage)
+		return f.toolCallFrames("board_post", fmt.Sprintf(`{"text":"@major %s wrote %s.txt"}`, worker, worker), f.workerUsage)
 	case "board_post":
 		taskID := claimedTaskID(msgs)
 		return f.toolCallFrames("task_complete", fmt.Sprintf(`{"task_id":%q,"summary":%q}`, taskID, worker+" finished "+taskID), f.workerUsage)
@@ -350,7 +380,7 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	runID := dto.ID
-	if !strings.HasPrefix(runID, "fr_") || dto.Status != "planning" || dto.WorkerCount != 2 || len(dto.Members) != 3 {
+	if !strings.HasPrefix(runID, "fr_") || dto.Status != "planning" || dto.WorkerCount != 2 || len(dto.Members) != 4 {
 		t.Fatalf("launch DTO = %+v", dto)
 	}
 	waitRun(t, env, runID)
@@ -369,34 +399,41 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 		t.Fatalf("coordinator session = %v", final.CoordinatorSessionID)
 	}
 
-	// Members: coordinator + 2 workers all finished done with recorded usage.
-	coord := memberByName(t, final, "coordinator")
-	w1 := memberByName(t, final, "worker-1")
-	w2 := memberByName(t, final, "worker-2")
-	for _, m := range []MemberDTO{coord, w1, w2} {
+	// Members: major + captain + 2 privates all finished done with recorded usage.
+	coord := memberByName(t, final, "major")
+	captain := memberByName(t, final, "captain")
+	w1 := memberByName(t, final, "private-1")
+	w2 := memberByName(t, final, "private-2")
+	for _, m := range []MemberDTO{coord, captain, w1, w2} {
 		if m.Status != "done" || m.ErrorCode != nil || m.FinishedAt == nil {
 			t.Fatalf("member %s = %+v", m.Name, m)
 		}
 	}
-	if coord.Role != "coordinator" || coord.BranchName != nil || coord.WorktreePath != nil || coord.TokensUsed != 40 {
-		t.Fatalf("coordinator = %+v", coord)
+	if coord.Role != "major" || coord.BranchName != nil || coord.WorktreePath != nil || coord.TokensUsed != 40 {
+		t.Fatalf("major = %+v", coord)
+	}
+	if captain.Role != "captain" || captain.BranchName != nil || captain.WorktreePath != nil || captain.TokensUsed != 60 || captain.TurnsUsed != 1 {
+		t.Fatalf("captain = %+v", captain)
 	}
 	for _, m := range []MemberDTO{w1, w2} {
-		if m.Role != "worker" || m.BranchName == nil || *m.BranchName != "vibe/force-"+runID+"/"+m.Name {
-			t.Fatalf("worker %s branch = %+v", m.Name, m)
+		if m.Role != "private" || m.BranchName == nil || *m.BranchName != "vibe/force-"+runID+"/"+m.Name {
+			t.Fatalf("private %s branch = %+v", m.Name, m)
 		}
 		if m.WorktreePath == nil || *m.WorktreePath != filepath.Join(env.dataDir, "force", runID, "worktrees", m.Name) {
-			t.Fatalf("worker %s worktree = %+v", m.Name, m)
+			t.Fatalf("private %s worktree = %+v", m.Name, m)
 		}
 		if m.TokensUsed != 150 || m.TurnsUsed != 1 {
-			t.Fatalf("worker %s usage = %d tokens, %d turns", m.Name, m.TokensUsed, m.TurnsUsed)
+			t.Fatalf("private %s usage = %d tokens, %d turns", m.Name, m.TokensUsed, m.TurnsUsed)
 		}
 	}
-	if final.TokensUsed != 340 {
-		t.Fatalf("run tokens_used = %d, want 340 (40 coordinator + 2×150 workers)", final.TokensUsed)
+	if final.TokensUsed != 400 {
+		t.Fatalf("run tokens_used = %d, want 400 (40 major + 60 captain + 2×150 privates)", final.TokensUsed)
+	}
+	if final.Verdict == nil || *final.Verdict != "pass" {
+		t.Fatalf("run verdict = %v, want pass", final.Verdict)
 	}
 
-	// Tasks: the coordinator's JSON plan became two tasks, both claimed and done.
+	// Tasks: the major's JSON plan became two tasks, both claimed and done.
 	if len(final.Tasks) != 2 {
 		t.Fatalf("tasks = %+v", final.Tasks)
 	}
@@ -411,29 +448,34 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 		t.Fatalf("task claimers = %v", claimers)
 	}
 
-	// Board: both workers posted; mentions parsed; board.jsonl mirrors the rows.
+	// Board: both privates posted, then the captain posted its pass/fail report.
 	entries, err := env.board.Read(ctx, runID, ReadFilter{})
 	if err != nil {
 		t.Fatalf("Read board: %v", err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("board entries = %d, want 2", len(entries))
+	if len(entries) != 3 {
+		t.Fatalf("board entries = %d, want 3", len(entries))
 	}
 	agents := map[string]bool{}
-	for _, e := range entries {
+	for _, e := range entries[:2] {
 		agents[e.Agent] = true
-		if !strings.Contains(e.Text, "@coordinator") || !strings.Contains(e.Text, "wrote") {
+		if !strings.Contains(e.Text, "@major") || !strings.Contains(e.Text, "wrote") {
 			t.Fatalf("board entry = %+v", e)
 		}
-		if e.MentionsJSON != `["coordinator"]` {
+		if e.MentionsJSON != `["major"]` {
 			t.Fatalf("mentions = %q", e.MentionsJSON)
 		}
 	}
-	if !agents["worker-1"] || !agents["worker-2"] {
+	if !agents["private-1"] || !agents["private-2"] {
 		t.Fatalf("board agents = %v", agents)
 	}
+	report := entries[2]
+	if report.Agent != "captain" || report.Seq != 3 || report.MentionsJSON != `["major"]` ||
+		!strings.HasPrefix(report.Text, "VERDICT: PASS — Both private branches verified.") {
+		t.Fatalf("captain report = %+v", report)
+	}
 	lines := readBoardFile(t, env.board.BoardPath(runID))
-	if len(lines) != 2 || lines[0].Seq != 1 || lines[1].Seq != 2 {
+	if len(lines) != 3 || lines[0].Seq != 1 || lines[1].Seq != 2 || lines[2].Agent != "captain" {
 		t.Fatalf("board.jsonl = %+v", lines)
 	}
 	// members.json mirror shows the final roster.
@@ -445,43 +487,43 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 	if err := json.Unmarshal(raw, &roster); err != nil {
 		t.Fatalf("members.json: %v", err)
 	}
-	if len(roster) != 3 || roster[0].Name != "coordinator" || roster[0].Status != "done" || roster[1].Status != "done" || roster[2].Status != "done" {
+	if len(roster) != 4 || roster[0].Name != "major" || roster[1].Name != "captain" || roster[0].Status != "done" || roster[1].Status != "done" || roster[2].Status != "done" || roster[3].Status != "done" {
 		t.Fatalf("roster = %+v", roster)
 	}
 
-	// Workers wrote only inside their own worktrees; the main tree is untouched.
-	if _, err := os.Stat(filepath.Join(*w1.WorktreePath, "worker-1.txt")); err != nil {
-		t.Fatalf("worker-1 worktree file: %v", err)
+	// Privates wrote only inside their own worktrees; the main tree is untouched.
+	if _, err := os.Stat(filepath.Join(*w1.WorktreePath, "private-1.txt")); err != nil {
+		t.Fatalf("private-1 worktree file: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(*w2.WorktreePath, "worker-2.txt")); err != nil {
-		t.Fatalf("worker-2 worktree file: %v", err)
+	if _, err := os.Stat(filepath.Join(*w2.WorktreePath, "private-2.txt")); err != nil {
+		t.Fatalf("private-2 worktree file: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(env.repo, "worker-1.txt")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("worker-1 wrote into the main tree: %v", err)
+	if _, err := os.Stat(filepath.Join(env.repo, "private-1.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private-1 wrote into the main tree: %v", err)
 	}
 	if out := runGit(t, env.repo, "status", "--porcelain"); out != "" {
 		t.Fatalf("main tree dirty: %q", out)
 	}
 
-	// Runs: coordinator planning + 2 worker turns + coordinator summary, all linked.
+	// Runs: major planning + 2 private turns + captain + major summary, all linked.
 	runs, _, err := env.q.ListRuns(ctx, coord.SessionID, db.ListParams{})
 	if err != nil || len(runs) != 2 {
-		t.Fatalf("coordinator runs = %+v, %v", runs, err)
+		t.Fatalf("major runs = %+v, %v", runs, err)
 	}
 	for _, r := range runs {
 		if r.ForceRunID == nil || *r.ForceRunID != runID || r.Status != "completed" {
-			t.Fatalf("coordinator run = %+v", r)
+			t.Fatalf("major run = %+v", r)
 		}
 	}
 	workerRuns, _, _ := env.q.ListRuns(ctx, w1.SessionID, db.ListParams{})
 	if len(workerRuns) != 1 || workerRuns[0].ForceRunID == nil || *workerRuns[0].ForceRunID != runID ||
 		workerRuns[0].Status != "completed" || workerRuns[0].InputTokens != 75 || workerRuns[0].OutputTokens != 75 {
-		t.Fatalf("worker-1 runs = %+v", workerRuns)
+		t.Fatalf("private-1 runs = %+v", workerRuns)
 	}
-	// Tool calls were audited on the worker run.
+	// Tool calls were audited on the private run.
 	calls, err := env.q.ListToolCalls(ctx, workerRuns[0].ID)
 	if err != nil || len(calls) != 4 {
-		t.Fatalf("worker-1 tool calls = %+v, %v", calls, err)
+		t.Fatalf("private-1 tool calls = %+v, %v", calls, err)
 	}
 	names := map[string]bool{}
 	for _, c := range calls {
@@ -492,36 +534,76 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 	}
 	for _, want := range []string{"task_claim", "write_file", "board_post", "task_complete"} {
 		if !names[want] {
-			t.Fatalf("worker-1 tool calls missing %s: %v", want, names)
+			t.Fatalf("private-1 tool calls missing %s: %v", want, names)
 		}
 	}
+	// The captain's verification run audited branch_diff + verify_report.
+	captainRuns, _, _ := env.q.ListRuns(ctx, captain.SessionID, db.ListParams{})
+	if len(captainRuns) != 1 || captainRuns[0].ForceRunID == nil || *captainRuns[0].ForceRunID != runID ||
+		captainRuns[0].Status != "completed" || captainRuns[0].InputTokens != 30 || captainRuns[0].OutputTokens != 30 {
+		t.Fatalf("captain runs = %+v", captainRuns)
+	}
+	captainCalls, err := env.q.ListToolCalls(ctx, captainRuns[0].ID)
+	if err != nil || len(captainCalls) != 2 {
+		t.Fatalf("captain tool calls = %+v, %v", captainCalls, err)
+	}
+	captainTools := map[string]bool{}
+	for _, c := range captainCalls {
+		captainTools[c.ToolName] = true
+		if c.Status != "success" || c.ApprovalStatus != "not_required" {
+			t.Fatalf("captain tool call = %+v", c)
+		}
+	}
+	if !captainTools["branch_diff"] || !captainTools["verify_report"] {
+		t.Fatalf("captain tool calls = %v", captainTools)
+	}
+	if captainCalls[0].OutputPreview == nil || !strings.Contains(*captainCalls[0].OutputPreview, "private-1.txt") || !strings.Contains(*captainCalls[0].OutputPreview, "private-2.txt") {
+		t.Fatalf("branch_diff output = %v", captainCalls[0].OutputPreview)
+	}
 
-	// Messages: the coordinator transcript has the plan and the summary; the
-	// worker transcript has the prompt, tool parts and the final text.
+	// Messages: the major transcript has the plan and the summary; the private
+	// transcript has the prompt, tool parts and the final text; the captain
+	// transcript has its prompt, tool parts and final report.
 	coordMsgs, _, _ := env.q.ListMessages(ctx, coord.SessionID, db.ListParams{Limit: 100})
 	if len(coordMsgs) != 4 {
-		t.Fatalf("coordinator messages = %d, want 4", len(coordMsgs))
+		t.Fatalf("major messages = %d, want 4", len(coordMsgs))
 	}
 	if !strings.Contains(coordMsgs[1].Content, `"Add retry helper"`) || !strings.Contains(coordMsgs[3].Content, "Summary: both tasks completed") {
-		t.Fatalf("coordinator messages = %+v", coordMsgs)
+		t.Fatalf("major messages = %+v", coordMsgs)
 	}
 	w1Msgs, _, _ := env.q.ListMessages(ctx, w1.SessionID, db.ListParams{Limit: 100})
 	if len(w1Msgs) != 6 {
-		t.Fatalf("worker-1 messages = %d, want 6", len(w1Msgs))
+		t.Fatalf("private-1 messages = %d, want 6", len(w1Msgs))
 	}
-	if w1Msgs[0].Role != "user" || !strings.Contains(w1Msgs[0].Content, "You are worker-1") {
-		t.Fatalf("worker prompt = %+v", w1Msgs[0])
+	if w1Msgs[0].Role != "user" || !strings.Contains(w1Msgs[0].Content, "You are private-1") {
+		t.Fatalf("private prompt = %+v", w1Msgs[0])
 	}
 	if w1Msgs[1].Role != "assistant" || w1Msgs[1].PartsJSON == nil || !strings.Contains(*w1Msgs[1].PartsJSON, `"tool-task_claim"`) {
-		t.Fatalf("worker first assistant message = %+v", w1Msgs[1])
+		t.Fatalf("private first assistant message = %+v", w1Msgs[1])
 	}
-	if w1Msgs[5].Content != "worker-1 done." {
-		t.Fatalf("worker final message = %+v", w1Msgs[5])
+	if w1Msgs[5].Content != "private-1 done." {
+		t.Fatalf("private final message = %+v", w1Msgs[5])
+	}
+	captainMsgs, _, _ := env.q.ListMessages(ctx, captain.SessionID, db.ListParams{Limit: 100})
+	if len(captainMsgs) != 4 {
+		t.Fatalf("captain messages = %d, want 4", len(captainMsgs))
+	}
+	if captainMsgs[0].Role != "user" || !strings.Contains(captainMsgs[0].Content, "You are captain in Force run") {
+		t.Fatalf("captain prompt = %+v", captainMsgs[0])
+	}
+	if captainMsgs[1].PartsJSON == nil || !strings.Contains(*captainMsgs[1].PartsJSON, `"tool-branch_diff"`) ||
+		captainMsgs[2].PartsJSON == nil || !strings.Contains(*captainMsgs[2].PartsJSON, `"tool-verify_report"`) {
+		t.Fatalf("captain tool parts = %+v / %+v", captainMsgs[1], captainMsgs[2])
+	}
+	if captainMsgs[3].Content != "VERDICT: PASS — all private branches verified." {
+		t.Fatalf("captain final message = %+v", captainMsgs[3])
 	}
 
-	// Live events: run lifecycle, member statuses, board posts and task changes.
+	// Live events: run lifecycle (with the verdict run event), member statuses,
+	// board posts and task changes.
 	evs := env.events.snapshot()
 	var runStatuses []string
+	verdictEvents := 0
 	boardEvents, taskEvents := 0, 0
 	memberDone := map[string]bool{}
 	for _, ev := range evs {
@@ -530,7 +612,11 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 		}
 		switch ev.Type {
 		case "run":
-			runStatuses = append(runStatuses, ev.Data.(RunStatusEvent).Status)
+			rs := ev.Data.(RunStatusEvent)
+			runStatuses = append(runStatuses, rs.Status)
+			if rs.Verdict != nil && *rs.Verdict == "pass" {
+				verdictEvents++
+			}
 		case "member":
 			m := ev.Data.(MemberEvent)
 			if m.Status == "done" {
@@ -542,13 +628,16 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 			taskEvents++
 		}
 	}
-	if strings.Join(runStatuses, ",") != "planning,running,completed" {
+	if strings.Join(runStatuses, ",") != "planning,running,running,completed" {
 		t.Fatalf("run events = %v", runStatuses)
 	}
-	if boardEvents != 2 || taskEvents != 6 {
-		t.Fatalf("board events = %d, task events = %d (want 2, 6)", boardEvents, taskEvents)
+	if verdictEvents != 1 {
+		t.Fatalf("verdict run events = %d, want 1", verdictEvents)
 	}
-	if !memberDone["coordinator"] || !memberDone["worker-1"] || !memberDone["worker-2"] {
+	if boardEvents != 3 || taskEvents != 6 {
+		t.Fatalf("board events = %d, task events = %d (want 3, 6)", boardEvents, taskEvents)
+	}
+	if !memberDone["major"] || !memberDone["captain"] || !memberDone["private-1"] || !memberDone["private-2"] {
 		t.Fatalf("member done events = %v", memberDone)
 	}
 
@@ -714,16 +803,19 @@ func TestRuntimeDoomLoopBreakerStopsWorker(t *testing.T) {
 	waitRun(t, env, dto.ID)
 
 	final, _ := env.rt.Get(ctx, dto.ID)
-	worker := memberByName(t, final, "worker-1")
+	worker := memberByName(t, final, "private-1")
 	if worker.Status != "failed" || worker.ErrorCode == nil || *worker.ErrorCode != StopDoomLoop {
-		t.Fatalf("worker = %+v", worker)
+		t.Fatalf("private = %+v", worker)
 	}
-	coord := memberByName(t, final, "coordinator")
+	coord := memberByName(t, final, "major")
 	if coord.Status != "done" {
-		t.Fatalf("coordinator = %+v", coord)
+		t.Fatalf("major = %+v", coord)
+	}
+	if captain := memberByName(t, final, "captain"); captain.Status != "done" {
+		t.Fatalf("captain = %+v", captain)
 	}
 	if final.Status != "completed" {
-		t.Fatalf("run status = %q, want completed (the worker failed, the run finished)", final.Status)
+		t.Fatalf("run status = %q, want completed (the private failed, the run finished)", final.Status)
 	}
 	// The repeated calls were audited: 3 failures, then blocked doom_loop calls.
 	runs, _, _ := env.q.ListRuns(ctx, worker.SessionID, db.ListParams{})
@@ -762,9 +854,9 @@ func TestRuntimeTurnCapStopsWorker(t *testing.T) {
 	waitRun(t, env, dto.ID)
 
 	final, _ := env.rt.Get(ctx, dto.ID)
-	worker := memberByName(t, final, "worker-1")
+	worker := memberByName(t, final, "private-1")
 	if worker.Status != "stopped" || worker.ErrorCode == nil || *worker.ErrorCode != StopTurnCap {
-		t.Fatalf("worker = %+v", worker)
+		t.Fatalf("private = %+v", worker)
 	}
 	if worker.TurnsUsed != 1 {
 		t.Fatalf("worker turns = %d, want 1", worker.TurnsUsed)
@@ -862,7 +954,7 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start default workers: %v", err)
 	}
-	if dto.WorkerCount != 2 || len(dto.Members) != 3 {
+	if dto.WorkerCount != 2 || len(dto.Members) != 4 {
 		t.Fatalf("default worker count = %+v", dto)
 	}
 	waitRun(t, env, dto.ID)
@@ -909,5 +1001,173 @@ func TestParsePlannedTasksAndRunTitle(t *testing.T) {
 	long := runTitle(strings.Repeat("x", 200))
 	if len([]rune(long)) != maxTitleChars || !strings.HasSuffix(long, "…") {
 		t.Fatalf("runTitle long = %q (%d)", long, len([]rune(long)))
+	}
+}
+
+func TestRuntimeCaptainFailVerdictAndSinglePrivateBranchDiff(t *testing.T) {
+	llm := newForceFakeLLM(t)
+	var diffArgs []string
+	llm.captainFn = func(msgs []agent.Message) []string {
+		last := msgs[len(msgs)-1]
+		if last.Role == "user" {
+			return llm.toolCallFrames("branch_diff", `{"member":"private-1"}`, llm.captainUsage)
+		}
+		switch lastToolName(msgs, last.ToolCallID) {
+		case "branch_diff":
+			// The single-private diff only mentions private-1.
+			if !strings.Contains(last.Content, "private-1.txt") || strings.Contains(last.Content, "private-2.txt") {
+				diffArgs = append(diffArgs, last.Content)
+			}
+			return llm.toolCallFrames("verify_report", `{"verdict":"fail","summary":"private-2.txt is missing the expected content"}`, llm.captainUsage)
+		case "verify_report":
+			return llm.textFrames("VERDICT: FAIL — private-2 needs another pass.", llm.captainUsage)
+		}
+		return llm.textFrames("VERDICT: FAIL", llm.captainUsage)
+	}
+	env := newRuntimeTestEnv(t, llm.baseURL())
+	ctx := context.Background()
+
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 2})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitRun(t, env, dto.ID)
+
+	final, err := env.rt.Get(ctx, dto.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if final.Status != "completed" {
+		t.Fatalf("run = %+v", final)
+	}
+	if final.Verdict == nil || *final.Verdict != "fail" {
+		t.Fatalf("verdict = %v, want fail", final.Verdict)
+	}
+	captain := memberByName(t, final, "captain")
+	if captain.Status != "done" || captain.Role != "captain" {
+		t.Fatalf("captain = %+v", captain)
+	}
+	if len(diffArgs) != 0 {
+		t.Fatalf("single-private branch_diff output = %q", diffArgs)
+	}
+	entries, err := env.board.Read(ctx, dto.ID, ReadFilter{})
+	if err != nil {
+		t.Fatalf("Read board: %v", err)
+	}
+	report := entries[len(entries)-1]
+	if report.Agent != "captain" || report.MentionsJSON != `["major"]` ||
+		report.Text != "VERDICT: FAIL — private-2.txt is missing the expected content" {
+		t.Fatalf("captain report = %+v", report)
+	}
+	// The major still consolidates after the captain's fail verdict.
+	major := memberByName(t, final, "major")
+	if major.Status != "done" {
+		t.Fatalf("major = %+v", major)
+	}
+}
+
+func TestRuntimeCaptainWithoutVerdictLeavesVerdictNull(t *testing.T) {
+	llm := newForceFakeLLM(t)
+	llm.captainFn = func(_ []agent.Message) []string {
+		return llm.textFrames("Could not verify the branches.", llm.captainUsage)
+	}
+	env := newRuntimeTestEnv(t, llm.baseURL())
+	ctx := context.Background()
+
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 1})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitRun(t, env, dto.ID)
+
+	final, _ := env.rt.Get(ctx, dto.ID)
+	if final.Status != "completed" || final.Verdict != nil {
+		t.Fatalf("run = %+v, verdict = %v (want completed, nil verdict)", final, final.Verdict)
+	}
+	if captain := memberByName(t, final, "captain"); captain.Status != "done" {
+		t.Fatalf("captain = %+v", captain)
+	}
+}
+
+func TestRuntimeCaptainFailureIsRecordedNotFatal(t *testing.T) {
+	llm := newForceFakeLLM(t)
+	// The captain keeps calling read_file on a missing file → doom-loop breaker.
+	llm.captainFn = func(_ []agent.Message) []string {
+		return llm.toolCallFrames("read_file", `{"path":"missing.txt"}`, llm.captainUsage)
+	}
+	env := newRuntimeTestEnv(t, llm.baseURL())
+	ctx := context.Background()
+
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 1})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitRun(t, env, dto.ID)
+
+	final, _ := env.rt.Get(ctx, dto.ID)
+	if final.Status != "completed" || final.Verdict != nil {
+		t.Fatalf("run = %+v (want completed with nil verdict)", final)
+	}
+	captain := memberByName(t, final, "captain")
+	if captain.Status != "failed" || captain.ErrorCode == nil || *captain.ErrorCode != StopDoomLoop {
+		t.Fatalf("captain = %+v", captain)
+	}
+	if major := memberByName(t, final, "major"); major.Status != "done" {
+		t.Fatalf("major = %+v", major)
+	}
+}
+
+func TestRuntimeStopDuringCaptainStopsTheRun(t *testing.T) {
+	llm := newForceFakeLLM(t)
+	llm.entered = make(chan struct{})
+	// Planning + private turns + captain's branch_diff + verify_report succeed;
+	// the captain's final call blocks (index 5: major plan 0, private 1-4? no —
+	// block on the 7th call so the privates and the captain's first tool calls
+	// have already run).
+	llm.captainFn = func(msgs []agent.Message) []string {
+		last := msgs[len(msgs)-1]
+		if last.Role == "user" {
+			return llm.toolCallFrames("branch_diff", `{}`, llm.captainUsage)
+		}
+		if lastToolName(msgs, last.ToolCallID) == "branch_diff" {
+			return llm.toolCallFrames("verify_report", `{"verdict":"pass","summary":"ok"}`, llm.captainUsage)
+		}
+		// Final reply: block until the run is stopped.
+		select {
+		case <-llm.entered:
+		default:
+			close(llm.entered)
+		}
+		time.Sleep(200 * time.Millisecond)
+		return llm.textFrames("VERDICT: PASS", llm.captainUsage)
+	}
+	env := newRuntimeTestEnv(t, llm.baseURL())
+	ctx := context.Background()
+
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 1})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	select {
+	case <-llm.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("captain final call never started")
+	}
+	if !env.rt.Stop(dto.ID) {
+		t.Fatal("Stop returned false for an active run")
+	}
+	waitRun(t, env, dto.ID)
+
+	final, _ := env.rt.Get(ctx, dto.ID)
+	if final.Status != "stopped" || final.ErrorCode != nil {
+		t.Fatalf("run = %+v", final)
+	}
+	for _, m := range final.Members {
+		if m.Status != "stopped" && m.Status != "done" {
+			t.Fatalf("member %s = %q, want stopped or done", m.Name, m.Status)
+		}
+	}
+	if captain := memberByName(t, final, "captain"); captain.Status == "done" {
+		t.Fatalf("captain should not finish after Stop: %+v", captain)
 	}
 }

@@ -74,17 +74,17 @@ Local folders opened as workspaces (Code Mode). No clone-into-app flow; `local_p
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp (removes from the app; never deletes files). |
 
 ### 2.3 `sessions`
-Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_id = NULL`), and Force sessions (coordinator/workers).
+Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_id = NULL`), and Force sessions (major, captain, privates).
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique session ID. |
 | `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE CASCADE` (nullable) | Parent workspace for Code Mode / Force sessions; `NULL` for Chat Mode. |
 | `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code','chat','force'))` | Workspace mode: local folder + tools (`code`), repo-free chat with only `web_fetch` (`chat`), or a Force session (`force`). |
-| `force_run_id` | `TEXT` | `REFERENCES force_runs(id) ON DELETE SET NULL` (nullable) | Force run this session belongs to (coordinator or worker); `NULL` for ordinary sessions. |
-| `force_role` | `TEXT` | `CHECK (force_role IN ('coordinator','worker'))` (nullable) | Role inside a Force run. |
-| `branch_name` | `TEXT` | `DEFAULT NULL` | Branch for a Force worker (`vibe/force-<run>/<worker>`); `NULL` otherwise. |
-| `worktree_path` | `TEXT` | `DEFAULT NULL` | Absolute path of the Force worker's git worktree under `${VIBE_DATA_DIR}/force/<run>/worktrees/`; `NULL` otherwise. |
+| `force_run_id` | `TEXT` | `REFERENCES force_runs(id) ON DELETE SET NULL` (nullable) | Force run this session belongs to (major, captain or private); `NULL` for ordinary sessions. |
+| `force_role` | `TEXT` | `CHECK (force_role IN ('major','captain','private'))` (nullable) | Rank inside a Force run. |
+| `branch_name` | `TEXT` | `DEFAULT NULL` | Branch for a Force private (`vibe/force-<run>/<private>`); `NULL` otherwise. |
+| `worktree_path` | `TEXT` | `DEFAULT NULL` | Absolute path of the Force private's git worktree under `${VIBE_DATA_DIR}/force/<run>/worktrees/`; `NULL` otherwise. |
 | `provider_id` | `TEXT` | `REFERENCES providers(id) ON DELETE SET NULL` | Last selected provider for this session. |
 | `title` | `TEXT` | `NOT NULL DEFAULT 'New session'` | Editable session title (`New chat` default in Chat Mode). |
 | `model_id` | `TEXT` | `NOT NULL` | Active model identifier. |
@@ -230,17 +230,18 @@ A multi-agent Force run: goal, budgets, status and totals.
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Force run ID. |
 | `workspace_id` | `TEXT` | `NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` | Workspace the Force runs against. |
-| `coordinator_session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE SET NULL` | The Coordinator session. |
+| `coordinator_session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE SET NULL` | The Major session (the planner/consolidator). |
 | `title` | `TEXT` | `NOT NULL` | Run title (derived from goal, editable). |
 | `goal` | `TEXT` | `NOT NULL` | User-supplied goal prompt. |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'planning' CHECK (status IN ('planning','running','completed','stopped','failed'))` | Run lifecycle. |
-| `worker_count` | `INTEGER` | `NOT NULL CHECK (worker_count BETWEEN 1 AND 8)` | Requested worker count (default 3, max 8). |
-| `max_turns_per_worker` | `INTEGER` | `NOT NULL DEFAULT 20 CHECK (max_turns_per_worker > 0)` | Per-worker turn cap. |
+| `worker_count` | `INTEGER` | `NOT NULL CHECK (worker_count BETWEEN 1 AND 8)` | Requested private count (default 3, max 8). |
+| `max_turns_per_worker` | `INTEGER` | `NOT NULL DEFAULT 20 CHECK (max_turns_per_worker > 0)` | Per-private turn cap (also caps the captain). |
 | `wall_clock_seconds` | `INTEGER` | `NOT NULL DEFAULT 1800 CHECK (wall_clock_seconds > 0)` | Run wall-clock timeout. |
 | `token_ceiling` | `INTEGER` | `NOT NULL DEFAULT 2000000 CHECK (token_ceiling > 0)` | Per-run token ceiling (soft-warn at 80%, hard-stop at 100%). |
 | `tokens_used` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (tokens_used >= 0)` | Running token total across all members. |
 | `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Running estimated cost. |
 | `error_code` | `TEXT` | `DEFAULT NULL` | Standardized error code on `failed`. |
+| `verdict` | `TEXT` | `DEFAULT NULL CHECK (verdict IS NULL OR verdict IN ('pass','fail'))` | The captain's verdict from `verify_report` (`NULL` until the captain reports). |
 | `started_at` | `TEXT` | `DEFAULT NULL` | When execution started (after planning). |
 | `finished_at` | `TEXT` | `DEFAULT NULL` | When the run reached a terminal status. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
@@ -248,18 +249,18 @@ A multi-agent Force run: goal, budgets, status and totals.
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp (hides a finished run from history; worktrees cleaned up). |
 
 ### 2.12 `force_members`
-One row per participant in a Force run (the Coordinator and each Worker).
+One row per participant in a Force run: the Major, the Captain (verifier) and each Private.
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Member ID. |
 | `force_run_id` | `TEXT` | `NOT NULL REFERENCES force_runs(id) ON DELETE CASCADE` | Parent Force run. |
 | `session_id` | `TEXT` | `NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE` | The member's own session. |
-| `name` | `TEXT` | `NOT NULL` | Board handle (e.g., `coordinator`, `worker-1`); unique per run via `UNIQUE (force_run_id, name)`. |
-| `role` | `TEXT` | `NOT NULL CHECK (role IN ('coordinator','worker'))` | Member role. |
+| `name` | `TEXT` | `NOT NULL` | Board handle (`major`, `captain`, `private-1` … `private-8`); unique per run via `UNIQUE (force_run_id, name)`. |
+| `role` | `TEXT` | `NOT NULL CHECK (role IN ('major','captain','private'))` | Member rank. |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','working','waiting','done','failed','stopped'))` | Live status shown in the Force panel. |
-| `branch_name` | `TEXT` | `DEFAULT NULL` | Worker branch (`vibe/force-<run>/<worker>`); `NULL` for the Coordinator. |
-| `worktree_path` | `TEXT` | `DEFAULT NULL` | Worker worktree path; `NULL` for the Coordinator. |
+| `branch_name` | `TEXT` | `DEFAULT NULL` | Private branch (`vibe/force-<run>/<private>`); `NULL` for the Major and the Captain. |
+| `worktree_path` | `TEXT` | `DEFAULT NULL` | Private worktree path; `NULL` for the Major and the Captain. |
 | `tokens_used` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (tokens_used >= 0)` | Member token total. |
 | `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Member estimated cost. |
 | `turns_used` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (turns_used >= 0)` | Turns consumed (against `max_turns_per_worker`). |
@@ -268,7 +269,7 @@ One row per participant in a Force run (the Coordinator and each Worker).
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 
-Constraint: `CHECK (role <> 'worker' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`.
+Constraint: `CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))` (migration 017; 016 had `coordinator`/`worker`).
 
 ### 2.13 `force_board`
 Append-only shared board mirroring `board.jsonl` on disk (DB is the queryable copy; the file is the append log). Each `board.jsonl` line is `{ "seq", "id", "agent", "channel", "mentions", "text", "time" }` — PRD §5.1 D3's `{seq, agent, text, time}` plus the row's `id`, `channel` and parsed `mentions` — appended in `seq` order under the same lock that assigns the sequence (`internal/force/board.go`); `members.json` in the run directory mirrors the `force_members` roster.
@@ -800,11 +801,12 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 014 | `add_session_continuation` | `sessions.parent_session_id`, `sessions.compacted_at`, `idx_sessions_parent` (`/compact` continuations) |
 | 015 | `create_messages_fts` | §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
 | 016 | `create_force_tables` (P5.1) | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes (`idx_force_*`); then table rebuilds (`Rebuild: true`): `sessions` gains `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))`; `runs` gains `force_run_id` + `idx_runs_force_run`. The Force tool names, `approval_status` and `sandbox_layer` already shipped in 007, so `tool_calls` is not rebuilt |
-| 017 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` |
-| 018 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
-| 019 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
-| 020 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
-| 021 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
+| 017 | `force_ranks_and_verifier` (P5.10) | Force ranks + captain verifier: `force_runs.verdict` (`pass`/`fail`, `NULL` until reported); table rebuilds (`Rebuild: true`) of `force_members` (roles `major`/`captain`/`private`, `CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`, rows migrated `coordinator`→`major`, `worker-N`→`private-N`), `sessions` (`force_role` CHECK widened to the new ranks; titles `Coordinator`→`Major`, `worker-N`→`private-N`; session indexes recreated) and `tool_calls` (accepts the captain's `branch_diff` and `verify_report` tools); `force_board` agent/mentions rewritten to the new handles for existing runs |
+| 018 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` |
+| 019 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
+| 020 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
+| 021 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 022 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 

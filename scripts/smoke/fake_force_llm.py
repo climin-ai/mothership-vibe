@@ -5,12 +5,13 @@ The project never calls a real third-party API in tests (docs/TESTING.md §1):
 the smoke points a "Custom OpenAI API" provider at this loopback server.
 
 Behaviour (OpenAI chat completions, streamed SSE):
-  * coordinator (system prompt names the Force coordinator): the planning
-    prompt gets a JSON array of two tasks; the summary prompt gets a text
-    summary;
-  * worker-N (system prompt names the worker): task_claim -> write_file
-    (worker-N.txt) -> board_post (@coordinator ...) -> [HOLD gate] ->
-    task_complete -> final text.
+  * major (system prompt names the Force major): the planning prompt gets a
+    JSON array of two tasks; the summary prompt gets a text summary;
+  * private-N (system prompt names the private): task_claim -> write_file
+    (private-N.txt) -> board_post (@major ...) -> [HOLD gate] ->
+    task_complete -> final text;
+  * captain (the verifier): branch_diff -> verify_report (verdict pass) ->
+    final report.
 
 Control endpoints (used by the smoke to hold/release workers):
   POST /__control {"mode": "normal"|"hold"|"block"} or {"release": true}
@@ -33,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = "force-model"
 EXPECTED_KEY = "force-key"
-WORKER_RE = re.compile(r"You are (worker-\d+), a worker in a Force run")
+WORKER_RE = re.compile(r"You are (private-\d+), a private in a Force run")
 PLAN_TEXT = json.dumps(
     [
         {"title": "Add retry helper", "description": "Create retry.go in the worktree"},
@@ -189,14 +190,30 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
         system = ""
         if messages and messages[0].get("role") == "system":
             system = str(messages[0].get("content") or "")
-        if "You are the coordinator of a Force run" in system:
+        if "You are the major of a Force run" in system:
             if "Reply with ONLY a JSON array" in last_user(messages):
                 action = ("text", PLAN_TEXT)
             else:
                 action = ("text", SUMMARY)
+        elif "You are captain, the verifier in a Force run" in system:
+            last = messages[-1] if messages else {}
+            if last.get("role") == "user":
+                action = ("tool", "branch_diff", "{}")
+            elif last.get("role") == "tool" and tool_name_for(
+                messages, str(last.get("tool_call_id") or "")
+            ) == "branch_diff":
+                action = (
+                    "tool",
+                    "verify_report",
+                    json.dumps(
+                        {"verdict": "pass", "summary": "Both private branches verified."}
+                    ),
+                )
+            else:
+                action = ("text", "VERDICT: PASS — all private branches verified.")
         else:
             match = WORKER_RE.search(system)
-            worker = match.group(1) if match else "worker-1"
+            worker = match.group(1) if match else "private-1"
             last = messages[-1] if messages else {}
             if last.get("role") == "user":
                 action = ("tool", "task_claim", "{}")
@@ -218,7 +235,7 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
                     action = (
                         "tool",
                         "board_post",
-                        json.dumps({"text": f"@coordinator {worker} wrote {worker}.txt"}),
+                        json.dumps({"text": f"@major {worker} wrote {worker}.txt"}),
                     )
                 elif name == "board_post":
                     hold_gate()

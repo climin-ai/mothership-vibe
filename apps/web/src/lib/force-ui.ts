@@ -6,10 +6,12 @@ import type {
   ForceChannel,
   ForceDiffsResult,
   ForceMemberDto,
+  ForceMemberRole,
   ForceMemberStatus,
   ForceRunDto,
   ForceRunStatus,
   ForceTaskStatus,
+  ForceVerdict,
   ForceWorkerDiffDto,
 } from '@/lib/api';
 import type { SessionMode } from '@mothership/shared';
@@ -82,6 +84,28 @@ export const FORCE_MEMBER_STATUS_LABELS: Record<ForceMemberStatus, string> = {
   failed: 'Failed',
   stopped: 'Stopped',
 };
+
+/** Role badge labels for the Force roster (major, captain, private). */
+export const FORCE_MEMBER_ROLE_LABELS: Record<ForceMemberRole, string> = {
+  major: 'Major',
+  captain: 'Captain',
+  private: 'Private',
+};
+
+export function forceMemberRoleLabel(role: ForceMemberRole | string): string {
+  return FORCE_MEMBER_ROLE_LABELS[role as ForceMemberRole] ?? String(role);
+}
+
+export const FORCE_VERDICT_LABELS: Record<ForceVerdict, string> = {
+  pass: 'PASS',
+  fail: 'FAIL',
+};
+
+/** Captain verdict badge text ("PASS" / "FAIL"), or null when not reported yet. */
+export function forceVerdictLabel(verdict: ForceVerdict | string | null | undefined): string | null {
+  if (!verdict) return null;
+  return FORCE_VERDICT_LABELS[verdict as ForceVerdict] ?? String(verdict).toUpperCase();
+}
 
 export const FORCE_RUN_STATUS_LABELS: Record<ForceRunStatus, string> = {
   planning: 'Planning',
@@ -368,7 +392,7 @@ export function applyMemberEvent(
       force_run_id: run.id,
       session_id: event.session_id ?? '',
       name: event.name,
-      role: event.role ?? 'worker',
+      role: event.role ?? 'private',
       status: event.status,
       branch_name: event.branch_name ?? null,
       worktree_path: event.worktree_path ?? null,
@@ -455,7 +479,7 @@ export function forceErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-/** Worker rows eligible for the apply dialog, with whether they have changes. */
+/** Private rows eligible for the apply dialog, with whether they have changes. */
 export interface ApplyWorkerRow {
   member: ForceMemberDto;
   workerId: string;
@@ -474,7 +498,7 @@ export function applyWorkerRows(
   if (!run) return [];
   const rows: ApplyWorkerRow[] = [];
   for (const member of run.members ?? []) {
-    if (member.role !== 'worker') continue;
+    if (member.role !== 'private') continue;
     const diff = findWorkerDiff(diffs, member.id);
     const filesChanged = diff?.files_changed ?? 0;
     rows.push({

@@ -44,15 +44,16 @@ func newBoardTestEnv(t *testing.T) *boardTestEnv {
 	for _, m := range []struct {
 		id, session, name, role string
 	}{
-		{"fm_c", "sess_c", "coordinator", "coordinator"},
-		{"fm_w1", "sess_w1", "worker-1", "worker"},
-		{"fm_w2", "sess_w2", "worker-2", "worker"},
+		{"fm_c", "sess_c", "major", "major"},
+		{"fm_cap", "sess_cap", "captain", "captain"},
+		{"fm_w1", "sess_w1", "private-1", "private"},
+		{"fm_w2", "sess_w2", "private-2", "private"},
 	} {
 		sess := &db.Session{
 			ID: m.session, WorkspaceID: strPtr("ws_1"), Kind: "force", ForceRunID: strPtr("fr_1"),
 			ForceRole: strPtr(m.role), ModelID: "m", Mode: "force",
 		}
-		if m.role == "worker" {
+		if m.role == "private" {
 			sess.BranchName = strPtr("vibe/force-fr_1/" + m.name)
 			sess.WorktreePath = strPtr("/data/force/fr_1/worktrees/" + m.name)
 		}
@@ -60,7 +61,7 @@ func newBoardTestEnv(t *testing.T) *boardTestEnv {
 			t.Fatalf("session %s: %v", m.session, err)
 		}
 		member := &db.ForceMember{ID: m.id, ForceRunID: "fr_1", SessionID: m.session, Name: m.name, Role: m.role}
-		if m.role == "worker" {
+		if m.role == "private" {
 			member.BranchName = strPtr("vibe/force-fr_1/" + m.name)
 			member.WorktreePath = strPtr("/data/force/fr_1/worktrees/" + m.name)
 		}
@@ -102,20 +103,20 @@ func readBoardFile(t *testing.T, path string) []boardLine {
 }
 
 func TestParseMentions(t *testing.T) {
-	known := []string{"coordinator", "worker-1", "worker-2"}
+	known := []string{"major", "private-1", "private-2"}
 	cases := []struct {
 		text string
 		want []string
 	}{
-		{"@coordinator please review", []string{"coordinator"}},
-		{"done, @worker-1 and @worker-2", []string{"worker-1", "worker-2"}},
+		{"@major please review", []string{"major"}},
+		{"done, @private-1 and @private-2", []string{"private-1", "private-2"}},
 		{"ping @all: standup", []string{"all"}},
-		{"email me at foo@worker-1.com", []string{}},
-		{"@unknown and @worker-1", []string{"worker-1"}},
-		{"@worker-1 @worker-1 @ALL", []string{"worker-1", "all"}},
-		{"(@coordinator)", []string{"coordinator"}},
+		{"email me at foo@private-1.com", []string{}},
+		{"@unknown and @private-1", []string{"private-1"}},
+		{"@private-1 @private-1 @ALL", []string{"private-1", "all"}},
+		{"(@major)", []string{"major"}},
 		{"no mentions here", []string{}},
-		{"@worker-1x is not worker-1", []string{}},
+		{"@private-1x is not private-1", []string{}},
 	}
 	for _, tc := range cases {
 		got := ParseMentions(tc.text, known)
@@ -129,7 +130,7 @@ func TestPostAssignsMonotonicSeqAndMirrorsToFile(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()
 
-	first, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-1", Text: "starting on the retry client"})
+	first, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-1", Text: "starting on the retry client"})
 	if err != nil {
 		t.Fatalf("Post: %v", err)
 	}
@@ -137,21 +138,21 @@ func TestPostAssignsMonotonicSeqAndMirrorsToFile(t *testing.T) {
 		t.Fatalf("first entry = %+v", first)
 	}
 	second, err := env.board.Post(ctx, PostInput{
-		RunID: env.runID, Agent: "coordinator", Channel: "TOPIC", Text: "@worker-1 focus on the timeout first",
+		RunID: env.runID, Agent: "major", Channel: "TOPIC", Text: "@private-1 focus on the timeout first",
 	})
 	if err != nil {
 		t.Fatalf("Post 2: %v", err)
 	}
-	if second.Seq != 2 || second.Channel != "TOPIC" || second.MentionsJSON != `["worker-1"]` {
+	if second.Seq != 2 || second.Channel != "TOPIC" || second.MentionsJSON != `["private-1"]` {
 		t.Fatalf("second entry = %+v", second)
 	}
 	third, err := env.board.Post(ctx, PostInput{
-		RunID: env.runID, Agent: UserAgent, Channel: "ALL", Text: "status check", Mentions: []string{"@coordinator", "worker-2"},
+		RunID: env.runID, Agent: UserAgent, Channel: "ALL", Text: "status check", Mentions: []string{"@major", "private-2"},
 	})
 	if err != nil {
 		t.Fatalf("Post 3: %v", err)
 	}
-	if third.Seq != 3 || third.Agent != "user" || third.MentionsJSON != `["coordinator","worker-2"]` {
+	if third.Seq != 3 || third.Agent != "user" || third.MentionsJSON != `["major","private-2"]` {
 		t.Fatalf("third entry = %+v", third)
 	}
 
@@ -165,10 +166,10 @@ func TestPostAssignsMonotonicSeqAndMirrorsToFile(t *testing.T) {
 			t.Fatalf("line[%d] = %+v", i, line)
 		}
 	}
-	if lines[0].Agent != "worker-1" || lines[0].Channel != "DEFAULT" || lines[0].Text != "starting on the retry client" || len(lines[0].Mentions) != 0 {
+	if lines[0].Agent != "private-1" || lines[0].Channel != "DEFAULT" || lines[0].Text != "starting on the retry client" || len(lines[0].Mentions) != 0 {
 		t.Fatalf("line[0] = %+v", lines[0])
 	}
-	if lines[1].Channel != "TOPIC" || len(lines[1].Mentions) != 1 || lines[1].Mentions[0] != "worker-1" {
+	if lines[1].Channel != "TOPIC" || len(lines[1].Mentions) != 1 || lines[1].Mentions[0] != "private-1" {
 		t.Fatalf("line[1] = %+v", lines[1])
 	}
 	if lines[2].Agent != "user" || lines[2].Channel != "ALL" || len(lines[2].Mentions) != 2 {
@@ -180,7 +181,7 @@ func TestPostAssignsMonotonicSeqAndMirrorsToFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if len(entries) != 3 || entries[0].Seq != 1 || entries[2].Seq != 3 || entries[2].MentionsJSON != `["coordinator","worker-2"]` {
+	if len(entries) != 3 || entries[0].Seq != 1 || entries[2].Seq != 3 || entries[2].MentionsJSON != `["major","private-2"]` {
 		t.Fatalf("db entries = %+v", entries)
 	}
 	// File permissions stay private.
@@ -197,14 +198,14 @@ func TestPostValidatesInput(t *testing.T) {
 		name string
 		in   PostInput
 	}{
-		{"blank text", PostInput{RunID: env.runID, Agent: "worker-1", Text: "  "}},
-		{"text too long", PostInput{RunID: env.runID, Agent: "worker-1", Text: strings.Repeat("x", MaxBoardTextChars+1)}},
-		{"bad channel", PostInput{RunID: env.runID, Agent: "worker-1", Channel: "SIDEBAR", Text: "hi"}},
+		{"blank text", PostInput{RunID: env.runID, Agent: "private-1", Text: "  "}},
+		{"text too long", PostInput{RunID: env.runID, Agent: "private-1", Text: strings.Repeat("x", MaxBoardTextChars+1)}},
+		{"bad channel", PostInput{RunID: env.runID, Agent: "private-1", Channel: "SIDEBAR", Text: "hi"}},
 		{"blank agent", PostInput{RunID: env.runID, Agent: " ", Text: "hi"}},
-		{"unknown agent", PostInput{RunID: env.runID, Agent: "worker-9", Text: "hi"}},
-		{"unknown explicit mention", PostInput{RunID: env.runID, Agent: "worker-1", Text: "hi", Mentions: []string{"@worker-9"}}},
-		{"blank explicit mention", PostInput{RunID: env.runID, Agent: "worker-1", Text: "hi", Mentions: []string{" "}}},
-		{"bad run id", PostInput{RunID: "../x", Agent: "worker-1", Text: "hi"}},
+		{"unknown agent", PostInput{RunID: env.runID, Agent: "private-9", Text: "hi"}},
+		{"unknown explicit mention", PostInput{RunID: env.runID, Agent: "private-1", Text: "hi", Mentions: []string{"@private-9"}}},
+		{"blank explicit mention", PostInput{RunID: env.runID, Agent: "private-1", Text: "hi", Mentions: []string{" "}}},
+		{"bad run id", PostInput{RunID: "../x", Agent: "private-1", Text: "hi"}},
 	}
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {
@@ -237,9 +238,9 @@ func TestPostConcurrentSeqMonotonic(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			agent := "worker-1"
+			agent := "private-1"
 			if i%2 == 1 {
-				agent = "worker-2"
+				agent = "private-2"
 			}
 			results[i], errs[i] = env.board.Post(ctx, PostInput{
 				RunID: env.runID, Agent: agent, Text: "concurrent message",
@@ -278,10 +279,10 @@ func TestReadFilters(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()
 	posts := []PostInput{
-		{RunID: env.runID, Agent: "worker-1", Channel: "DEFAULT", Text: "d1"},
-		{RunID: env.runID, Agent: "worker-2", Channel: "TOPIC", Text: "t2"},
-		{RunID: env.runID, Agent: "coordinator", Channel: "ALL", Text: "a3"},
-		{RunID: env.runID, Agent: "worker-1", Channel: "DEFAULT", Text: "d4"},
+		{RunID: env.runID, Agent: "private-1", Channel: "DEFAULT", Text: "d1"},
+		{RunID: env.runID, Agent: "private-2", Channel: "TOPIC", Text: "t2"},
+		{RunID: env.runID, Agent: "major", Channel: "ALL", Text: "a3"},
+		{RunID: env.runID, Agent: "private-1", Channel: "DEFAULT", Text: "d4"},
 	}
 	for _, in := range posts {
 		if _, err := env.board.Post(ctx, in); err != nil {
@@ -304,7 +305,7 @@ func TestReadFilters(t *testing.T) {
 		{"all (ALL)", ReadFilter{Channel: "ALL"}, []int{1, 2, 3, 4}},
 		{"default only", ReadFilter{Channel: "DEFAULT"}, []int{1, 4}},
 		{"topic only", ReadFilter{Channel: "TOPIC"}, []int{2}},
-		{"agent", ReadFilter{Agent: "worker-1"}, []int{1, 4}},
+		{"agent", ReadFilter{Agent: "private-1"}, []int{1, 4}},
 		{"since_seq", ReadFilter{SinceSeq: 2}, []int{3, 4}},
 		{"channel + since_seq", ReadFilter{Channel: "DEFAULT", SinceSeq: 1}, []int{4}},
 		{"limit", ReadFilter{Limit: 2}, []int{1, 2}},
@@ -398,34 +399,34 @@ func TestWaitMentionsWakesOnMentionAndAll(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// worker-1 waits for MENTIONS.
-	ch := startWait(t, ctx, env.board, "worker-1", WaitMentions, 5*time.Second, 0)
+	// private-1 waits for MENTIONS.
+	ch := startWait(t, ctx, env.board, "private-1", WaitMentions, 5*time.Second, 0)
 	// A message without a mention does not wake it.
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "general update"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "general update"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	assertBlocked(t, ch, "message without mention")
 	// A mention of another member does not wake it either.
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@worker-2 please check"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@private-2 please check"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	assertBlocked(t, ch, "mention of another member")
-	// A mention of worker-1 wakes it with the triggering entry.
-	wakeEntry, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-2", Text: "@worker-1 can you review the retry client?"})
+	// A mention of private-1 wakes it with the triggering entry.
+	wakeEntry, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-2", Text: "@private-1 can you review the retry client?"})
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	res := waitResult(t, ch)
-	if res.Wake != WakeMentions || res.Entry == nil || res.Entry.Seq != wakeEntry.Seq || res.Entry.Agent != "worker-2" {
+	if res.Wake != WakeMentions || res.Entry == nil || res.Entry.Seq != wakeEntry.Seq || res.Entry.Agent != "private-2" {
 		t.Fatalf("wait result = %+v", res)
 	}
-	if len(res.Members) != 3 {
+	if len(res.Members) != 4 {
 		t.Fatalf("members = %+v", res.Members)
 	}
 
 	// @all wakes a MENTIONS waiter.
-	ch = startWait(t, ctx, env.board, "worker-2", WaitMentions, 5*time.Second, 0)
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@all standup in 5"}); err != nil {
+	ch = startWait(t, ctx, env.board, "private-2", WaitMentions, 5*time.Second, 0)
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@all standup in 5"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	res = waitResult(t, ch)
@@ -434,12 +435,12 @@ func TestWaitMentionsWakesOnMentionAndAll(t *testing.T) {
 	}
 
 	// Own posts never wake the poster, even when they mention themselves.
-	ch = startWait(t, ctx, env.board, "worker-1", WaitMentions, 5*time.Second, 0)
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-1", Text: "@worker-1 note to self"}); err != nil {
+	ch = startWait(t, ctx, env.board, "private-1", WaitMentions, 5*time.Second, 0)
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-1", Text: "@private-1 note to self"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	assertBlocked(t, ch, "own mention")
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@worker-1 ping"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@private-1 ping"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	if res = waitResult(t, ch); res.Wake != WakeMentions {
@@ -452,13 +453,13 @@ func TestWaitAnythingWakesOnAnyOtherPost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	ch := startWait(t, ctx, env.board, "worker-2", WaitAnything, 5*time.Second, 0)
+	ch := startWait(t, ctx, env.board, "private-2", WaitAnything, 5*time.Second, 0)
 	// Own post does not wake.
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-2", Text: "my own note"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-2", Text: "my own note"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	assertBlocked(t, ch, "own post")
-	entry, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-1", Text: "no mention here"})
+	entry, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-1", Text: "no mention here"})
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -472,17 +473,17 @@ func TestWaitWorkingWakesOnAnotherMemberWorking(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()
 
-	// Nobody is working: worker-1 blocks.
-	ch := startWait(t, ctx, env.board, "worker-1", WaitWorking, 5*time.Second, 0)
+	// Nobody is working: private-1 blocks.
+	ch := startWait(t, ctx, env.board, "private-1", WaitWorking, 5*time.Second, 0)
 	assertBlocked(t, ch, "nobody working")
 
-	// worker-1 changing its own status does not wake its own WORKING wait.
+	// private-1 changing its own status does not wake its own WORKING wait.
 	m1, _ := env.q.GetForceMember(ctx, "fm_w1")
 	m1.Status = "working"
 	if err := env.q.UpdateForceMember(ctx, m1); err != nil {
 		t.Fatalf("update member: %v", err)
 	}
-	if err := env.board.MemberStatusChanged(ctx, env.runID, "worker-1", "working"); err != nil {
+	if err := env.board.MemberStatusChanged(ctx, env.runID, "private-1", "working"); err != nil {
 		t.Fatalf("MemberStatusChanged: %v", err)
 	}
 	assertBlocked(t, ch, "own status working")
@@ -493,7 +494,7 @@ func TestWaitWorkingWakesOnAnotherMemberWorking(t *testing.T) {
 	if err := env.q.UpdateForceMember(ctx, m2); err != nil {
 		t.Fatalf("update member: %v", err)
 	}
-	if err := env.board.MemberStatusChanged(ctx, env.runID, "worker-2", "working"); err != nil {
+	if err := env.board.MemberStatusChanged(ctx, env.runID, "private-2", "working"); err != nil {
 		t.Fatalf("MemberStatusChanged: %v", err)
 	}
 	res := waitResult(t, ch)
@@ -504,13 +505,13 @@ func TestWaitWorkingWakesOnAnotherMemberWorking(t *testing.T) {
 	for _, m := range res.Members {
 		statuses[m.Name] = m.Status
 	}
-	if statuses["worker-2"] != "working" {
+	if statuses["private-2"] != "working" {
 		t.Fatalf("members in result = %+v", res.Members)
 	}
 
 	// A member already working satisfies WORKING immediately.
 	start := time.Now()
-	immediate, err := env.board.Wait(ctx, env.runID, "coordinator", WaitWorking, 5*time.Second, 0)
+	immediate, err := env.board.Wait(ctx, env.runID, "major", WaitWorking, 5*time.Second, 0)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
@@ -522,15 +523,15 @@ func TestWaitWorkingWakesOnAnotherMemberWorking(t *testing.T) {
 func TestWaitSinceSeqChecksExistingEntries(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@worker-1 first"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@private-1 first"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
-	second, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@worker-1 second"})
+	second, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@private-1 second"})
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	// A mention after since_seq=1 is already on the board: wake immediately.
-	res, err := env.board.Wait(ctx, env.runID, "worker-1", WaitMentions, 5*time.Second, 1)
+	res, err := env.board.Wait(ctx, env.runID, "private-1", WaitMentions, 5*time.Second, 1)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
@@ -538,10 +539,10 @@ func TestWaitSinceSeqChecksExistingEntries(t *testing.T) {
 		t.Fatalf("since_seq result = %+v", res)
 	}
 	// Own messages after since_seq do not satisfy ANYTHING.
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "worker-2", Text: "mine"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "private-2", Text: "mine"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
-	res, err = env.board.Wait(ctx, env.runID, "worker-2", WaitAnything, 80*time.Millisecond, 2)
+	res, err = env.board.Wait(ctx, env.runID, "private-2", WaitAnything, 80*time.Millisecond, 2)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
@@ -555,16 +556,16 @@ func TestWaitTimeoutStopCancelAndValidation(t *testing.T) {
 	ctx := context.Background()
 
 	// Timeout returns TIMEOUT with the roster.
-	res, err := env.board.Wait(ctx, env.runID, "worker-1", WaitMentions, 60*time.Millisecond, 0)
+	res, err := env.board.Wait(ctx, env.runID, "private-1", WaitMentions, 60*time.Millisecond, 0)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
-	if res.Wake != WakeTimeout || len(res.Members) != 3 || res.Entry != nil {
+	if res.Wake != WakeTimeout || len(res.Members) != 4 || res.Entry != nil {
 		t.Fatalf("timeout result = %+v", res)
 	}
 
 	// CloseRun wakes waiters with STOPPED.
-	ch := startWait(t, ctx, env.board, "worker-1", WaitAnything, 5*time.Second, 0)
+	ch := startWait(t, ctx, env.board, "private-1", WaitAnything, 5*time.Second, 0)
 	assertBlocked(t, ch, "before CloseRun")
 	env.board.CloseRun(env.runID)
 	if res := waitResult(t, ch); res.Wake != WakeStopped {
@@ -575,7 +576,7 @@ func TestWaitTimeoutStopCancelAndValidation(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		_, err := env.board.Wait(cancelCtx, env.runID, "worker-1", WaitAnything, 5*time.Second, 0)
+		_, err := env.board.Wait(cancelCtx, env.runID, "private-1", WaitAnything, 5*time.Second, 0)
 		done <- err
 	}()
 	waitForWaiters(t, env.board, env.runID, 1)
@@ -590,16 +591,16 @@ func TestWaitTimeoutStopCancelAndValidation(t *testing.T) {
 	}
 
 	// Validation.
-	if _, err := env.board.Wait(ctx, env.runID, "worker-9", WaitMentions, time.Second, 0); serviceKind(t, err) != services.ErrNotFound {
+	if _, err := env.board.Wait(ctx, env.runID, "private-9", WaitMentions, time.Second, 0); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("unknown member err = %v", err)
 	}
-	if _, err := env.board.Wait(ctx, env.runID, "worker-1", "SOMETIMES", time.Second, 0); serviceKind(t, err) != services.ErrValidation {
+	if _, err := env.board.Wait(ctx, env.runID, "private-1", "SOMETIMES", time.Second, 0); serviceKind(t, err) != services.ErrValidation {
 		t.Fatalf("bad mode err = %v", err)
 	}
 	if _, err := env.board.Wait(ctx, env.runID, "", WaitMentions, time.Second, 0); serviceKind(t, err) != services.ErrValidation {
 		t.Fatalf("blank member err = %v", err)
 	}
-	if _, err := env.board.Wait(ctx, env.runID, "worker-1", WaitMentions, time.Second, -1); serviceKind(t, err) != services.ErrValidation {
+	if _, err := env.board.Wait(ctx, env.runID, "private-1", WaitMentions, time.Second, -1); serviceKind(t, err) != services.ErrValidation {
 		t.Fatalf("negative since_seq err = %v", err)
 	}
 }
@@ -618,12 +619,12 @@ func TestSyncMembersMirrorAndStatusChange(t *testing.T) {
 	if err := json.Unmarshal(raw, &roster); err != nil {
 		t.Fatalf("members.json: %v", err)
 	}
-	if len(roster) != 3 || roster[0].Name != "coordinator" || roster[1].Name != "worker-1" || roster[2].Name != "worker-2" {
+	if len(roster) != 4 || roster[0].Name != "major" || roster[1].Name != "captain" || roster[2].Name != "private-1" || roster[3].Name != "private-2" {
 		t.Fatalf("roster = %+v", roster)
 	}
-	if roster[0].Role != "coordinator" || roster[0].BranchName != nil || roster[1].Role != "worker" ||
-		roster[1].BranchName == nil || *roster[1].BranchName != "vibe/force-fr_1/worker-1" ||
-		roster[1].WorktreePath == nil || roster[0].Status != "idle" || roster[1].SessionID != "sess_w1" {
+	if roster[0].Role != "major" || roster[0].BranchName != nil || roster[1].Role != "captain" || roster[1].BranchName != nil || roster[2].Role != "private" ||
+		roster[2].BranchName == nil || *roster[2].BranchName != "vibe/force-fr_1/private-1" ||
+		roster[2].WorktreePath == nil || roster[0].Status != "idle" || roster[2].SessionID != "sess_w1" {
 		t.Fatalf("roster details = %+v", roster)
 	}
 	info, err := os.Stat(env.board.MembersPath(env.runID))
@@ -637,15 +638,15 @@ func TestSyncMembersMirrorAndStatusChange(t *testing.T) {
 	if err := env.q.UpdateForceMember(ctx, m); err != nil {
 		t.Fatalf("update member: %v", err)
 	}
-	if err := env.board.MemberStatusChanged(ctx, env.runID, "worker-1", "working"); err != nil {
+	if err := env.board.MemberStatusChanged(ctx, env.runID, "private-1", "working"); err != nil {
 		t.Fatalf("MemberStatusChanged: %v", err)
 	}
 	raw, _ = os.ReadFile(env.board.MembersPath(env.runID))
 	if err := json.Unmarshal(raw, &roster); err != nil {
 		t.Fatalf("members.json: %v", err)
 	}
-	if roster[1].Status != "working" {
-		t.Fatalf("roster[1].Status = %q, want working", roster[1].Status)
+	if roster[2].Status != "working" {
+		t.Fatalf("roster[2].Status = %q, want working", roster[2].Status)
 	}
 	entries, err := os.ReadDir(env.board.RunDir(env.runID))
 	if err != nil {
@@ -692,7 +693,7 @@ func TestTasksClaimOnceAndComplete(t *testing.T) {
 	}
 
 	// Claim the oldest open task by omitting task_id.
-	claimed, err := env.board.ClaimTask(ctx, env.runID, "worker-1", "")
+	claimed, err := env.board.ClaimTask(ctx, env.runID, "private-1", "")
 	if err != nil {
 		t.Fatalf("ClaimTask: %v", err)
 	}
@@ -700,61 +701,61 @@ func TestTasksClaimOnceAndComplete(t *testing.T) {
 		t.Fatalf("claimed = %+v", claimed)
 	}
 	// A task is claimable once.
-	if _, err := env.board.ClaimTask(ctx, env.runID, "worker-2", t1.ID); serviceKind(t, err) != services.ErrConflict {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "private-2", t1.ID); serviceKind(t, err) != services.ErrConflict {
 		t.Fatalf("second claim err = %v, want ErrConflict", err)
 	}
 	// Claiming a specific open task works.
-	claimed2, err := env.board.ClaimTask(ctx, env.runID, "worker-2", t2.ID)
+	claimed2, err := env.board.ClaimTask(ctx, env.runID, "private-2", t2.ID)
 	if err != nil || claimed2.ID != t2.ID || claimed2.ClaimedByMemberID != "fm_w2" {
 		t.Fatalf("ClaimTask specific = %+v, %v", claimed2, err)
 	}
 	// No open tasks left.
-	if _, err := env.board.ClaimTask(ctx, env.runID, "coordinator", ""); !errors.Is(err, tools.ErrNoOpenTasks) {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "major", ""); !errors.Is(err, tools.ErrNoOpenTasks) {
 		t.Fatalf("no open tasks err = %v, want tools.ErrNoOpenTasks", err)
 	}
 	// Missing task / task from another run / unknown member.
-	if _, err := env.board.ClaimTask(ctx, env.runID, "worker-1", "ft_missing"); serviceKind(t, err) != services.ErrNotFound {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "private-1", "ft_missing"); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("missing task err = %v", err)
 	}
-	if _, err := env.board.ClaimTask(ctx, env.runID, "worker-9", ""); serviceKind(t, err) != services.ErrNotFound {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "private-9", ""); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("unknown member err = %v", err)
 	}
 	if err := env.q.CreateForceRun(ctx, &db.ForceRun{ID: "fr_other", WorkspaceID: "ws_1", Title: "Other", Goal: "g"}); err != nil {
 		t.Fatalf("other run: %v", err)
 	}
-	if _, err := env.board.ClaimTask(ctx, "fr_other", "worker-1", t1.ID); serviceKind(t, err) != services.ErrNotFound {
+	if _, err := env.board.ClaimTask(ctx, "fr_other", "private-1", t1.ID); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("cross-run claim err = %v", err)
 	}
 
 	// Complete: only the claimer, only valid statuses.
-	if _, err := env.board.CompleteTask(ctx, env.runID, "worker-2", t1.ID, "done", "not mine"); serviceKind(t, err) != services.ErrConflict {
+	if _, err := env.board.CompleteTask(ctx, env.runID, "private-2", t1.ID, "done", "not mine"); serviceKind(t, err) != services.ErrConflict {
 		t.Fatalf("non-claimer complete err = %v", err)
 	}
-	if _, err := env.board.CompleteTask(ctx, env.runID, "worker-1", t1.ID, "blocked", ""); serviceKind(t, err) != services.ErrValidation {
+	if _, err := env.board.CompleteTask(ctx, env.runID, "private-1", t1.ID, "blocked", ""); serviceKind(t, err) != services.ErrValidation {
 		t.Fatalf("bad status err = %v", err)
 	}
-	if _, err := env.board.CompleteTask(ctx, env.runID, "worker-1", "", "done", ""); serviceKind(t, err) != services.ErrValidation {
+	if _, err := env.board.CompleteTask(ctx, env.runID, "private-1", "", "done", ""); serviceKind(t, err) != services.ErrValidation {
 		t.Fatalf("blank task_id err = %v", err)
 	}
-	if _, err := env.board.CompleteTask(ctx, env.runID, "worker-1", "ft_missing", "done", ""); serviceKind(t, err) != services.ErrNotFound {
+	if _, err := env.board.CompleteTask(ctx, env.runID, "private-1", "ft_missing", "done", ""); serviceKind(t, err) != services.ErrNotFound {
 		t.Fatalf("missing task err = %v", err)
 	}
-	done, err := env.board.CompleteTask(ctx, env.runID, "worker-1", t1.ID, "", "Extracted client.go; tests pass")
+	done, err := env.board.CompleteTask(ctx, env.runID, "private-1", t1.ID, "", "Extracted client.go; tests pass")
 	if err != nil {
 		t.Fatalf("CompleteTask: %v", err)
 	}
 	if done.Status != "done" || done.ResultSummary != "Extracted client.go; tests pass" {
 		t.Fatalf("completed task = %+v", done)
 	}
-	failed, err := env.board.CompleteTask(ctx, env.runID, "worker-2", t2.ID, "failed", "flaky fixture")
+	failed, err := env.board.CompleteTask(ctx, env.runID, "private-2", t2.ID, "failed", "flaky fixture")
 	if err != nil || failed.Status != "failed" || failed.ResultSummary != "flaky fixture" {
 		t.Fatalf("failed task = %+v, %v", failed, err)
 	}
 	// A finished task cannot be completed again or re-claimed.
-	if _, err := env.board.CompleteTask(ctx, env.runID, "worker-1", t1.ID, "done", ""); serviceKind(t, err) != services.ErrConflict {
+	if _, err := env.board.CompleteTask(ctx, env.runID, "private-1", t1.ID, "done", ""); serviceKind(t, err) != services.ErrConflict {
 		t.Fatalf("re-complete err = %v", err)
 	}
-	if _, err := env.board.ClaimTask(ctx, env.runID, "worker-1", t1.ID); serviceKind(t, err) != services.ErrConflict {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "private-1", t1.ID); serviceKind(t, err) != services.ErrConflict {
 		t.Fatalf("re-claim err = %v", err)
 	}
 	// The DB reflects the final state.
@@ -772,7 +773,7 @@ func TestClaimTaskWithoutIDHandlesConcurrentClaims(t *testing.T) {
 			t.Fatalf("CreateTask: %v", err)
 		}
 	}
-	// worker-1 and worker-2 claim "the oldest open task" at the same moment:
+	// private-1 and private-2 claim "the oldest open task" at the same moment:
 	// both must get a task, and the two tasks must be distinct.
 	type result struct {
 		task tools.ForceTask
@@ -780,7 +781,7 @@ func TestClaimTaskWithoutIDHandlesConcurrentClaims(t *testing.T) {
 	}
 	results := make(chan result, 2)
 	start := make(chan struct{})
-	for _, member := range []string{"worker-1", "worker-2"} {
+	for _, member := range []string{"private-1", "private-2"} {
 		go func(member string) {
 			<-start
 			task, err := env.board.ClaimTask(ctx, env.runID, member, "")
@@ -800,7 +801,7 @@ func TestClaimTaskWithoutIDHandlesConcurrentClaims(t *testing.T) {
 		t.Fatalf("claims = %v, want two distinct tasks", seen)
 	}
 	// A third claim finds nothing open.
-	if _, err := env.board.ClaimTask(ctx, env.runID, "coordinator", ""); !errors.Is(err, tools.ErrNoOpenTasks) {
+	if _, err := env.board.ClaimTask(ctx, env.runID, "major", ""); !errors.Is(err, tools.ErrNoOpenTasks) {
 		t.Fatalf("third claim err = %v, want tools.ErrNoOpenTasks", err)
 	}
 }
@@ -809,7 +810,7 @@ func TestForceToolsThroughRegistry(t *testing.T) {
 	env := newBoardTestEnv(t)
 	ctx := context.Background()
 	registry := tools.NewRegistry()
-	if err := tools.RegisterForceTools(registry, env.board, env.runID, "worker-1", tools.ForceToolOptions{}); err != nil {
+	if err := tools.RegisterForceTools(registry, env.board, env.runID, "private-1", tools.ForceToolOptions{}); err != nil {
 		t.Fatalf("RegisterForceTools: %v", err)
 	}
 	exec := func(name, args string) tools.ToolResult {
@@ -818,16 +819,16 @@ func TestForceToolsThroughRegistry(t *testing.T) {
 	}
 
 	// board_post → row + board.jsonl, mentions parsed.
-	res := exec("board_post", `{"text":"@coordinator starting on the retry client","channel":"DEFAULT"}`)
-	if !res.OK || !strings.Contains(res.Output, "posted #1 [DEFAULT] worker-1:") || !strings.Contains(res.Output, "@coordinator") {
+	res := exec("board_post", `{"text":"@major starting on the retry client","channel":"DEFAULT"}`)
+	if !res.OK || !strings.Contains(res.Output, "posted #1 [DEFAULT] private-1:") || !strings.Contains(res.Output, "@major") {
 		t.Fatalf("board_post = %+v", res)
 	}
 	// board_read sees it.
 	res = exec("board_read", `{}`)
-	if !res.OK || !strings.Contains(res.Output, "#1 [DEFAULT] worker-1: @coordinator starting on the retry client") {
+	if !res.OK || !strings.Contains(res.Output, "#1 [DEFAULT] private-1: @major starting on the retry client") {
 		t.Fatalf("board_read = %+v", res)
 	}
-	if lines := readBoardFile(t, env.board.BoardPath(env.runID)); len(lines) != 1 || len(lines[0].Mentions) != 1 || lines[0].Mentions[0] != "coordinator" {
+	if lines := readBoardFile(t, env.board.BoardPath(env.runID)); len(lines) != 1 || len(lines[0].Mentions) != 1 || lines[0].Mentions[0] != "major" {
 		t.Fatalf("board.jsonl = %+v", lines)
 	}
 
@@ -854,12 +855,12 @@ func TestForceToolsThroughRegistry(t *testing.T) {
 	waitDone := make(chan tools.ToolResult, 1)
 	go func() { waitDone <- exec("force_wait", `{"mode":"MENTIONS","timeout_seconds":5}`) }()
 	waitForWaiters(t, env.board, env.runID, 1)
-	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "coordinator", Text: "@worker-1 status?"}); err != nil {
+	if _, err := env.board.Post(ctx, PostInput{RunID: env.runID, Agent: "major", Text: "@private-1 status?"}); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 	select {
 	case res = <-waitDone:
-		if !res.OK || !strings.Contains(res.Output, "woke (MENTIONS): #2 [DEFAULT] coordinator: @worker-1 status?") {
+		if !res.OK || !strings.Contains(res.Output, "woke (MENTIONS): #2 [DEFAULT] major: @private-1 status?") {
 			t.Fatalf("force_wait = %+v", res)
 		}
 	case <-time.After(3 * time.Second):

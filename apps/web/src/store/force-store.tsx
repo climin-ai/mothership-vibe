@@ -142,7 +142,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
   workspaceIdRef.current = workspaceId;
   selectedRunIdRef.current = selectedRunId;
 
-  // Force defaults (worker count, wall clock, token ceiling) come from Settings.
+  // Force defaults (private count, wall clock, token ceiling) come from Settings.
   useEffect(() => {
     let cancelled = false;
     void api.settings
@@ -186,6 +186,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
                   started_at: status.started_at ?? current.started_at,
                   finished_at: status.finished_at ?? current.finished_at,
                   error_code: status.error_code ?? current.error_code,
+                  verdict: status.verdict ?? current.verdict,
                 }
               : current,
           );
@@ -197,6 +198,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
                     status: status.status,
                     finished_at: status.finished_at ?? item.finished_at,
                     error_code: status.error_code ?? item.error_code,
+                    verdict: status.verdict ?? item.verdict,
                   }
                 : item,
             ),
@@ -254,7 +256,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       return result;
     } catch (caught) {
       if (selectedRunIdRef.current === runId) {
-        setDiffsError(forceErrorMessage(caught, 'Could not load the worker diffs.'));
+        setDiffsError(forceErrorMessage(caught, 'Could not load the private diffs.'));
       }
       return null;
     } finally {
@@ -362,7 +364,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
         return;
       }
       // P5.8: a finished run re-opens read-only — load its board from the API
-      // (GET /force/{id}/board) and its worker diffs, with no live stream.
+      // (GET /force/{id}/board) and its private diffs, with no live stream.
       setStreamState('closed');
       void (async () => {
         try {
@@ -539,7 +541,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       await refreshDiff().catch(() => undefined);
       void refreshSessions().catch(() => undefined);
       toast.success(
-        `Applied ${result.applied_members.length} ${result.applied_members.length === 1 ? 'worker' : 'workers'} — ${result.files_changed} ${result.files_changed === 1 ? 'file' : 'files'}. Review the diff and open a PR when ready.`,
+        `Applied ${result.applied_members.length} ${result.applied_members.length === 1 ? 'private' : 'privates'} — ${result.files_changed} ${result.files_changed === 1 ? 'file' : 'files'}. Review the diff and open a PR when ready.`,
       );
       return result;
     },

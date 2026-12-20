@@ -370,7 +370,7 @@ func TestCompactForceSessionRejected(t *testing.T) {
 	if err := env.q.CreateForceRun(ctx, &db.ForceRun{ID: "fr_1", WorkspaceID: workspaceID, Title: "Force", Goal: "goal"}); err != nil {
 		t.Fatalf("create force run: %v", err)
 	}
-	forceRunID, forceRole := "fr_1", "coordinator"
+	forceRunID, forceRole := "fr_1", "major"
 	force := &db.Session{
 		ID: "sess_force1", WorkspaceID: &workspaceID, Kind: "force", Title: "Force",
 		ForceRunID: &forceRunID, ForceRole: &forceRole,

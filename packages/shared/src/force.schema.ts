@@ -15,9 +15,19 @@ export const FORCE_RUN_STATUSES = [
 export const forceRunStatusSchema = z.enum(FORCE_RUN_STATUSES);
 export type ForceRunStatus = z.infer<typeof forceRunStatusSchema>;
 
-export const FORCE_MEMBER_ROLES = ['coordinator', 'worker'] as const;
+/**
+ * Force ranks (PRD §5.1 D): the **major** plans and consolidates, each
+ * **private** executes in its own worktree, and the **captain** verifies the
+ * privates' branches and posts a pass/fail report before the human reviews.
+ */
+export const FORCE_MEMBER_ROLES = ['major', 'captain', 'private'] as const;
 export const forceMemberRoleSchema = z.enum(FORCE_MEMBER_ROLES);
 export type ForceMemberRole = z.infer<typeof forceMemberRoleSchema>;
+
+/** Verdict the captain records with `verify_report` (pass | fail). */
+export const FORCE_VERDICTS = ['pass', 'fail'] as const;
+export const forceVerdictSchema = z.enum(FORCE_VERDICTS);
+export type ForceVerdict = z.infer<typeof forceVerdictSchema>;
 
 export const FORCE_MEMBER_STATUSES = [
   'idle',
@@ -58,22 +68,23 @@ export const FORCE_LIMITS = {
   memberNameMaxLength: 32,
 } as const;
 
-/** Board handle of the coordinator; workers are `worker-1` … `worker-8`. */
-export const FORCE_COORDINATOR_NAME = 'coordinator';
+/** Board handles: the major (`major`), the captain (`captain`) and `private-1` … `private-8`. */
+export const FORCE_MAJOR_NAME = 'major';
+export const FORCE_CAPTAIN_NAME = 'captain';
 
 export const FORCE_MEMBER_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const forceMemberNameSchema = z
   .string()
   .regex(FORCE_MEMBER_NAME_PATTERN, 'member name must match ^[a-z0-9][a-z0-9-]{0,31}$');
 
-/** Board handle for worker number `index` (1-based). */
-export function forceWorkerName(index: number): string {
-  return `worker-${index}`;
+/** Board handle for private number `index` (1-based): `private-1` … `private-8`. */
+export function forcePrivateName(index: number): string {
+  return `private-${index}`;
 }
 
-/** Worker branch: vibe/force-<run>/<worker> (PRD §5.1 D2). */
-export function forceWorkerBranch(forceRunId: string, workerName: string): string {
-  return `${FORCE_BRANCH_PREFIX}-${forceRunId}/${workerName}`;
+/** Private branch: vibe/force-<run>/<private> (PRD §5.1 D2). */
+export function forcePrivateBranch(forceRunId: string, privateName: string): string {
+  return `${FORCE_BRANCH_PREFIX}-${forceRunId}/${privateName}`;
 }
 
 /** Body for POST /api/v1/force (docs/API.md §9.1). */
@@ -160,6 +171,8 @@ export interface ForceRunDto {
   tokens_used: number;
   cost_usd: number;
   error_code: string | null;
+  /** Captain verdict from `verify_report`; null until the captain reports. */
+  verdict: ForceVerdict | null;
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
@@ -190,7 +203,7 @@ export interface ForceTaskDto {
   updated_at: string;
 }
 
-/** Branch naming for Force workers: vibe/force-<run>/<worker>. */
+/** Branch naming for Force privates: vibe/force-<run>/<private>. */
 export const FORCE_BRANCH_PREFIX = 'vibe/force';
 
 const timestampSchema = z.string().min(1);
@@ -213,6 +226,7 @@ export const forceRunRowSchema = z.object({
   tokens_used: nonNegativeInt,
   cost_usd: nonNegativeNumber,
   error_code: nullableString,
+  verdict: forceVerdictSchema.nullable(),
   started_at: nullableString,
   finished_at: nullableString,
   created_at: timestampSchema,
@@ -241,13 +255,13 @@ export const forceMemberRowSchema = z
   })
   .superRefine((member, ctx) => {
     if (
-      member.role === 'worker' &&
+      member.role === 'private' &&
       (member.branch_name === null || member.worktree_path === null)
     ) {
       ctx.addIssue({
         code: 'custom',
         path: ['branch_name'],
-        message: 'workers require branch_name and worktree_path (docs/DATABASE.md §2.12)',
+        message: 'privates require branch_name and worktree_path (docs/DATABASE.md §2.12)',
       });
     }
   });

@@ -217,7 +217,7 @@ func TestSessionCRUDAndFilters(t *testing.T) {
 	if err := q.CreateSession(ctx, &Session{ID: "sess_bad_force_run", WorkspaceID: strPtr("ws_1"), Kind: "force", ModelID: "m", Mode: "force"}); err == nil {
 		t.Fatal("force session without force_run_id must violate the CHECK constraint")
 	}
-	if err := q.CreateSession(ctx, &Session{ID: "sess_force", WorkspaceID: strPtr("ws_1"), Kind: "force", ForceRunID: strPtr("fr_1"), ForceRole: strPtr("coordinator"), ModelID: "m", Mode: "force"}); err != nil {
+	if err := q.CreateSession(ctx, &Session{ID: "sess_force", WorkspaceID: strPtr("ws_1"), Kind: "force", ForceRunID: strPtr("fr_1"), ForceRole: strPtr("major"), ModelID: "m", Mode: "force"}); err != nil {
 		t.Fatalf("force session with workspace: %v", err)
 	}
 

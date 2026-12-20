@@ -45,7 +45,7 @@ type BudgetEvent struct {
 }
 
 // Budgets enforces one Force run's shared budgets: the per-worker turn cap, the
-// coordinator turn cap, the wall-clock timeout and the token/cost ceiling
+// major turn cap, the wall-clock timeout and the token/cost ceiling
 // (soft warning at 80%, hard stop at 100%). It is safe for concurrent use by
 // all members of a run.
 type Budgets struct {
@@ -109,7 +109,7 @@ func (b *Budgets) AllowWorkerTurn(member string) error {
 }
 
 // AllowCoordinatorTurn reserves one of the coordinator's own turns (planning
-// and the final summary). The coordinator is not bounded by
+// and the final summary). The major is not bounded by
 // max_turns_per_worker, but the wall clock and token ceiling still apply.
 func (b *Budgets) AllowCoordinatorTurn() error {
 	b.mu.Lock()
@@ -204,7 +204,7 @@ func (b *Budgets) Deadline() time.Time {
 	return b.startedAt.Add(b.wallClock)
 }
 
-// TurnsUsed returns how many turns member has used (0 for the coordinator).
+// TurnsUsed returns how many turns member has used (0 for the major).
 func (b *Budgets) TurnsUsed(member string) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -275,7 +275,7 @@ func (b *DoomLoopBreaker) BeforeCall(tool, args string) (blocked bool, reason st
 	if b.blocked >= 2 {
 		return true, fmt.Sprintf("doom loop: %s keeps failing with identical arguments (%d times) — stopping this agent", tool, b.failures), true
 	}
-	return true, fmt.Sprintf("doom loop: %s failed %d times with identical arguments — change the approach or ask the coordinator", tool, b.failures), false
+	return true, fmt.Sprintf("doom loop: %s failed %d times with identical arguments — change the approach or ask the major", tool, b.failures), false
 }
 
 // AfterCall records the outcome of a tool call.

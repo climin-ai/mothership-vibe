@@ -11,6 +11,7 @@ import {
   forceRunDotClass,
   forceRunStatusLabel,
   forceStatusCounts,
+  forceVerdictLabel,
   formatDuration,
   formatTokens,
   workerDiffSummary,
@@ -21,8 +22,9 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 /**
  * P5.7 — canvas Force summary card (DESIGN.md §5.5, §6.4): while a run is
  * active it shows the live counts and budget with a shortcut to the Force
- * panel; once the coordinator consolidates it becomes the `Force complete`
- * card with per-worker diff summaries and the primary `Review & apply` action.
+ * panel; once the major consolidates it becomes the `Force complete` card with
+ * the captain's verdict, per-private diff summaries and the primary
+ * `Review & apply` action.
  */
 export function ForceSummaryCard() {
   const { run, activeRun, diffs, diffsLoading, diffsError, loadDiffs, openApplyDialog } =
@@ -112,6 +114,15 @@ export function ForceSummaryCard() {
           <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
             Force complete · {run.title}
           </h3>
+          {run.verdict ? (
+            <Badge
+              variant={run.verdict === 'pass' ? 'default' : 'destructive'}
+              className="font-mono text-micro"
+              data-force-verdict={run.verdict}
+            >
+              Captain: {forceVerdictLabel(run.verdict)}
+            </Badge>
+          ) : null}
           <Button type="button" size="xs" variant="ghost" onClick={() => openInspector('force')}>
             Open Force panel
           </Button>
@@ -126,7 +137,7 @@ export function ForceSummaryCard() {
             Review &amp; apply
           </Button>
         </div>
-        <ul aria-label="Worker diffs" className="mt-2 divide-y divide-border">
+        <ul aria-label="Private diffs" className="mt-2 divide-y divide-border">
           {rows.map((row) => (
             <li key={row.workerId} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
               <span className="text-ui font-medium text-foreground">{row.name}</span>
@@ -160,7 +171,7 @@ export function ForceSummaryCard() {
         {diffs?.merged?.conflicts?.length ? (
           <p className="mt-1.5 text-micro text-warning-text">
             {diffs.merged.conflicts.length} conflicting{' '}
-            {diffs.merged.conflicts.length === 1 ? 'path' : 'paths'} — apply workers one at a time.
+            {diffs.merged.conflicts.length === 1 ? 'path' : 'paths'} — apply privates one at a time.
           </p>
         ) : null}
         <p className="mt-1.5 text-micro text-muted-foreground">
@@ -199,7 +210,7 @@ export function ForceSummaryCard() {
         </Button>
       </div>
       <p className="mt-1.5 text-micro text-muted-foreground">
-        Partial results are kept on the worker branches. Open the Force panel to review the roster
+        Partial results are kept on the private branches. Open the Force panel to review the roster
         and board.
       </p>
     </section>

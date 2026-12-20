@@ -30,6 +30,9 @@ const (
 // ForceWaitModes are the force_wait wake conditions (PRD §5.1 D3).
 var ForceWaitModes = []string{"MENTIONS", "ANYTHING", "WORKING"}
 
+// ForceVerdicts are the verify_report verdicts the captain may record.
+var ForceVerdicts = []string{"pass", "fail"}
+
 // ErrNoOpenTasks is returned by a ForceBoardHost when task_claim finds no open
 // task to claim.
 var ErrNoOpenTasks = errors.New("no open tasks")
@@ -126,6 +129,38 @@ func RegisterForceTools(r *Registry, host ForceBoardHost, runID, member string, 
 	r.Register(&forceWaitTool{host: host, runID: runID, member: member, waitTimeout: waitTimeout})
 	r.Register(&taskClaimTool{host: host, runID: runID, member: member})
 	r.Register(&taskCompleteTool{host: host, runID: runID, member: member})
+	return nil
+}
+
+// CaptainToolOptions tunes the captain (verifier) tool bindings.
+type CaptainToolOptions struct {
+	// BranchDiff returns the review text for one private (member name, e.g.
+	// "private-1") or every private when member is empty.
+	BranchDiff func(ctx context.Context, member string) (string, error)
+	// Report records the captain's verdict on the run and posts the pass/fail
+	// report to the board (mentioning the major).
+	Report func(ctx context.Context, verdict, summary string) (string, error)
+}
+
+// RegisterCaptainTools registers the captain's (verifier's) Force tools:
+// board_post, board_read, branch_diff and verify_report bound to one Force
+// run and the captain member. The captain never claims or completes tasks.
+func RegisterCaptainTools(r *Registry, host ForceBoardHost, runID, member string, opts CaptainToolOptions) error {
+	if r == nil {
+		return errors.New("tools: nil registry")
+	}
+	if host == nil {
+		return errors.New("tools: nil Force board host")
+	}
+	runID = strings.TrimSpace(runID)
+	member = strings.TrimSpace(member)
+	if runID == "" || member == "" {
+		return errors.New("tools: Force tools need a run id and member name")
+	}
+	r.Register(&boardPostTool{host: host, runID: runID, member: member})
+	r.Register(&boardReadTool{host: host, runID: runID})
+	r.Register(&branchDiffTool{branchDiff: opts.BranchDiff})
+	r.Register(&verifyReportTool{report: opts.Report})
 	return nil
 }
 
@@ -388,4 +423,77 @@ func (t *taskCompleteTool) Execute(ctx context.Context, _ string, rawArgs json.R
 		return errorResult(err.Error())
 	}
 	return ToolResult{OK: true, Output: "task " + task.ID + " marked " + task.Status}
+}
+
+// ------------------------------------------------------------------ branch_diff
+
+type branchDiffArgs struct {
+	Member string `json:"member"`
+}
+
+type branchDiffTool struct {
+	branchDiff func(ctx context.Context, member string) (string, error)
+}
+
+func (t *branchDiffTool) Name() string { return "branch_diff" }
+
+// Execute returns the read-only review diff of one private branch, or of
+// every private branch when member is omitted.
+func (t *branchDiffTool) Execute(ctx context.Context, _ string, rawArgs json.RawMessage) ToolResult {
+	var args branchDiffArgs
+	if err := decodeArgs(rawArgs, &args); err != nil {
+		return errorResult(err.Error())
+	}
+	if t.branchDiff == nil {
+		return errorResult("branch_diff is not available")
+	}
+	out, err := t.branchDiff(ctx, strings.TrimSpace(args.Member))
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	if strings.TrimSpace(out) == "" {
+		out = "(no changes in private branches)"
+	}
+	return ToolResult{OK: true, Output: out}
+}
+
+// ------------------------------------------------------------------ verify_report
+
+type verifyReportArgs struct {
+	Verdict string `json:"verdict"`
+	Summary string `json:"summary"`
+}
+
+type verifyReportTool struct {
+	report func(ctx context.Context, verdict, summary string) (string, error)
+}
+
+func (t *verifyReportTool) Name() string { return "verify_report" }
+
+// Execute records the captain's pass/fail verdict and posts the report to the
+// board.
+func (t *verifyReportTool) Execute(ctx context.Context, _ string, rawArgs json.RawMessage) ToolResult {
+	var args verifyReportArgs
+	if err := decodeArgs(rawArgs, &args); err != nil {
+		return errorResult(err.Error())
+	}
+	verdict := strings.ToLower(strings.TrimSpace(args.Verdict))
+	if verdict != "pass" && verdict != "fail" {
+		return errorResult("invalid arguments: verdict must be pass or fail")
+	}
+	summary := strings.TrimSpace(args.Summary)
+	if summary == "" {
+		return errorResult("invalid arguments: summary is required")
+	}
+	if len([]rune(summary)) > ForceTaskSummaryMaxChars {
+		return errorResult(fmt.Sprintf("invalid arguments: summary must be at most %d characters", ForceTaskSummaryMaxChars))
+	}
+	if t.report == nil {
+		return errorResult("verify_report is not available")
+	}
+	out, err := t.report(ctx, verdict, summary)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	return ToolResult{OK: true, Output: out}
 }

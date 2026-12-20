@@ -53,5 +53,5 @@ export async function notifyForceFinished(
     await send('Force failed', `${name} — the Force run did not finish.`);
     return;
   }
-  await send('Force finished', `${name} — review the worker diffs and apply what you want.`);
+  await send('Force finished', `${name} — review the private diffs and apply what you want.`);
 }

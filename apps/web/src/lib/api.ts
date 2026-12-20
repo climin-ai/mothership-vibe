@@ -620,7 +620,10 @@ export interface WorkspacePullRequest {
 // ---------------------------------------------------------------------------
 
 export type ForceRunStatus = 'planning' | 'running' | 'completed' | 'stopped' | 'failed';
-export type ForceMemberRole = 'coordinator' | 'worker';
+/** Force ranks: the major plans, privates execute, the captain verifies. */
+export type ForceMemberRole = 'major' | 'captain' | 'private';
+/** Captain verdict recorded by verify_report (pass | fail). */
+export type ForceVerdict = 'pass' | 'fail';
 export type ForceMemberStatus = 'idle' | 'working' | 'waiting' | 'done' | 'failed' | 'stopped';
 export type ForceChannel = 'ALL' | 'DEFAULT' | 'TOPIC';
 export type ForceTaskStatus = 'open' | 'claimed' | 'done' | 'failed';
@@ -669,6 +672,8 @@ export interface ForceRunDto {
   tokens_used: number;
   cost_usd: number;
   error_code: string | null;
+  /** Captain verdict from verify_report; null until the captain reports. */
+  verdict: ForceVerdict | null;
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
@@ -797,6 +802,7 @@ export interface ForceRunStatusEvent {
   started_at?: string | null;
   finished_at?: string | null;
   error_code?: string | null;
+  verdict?: ForceVerdict | null;
 }
 
 export interface ForceMemberEvent {
@@ -1206,7 +1212,7 @@ export const api = {
       return get<ListResponse<ForceRunDto>>(`/force${suffix}`);
     },
     get: (id: string) => get<ForceRunDto>(`/force/${encodeURIComponent(id)}`),
-    /** Send a user message to a member (or the coordinator) on the board (docs/API.md §9.5). */
+    /** Send a user message to a member (or the major) on the board (docs/API.md §9.5). */
     message: (id: string, input: { to?: string; text: string }) =>
       post<ForceMessageResult>(`/force/${encodeURIComponent(id)}/message`, input),
     /** Stop the whole run, or one member when memberId is given (docs/API.md §9.6). */
@@ -1240,9 +1246,9 @@ export const api = {
     /** The run's task list (GET /force/{id}/tasks, docs/API.md §9.10). */
     tasks: (id: string) =>
       get<ListResponse<ForceTaskDto>>(`/force/${encodeURIComponent(id)}/tasks`),
-    /** Per-worker diffs + merged-candidate summary (docs/API.md §9.11). */
+    /** Per-private diffs + merged-candidate summary (docs/API.md §9.11). */
     diffs: (id: string) => get<ForceDiffsResult>(`/force/${encodeURIComponent(id)}/diffs`),
-    /** Apply selected worker branches into the main tree as one snapshot (docs/API.md §9.7). */
+    /** Apply selected private branches into the main tree as one snapshot (docs/API.md §9.7). */
     apply: (id: string, workerIds: string[]) =>
       post<ForceApplyResult>(`/force/${encodeURIComponent(id)}/apply`, {
         worker_ids: workerIds,

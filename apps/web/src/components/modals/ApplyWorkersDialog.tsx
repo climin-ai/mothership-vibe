@@ -13,8 +13,8 @@ import {
 import { useForceStore } from '@/store/force-store';
 
 /**
- * P5.7 — **Apply selected workers** (DESIGN.md §5.12, §6.4): worker rows with a
- * checkbox, branch name (mono) and files count; `Cancel` + primary
+ * P5.7 — **Apply selected privates** (DESIGN.md §5.12, §6.4): private rows
+ * with a checkbox, branch name (mono) and files count; `Cancel` + primary
  * `Apply selected` (disabled when nothing is selected or while applying). A
  * 409 conflict shows the server's conflict report and `Back to review`;
  * nothing merges automatically.
@@ -77,9 +77,9 @@ export function ApplyWorkersDialog() {
       const parsed = parseApplyConflicts(caught);
       if (parsed) {
         setConflicts(parsed);
-        setError(forceErrorMessage(caught, 'Selected workers conflict; nothing was applied.'));
+        setError(forceErrorMessage(caught, 'Selected privates conflict; nothing was applied.'));
       } else {
-        setError(forceErrorMessage(caught, 'Could not apply the selected workers.'));
+        setError(forceErrorMessage(caught, 'Could not apply the selected privates.'));
       }
     } finally {
       setApplying(false);
@@ -98,13 +98,13 @@ export function ApplyWorkersDialog() {
     >
       <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-dialog shadow-highlight sm:max-w-lg">
         <DialogHeader className="border-b border-border px-4 py-3">
-          <DialogTitle className="text-title">Apply selected workers</DialogTitle>
+          <DialogTitle className="text-title">Apply selected privates</DialogTitle>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <p className="text-body text-muted-foreground">
-            Applies the selected worker branches into the main working tree as one snapshot. Nothing
-            merges automatically — review the diff and open a PR afterwards.
+            Applies the selected private branches into the main working tree as one snapshot.
+            Nothing merges automatically — review the diff and open a PR afterwards.
           </p>
 
           {diffsLoading ? (
@@ -133,7 +133,7 @@ export function ApplyWorkersDialog() {
             </div>
           ) : null}
 
-          <ul aria-label="Workers" className="mt-3 space-y-1.5">
+          <ul aria-label="Privates" className="mt-3 space-y-1.5">
             {rows.map((row) => {
               const checked = selected.includes(row.workerId);
               return (
@@ -172,7 +172,7 @@ export function ApplyWorkersDialog() {
 
           {mergedConflicts.length > 0 && !conflicts ? (
             <div className="mt-3 rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-ui text-warning-text">
-              <p className="font-medium">These workers change the same paths:</p>
+              <p className="font-medium">These privates change the same paths:</p>
               <ul className="mt-1 space-y-0.5 font-mono text-code">
                 {mergedConflicts.map((conflict) => (
                   <li key={conflict.path} className="break-all">

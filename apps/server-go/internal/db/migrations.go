@@ -469,6 +469,141 @@ CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_
 CREATE INDEX IF NOT EXISTS idx_runs_force_run
   ON runs(force_run_id) WHERE force_run_id IS NOT NULL;`,
 	},
+	{
+		// Force ranks + captain verifier (PRD §5.1 D, P5.10). SQLite cannot ALTER
+		// a CHECK constraint, so force_members, sessions and tool_calls are
+		// rebuilt (Rebuild: true): roles become major | captain | private,
+		// member names/session titles are migrated (coordinator → major,
+		// worker-N → private-N), tool_calls accepts the captain's branch_diff
+		// and verify_report tools, and force_runs gains the captain verdict.
+		ID:      "017_force_ranks_and_verifier",
+		Rebuild: true,
+		SQL: `
+ALTER TABLE force_runs ADD COLUMN verdict TEXT DEFAULT NULL
+  CHECK (verdict IS NULL OR verdict IN ('pass','fail'));
+
+DROP TABLE IF EXISTS force_members_new;
+CREATE TABLE force_members_new (
+  id TEXT PRIMARY KEY,
+  force_run_id TEXT NOT NULL REFERENCES force_runs(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('major','captain','private')),
+  status TEXT NOT NULL DEFAULT 'idle'
+    CHECK (status IN ('idle','working','waiting','done','failed','stopped')),
+  branch_name TEXT DEFAULT NULL,
+  worktree_path TEXT DEFAULT NULL,
+  tokens_used INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  turns_used INTEGER NOT NULL DEFAULT 0 CHECK (turns_used >= 0),
+  error_code TEXT DEFAULT NULL,
+  finished_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (force_run_id, name),
+  CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))
+);
+INSERT INTO force_members_new (id, force_run_id, session_id, name, role, status, branch_name,
+  worktree_path, tokens_used, cost_usd, turns_used, error_code, finished_at, created_at, updated_at)
+SELECT id, force_run_id, session_id,
+  CASE WHEN name = 'coordinator' THEN 'major'
+       WHEN name LIKE 'worker-%' THEN 'private-' || substr(name, 8)
+       ELSE name END,
+  CASE role WHEN 'coordinator' THEN 'major' WHEN 'worker' THEN 'private' ELSE role END,
+  status, branch_name, worktree_path, tokens_used, cost_usd, turns_used, error_code, finished_at,
+  created_at, updated_at
+FROM force_members;
+DROP TABLE force_members;
+ALTER TABLE force_members_new RENAME TO force_members;
+CREATE INDEX IF NOT EXISTS idx_force_members_run ON force_members(force_run_id, name);
+
+DROP TABLE IF EXISTS sessions_new;
+CREATE TABLE sessions_new (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat', 'force')),
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  force_role TEXT CHECK (force_role IN ('major', 'captain', 'private')),
+  branch_name TEXT DEFAULT NULL,
+  worktree_path TEXT DEFAULT NULL,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'New session',
+  model_id TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat', 'force')),
+  reasoning_effort TEXT NOT NULL DEFAULT 'max'
+    CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+  permission_mode TEXT NOT NULL DEFAULT 'folder_jail'
+    CHECK (permission_mode IN ('folder_jail', 'read_only', 'extended_path', 'full_disk')),
+  total_tokens INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+  total_cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+  last_activity_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL,
+  parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  compacted_at TEXT DEFAULT NULL,
+  CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))
+);
+INSERT INTO sessions_new (id, workspace_id, kind, force_run_id, force_role, branch_name,
+  worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
+  total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at,
+  parent_session_id, compacted_at)
+SELECT id, workspace_id, kind, force_run_id,
+  CASE force_role WHEN 'coordinator' THEN 'major' WHEN 'worker' THEN 'private' ELSE force_role END,
+  branch_name, worktree_path, provider_id,
+  CASE WHEN title = 'Coordinator' THEN 'Major'
+       WHEN title LIKE 'worker-%' THEN 'private-' || substr(title, 8)
+       ELSE title END,
+  model_id, mode, reasoning_effort, permission_mode, total_tokens, total_cost_usd,
+  last_activity_at, created_at, updated_at, deleted_at, parent_session_id, compacted_at
+FROM sessions;
+DROP TABLE sessions;
+ALTER TABLE sessions_new RENAME TO sessions;
+CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+  ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_parent
+  ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_force_run
+  ON sessions(force_run_id) WHERE force_run_id IS NOT NULL;
+
+DROP TABLE IF EXISTS tool_calls_new;
+CREATE TABLE tool_calls_new (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL CHECK (tool_name IN (
+    'list_files','read_file','write_file','search_code','run_command','git_diff','web_fetch',
+    'board_post','board_read','force_wait','task_claim','task_complete','branch_diff','verify_report')),
+  args_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'error', 'blocked')),
+  approval_status TEXT NOT NULL DEFAULT 'not_required'
+    CHECK (approval_status IN ('not_required', 'pending', 'approved', 'denied')),
+  sandbox_layer TEXT DEFAULT NULL
+    CHECK (sandbox_layer IS NULL OR sandbox_layer IN ('none','bwrap','landlock','seccomp',
+      'bwrap+landlock','bwrap+seccomp','bwrap+landlock+seccomp')),
+  exit_code INTEGER DEFAULT NULL,
+  output_preview TEXT DEFAULT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO tool_calls_new (id, run_id, tool_name, args_json, status, approval_status, sandbox_layer,
+  exit_code, output_preview, duration_ms, created_at, updated_at)
+SELECT id, run_id, tool_name, args_json, status, approval_status, sandbox_layer, exit_code,
+  output_preview, duration_ms, created_at, updated_at
+FROM tool_calls;
+DROP TABLE tool_calls;
+ALTER TABLE tool_calls_new RENAME TO tool_calls;
+CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created ON tool_calls(run_id, created_at ASC);
+
+UPDATE force_board SET agent = 'major' WHERE agent = 'coordinator';
+UPDATE force_board SET agent = 'private-' || substr(agent, 8) WHERE agent LIKE 'worker-%';
+UPDATE force_board SET mentions_json = replace(mentions_json, '"coordinator"', '"major"')
+  WHERE mentions_json LIKE '%"coordinator"%';
+UPDATE force_board SET mentions_json = replace(mentions_json, '"worker-', '"private-')
+  WHERE mentions_json LIKE '%"worker-%';`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

@@ -225,6 +225,7 @@ func (h *ForceHandler) Stream(w http.ResponseWriter, r *http.Request) {
 	// Snapshot first: run status, roster, tasks, board entries.
 	if err := writeEvent(force.RunEvent{Type: "run", Data: force.RunStatusEvent{
 		ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, ErrorCode: run.ErrorCode,
+		Verdict: run.Verdict,
 	}}); err != nil {
 		return
 	}
@@ -307,7 +308,7 @@ type forceMessageResponse struct {
 }
 
 // POST /api/v1/force/{id}/message — send a user message to a member (or the
-// coordinator) on the board (docs/API.md §9.5).
+// major) on the board (docs/API.md §9.5).
 func (h *ForceHandler) Message(w http.ResponseWriter, r *http.Request) {
 	runID := chi.URLParam(r, "id")
 	var req forceMessageRequest
@@ -341,9 +342,9 @@ func (h *ForceHandler) Message(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		mentions = append(mentions, to)
-	} else if findForceMember(run.Members, func(m force.MemberDTO) bool { return m.Name == "coordinator" }) != nil {
-		// No recipient → the coordinator (docs/API.md §9.5).
-		mentions = append(mentions, "coordinator")
+	} else if findForceMember(run.Members, func(m force.MemberDTO) bool { return m.Name == force.MajorName }) != nil {
+		// No recipient → the major (docs/API.md §9.5).
+		mentions = append(mentions, force.MajorName)
 	}
 	entry, err := h.board.Post(r.Context(), force.PostInput{
 		RunID: runID, Agent: force.UserAgent, Channel: "DEFAULT", Text: text, Mentions: mentions,
@@ -447,7 +448,7 @@ func (h *ForceHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GET /api/v1/force/{id}/diffs — per-worker diffs + merged-candidate summary
+// GET /api/v1/force/{id}/diffs — per-private diffs + merged-candidate summary
 // (docs/API.md §9.11).
 func (h *ForceHandler) Diffs(w http.ResponseWriter, r *http.Request) {
 	dto, err := h.runtime.Diffs(r.Context(), chi.URLParam(r, "id"))
@@ -462,7 +463,7 @@ type forceApplyRequest struct {
 	WorkerIDs []string `json:"worker_ids"`
 }
 
-// POST /api/v1/force/{id}/apply — apply selected worker branches into the main
+// POST /api/v1/force/{id}/apply — apply selected private branches into the main
 // working tree as one snapshot (docs/API.md §9.7). Conflicts answer 409 with
 // details.conflicts and leave the tree untouched.
 func (h *ForceHandler) Apply(w http.ResponseWriter, r *http.Request) {

@@ -21,7 +21,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - works directly on any folder on the machine, with real OS-level safety (kernel sandbox, permission rules, per-turn undo),
 - streams a live, inspectable agent canvas (tools, diffs, tokens/s, context ring),
 - ships changes to GitHub PRs in one click,
-- and can **run a team of agents in parallel** on one goal — a coordinator that splits work, workers that execute in isolated git worktrees, and a shared board so the human can watch and steer.
+- and can **run a team of agents in parallel** on one goal — a major that splits work, privates that execute in isolated git worktrees, a captain that verifies their branches, and a shared board so the human can watch and steer.
 
 **Mothership Vibe** is that app: the desktop sibling of Mothership Code, rebuilt as a polyglot native app (Tauri 2 + Go + Python + React/UI SDK) for Linux, with a multi-agent force at the core of the MVP.
 
@@ -42,7 +42,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 ### Persona 3 — Lena, the tech lead running spec-driven work
 - 31, maintains a multi-package repo with a `PLAN.md` roadmap; she wants the agent to execute the next unchecked slice, and for bigger slices, to fan out a **team of agents** on independent parts and merge the results.
-- Wants: `/next` automation, force mode (coordinator + workers in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
+- Wants: `/next` automation, force mode (a major, a captain verifier and privates in isolated worktrees), a live board of who is doing what, cost/token visibility per agent, and a final combined diff to review before PR.
 - Pain: single-agent context windows run out; parallel work happens in her head, not in the tool.
 
 ### Persona 4 — Sam, the idea-first builder (Vibe coder)
@@ -59,7 +59,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Goals (MVP)
 - **G1 — Local-folder-first:** open any directory on the machine as a workspace in ≤ 2 clicks; no clone-into-app flow required.
 - **G2 — Trustworthy agent:** 7 locked tools with the same safety contracts as Mothership Code, plus desktop-grade containment (permission ruleset, kernel sandbox for shell, env scrubbing, per-turn snapshot + revert).
-- **G3 — Multi-agent force:** one user prompt can launch a coordinator + N workers executing in parallel in isolated git worktrees with a shared append-only board; the human sees live progress and can message/stop any agent.
+- **G3 — Multi-agent force:** one user prompt can launch a major + N privates executing in parallel in isolated git worktrees with a shared append-only board, and a captain verifier that posts a pass/fail report before the human reviews; the human sees live progress and can message/stop any agent.
 - **G4 — Original desktop design system:** the **Vibe Shell** per DESIGN.md ("Sleek Pro" — Velvet dark and Glacier light palettes, one primary accent, keyboard-first command palette) designed from scratch for this desktop app and rendered natively via Tauri/WebKitGTK on **UI SDK** (`@ui-sdk/react`) components. No Mothership Code visual design is reused.
 - **G5 — One-click shipping:** review a snapshot-bound diff, commit to a branch, push, open a GitHub PR.
 - **G6 — Automation:** `/next` executes the next unchecked `PLAN.md` slice via the Python automation sidecar.
@@ -135,15 +135,17 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - C6. Session persistence (SQLite, WAL) + FTS5 session search in the rail panel.
 - C7. Attachments: text/code and images (vision-gated by model), session-scoped storage outside the workspace, size caps, magic-byte validation.
 
-#### D. Multi-agent force (MVP — coordinator + workers)
-- D1. **Force launch:** user picks "Force" mode (or invokes `/force <goal>`) in a workspace; app spawns a **Coordinator** session that sizes the work into tasks and spawns **N Workers** (configurable 1–8, default 3).
-- D2. **Isolated worktrees:** each worker runs in its own `git worktree` (branch `vibe/force-<run>/<worker>`) under the app's XDG state dir; the main working tree is never touched by workers.
+#### D. Multi-agent force (MVP — major + captain + privates)
+The team follows a Force rank structure: the **major** (coordinator) plans and consolidates, each **private** (worker) executes in its own worktree, and the **captain** (verifier) reviews the privates' branches and posts a pass/fail report before the human reviews. Board handles are `major`, `captain` and `private-1` … `private-N`.
+- D1. **Force launch:** user picks "Force" mode (or invokes `/force <goal>`) in a workspace; app spawns a **Major** session (`major`) that sizes the work into tasks, spawns **N Privates** (`private-1` … `private-N`, configurable 1–8, default 3) and a **Captain** session (`captain`).
+- D2. **Isolated worktrees:** each private runs in its own `git worktree` (branch `vibe/force-<run>/<private>`) under the app's XDG state dir; the main working tree is never touched by privates.
 - D3. **Shared board:** append-only `board.jsonl` (`{seq, agent, text, time}`) + `members.json` roster per force run; supports `@name` / `@all` mentions, channel filters (ALL / DEFAULT / TOPIC), and a `force_wait` tool (wake on MENTIONS / ANYTHING / WORKING).
-- D4. **Worker tools:** the same 7 tools scoped to the worker's worktree + board messaging tools (`board_post`, `board_read`, `force_wait`) + task lifecycle (`task_claim`, `task_complete`).
-- D5. **Live force panel** in the UI: roster with status (idle/working/waiting/done/failed), per-agent token usage, board feed with `@mention` graph, per-worker diff summary, stop/steer controls (message an agent, stop an agent, stop the force).
-- D6. **Budgets & guardrails:** per-worker turn cap, force wall-clock timeout, max parallel workers, per-force token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
-- D7. **Merge & review:** when workers finish, the coordinator produces a combined summary; the UI shows a per-worker diff + a merged-candidate diff; user can **apply selected worker branches** into the main working tree (as one snapshot) and then use the normal diff → PR flow. Nothing merges automatically.
-- D8. **Persistence:** force runs, members, board entries and worker transcripts stored in SQLite; a finished force can be re-opened read-only.
+- D4. **Private tools:** the same 7 tools scoped to the private's worktree + board messaging tools (`board_post`, `board_read`, `force_wait`) + task lifecycle (`task_claim`, `task_complete`).
+- D4a. **Captain verification:** after the privates finish (and before the major consolidates), the captain runs read-only in the main workspace with `board_post`, `board_read`, `branch_diff` (the review diff of one private branch, or of every private branch) and `verify_report` (verdict `pass` | `fail` + summary). `verify_report` stores the run's `verdict` and posts the pass/fail report to the board mentioning `@major`; a captain failure is recorded on its roster card and does not fail the run.
+- D5. **Live force panel** in the UI: roster with status (idle/working/waiting/done/failed), role badges (Major, Captain, Private), per-agent token usage, board feed with `@mention` graph, the captain's verdict, per-private diff summary, stop/steer controls (message an agent, stop an agent, stop the force).
+- D6. **Budgets & guardrails:** per-private turn cap (also caps the captain), force wall-clock timeout, max parallel privates, per-force token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
+- D7. **Merge & review:** when privates finish and the captain has verified their branches, the major produces a combined summary; the UI shows a per-private diff + a merged-candidate diff; user can **apply selected private branches** into the main working tree (as one snapshot) and then use the normal diff → PR flow. Nothing merges automatically.
+- D8. **Persistence:** force runs, members, board entries and member transcripts stored in SQLite; a finished force can be re-opened read-only.
 
 #### E. Permissions, safety & policy
 - E1. Four permission modes in the composer: **Folder Jail** (default), **Read-Only**, **Extended Path**, **Full Disk** — with the approval contract from Mothership Code (`docs/API.md` §3.6 pattern).
@@ -235,7 +237,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - As Lena, I want to start a force with a goal and a worker count, so that independent parts of a large task run in parallel.
 - As Lena, I want each worker to work in its own git worktree and branch, so that parallel edits never collide in my working tree.
 - As Lena, I want a live force panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
-- As Lena, I want workers to post updates and `@mention` each other on a shared board, so that the coordinator can hand off and consolidate work.
+- As Lena, I want privates to post updates and `@mention` each other on a shared board, so that the major can hand off and consolidate work, and a captain to verify each private's branch and post a pass/fail report before I review.
 - As Lena, I want a per-worker diff and a merged-candidate diff with explicit "apply selected workers", so that I decide what lands and nothing merges automatically.
 - As Arun, I want force budgets (worker count, turn cap, wall-clock timeout, token/cost ceiling), so that a force cannot run away with time or money.
 - As Maya, I want a completed force re-openable read-only with its board and transcripts, so that I can review what happened later.
@@ -295,13 +297,13 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 5. On success, Python marks the checkbox checked in `PLAN.md`; UI shows the slice complete and the next slice.
 
 ### Flow 5 — Force run (MVP headline flow)
-1. User selects **Force** in the composer, enters a goal and worker count (default 3, max 8), and sends.
-2. Go creates a force run: a **Coordinator** session sizes the goal into tasks; it spawns N **Worker** sessions, each with its own `git worktree` + branch under the XDG state dir.
-3. Workers run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `force_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
-4. The Force panel shows live roster (status, tokens, current tool), board feed, and per-worker diff summary; user can message an agent, stop an agent, or stop the force.
-5. Budgets enforce per-worker turn cap, wall-clock timeout and token/cost ceiling (soft warning then hard stop).
-6. When workers finish, the coordinator consolidates a summary; the UI presents per-worker diffs and a merged-candidate diff.
-7. User selects workers to apply → Go applies those branches into the main working tree as a single snapshot → normal Flow 3 diff → PR.
+1. User selects **Force** in the composer, enters a goal and private count (default 3, max 8), and sends.
+2. Go creates a force run: a **Major** session sizes the goal into tasks; it spawns N **Private** sessions, each with its own `git worktree` + branch under the XDG state dir, plus one **Captain** session.
+3. Privates run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `force_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
+4. The Force panel shows live roster (status, tokens, current tool), board feed, and per-private diff summary; user can message an agent, stop an agent, or stop the force.
+5. Budgets enforce per-private turn cap, wall-clock timeout and token/cost ceiling (soft warning then hard stop).
+6. When privates finish, the **Captain** reviews their branches read-only (`branch_diff`), posts findings and records a pass/fail verdict (`verify_report`) on the board; then the Major consolidates a summary. The UI presents the captain's verdict, per-private diffs and a merged-candidate diff.
+7. User selects privates to apply → Go applies those branches into the main working tree as a single snapshot → normal Flow 3 diff → PR.
 8. The run (members, board, transcripts) is persisted and re-openable read-only.
 
 ### Flow 6 — Chat Mode (no repo)
@@ -364,7 +366,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 ### Risks
 | Risk | Likelihood | Impact | Mitigation |
 | :--- | :--- | :--- | :--- |
-| **Force scope in MVP** bloats the release and delays shipping | High | High | Keep force MVP narrow: coordinator + workers + board + worktrees + panel + budgets; Narrator/Monitor/battle/remote boards in V2; feature-flag force if needed |
+| **Force scope in MVP** bloats the release and delays shipping | High | High | Keep force MVP narrow: major + captain (verifier) + privates + board + worktrees + panel + budgets; Narrator/Monitor/battle/remote boards in V2; feature-flag force if needed |
 | **WebKitGTK rendering/behavior quirks** (vs Chromium reference) | Medium | High | M0 spike already passed (fonts, UI SDK controls, streaming); continue visual regression checks per milestone |
 | **Go re-implementation of the AI SDK UI Message Stream protocol** breaks `useChat` | Medium | High | Dedicated slice with golden-stream tests; fallback: thin custom SSE + hooks |
 | **Kernel sandbox availability varies** (bwrap/Landlock/seccomp on user kernels) | Medium | Medium | Detect capabilities at startup, report which layer engaged, degrade gracefully to ruleset + denylist with a visible warning |

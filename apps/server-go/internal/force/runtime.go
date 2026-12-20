@@ -30,15 +30,33 @@ const (
 	MaxWallClockSeconds = 24 * 3600
 	// MaxGoalChars caps the goal prompt.
 	MaxGoalChars = 8000
-	// MaxCoordinatorTasks caps how many tasks the coordinator's plan may create.
+	// MaxCoordinatorTasks caps how many tasks the major's plan may create.
 	MaxCoordinatorTasks = 32
-	// workerMaxSteps and coordinatorMaxSteps bound the tool loop inside one turn.
+	// workerMaxSteps, captainMaxSteps and coordinatorMaxSteps bound the tool
+	// loop inside one turn.
 	workerMaxSteps      = 16
+	captainMaxSteps     = 8
 	coordinatorMaxSteps = 8
 	// toolPreviewChars caps tool_calls.output_preview.
 	toolPreviewChars = 4096
 	// maxTitleChars caps a derived run/task title.
 	maxTitleChars = 80
+	// maxCaptainDiffChars caps the branch_diff output the captain reads.
+	maxCaptainDiffChars = 48 * 1024
+)
+
+// Force ranks (PRD §5.1 D): the major plans and consolidates, privates execute
+// in their own worktrees, and the captain verifies the private branches.
+const (
+	majorName   = "major"
+	captainName = "captain"
+)
+
+// MajorName and CaptainName are the exported rank handles of the major and the
+// captain (privates are private-1 … private-8).
+const (
+	MajorName   = majorName
+	CaptainName = captainName
 )
 
 // Run event payloads (docs/API.md §9.4: member, board, task, budget, run).
@@ -50,6 +68,7 @@ type (
 		StartedAt  *string `json:"started_at,omitempty"`
 		FinishedAt *string `json:"finished_at,omitempty"`
 		ErrorCode  *string `json:"error_code,omitempty"`
+		Verdict    *string `json:"verdict,omitempty"`
 	}
 	// MemberEvent is the payload of a "member" event.
 	MemberEvent struct {
@@ -135,6 +154,7 @@ type (
 		TokensUsed           int         `json:"tokens_used"`
 		CostUSD              float64     `json:"cost_usd"`
 		ErrorCode            *string     `json:"error_code"`
+		Verdict              *string     `json:"verdict"`
 		StartedAt            *string     `json:"started_at"`
 		FinishedAt           *string     `json:"finished_at"`
 		CreatedAt            string      `json:"created_at"`
@@ -181,7 +201,7 @@ type RuntimeDeps struct {
 }
 
 // Runtime launches and supervises Force runs: lifecycle (planning → running →
-// completed/stopped/failed), the coordinator and worker loops, budgets and the
+// completed/stopped/failed), the major, private and captain loops, budgets and the
 // per-agent doom-loop breaker.
 type Runtime struct {
 	deps RuntimeDeps
@@ -237,7 +257,7 @@ func (c *runControl) registerMember(memberID string, cancel context.CancelFunc, 
 	c.mu.Unlock()
 }
 
-// stopMember cancels one member's context. Stopping the coordinator stops the
+// stopMember cancels one member's context. Stopping the major stops the
 // whole run (nothing else can finish the run).
 func (c *runControl) stopMember(memberID string) bool {
 	c.mu.Lock()
@@ -278,6 +298,7 @@ type runPlan struct {
 	wallClockSeconds int
 	tokenCeiling     int
 	coordinator      memberSeed
+	captain          memberSeed
 	workers          []memberSeed
 }
 
@@ -339,8 +360,8 @@ func strPtr(s string) *string { return &s }
 
 // ------------------------------------------------------------------- launch
 
-// Start validates a launch request, creates the run row, the coordinator and
-// worker sessions/members and the per-worker worktrees, then runs the Force in
+// Start validates a launch request, creates the run row, the major, captain and
+// private sessions/members and the per-private worktrees, then runs the Force in
 // the background. It returns the run as soon as the goroutine is launched.
 func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 	if r.deps.Queries == nil || r.deps.Board == nil || r.deps.Worktrees == nil || r.deps.Orchestrator == nil {
@@ -442,7 +463,7 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 	runID := newForceID("fr")
 	workerNames := make([]string, workerCount)
 	for i := range workerNames {
-		workerNames[i] = fmt.Sprintf("worker-%d", i+1)
+		workerNames[i] = fmt.Sprintf("private-%d", i+1)
 	}
 	worktrees, err := r.deps.Worktrees.CreateRun(ctx, ws.LocalPath, runID, workerNames)
 	if err != nil {
@@ -464,30 +485,41 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 	providerID := provider.ID
 	coordSession := db.Session{
 		ID: newForceID("sess"), WorkspaceID: strPtr(ws.ID), Kind: "force", ForceRunID: strPtr(runID),
-		ForceRole: strPtr("coordinator"), ProviderID: &providerID, Title: "Coordinator",
+		ForceRole: strPtr(majorName), ProviderID: &providerID, Title: "Major",
 		ModelID: modelID, Mode: "force", ReasoningEffort: "max", PermissionMode: "folder_jail",
 	}
 	coordMember := db.ForceMember{
 		ID: newForceID("fm"), ForceRunID: runID, SessionID: coordSession.ID,
-		Name: "coordinator", Role: "coordinator", Status: "idle",
+		Name: majorName, Role: majorName, Status: "idle",
+	}
+	// The captain verifies the privates' branches in the main workspace with
+	// read-only tools; it has no worktree or branch.
+	captainSession := db.Session{
+		ID: newForceID("sess"), WorkspaceID: strPtr(ws.ID), Kind: "force", ForceRunID: strPtr(runID),
+		ForceRole: strPtr(captainName), ProviderID: &providerID, Title: "Captain",
+		ModelID: modelID, Mode: "force", ReasoningEffort: "max", PermissionMode: "read_only",
+	}
+	captainMember := db.ForceMember{
+		ID: newForceID("fm"), ForceRunID: runID, SessionID: captainSession.ID,
+		Name: captainName, Role: captainName, Status: "idle",
 	}
 	workerSeeds := make([]memberSeed, 0, workerCount)
 	for i, name := range workerNames {
 		wt := worktrees[i]
 		session := db.Session{
 			ID: newForceID("sess"), WorkspaceID: strPtr(ws.ID), Kind: "force", ForceRunID: strPtr(runID),
-			ForceRole: strPtr("worker"), BranchName: strPtr(wt.Branch), WorktreePath: strPtr(wt.Path),
+			ForceRole: strPtr("private"), BranchName: strPtr(wt.Branch), WorktreePath: strPtr(wt.Path),
 			ProviderID: &providerID, Title: name, ModelID: modelID, Mode: "force",
 			ReasoningEffort: "max", PermissionMode: "folder_jail",
 		}
 		member := db.ForceMember{
-			ID: newForceID("fm"), ForceRunID: runID, SessionID: session.ID, Name: name, Role: "worker",
+			ID: newForceID("fm"), ForceRunID: runID, SessionID: session.ID, Name: name, Role: "private",
 			Status: "idle", BranchName: strPtr(wt.Branch), WorktreePath: strPtr(wt.Path),
 		}
 		workerSeeds = append(workerSeeds, memberSeed{row: member, session: session})
 	}
 
-	if err := r.createRunRows(ctx, runRow, coordSession, coordMember, workerSeeds); err != nil {
+	if err := r.createRunRows(ctx, runRow, coordSession, coordMember, memberSeed{row: captainMember, session: captainSession}, workerSeeds); err != nil {
 		_, _ = r.deps.Worktrees.RemoveRun(context.WithoutCancel(ctx), ws.LocalPath, runID)
 		return nil, err
 	}
@@ -510,6 +542,7 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		wallClockSeconds: wallClock,
 		tokenCeiling:     ceiling,
 		coordinator:      memberSeed{row: coordMember, session: coordSession},
+		captain:          memberSeed{row: captainMember, session: captainSession},
 		workers:          workerSeeds,
 	}
 
@@ -530,9 +563,9 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 	return r.Get(ctx, runID)
 }
 
-// createRunRows inserts the run, the coordinator session/member and every
-// worker session/member in one transaction.
-func (r *Runtime) createRunRows(ctx context.Context, run *db.ForceRun, coordSession db.Session, coordMember db.ForceMember, workers []memberSeed) error {
+// createRunRows inserts the run, the major session/member, the captain
+// session/member and every private session/member in one transaction.
+func (r *Runtime) createRunRows(ctx context.Context, run *db.ForceRun, coordSession db.Session, coordMember db.ForceMember, captain memberSeed, workers []memberSeed) error {
 	tx, err := r.deps.Queries.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -546,6 +579,12 @@ func (r *Runtime) createRunRows(ctx context.Context, run *db.ForceRun, coordSess
 		return err
 	}
 	if err := qtx.CreateForceMember(ctx, &coordMember); err != nil {
+		return err
+	}
+	if err := qtx.CreateSession(ctx, &captain.session); err != nil {
+		return err
+	}
+	if err := qtx.CreateForceMember(ctx, &captain.row); err != nil {
 		return err
 	}
 	for i := range workers {
@@ -772,6 +811,7 @@ func toRunDTO(r *db.ForceRun) RunDTO {
 		TokensUsed:           r.TokensUsed,
 		CostUSD:              r.CostUSD,
 		ErrorCode:            r.ErrorCode,
+		Verdict:              r.Verdict,
 		StartedAt:            r.StartedAt,
 		FinishedAt:           r.FinishedAt,
 		CreatedAt:            r.CreatedAt,
@@ -815,7 +855,7 @@ func toTaskDTO(t *db.ForceTask) TaskDTO {
 
 // ---------------------------------------------------------------- execution
 
-// memberCtx is one participant's runtime state (coordinator or worker).
+// memberCtx is one participant's runtime state (major, captain or private).
 type memberCtx struct {
 	row           db.ForceMember
 	session       db.Session
@@ -865,8 +905,8 @@ func (run *runtimeRun) emitMember(row *db.ForceMember) {
 	}})
 }
 
-// execute runs one Force run: wall-clock timer, coordinator (planning, then
-// workers, then consolidation) and finalization.
+// execute runs one Force run: wall-clock timer, the major (planning, privates,
+// captain verification, consolidation) and finalization.
 func (r *Runtime) execute(ctx context.Context, plan *runPlan, ctrl *runControl) {
 	run := &runtimeRun{r: r, plan: plan, ctrl: ctrl}
 	run.budgets = NewBudgets(plan.maxTurns, plan.wallClockSeconds, plan.tokenCeiling, func(ev BudgetEvent) {
@@ -875,30 +915,33 @@ func (r *Runtime) execute(ctx context.Context, plan *runPlan, ctrl *runControl) 
 	wallTimer := time.AfterFunc(time.Until(run.budgets.Deadline()), func() { ctrl.stop(StopWallClockTimeout) })
 	defer wallTimer.Stop()
 
-	coord := newMemberCtx(ctx, plan.coordinator, "coordinator", plan.workspacePath, policy.ModeReadOnly)
+	coord := newMemberCtx(ctx, plan.coordinator, majorName, plan.workspacePath, policy.ModeReadOnly)
 	ctrl.registerMember(coord.row.ID, coord.cancel, true)
+	captain := newMemberCtx(ctx, plan.captain, captainName, plan.workspacePath, policy.ModeReadOnly)
+	ctrl.registerMember(captain.row.ID, captain.cancel, false)
 	workers := make([]*memberCtx, 0, len(plan.workers))
 	for _, seed := range plan.workers {
 		root := ""
 		if seed.row.WorktreePath != nil {
 			root = *seed.row.WorktreePath
 		}
-		w := newMemberCtx(ctx, seed, "worker", root, policy.ModeFolderJail)
+		w := newMemberCtx(ctx, seed, "private", root, policy.ModeFolderJail)
 		ctrl.registerMember(w.row.ID, w.cancel, false)
 		workers = append(workers, w)
 	}
 	defer run.finalize()
 	defer func() {
 		coord.cancel()
+		captain.cancel()
 		for _, w := range workers {
 			w.cancel()
 		}
 	}()
 	r.emit(plan.runID, RunEvent{Type: "run", Data: RunStatusEvent{ID: plan.runID, Status: "planning"}})
-	run.runCoordinator(ctx, coord, workers)
+	run.runCoordinator(ctx, coord, captain, workers)
 }
 
-func (run *runtimeRun) runCoordinator(ctx context.Context, coord *memberCtx, workers []*memberCtx) {
+func (run *runtimeRun) runCoordinator(ctx context.Context, coord, captain *memberCtx, workers []*memberCtx) {
 	r := run.r
 	registry := run.memberRegistry(coord.row.Name)
 	coord.systemPrompt = buildMemberSystemPrompt(run.plan, coord, registry)
@@ -944,6 +987,13 @@ func (run *runtimeRun) runCoordinator(ctx context.Context, coord *memberCtx, wor
 		return
 	}
 
+	// --- Verification phase: the captain reviews the private branches --------
+	run.runCaptain(captain)
+	if run.stopped(coord) {
+		run.finishMember(coord, "stopped", "")
+		return
+	}
+
 	// --- Consolidation --------------------------------------------------------
 	run.setMemberStatus(coord, "working")
 	if err := run.budgets.AllowCoordinatorTurn(); err != nil {
@@ -972,7 +1022,7 @@ func (run *runtimeRun) coordinatorTurnFailed(coord *memberCtx, err error) {
 	run.mu.Lock()
 	run.coordErr = err
 	run.mu.Unlock()
-	slog.Warn("force: coordinator turn failed", "run", run.plan.runID, "error", err)
+	slog.Warn("force: major turn failed", "run", run.plan.runID, "error", err)
 	run.finishMember(coord, "failed", "COORDINATOR_FAILED")
 }
 
@@ -984,8 +1034,8 @@ func turnCapCode(err error) string {
 }
 
 func (run *runtimeRun) runWorker(m *memberCtx) {
-	// Whatever the worker changed in its worktree is committed to its branch
-	// when the worker ends, so the per-worker diff and apply (P5.6) read the
+	// Whatever the private changed in its worktree is committed to its branch
+	// when the private ends, so the per-private diff and apply (P5.6) read the
 	// branch. Protected paths are never committed.
 	defer run.commitWorkerWork(m)
 	run.setMemberStatus(m, "working")
@@ -1022,7 +1072,7 @@ func (run *runtimeRun) runWorker(m *memberCtx) {
 			case run.stopped(m) || errors.Is(out.err, ErrTokenCeiling):
 				run.finishMember(m, "stopped", "")
 			default:
-				slog.Warn("force: worker turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
+				slog.Warn("force: private turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
 				run.finishMember(m, "failed", "LLM_ERROR")
 			}
 			return
@@ -1037,6 +1087,174 @@ func (run *runtimeRun) runWorker(m *memberCtx) {
 		}
 		// max_steps: the model still wanted to keep working — another turn if the cap allows.
 	}
+}
+
+// runCaptain runs the verifier after every private finished: the captain reads
+// the private branches (branch_diff) and the read-only workspace, posts
+// findings to the board and records a pass/fail verdict (verify_report). A
+// captain failure is recorded on its roster card and does not fail the run.
+func (run *runtimeRun) runCaptain(m *memberCtx) {
+	run.setMemberStatus(m, "working")
+	registry := run.captainRegistry(m.row.Name)
+	m.systemPrompt = buildMemberSystemPrompt(run.plan, m, registry)
+	prompt := buildCaptainPrompt(run.plan)
+	history := []agent.Message{{Role: "user", Content: prompt}}
+	first := true
+	for {
+		if err := run.budgets.AllowWorkerTurn(m.row.Name); err != nil {
+			run.finishMember(m, "stopped", turnCapCode(err))
+			return
+		}
+		if run.stopped(m) {
+			run.finishMember(m, "stopped", "")
+			return
+		}
+		pctx := context.WithoutCancel(m.ctx)
+		if err := run.r.deps.Queries.AddForceMemberUsage(pctx, m.row.ID, 0, 0, 1); err != nil {
+			slog.Warn("force: could not count captain turn", "run", run.plan.runID, "member", m.row.Name, "error", err)
+		}
+		newPrompt := ""
+		if first {
+			newPrompt = prompt
+			first = false
+		}
+		out := run.runTurn(m.ctx, m, registry, history, newPrompt, captainMaxSteps)
+		history = append(history, out.newMessages...)
+		if out.err != nil {
+			switch {
+			case m.doomTripped.Load():
+				slog.Warn("force: doom-loop breaker tripped", "run", run.plan.runID, "member", m.row.Name)
+				run.finishMember(m, "failed", StopDoomLoop)
+			case run.stopped(m) || errors.Is(out.err, ErrTokenCeiling):
+				run.finishMember(m, "stopped", "")
+			default:
+				slog.Warn("force: captain turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
+				run.finishMember(m, "failed", "LLM_ERROR")
+			}
+			return
+		}
+		if run.stopped(m) {
+			run.finishMember(m, "stopped", "")
+			return
+		}
+		if out.finishReason != "max_steps" {
+			run.finishMember(m, "done", "")
+			return
+		}
+	}
+}
+
+// branchDiffForCaptain renders the review diff for one private (by member
+// name) or every private — the read-only input to the captain's verification.
+func (run *runtimeRun) branchDiffForCaptain(ctx context.Context, member string) (string, error) {
+	r := run.r
+	if r.deps.Queries == nil || r.deps.Snapshots == nil {
+		return "", services.UnprocessableErr("Force runtime is not configured")
+	}
+	ws, err := r.deps.Queries.GetWorkspace(ctx, run.plan.workspaceID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return "", services.NotFoundErr("Workspace not found")
+		}
+		return "", err
+	}
+	gitBinary := r.gitBinary()
+	repoRoot, err := services.RepoRoot(ctx, gitBinary, ws.LocalPath)
+	if err != nil {
+		if errors.Is(err, services.ErrNotGitRepository) {
+			return "", services.UnprocessableErr("Workspace is not a git repository")
+		}
+		return "", err
+	}
+	head, err := services.HeadCommit(ctx, gitBinary, repoRoot)
+	if err != nil {
+		return "", err
+	}
+	members, err := r.deps.Queries.ListForceMembers(ctx, run.plan.runID)
+	if err != nil {
+		return "", err
+	}
+	target := strings.TrimSpace(member)
+	selected := make([]*db.ForceMember, 0, len(members))
+	for i := range members {
+		m := &members[i]
+		if m.Role != "private" {
+			continue
+		}
+		if target != "" && m.Name != target {
+			continue
+		}
+		selected = append(selected, m)
+	}
+	if target != "" && len(selected) == 0 {
+		return "", fmt.Errorf("unknown private %q (use a private member name like private-1)", target)
+	}
+	if len(selected) == 0 {
+		return "(no private branches)", nil
+	}
+	var b strings.Builder
+	for _, m := range selected {
+		entry, derr := r.privateBranchDiff(ctx, gitBinary, repoRoot, ws.ID, head, m)
+		if derr != nil {
+			return "", derr
+		}
+		if entry.FilesChanged == 0 {
+			fmt.Fprintf(&b, "%s (branch %s): no commits\n", entry.Name, entry.BranchName)
+			continue
+		}
+		filesWord := "files"
+		if entry.FilesChanged == 1 {
+			filesWord = "file"
+		}
+		fmt.Fprintf(&b, "%s (branch %s): %d %s +%d −%d\n", entry.Name, entry.BranchName, entry.FilesChanged, filesWord, entry.Additions, entry.Deletions)
+		for _, f := range entry.Diff.Files {
+			fmt.Fprintf(&b, "--- %s (%s, +%d −%d)\n", f.Path, f.Status, f.Additions, f.Deletions)
+			for _, h := range f.Hunks {
+				b.WriteString(h.Header + "\n")
+				for _, l := range h.Lines {
+					switch l.Kind {
+					case "add":
+						b.WriteString("+")
+					case "del":
+						b.WriteString("-")
+					default:
+						b.WriteString(" ")
+					}
+					b.WriteString(l.Text + "\n")
+				}
+			}
+		}
+		if b.Len() > maxCaptainDiffChars {
+			break
+		}
+	}
+	out := b.String()
+	if runes := []rune(out); len(out) > maxCaptainDiffChars {
+		out = string(runes[:maxCaptainDiffChars]) + "\n…[truncated]"
+	}
+	return out, nil
+}
+
+// recordVerdict stores the captain's verdict, posts the pass/fail report to
+// the board (mentioning the major) and emits a run event carrying the verdict.
+func (run *runtimeRun) recordVerdict(ctx context.Context, verdict, summary string) (string, error) {
+	text := fmt.Sprintf("VERDICT: %s — %s", strings.ToUpper(verdict), summary)
+	entry, err := run.r.deps.Board.Post(ctx, PostInput{
+		RunID: run.plan.runID, Agent: run.plan.captain.row.Name, Text: text, Mentions: []string{majorName},
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := run.r.deps.Queries.SetForceRunVerdict(ctx, run.plan.runID, verdict); err != nil {
+		return "", err
+	}
+	if row, gerr := run.r.deps.Queries.GetForceRun(ctx, run.plan.runID); gerr == nil {
+		run.r.emit(run.plan.runID, RunEvent{Type: "run", Data: RunStatusEvent{
+			ID: row.ID, Status: row.Status, StartedAt: row.StartedAt, Verdict: row.Verdict,
+		}})
+	}
+	return fmt.Sprintf("verdict recorded: %s — posted #%d [%s] %s: %s (mentions: @%s)",
+		strings.ToUpper(verdict), entry.Seq, entry.Channel, entry.Agent, entry.Text, majorName), nil
 }
 
 // turnOutcome is the result of one orchestrator turn.
@@ -1451,10 +1669,20 @@ func buildMemberSystemPrompt(plan *runPlan, m *memberCtx, registry *tools.Regist
 }
 
 func forceRoleInstructions(plan *runPlan, m *memberCtx) string {
-	if m.role == "coordinator" {
+	switch m.role {
+	case majorName:
 		return fmt.Sprintf(
-			"You are the coordinator of a Force run with %d worker(s) (worker-1 … worker-%d). Each worker runs in its own isolated git worktree; you do not edit files yourself. Follow the instructions in each user message exactly. You can read the board with board_read and post with board_post.",
+			"You are the major of a Force run with %d private(s) (private-1 … private-%d) and a captain (captain). Each private runs in its own isolated git worktree; you do not edit files yourself. After the privates finish, the captain verifies their branches and posts a pass/fail report to the board. Follow the instructions in each user message exactly. You can read the board with board_read and post with board_post.",
 			plan.workerCount, plan.workerCount,
+		)
+	case captainName:
+		return fmt.Sprintf(
+			"You are captain, the verifier in a Force run with %d private(s) (private-1 … private-%d). The privates worked in isolated git worktrees and committed their work to their branches; you do not edit files yourself and only use read-only tools in the main workspace (%s).\n"+
+				"Force workflow:\n"+
+				"- Review the private branches with branch_diff (no arguments = every private; member = one private, e.g. private-1) and inspect the workspace with the read-only file tools.\n"+
+				"- Share findings on the shared board with board_post (@major to report).\n"+
+				"- Finish with verify_report (verdict pass|fail, summary) to record the pass/fail verdict and post the report to the board, then reply with a short final report.",
+			plan.workerCount, plan.workerCount, m.root,
 		)
 	}
 	branch := ""
@@ -1462,11 +1690,11 @@ func forceRoleInstructions(plan *runPlan, m *memberCtx) string {
 		branch = *m.row.BranchName
 	}
 	return fmt.Sprintf(
-		"You are %s, a worker in a Force run. You work ONLY inside your isolated git worktree (%s, branch %s); never touch the main working tree.\n"+
+		"You are %s, a private in a Force run. You work ONLY inside your isolated git worktree (%s, branch %s); never touch the main working tree.\n"+
 			"Force workflow:\n"+
 			"- Claim work with task_claim (no arguments = oldest open task; task_id = a specific task). A task can be claimed once.\n"+
 			"- Do the work with the file tools inside your worktree.\n"+
-			"- Finish a task with task_complete (task_id, optional status done|failed, summary).\n"+
+			"- Finish a task with task_complete (task_id, optional status done|failed, summary); the captain verifies your branch afterwards.\n"+
 			"- Share progress on the shared board: board_post (text, channel ALL|DEFAULT|TOPIC; @name and @all mentions), board_read, force_wait (mode MENTIONS|ANYTHING|WORKING).\n"+
 			"- When no tasks remain, reply with a short final summary of what you did.",
 		m.row.Name, m.root, branch,
@@ -1475,13 +1703,13 @@ func forceRoleInstructions(plan *runPlan, m *memberCtx) string {
 
 func buildCoordinatorPlanPrompt(plan *runPlan) string {
 	return fmt.Sprintf(
-		"Goal: %s\n\nWorkspace: %s (%s).\nBreak this goal into concrete, independent tasks for %d worker(s) working in parallel in isolated git worktrees. Use as few tasks as needed to cover the goal (at most %d).\nReply with ONLY a JSON array of objects: [{\"title\": \"...\", \"description\": \"...\"}]. Do not include any other text.",
+		"Goal: %s\n\nWorkspace: %s (%s).\nBreak this goal into concrete, independent tasks for %d private(s) working in parallel in isolated git worktrees. Use as few tasks as needed to cover the goal (at most %d).\nReply with ONLY a JSON array of objects: [{\"title\": \"...\", \"description\": \"...\"}]. Do not include any other text.",
 		plan.goal, plan.workspaceName, plan.workspacePath, plan.workerCount, MaxCoordinatorTasks,
 	)
 }
 
 func buildCoordinatorSummaryPrompt() string {
-	return "All workers have finished. Read the board with board_read and the task list if useful, then reply with a concise summary: what was accomplished, which tasks are done or incomplete, and anything the user should review before applying worker branches."
+	return "All privates have finished and the captain has verified their branches. Read the board with board_read (including the captain's pass/fail report) and the task list if useful, then reply with a concise summary: what was accomplished, the captain's verdict, which tasks are done or incomplete, and anything the user should review before applying private branches."
 }
 
 func buildWorkerPrompt(plan *runPlan, m *memberCtx) string {
@@ -1490,8 +1718,15 @@ func buildWorkerPrompt(plan *runPlan, m *memberCtx) string {
 		branch = *m.row.BranchName
 	}
 	return fmt.Sprintf(
-		"You are %s in Force run %q.\nGoal: %s\nYour worktree: %s (branch %s).\n\nCall task_claim now to claim an open task, do the work in your worktree, post progress to the board (board_post; @coordinator to report), and call task_complete when the task is done. When no tasks remain, reply with a short final summary.",
+		"You are %s in Force run %q.\nGoal: %s\nYour worktree: %s (branch %s).\n\nCall task_claim now to claim an open task, do the work in your worktree, post progress to the board (board_post; @major to report), and call task_complete when the task is done. When no tasks remain, reply with a short final summary.",
 		m.row.Name, plan.title, plan.goal, m.root, branch,
+	)
+}
+
+func buildCaptainPrompt(plan *runPlan) string {
+	return fmt.Sprintf(
+		"You are captain in Force run %q.\nGoal: %s\nPrivates: private-1 … private-%d (each worked in its own git worktree and committed to its branch).\n\nReview every private's branch with branch_diff (and the read-only workspace tools), post findings with board_post (@major), then call verify_report with verdict pass or fail and a concise summary. Reply with a short final report.",
+		plan.title, plan.goal, plan.workerCount,
 	)
 }
 
@@ -1549,9 +1784,26 @@ func (run *runtimeRun) memberRegistry(name string) *tools.Registry {
 	return registry
 }
 
+// captainRegistry is the captain's (verifier's) tool registry: the locked
+// read-only tools plus board_post, board_read, branch_diff and verify_report.
+func (run *runtimeRun) captainRegistry(name string) *tools.Registry {
+	base := run.r.deps.Registry
+	if base == nil {
+		base = tools.NewRegistry()
+	}
+	registry := base.Clone()
+	if err := tools.RegisterCaptainTools(registry, run.r.deps.Board, run.plan.runID, name, tools.CaptainToolOptions{
+		BranchDiff: run.branchDiffForCaptain,
+		Report:     run.recordVerdict,
+	}); err != nil {
+		slog.Warn("force: could not register captain tools", "run", run.plan.runID, "member", name, "error", err)
+	}
+	return registry
+}
+
 func isForceTool(name string) bool {
 	switch name {
-	case "board_post", "board_read", "force_wait", "task_claim", "task_complete":
+	case "board_post", "board_read", "force_wait", "task_claim", "task_complete", "branch_diff", "verify_report":
 		return true
 	default:
 		return false
