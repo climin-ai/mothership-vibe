@@ -693,7 +693,7 @@ export function FloatingComposer({
         onDrop={handleDrop}
         className={cn(
           'composer-surface relative rounded-xl border bg-card transition-colors duration-150',
-          error || failed ? 'border-error-border' : 'border-border-strong focus-within:border-ring',
+          error || failed ? 'border-error-border' : 'border-border focus-within:border-ring',
           dragging && 'border-ring',
         )}
       >

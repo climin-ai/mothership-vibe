@@ -34,7 +34,7 @@ describe('Keyboard-only focus rings', () => {
 
   it('keeps the composer border calm when focused by pointer', () => {
     expect(css).toMatch(
-      /html\[data-input-modality='pointer'\]\s+\.composer-surface:focus-within:not\(\.border-error-border\):not\(\.border-ring\)\s*\{[^}]*border-color:\s*var\(--border-strong\);/s,
+      /html\[data-input-modality='pointer'\]\s+\.composer-surface:focus-within:not\(\.border-error-border\):not\(\.border-ring\)\s*\{[^}]*border-color:\s*var\(--border\);/s,
     );
   });
 });

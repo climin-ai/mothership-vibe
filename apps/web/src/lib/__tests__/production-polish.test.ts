@@ -322,7 +322,10 @@ describe('composer and attachment correctness contracts', () => {
     expect(composer).toContain('optionRefs');
     expect(composer).toContain("scrollIntoView?.({ block: 'nearest' })");
     expect(composer).toContain('shellStateFromCapability');
-    expect(composer).toContain('border-border-strong');
+    // Composer rests on the subtle hairline like the reference composers; the
+    // keyboard ring, not a bright border, marks focus.
+    expect(composer).toContain('border-border focus-within:border-ring');
+    expect(composer).not.toContain('border-border-strong focus-within:border-ring');
     expect(composer).toContain('shellSubmissionError');
   });
 

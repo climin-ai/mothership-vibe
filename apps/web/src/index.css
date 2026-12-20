@@ -227,7 +227,7 @@ html:not([data-input-modality='pointer']) .composer-surface:has(.composer-input:
 /* Pointer focus keeps the resting hairline instead of the ring border. */
 html[data-input-modality='pointer']
   .composer-surface:focus-within:not(.border-error-border):not(.border-ring) {
-  border-color: var(--border-strong);
+  border-color: var(--border);
 }
 
 /* Fallback for engines without :has(): keep a visible composer focus ring. */
