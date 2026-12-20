@@ -59,8 +59,13 @@ describe('P3.10 desktop notifications (PRD §5.1 A5)', () => {
     installTauri(invoke);
     await notifyPRCreated(42, 'Add retry helper');
     expect(invoke).toHaveBeenCalledWith('vibe_notify', {
-      title: 'Pull request opened',
+      title: 'PR created',
       body: 'PR #42 — Add retry helper',
+    });
+    await notifyPRCreated(7, null);
+    expect(invoke).toHaveBeenLastCalledWith('vibe_notify', {
+      title: 'PR created',
+      body: 'PR #7 — Pull request',
     });
   });
 
@@ -185,14 +190,28 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
     const notifications = repoSource('apps/desktop/src-tauri/src/notifications.rs');
     expect(notifications).toContain('#[tauri::command]');
     expect(notifications).toContain('pub fn vibe_notify(');
+    expect(notifications).toContain('pub fn normalize(');
     expect(notifications).toContain('app.notification()');
+    // P6.2 notification copy: Run complete / PR created / Force finished.
+    const copy = source('lib/notifications.ts');
+    expect(copy).toContain("send('Run complete'");
+    expect(copy).toContain("send('PR created'");
+    expect(copy).toContain("send('Force finished'");
+    expect(copy).not.toContain('Pull request opened');
 
     const tray = repoSource('apps/desktop/src-tauri/src/tray.rs');
     expect(tray).toContain('TrayIconBuilder');
-    expect(tray).toContain('ID_TRAY_SHOW');
-    expect(tray).toContain('ID_TRAY_HIDE');
+    expect(tray).toContain('ID_TRAY_OPEN');
+    expect(tray).toContain('ID_TRAY_OPEN_FOLDER');
     expect(tray).toContain('ID_TRAY_QUIT');
+    expect(tray).toContain('"Open"');
+    expect(tray).toContain('"Open Folder…"');
+    expect(tray).toContain('"Quit"');
+    expect(tray).toContain('menu::dispatch_menu_action(app, menu::ID_OPEN_FOLDER)');
     expect(tray).toContain('TrayIconEvent::Click');
+    expect(tray).not.toContain('ID_TRAY_SHOW');
+    expect(tray).not.toContain('ID_TRAY_HIDE');
+    expect(menu).toContain('pub fn dispatch_menu_action');
 
     const cargo = repoSource('apps/desktop/src-tauri/Cargo.toml');
     expect(cargo).toContain('"tray-icon"');

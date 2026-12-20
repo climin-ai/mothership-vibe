@@ -70,6 +70,13 @@ fn emit_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
+/// Dispatches one app-action id to the webview as a `vibe-native-menu` event.
+/// Shared by the native menu and the tray (P6.2) so both go through the same
+/// Vibe Shell handler.
+pub fn dispatch_menu_action<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    emit_menu_event(app, id);
+}
+
 fn apply_zoom<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, zoom: f64) {
     let _ = window.set_zoom(zoom);
     if let Some(state) = app.try_state::<ZoomState>() {
@@ -174,7 +181,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
         }
         ID_NEW_SESSION | ID_NEW_CHAT | ID_OPEN_FOLDER | ID_SETTINGS | ID_COMMAND_PALETTE
         | ID_TOGGLE_RAIL | ID_TOGGLE_INSPECTOR | ID_WELCOME_TOUR | ID_ABOUT => {
-            emit_menu_event(app, id);
+            dispatch_menu_action(app, id);
             true
         }
         _ => false,

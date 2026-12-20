@@ -37,10 +37,10 @@ export async function notifyRunComplete(
   await send('Run complete', `${name} — the agent finished this turn.`);
 }
 
-/** Fires once a pull request has been opened for a reviewed snapshot. */
+/** Fires once a pull request has been opened for a reviewed snapshot (`PR created`). */
 export async function notifyPRCreated(prNumber: number, title?: string | null): Promise<void> {
   const label = title?.trim() || 'Pull request';
-  await send('Pull request opened', `PR #${prNumber} — ${label}`);
+  await send('PR created', `PR #${prNumber} — ${label}`);
 }
 
 /** P5.7: fires when a Force run reaches a terminal status (`Force finished`). */

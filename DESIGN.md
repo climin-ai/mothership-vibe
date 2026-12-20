@@ -588,7 +588,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 
 ### 6.8 Notifications & tray (native, outside the SPA)
 * Desktop notifications (via Tauri notification plugin) use the app name **Mothership Vibe** and plain text: `Run complete` / `PR created` / `Force finished` / `Question waiting` (planned, VB-11, when the window is unfocused). No icons beyond the app icon; no marketing copy.
-* Tray menu: `Open Mothership Vibe`, `Open Folder…`, `Quit`.
+* Tray menu: `Open` (raise/focus the window; left-clicking the icon does the same), `Open Folder…` (raise + run the File → Open Folder… action), `Quit`.
 * Window title: `Mothership Vibe` — optionally `Mothership Vibe — <workspace>`.
 
 ### 6.9 Cockpit — landing dashboard (cockpit.md — planned, Phase 7 C0–C3)

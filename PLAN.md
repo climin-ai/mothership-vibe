@@ -292,7 +292,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: Shell & Sandbox section (toggle, timeout, sandbox mode, engaged layers), Security section (keyring status, encrypted secret count), default provider selection.
   - Files: `apps/web/src/components/settings/SettingsDialog.tsx`, `internal/httpapi/system.routes.go`.
   - Verify: changes persist in `app_settings`; `/system` reflects them.
-- [ ] **P6.2 — Native menu, tray, notifications polish** · Deps: P3.10
+- [x] **P6.2 — Native menu, tray, notifications polish** · Deps: P3.10
   - Build: Edit/View wrappers, zoom shortcuts, tray (`Open`, `Open Folder…`, `Quit`), notification copy (`Run complete`, `PR created`, `Force finished`).
   - Files: `apps/desktop/src-tauri/src/main.rs`, `notifications.rs`.
   - Verify: menu shortcuts work in the window; tray shows menu; notifications appear on completion.
