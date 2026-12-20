@@ -379,6 +379,9 @@ mothership-vibe/
 3. Go runs an agent turn with the slice prompt (bounded `PLAN.md` context injected).
 4. On success Go calls Python `POST /automations/next/complete` → Python marks the checkbox checked; UI refreshes the queue.
 
+### 4.4a Workflow primitives (P4.6)
+Workflows are plain Python functions built from `agent()`, `call_tool()`, `parallel()`, `pipeline()`, `phase()` and `log()` (`apps/automation-py/vibe_automation/workflows/primitives.py`). `run_workflow(fn, callback=…)` binds a per-run runtime (trace of phases/logs/events + the Go callback) through a contextvar and returns `{result, phases, logs, events}`; `parallel()` fans out with a thread pool (each step runs in its own copied context, results in item order, first error in item order re-raised) and `pipeline()` runs sequentially. Python still never touches files, commands or LLMs (languages.md §6.3): `agent()`/`call_tool()` go through `HttpGoCallback` → Go `POST /api/v1/automations/callback` (loopback only, bearer token from `VIBE_AUTOMATION_GO_URL`/`VIBE_AUTOMATION_GO_TOKEN`, 60 s default timeout); a permission denial raises `ToolError` (403). Without a configured callback those two primitives fail with `503 CALLBACK_UNAVAILABLE`. The `primitives.demo` registry entry (runs prompts through `agent()` in parallel + an optional `call_tool()` call) is reachable via `POST /workflows/run` and is not wired to the UI yet; `create_app(..., go_callback=…)` lets tests inject a fake.
+
 ### 4.5 Force (multi-agent) flow
 1. Composer **Force** mode (or `/force <goal>`) → `POST /api/v1/force {workspace_id, goal, workers, budgets}`.
 2. Go validates the workspace is a git repo with a clean tree, creates a `force_run` row, spawns a **Coordinator** session which sizes the goal into tasks and spawns N **Worker** sessions (1–8, default 3).
@@ -483,6 +486,8 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_AUTOMATION_TOKEN` | Rust (supervisor) | random per launch | Bearer token for the automation sidecar — shared with Go via `VIBE_AUTOMATION_TOKEN` |
 | `VIBE_AUTOMATION_URL` | Rust (supervisor) | `http://127.0.0.1:<port>` | Go → Python base URL (set by the supervisor when it spawns Go; empty disables the automation routes in direct dev runs) |
 | `VIBE_AUTOMATION_BIN` | Developer | — | Override how the supervisor launches the automation sidecar (a standalone binary); otherwise `apps/automation-py/dist/vibe-automation` → bundled `vibe-automation` → `apps/automation-py/.venv/bin/python -m vibe_automation` |
+| `VIBE_AUTOMATION_GO_URL` | Developer (dev/tests) | — | Python → Go callback base URL for workflow primitives (loopback http(s) only; empty = `agent()`/`call_tool()` answer `503 CALLBACK_UNAVAILABLE`). Not yet injected by the supervisor — the Go callback endpoint (docs/API.md §8.4) lands with the wiring slice |
+| `VIBE_AUTOMATION_GO_TOKEN` | Developer (dev/tests) | — | Bearer token for the Go callback endpoint; required when `VIBE_AUTOMATION_GO_URL` is set, never logged |
 | `VIBE_MASTER_KEY` | Rust (stdin) | keyring-created | 32-byte AES-256-GCM master key, stdin only, never env/argv/disk |
 | `VIBE_SHELL_ENABLED` | Go (inherited env) / Settings | `false` | Deployment toggle for `run_command`; strict `true`/`false`; default off; reported by `GET /system` as `run_command_enabled` |
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Go (inherited env) / Settings | `60` | Per-call shell timeout (1–600) |
@@ -502,7 +507,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 
 **Default AI provider — Climin AI Gateway.** First boot seeds `prov_climin` as the default provider (`is_default = 1`): base URL `https://api.climin.ai/v1`, default model `climin/code-fast`, API key format `clm_live_…` (stored encrypted, never returned). Climin exposes OpenAI-compatible `/v1/chat/completions` and `/v1/models` (plus an Anthropic protocol, unused by v1) behind one key; its three curated coding profiles are `climin/code-fast`, `climin/code-balanced` and `climin/code-reasoning`. Fireworks Nexus (`https://api.fireworks.ai/inference/v1`, model `auto`) and Custom remain available presets.
 
-Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-settings`, Rust `std::env`); invalid values fail closed with a clear message. Secrets (`VIBE_API_TOKEN`, `VIBE_AUTOMATION_TOKEN`, `VIBE_MASTER_KEY`) are never logged or written to files. Only the first boot uses provider defaults; existing provider settings survive restarts.
+Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-settings`, Rust `std::env`); invalid values fail closed with a clear message. Secrets (`VIBE_API_TOKEN`, `VIBE_AUTOMATION_TOKEN`, `VIBE_AUTOMATION_GO_TOKEN`, `VIBE_MASTER_KEY`) are never logged or written to files. Only the first boot uses provider defaults; existing provider settings survive restarts.
 
 ---
 

@@ -7,6 +7,9 @@
 * ``POST /automations/next`` and ``POST /automations/next/complete`` are the
   dedicated ``/next`` PLAN.md routes (Go passes the PLAN.md text in and writes
   the updated text back).
+* Workflows built on the P4.6 primitives (``agent()``, ``call_tool()``, …) reach
+  Go only through the app's Go callback (``VIBE_AUTOMATION_GO_URL`` +
+  ``VIBE_AUTOMATION_GO_TOKEN``, or an injected ``go_callback`` in tests).
 * No direct file, command, database or LLM access (languages.md §6.3): this
   service is a client of the Go sidecar, never a peer.
 """
@@ -28,6 +31,13 @@ from .config import Settings
 from .models import DEFAULT_PLAN_PATH, CompleteRequest, NextRequest
 from .registry import UnknownWorkflowError, WorkflowError, WorkflowRegistry
 from .workflows.next import complete_slice, parse_next, register_next_workflows
+from .workflows.primitives import (
+    GoCallback,
+    HttpGoCallback,
+    UnconfiguredGoCallback,
+    bind_callback,
+    register_primitive_workflows,
+)
 
 #: Unauthenticated liveness path (docs/API.md §8.3).
 HEALTH_PATH = "/health"
@@ -107,16 +117,38 @@ def default_registry() -> WorkflowRegistry:
     """
     registry = WorkflowRegistry()
     register_next_workflows(registry)
+    register_primitive_workflows(registry)
     return registry
+
+
+def default_go_callback(settings: Settings) -> GoCallback:
+    """Go callback for workflow primitives from ``VIBE_AUTOMATION_GO_*`` settings.
+
+    Unconfigured (no ``VIBE_AUTOMATION_GO_URL``) → a callback that fails with
+    503 when a workflow calls ``agent()`` or ``call_tool()``.
+    """
+    if settings.go_url:
+        return HttpGoCallback(settings.go_url, settings.go_token)
+    return UnconfiguredGoCallback()
 
 
 def create_app(
     settings: Settings | None = None,
     registry: WorkflowRegistry | None = None,
+    *,
+    go_callback: GoCallback | None = None,
 ) -> FastAPI:
-    """Create the FastAPI app for the given settings and workflow registry."""
+    """Create the FastAPI app for the given settings and workflow registry.
+
+    ``go_callback`` overrides the Go callback built from settings (tests inject
+    a fake); otherwise ``VIBE_AUTOMATION_GO_URL`` + ``VIBE_AUTOMATION_GO_TOKEN``
+    configure :class:`HttpGoCallback`.
+    """
     resolved_settings = settings or Settings()
     resolved_registry = registry or default_registry()
+    resolved_callback = (
+        go_callback if go_callback is not None else default_go_callback(resolved_settings)
+    )
 
     app = FastAPI(
         title="Mothership Vibe Automation",
@@ -127,6 +159,7 @@ def create_app(
     )
     app.state.settings = resolved_settings
     app.state.registry = resolved_registry
+    app.state.go_callback = resolved_callback
     app.add_middleware(LoopbackAndBearerMiddleware, token=resolved_settings.token)
 
     @app.exception_handler(RequestValidationError)
@@ -159,7 +192,8 @@ def create_app(
     def run_workflow(body: RunWorkflowRequest) -> Response:
         """Invoke a registered workflow by name with a JSON params object."""
         try:
-            result = resolved_registry.run(body.workflow, body.params)
+            with bind_callback(resolved_callback):
+                result = resolved_registry.run(body.workflow, body.params)
         except UnknownWorkflowError as exc:
             return JSONResponse(status_code=404, content=error_body("NOT_FOUND", str(exc)))
         except WorkflowError as exc:

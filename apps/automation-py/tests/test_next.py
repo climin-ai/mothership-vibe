@@ -352,11 +352,11 @@ def test_register_next_workflows_into_a_registry() -> None:
 
 def test_default_registry_includes_next_workflows(settings: Settings) -> None:
     registry = default_registry()
-    assert registry.names() == ["next", "next.complete"]
+    assert registry.names() == ["next", "next.complete", "primitives.demo"]
     app = create_app(settings)
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
         health = client.get("/health").json()
-    assert health["workflows"] == ["next", "next.complete"]
+    assert health["workflows"] == ["next", "next.complete", "primitives.demo"]
 
 
 # ----------------------------------------------------------------------- HTTP

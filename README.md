@@ -222,6 +222,8 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 | `VIBE_AUTOMATION_PORT` | Python sidecar loopback port (dev override) | `47614` |
 | `VIBE_AUTOMATION_TOKEN` | Per-launch bearer token for the automation sidecar | `a71e…` (random) |
 | `VIBE_AUTOMATION_URL` | Go → Python base URL | `http://127.0.0.1:47614` |
+| `VIBE_AUTOMATION_GO_URL` | Python → Go callback base URL for workflow primitives (loopback only; optional) | `http://127.0.0.1:47613` |
+| `VIBE_AUTOMATION_GO_TOKEN` | Bearer token for the Go callback endpoint (required with the URL) | `c3d9…` (random) |
 | `VIBE_MASTER_KEY` | 32-byte AES-256-GCM master key (stdin only, never env/argv/disk) | created in the OS keyring on first boot |
 | `VIBE_SHELL_ENABLED` | Deployment toggle for `run_command` (strict `true`/`false`, default off) | `false` |
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Per-call shell timeout (1–600) | `60` |

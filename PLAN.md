@@ -224,7 +224,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: supervisor spawns both sidecars with their own port/token; PyInstaller spec + build script; `externalBin` entry.
   - Files: `apps/desktop/src-tauri/src/supervisor.rs`, `tauri.conf.json`, `apps/automation-py/automation-py.spec`.
   - Verify: packaged run starts both sidecars; `/system` reports `automation.reachable: true`; killing Python restarts it.
-- [ ] **P4.6 — Workflow primitives** · Deps: P4.1
+- [x] **P4.6 — Workflow primitives** · Deps: P4.1
   - Build: `agent()`, `parallel()`, `pipeline()`, `phase()`, `log()`, `call_tool()` in `workflows/primitives.py` + `POST /workflows/run` registry entry (not wired to UI yet).
   - Files: `vibe_automation/workflows/primitives.py`, `app.py`, `tests/test_primitives.py`.
   - Verify: pytest runs a 2-step parallel workflow against a fake Go callback.

@@ -13,13 +13,21 @@ TOKEN = "unit-test-token-0123456789abcdef"
 
 def test_defaults_with_token_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VIBE_AUTOMATION_TOKEN", TOKEN)
-    for name in ("VIBE_AUTOMATION_PORT", "VIBE_AUTOMATION_HOST", "VIBE_AUTOMATION_LOG_LEVEL"):
+    for name in (
+        "VIBE_AUTOMATION_PORT",
+        "VIBE_AUTOMATION_HOST",
+        "VIBE_AUTOMATION_LOG_LEVEL",
+        "VIBE_AUTOMATION_GO_URL",
+        "VIBE_AUTOMATION_GO_TOKEN",
+    ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings()
     assert settings.host == "127.0.0.1"
     assert settings.port == DEFAULT_PORT == 47614
     assert settings.token == TOKEN
     assert settings.log_level == "info"
+    assert settings.go_url == ""
+    assert settings.go_token == ""
 
 
 def test_reads_port_token_and_log_level_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,3 +126,48 @@ def test_main_serves_loopback_on_configured_port(monkeypatch: pytest.MonkeyPatch
     # The token is only inside the app state — never passed to uvicorn or printed.
     assert TOKEN not in repr(call)
     assert TOKEN not in capsys.readouterr().err
+
+
+def test_go_callback_url_and_token_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIBE_AUTOMATION_TOKEN", TOKEN)
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_URL", "  http://127.0.0.1:47613/  ")
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_TOKEN", "  go-token-value  ")
+    settings = Settings()
+    assert settings.go_url == "http://127.0.0.1:47613"
+    assert settings.go_token == "go-token-value"
+    assert "go-token-value" not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com:47613",
+        "http://192.168.1.10:47613",
+        "ftp://127.0.0.1:47613",
+        "http://user:pass@127.0.0.1:47613",
+        "http://127.0.0.1:47613/?token=1",
+        "not a url",
+    ],
+)
+def test_non_loopback_go_url_is_rejected(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("VIBE_AUTOMATION_TOKEN", TOKEN)
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_URL", url)
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_TOKEN", "go-token-value")
+    with pytest.raises(ValidationError) as excinfo:
+        Settings()
+    assert "VIBE_AUTOMATION_GO_URL" in str(excinfo.value)
+
+
+def test_go_url_and_token_must_be_paired(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIBE_AUTOMATION_TOKEN", TOKEN)
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_URL", "http://127.0.0.1:47613")
+    monkeypatch.delenv("VIBE_AUTOMATION_GO_TOKEN", raising=False)
+    with pytest.raises(ValidationError) as excinfo:
+        Settings()
+    assert "VIBE_AUTOMATION_GO_TOKEN is required" in str(excinfo.value)
+
+    monkeypatch.delenv("VIBE_AUTOMATION_GO_URL", raising=False)
+    monkeypatch.setenv("VIBE_AUTOMATION_GO_TOKEN", "go-token-value")
+    with pytest.raises(ValidationError) as excinfo:
+        Settings()
+    assert "VIBE_AUTOMATION_GO_URL is required" in str(excinfo.value)

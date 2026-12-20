@@ -143,7 +143,7 @@ An exception needs a short note in the PR: what rule is bent, why there is no al
 | Rust shell (supervisor, keyring, dialogs, bootstrap) | Built |
 | Go API, agent, tools, policy, diff/PR, snapshots, attachments backend | Built |
 | TypeScript UI and shared contracts | Built, in progress |
-| Python automation sidecar | In progress (P4.1–P4.5; P4.6+ pending) |
+| Python automation sidecar | Done (P4.1–P4.6; Phase 4 DoD met) |
 | Force runtime | Planned (Phase 5) |
 | Cockpit landing dashboard (cockpit.md C0–C3) | Planned (Phase 7) |
 | Vibe Mode (vibe.md VB-0…VB-11) | Planned (Phase 7) |
