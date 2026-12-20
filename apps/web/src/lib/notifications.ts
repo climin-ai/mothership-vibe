@@ -42,3 +42,16 @@ export async function notifyPRCreated(prNumber: number, title?: string | null): 
   const label = title?.trim() || 'Pull request';
   await send('Pull request opened', `PR #${prNumber} — ${label}`);
 }
+
+/** P5.7: fires when a Force run reaches a terminal status (`Force finished`). */
+export async function notifyForceFinished(
+  title: string | null | undefined,
+  failed = false,
+): Promise<void> {
+  const name = title?.trim() || 'Force run';
+  if (failed) {
+    await send('Force failed', `${name} — the Force run did not finish.`);
+    return;
+  }
+  await send('Force finished', `${name} — review the worker diffs and apply what you want.`);
+}

@@ -224,7 +224,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
           runNext: () => closeAnd(() => setQueuedPrompt('/next')),
           launchForce: () =>
             closeAnd(() => {
-              // Force mode launches from the composer in Phase 5.
+              // P5.7: switch the composer to Force mode and focus it.
               window.dispatchEvent(new CustomEvent('vibe:launch-force'));
             }),
           compact: () =>

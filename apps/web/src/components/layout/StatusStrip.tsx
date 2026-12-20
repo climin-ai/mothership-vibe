@@ -3,6 +3,8 @@ import { shellState, shellStatusLabel } from '@/lib/capabilities';
 import { cn, formatTokensPerSecond } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
+import { useForceStore } from '@/store/force-store';
+import { forceStatusLine } from '@/lib/force-ui';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 const QUIET_BUTTON =
@@ -28,7 +30,7 @@ export function StatusStrip() {
     openInspector,
     openSettings,
   } = useWorkspaceStore();
-  const { activeSession, sessions, streaming, tokensPerSecond, liveMode, livePermissionMode } =
+  const { activeSession, streaming, tokensPerSecond, liveMode, livePermissionMode } =
     useSessionStore();
   const { diff, diffLoaded, diffLoading, diffError } = useInspectorStore();
 
@@ -54,19 +56,10 @@ export function StatusStrip() {
         ? 'changes unavailable'
         : 'loading changes…';
 
-  const forceActive = sessions.some(
-    (session) => session.kind === 'force' && session.force_run_id != null,
-  );
-  const forceWorking = sessions.filter(
-    (session) => session.kind === 'force' && session.force_run_id != null,
-  ).length;
-  const forceDone = sessions.filter(
-    (session) =>
-      session.kind === 'force' &&
-      session.force_run_id != null &&
-      session.force_role === 'coordinator' &&
-      !streaming,
-  ).length;
+  // P5.7: the Force readout comes from the live run in the Force store.
+  const { run: forceRun, activeRun: activeForceRun } = useForceStore();
+  const forceLine = forceStatusLine(activeForceRun ?? forceRun);
+  const forceActive = forceLine !== null;
 
   const apiLabel = healthLoading ? 'API checking…' : healthy ? 'API OK' : 'API DOWN';
   const apiDotClass = healthLoading
@@ -139,11 +132,7 @@ export function StatusStrip() {
             {PERMISSION_MODE_LABELS[effectivePermission]}
           </span>
         ) : null}
-        {forceActive ? (
-          <span className="hidden shrink-0 lg:inline">
-            Force: {forceWorking} working · {forceDone} done
-          </span>
-        ) : null}
+        {forceActive ? <span className="hidden shrink-0 lg:inline">{forceLine}</span> : null}
         <span className="hidden shrink-0 sm:inline">{formatTokensPerSecond(tokensPerSecond)}</span>
         <span className="flex shrink-0 items-center gap-1.5">
           <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', apiDotClass)} />

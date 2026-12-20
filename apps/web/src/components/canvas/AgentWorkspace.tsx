@@ -30,15 +30,25 @@ import {
   type DraftAttachment,
 } from '@/lib/attachment-drafts';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useForceStore } from '@/store/force-store';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
+import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
 import { ActivityStrip } from '@/components/composer/ActivityStrip';
 import { deriveAgentActivity } from '@/lib/agent-activity';
+import {
+  FORCE_DEFAULT_MAX_TURNS,
+  clampMaxTurns,
+  clampWorkerCount,
+  forceErrorMessage,
+  forceGoalFromInput,
+  forceLaunchDisabledReason,
+} from '@/lib/force-ui';
 
 /**
  * The streaming agent surface: `useChat()` owns message state, tool-call status
@@ -227,11 +237,36 @@ function AgentCanvas({
     setLivePermissionMode,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
+  const force = useForceStore();
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
+  // P5.7: Force launch configuration (worker stepper + budgets). The worker
+  // count starts from Settings until the operator changes it.
+  const [forceWorkerCount, setForceWorkerCount] = useState(() =>
+    clampWorkerCount(force.defaults.defaultWorkers),
+  );
+  const [forceMaxTurns, setForceMaxTurns] = useState(FORCE_DEFAULT_MAX_TURNS);
+  const forceWorkerTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!forceWorkerTouchedRef.current) {
+      setForceWorkerCount(clampWorkerCount(force.defaults.defaultWorkers));
+    }
+  }, [force.defaults.defaultWorkers]);
+
   const [input, setInput] = useState('');
   const isChatMode = activeSession?.kind === 'chat';
+  // "Launch Force" (command palette) asks the composer to switch to Force mode.
+  const forceModeRequestRef = useRef(force.forceModeRequest);
+  useEffect(() => {
+    if (force.forceModeRequest === forceModeRequestRef.current) return;
+    forceModeRequestRef.current = force.forceModeRequest;
+    if (isChatMode) return;
+    setMode('force');
+    window.requestAnimationFrame(() => {
+      document.getElementById('composer-input')?.focus();
+    });
+  }, [force.forceModeRequest, isChatMode]);
   const [mode, setMode] = useState<SessionMode>(
     isChatMode ? 'chat' : (activeSession?.mode ?? 'build'),
   );
@@ -952,6 +987,48 @@ function AgentCanvas({
     }
   }, [activeSession, activeWorkspace, refreshPlan, sendPrompt]);
 
+  /**
+   * P5.7 — launch a Force run from the composer (Force mode or `/force <goal>`).
+   * The launch error is shown inline in the composer (and as a toast by the
+   * store); the goal stays in the composer until the run is accepted.
+   */
+  const launchForce = useCallback(
+    async (goal: string): Promise<void> => {
+      if (!activeWorkspace) {
+        setError('Open a folder to launch a Force run.');
+        return;
+      }
+      const reason = forceLaunchDisabledReason(activeWorkspace);
+      if (reason) {
+        setError(reason);
+        return;
+      }
+      if (!selectedProvider || !selectedModelId) {
+        setError('Add a provider to launch a Force run.');
+        return;
+      }
+      setError(null);
+      setRunFailed(false);
+      try {
+        await force.launch({
+          workspace_id: activeWorkspace.id,
+          goal,
+          worker_count: clampWorkerCount(forceWorkerCount),
+          max_turns_per_worker: clampMaxTurns(forceMaxTurns),
+          wall_clock_seconds: force.defaults.wallClockSeconds,
+          token_ceiling: force.defaults.tokenCeiling,
+          provider_id: selectedProvider.id,
+          model_id: selectedModelId,
+        });
+        setInput('');
+        setDrafts([]);
+      } catch (caught) {
+        setError(forceErrorMessage(caught, 'Could not launch the Force run.'));
+      }
+    },
+    [activeWorkspace, force, forceMaxTurns, forceWorkerCount, selectedModelId, selectedProvider],
+  );
+
   const submit = useCallback(
     (text: string) => {
       /**
@@ -962,6 +1039,16 @@ function AgentCanvas({
        */
       const attachmentPending = attachmentsBlockReason(draftsRef.current);
       const attachmentParts = readyAttachmentParts(draftsRef.current);
+      // P5.7: Force mode (or `/force <goal>`) launches a multi-agent run.
+      const forceGoal = isChatMode ? null : forceGoalFromInput(mode, text);
+      if (forceGoal !== null) {
+        if (forceGoal.length === 0) {
+          setError('Describe the goal for the Force run.');
+          return;
+        }
+        void launchForce(forceGoal);
+        return;
+      }
       // P4.4: `Run /next` mode or the `/next` command starts the next slice.
       const wantsNext = shouldRunNext(mode, text, isChatMode);
       const hasContent = text.trim().length > 0 || attachmentParts.length > 0;
@@ -1009,6 +1096,7 @@ function AgentCanvas({
       mode,
       sendPrompt,
       runNextSlice,
+      launchForce,
       shell,
     ],
   );
@@ -1065,7 +1153,13 @@ function AgentCanvas({
             />
 
             {!isChatMode ? (
-              <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
+              <div
+                className={cn(
+                  'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
+                  timelineMaxWidth,
+                )}
+              >
+                <ForceSummaryCard />
                 <DiffViewerCard />
               </div>
             ) : null}
@@ -1132,6 +1226,25 @@ function AgentCanvas({
         onAddFiles={addFiles}
         onRemoveAttachment={removeAttachment}
         onRetryAttachment={retryAttachment}
+        force={{
+          workerCount: forceWorkerCount,
+          onWorkerCountChange: (value) => {
+            forceWorkerTouchedRef.current = true;
+            setForceWorkerCount(clampWorkerCount(value));
+          },
+          maxTurns: forceMaxTurns,
+          onMaxTurnsChange: (value) => setForceMaxTurns(clampMaxTurns(value)),
+          wallClockSeconds: force.defaults.wallClockSeconds,
+          tokenCeiling: force.defaults.tokenCeiling,
+          maxWorkers: force.defaults.maxWorkers,
+          disabledReason: isChatMode
+            ? null
+            : (forceLaunchDisabledReason(activeWorkspace) ??
+              (!selectedProvider || !selectedModelId
+                ? 'Add a provider to launch a Force run.'
+                : null)),
+          launching: force.launching,
+        }}
       />
     </>
   );

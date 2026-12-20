@@ -371,6 +371,12 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     action: 'mode',
     mode: 'ask',
   },
+  {
+    command: '/force',
+    description: 'Switch the message mode to Force (multi-agent run)',
+    action: 'mode',
+    mode: 'force',
+  },
 ];
 
 export function findSlashQuery(value: string, caret: number): MentionToken | null {

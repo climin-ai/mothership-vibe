@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Spinner } from '@/components/ui/spinner';
-import { toast, Toaster } from '@/components/ui/toast';
+import { Toaster } from '@/components/ui/toast';
 import { findUsableFocusTarget } from '@/lib/focus';
 import { matchShortcut } from '@/lib/shortcuts';
 import { useDocumentDraft } from '@/lib/document-draft';
 import { usePreferences } from '@/lib/preferences';
 import { InspectorProvider } from '@/store/inspector-store';
+import { ForceProvider, useForceStore } from '@/store/force-store';
 import { CommandProvider, useCommandStore } from '@/store/command-store';
 import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
@@ -21,6 +22,8 @@ import { ChatModeWelcome } from '@/components/canvas/ChatModeWelcome';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
+import { StopForceDialog } from '@/components/modals/StopForceDialog';
+import { ApplyWorkersDialog } from '@/components/modals/ApplyWorkersDialog';
 import { WelcomeTourDialog } from '@/components/modals/WelcomeTourDialog';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { useOpenFolder } from '@/hooks/use-open-folder';
@@ -36,6 +39,7 @@ function VibeShell() {
   const {
     activeWorkspace,
     appMode,
+    setAppMode,
     loading,
     error,
     refresh,
@@ -47,6 +51,7 @@ function VibeShell() {
     openInspector,
     workspaces,
   } = useWorkspaceStore();
+  const { requestForceMode } = useForceStore();
   const { activeSession, selectedProvider, createSession, createChatSession, closeSessionTab } =
     useSessionStore();
   const { openPalette, open: paletteOpen, closePalette } = useCommandStore();
@@ -165,13 +170,16 @@ function VibeShell() {
     workspaces,
   ]);
 
+  // P5.7: "Launch Force" (command palette) switches the composer to Force mode
+  // (Code Mode) and focuses it; the Force panel opens on launch.
   useEffect(() => {
     function onLaunchForce(): void {
-      toast.info('Force mode arrives in Phase 5. Use the composer modes for now.');
+      if (appMode === 'chat') setAppMode('code');
+      requestForceMode();
     }
     window.addEventListener('vibe:launch-force', onLaunchForce);
     return () => window.removeEventListener('vibe:launch-force', onLaunchForce);
-  }, []);
+  }, [appMode, setAppMode, requestForceMode]);
 
   // P3.10 (PRD §5.1 A5): the native menu (apps/desktop/src-tauri/src/menu.rs)
   // dispatches `vibe-native-menu` with an action id; run the same action as
@@ -294,6 +302,8 @@ function VibeShell() {
       <QuickOpen />
       <SettingsDialog onOpenTour={openTourFromSettings} />
       <ModelProviderModal />
+      <StopForceDialog />
+      <ApplyWorkersDialog />
       <WelcomeTourDialog
         open={tourOpen}
         onOpenChange={(open) => {
@@ -319,11 +329,13 @@ export function WorkspacePage() {
     <WorkspaceProvider onUnauthorized={() => undefined}>
       <SessionProvider onUnauthorized={() => undefined}>
         <InspectorProvider onUnauthorized={() => undefined}>
-          <CommandProvider>
-            <Toaster>
-              <VibeShell />
-            </Toaster>
-          </CommandProvider>
+          <ForceProvider>
+            <CommandProvider>
+              <Toaster>
+                <VibeShell />
+              </Toaster>
+            </CommandProvider>
+          </ForceProvider>
         </InspectorProvider>
       </SessionProvider>
     </WorkspaceProvider>

@@ -63,7 +63,8 @@ describe('P3.4 Chat Mode — composer contract', () => {
       'chatMode ? null : findFileMention(value, caret, completedMentions)',
     );
     expect(composer).toContain("command.command === '/compact' || command.command === '/clear'");
-    expect(composer).toContain('const disabledMessage = chatMode');
+    expect(composer).toContain('const disabledMessage =');
+    expect(composer).toContain('chatMode || forceMode ? null :');
     expect(composer).toContain('aria-label="Send prompt"');
     expect(composer).toContain('aria-label="Stop the run"');
     expect(composer).toContain('aria-label="Attach files"');

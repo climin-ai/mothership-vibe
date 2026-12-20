@@ -12,6 +12,7 @@ import type { DocumentDraft } from '@/lib/document-draft';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { useSessionStore } from '@/store/session-store';
+import { useForceStore } from '@/store/force-store';
 import { useWorkspaceStore, type InspectorTab } from '@/store/workspace-store';
 import { ContextPanel } from '@/components/inspector/ContextPanel';
 import { FilesPanel } from '@/components/inspector/FilesPanel';
@@ -53,6 +54,7 @@ export function Inspector({
     openInspector,
   } = useWorkspaceStore();
   const { sessions, activeSession } = useSessionStore();
+  const { run: forceRun, runs: forceRuns } = useForceStore();
 
   const [width, setWidth] = useState(DEFAULT_INSPECTOR_WIDTH);
   const asideRef = useRef<HTMLElement>(null);
@@ -127,7 +129,10 @@ export function Inspector({
   if (!inspectorOpen) return null;
 
   const hasForce =
-    sessions.some((session) => session.kind === 'force') || activeSession?.kind === 'force';
+    forceRun !== null ||
+    forceRuns.length > 0 ||
+    sessions.some((session) => session.kind === 'force') ||
+    activeSession?.kind === 'force';
   const tabs: Array<{ id: InspectorTab; label: string }> = [
     { id: 'context', label: 'Context' },
     ...(appMode === 'code' ? [{ id: 'files' as const, label: 'Files' }] : []),
@@ -148,7 +153,11 @@ export function Inspector({
       )}
     >
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
-        <div role="tablist" aria-label="Inspector tabs" className="flex min-w-0 flex-1 items-center gap-1">
+        <div
+          role="tablist"
+          aria-label="Inspector tabs"
+          className="flex min-w-0 flex-1 items-center gap-1"
+        >
           {tabs.map((tab) => {
             const active = inspectorTab === tab.id;
             return (

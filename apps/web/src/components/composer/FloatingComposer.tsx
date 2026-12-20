@@ -47,6 +47,7 @@ import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { AttachmentBar } from '@/components/composer/AttachmentBar';
+import { ForceLaunchRow } from '@/components/composer/ForceLaunchRow';
 import { ATTACHMENT_ACCEPT, pastedImageName, renamedFile } from '@/lib/attachments';
 import {
   attachmentsBlockReason,
@@ -61,6 +62,20 @@ import {
  * streams the Send button becomes the solid Stop square and the textarea stays
  * editable so the next prompt can be queued.
  */
+/** P5.7: Force launch configuration shown inside the composer in Force mode. */
+export interface ComposerForceConfig {
+  workerCount: number;
+  onWorkerCountChange: (value: number) => void;
+  maxTurns: number;
+  onMaxTurnsChange: (value: number) => void;
+  wallClockSeconds: number;
+  tokenCeiling: number;
+  maxWorkers?: number;
+  /** Why launching is blocked (not a git repo, no provider, …). */
+  disabledReason: string | null;
+  launching: boolean;
+}
+
 interface FloatingComposerProps {
   value: string;
   onChange: (value: string) => void;
@@ -103,6 +118,8 @@ interface FloatingComposerProps {
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (localId: string) => void;
   onRetryAttachment?: (localId: string) => void;
+  /** P5.7: Force launch row (worker stepper, budgets) shown in Force mode. */
+  force?: ComposerForceConfig;
 }
 
 export function FloatingComposer({
@@ -136,6 +153,7 @@ export function FloatingComposer({
   onAddFiles,
   onRemoveAttachment,
   onRetryAttachment,
+  force,
 }: FloatingComposerProps) {
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
@@ -298,8 +316,11 @@ export function FloatingComposer({
   );
   const shellHint = shell.hint;
   const attachmentBlock = attachmentsBlockReason(drafts);
+  // P5.7: Force mode launches a run with the composer text as the goal.
+  const forceMode = !chatMode && mode === 'force';
+  const forceBlocked = forceMode && Boolean(force?.launching || force?.disabledReason);
   const canSendAttachments =
-    hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming;
+    hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming && !forceMode;
   // P4.4: in `Run /next` mode the prompt comes from PLAN.md, so Send works with
   // an empty composer (when the workspace has a runnable plan).
   const nextMode = !chatMode && mode === 'next' && hasPlanMd;
@@ -307,21 +328,21 @@ export function FloatingComposer({
     (value.trim().length > 0 || canSendAttachments || nextMode) &&
     !disabled &&
     !streaming &&
-    !attachmentBlock;
+    !attachmentBlock &&
+    !forceBlocked;
 
-  const attachmentsDisabled = disabled || streaming;
+  const attachmentsDisabled = disabled || streaming || forceMode;
 
   function handleSubmit(event?: FormEvent): void {
     event?.preventDefault();
     if (!canSubmit) return;
     const trimmed = value.trim();
     const deploymentMessage =
-      !chatMode && shell.capability === 'disabled'
+      !chatMode && !forceMode && shell.capability === 'disabled'
         ? shellDisabledSubmissionError(trimmed, false)
         : null;
-    const disabledMessage = chatMode
-      ? null
-      : (deploymentMessage ?? shellSubmissionError(trimmed, shell));
+    const disabledMessage =
+      chatMode || forceMode ? null : (deploymentMessage ?? shellSubmissionError(trimmed, shell));
     if (disabledMessage) {
       setShellError(disabledMessage);
       return;
@@ -583,6 +604,20 @@ export function FloatingComposer({
           </div>
         ) : null}
 
+        {forceMode && force ? (
+          <ForceLaunchRow
+            workerCount={force.workerCount}
+            onWorkerCountChange={force.onWorkerCountChange}
+            maxTurns={force.maxTurns}
+            onMaxTurnsChange={force.onMaxTurnsChange}
+            wallClockSeconds={force.wallClockSeconds}
+            tokenCeiling={force.tokenCeiling}
+            maxWorkers={force.maxWorkers}
+            disabledReason={force.disabledReason}
+            launching={force.launching}
+            disabled={disabled}
+          />
+        ) : null}
         <AttachmentBar
           drafts={drafts}
           onRemove={(localId) => onRemoveAttachment?.(localId)}
@@ -632,14 +667,16 @@ export function FloatingComposer({
           placeholder={
             chatMode
               ? 'Message the model…'
-              : nextMode
-                ? 'Run /next — sends the next PLAN.md slice'
-                : 'Prompt the agent'
+              : forceMode
+                ? 'Describe the goal for the Force run…'
+                : nextMode
+                  ? 'Run /next — sends the next PLAN.md slice'
+                  : 'Prompt the agent'
           }
           className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
-        {value.length === 0 ? (
+        {value.length === 0 && !forceMode ? (
           <p
             id={hintId}
             dir="ltr"
@@ -762,7 +799,24 @@ export function FloatingComposer({
           <span className="hidden min-w-2 flex-1 @lg/composer:block" />
 
           <div className="ms-auto flex shrink-0 items-center">
-            {streaming ? (
+            {forceMode ? (
+              <Button
+                type="submit"
+                disabled={!canSubmit}
+                aria-label="Launch force"
+                aria-busy={force?.launching || undefined}
+                size="sm"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
+              >
+                {force?.launching ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
+                  />
+                ) : null}
+                <span>{force?.launching ? 'Launching…' : 'Launch force'}</span>
+              </Button>
+            ) : streaming ? (
               <Button
                 type="button"
                 onClick={onStop}

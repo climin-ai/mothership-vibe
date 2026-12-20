@@ -1,24 +1,667 @@
-import { UserGroup } from '@neaticons/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowUp, UserGroup } from '@neaticons/react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from '@/components/ui/toast';
+import { cn } from '@/lib/utils';
+import type { ForceBoardEntryDto, ForceChannel, ForceMemberDto } from '@/lib/api';
+import {
+  FORCE_MESSAGE_MAX_CHARS,
+  applyWorkerRows,
+  filterBoardEntries,
+  findWorkerDiff,
+  forceBudgetPercent,
+  forceBudgetWarning,
+  forceElapsedSeconds,
+  forceErrorMessage,
+  forceMemberDotClass,
+  forceMemberStatusLabel,
+  forceRunDotClass,
+  forceRunStatusLabel,
+  formatDuration,
+  formatTimeUTC,
+  formatTokens,
+  isActiveForceStatus,
+  isTerminalMemberStatus,
+  mentionGraph,
+  mentionSegments,
+  workerDiffSummary,
+} from '@/lib/force-ui';
+import { useForceStore } from '@/store/force-store';
+
+const CHANNELS: ForceChannel[] = ['ALL', 'DEFAULT', 'TOPIC'];
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
+const QUIET_BUTTON = cn(
+  'rounded-md px-1.5 py-0.5 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
+  FOCUS_RING,
+);
+
+/** Tick once a second while a run is active so the elapsed budget stays live. */
+function useNowMs(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
 
 /**
- * Inspector Force tab shell (DESIGN.md §6.4). Force runs (coordinator +
- * workers, board feed, apply dialog) land with Phase 5; until then the panel
- * is an honest empty state, never a fake roster.
+ * Inspector Force panel (DESIGN.md §5.5, §5.12, §6.4): run header with status
+ * and `Stop force`, budgets readout, roster cards (or the roster table above
+ * four workers) with `Message` / `Stop` per agent, the board feed with channel
+ * filter tabs and mention graph, and the per-worker diffs with `Review &
+ * apply` once the run is finished. Data comes from the Force store, which is
+ * fed live by the SSE stream.
  */
 export function ForcePanel() {
-  return (
-    <div data-force-panel className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-      <span
-        aria-hidden="true"
-        className="grid h-10 w-10 place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
-      >
-        <UserGroup className="h-4 w-4" />
-      </span>
-      <h2 className="text-display text-foreground">No Force run yet</h2>
-      <p className="max-w-xs text-body text-muted-foreground">
-        Force runs a coordinator with parallel workers on separate branches. Launch one from the
-        composer; its roster and board appear here.
-      </p>
+  const {
+    run,
+    board,
+    diffs,
+    diffsLoading,
+    diffsError,
+    streamState,
+    loading,
+    error,
+    budget,
+    refreshRuns,
+    selectRun,
+    selectedRunId,
+    loadDiffs,
+    sendMessage,
+    stopMember,
+    openStopDialog,
+    openApplyDialog,
+  } = useForceStore();
+
+  const [channel, setChannel] = useState<ForceChannel>('ALL');
+  const [messageFor, setMessageFor] = useState<string | null>(null);
+  const [messageText, setMessageText] = useState('');
+  const [messageSending, setMessageSending] = useState(false);
+  const [messageError, setMessageError] = useState<string | null>(null);
+  const [stoppingMember, setStoppingMember] = useState<string | null>(null);
+
+  const runId = run?.id ?? null;
+  const runStatus = run?.status ?? null;
+  const active = runStatus !== null && isActiveForceStatus(runStatus);
+  const nowMs = useNowMs(active);
+
+  // Reset the inline message input when the run changes.
+  useEffect(() => {
+    setMessageFor(null);
+    setMessageText('');
+    setMessageError(null);
+    setMessageSending(false);
+  }, [runId]);
+
+  // Finished runs load their per-worker diffs for the roster summaries.
+  useEffect(() => {
+    if (!runId || runStatus === null || isActiveForceStatus(runStatus) || diffs || diffsLoading) {
+      return;
+    }
+    void loadDiffs(runId);
+  }, [runId, runStatus, diffs, diffsLoading, loadDiffs]);
+
+  const visibleBoard = useMemo(() => filterBoardEntries(board, channel), [board, channel]);
+  const graph = useMemo(() => mentionGraph(board), [board]);
+  const workerRows = useMemo(() => applyWorkerRows(run, diffs), [run, diffs]);
+
+  const openMessage = useCallback((member: ForceMemberDto) => {
+    setMessageFor((current) => (current === member.name ? null : member.name));
+    setMessageText('');
+    setMessageError(null);
+  }, []);
+
+  const submitMessage = useCallback(async () => {
+    if (!runId || !messageFor) return;
+    const text = messageText.trim();
+    if (text.length === 0 || messageSending) return;
+    setMessageSending(true);
+    setMessageError(null);
+    try {
+      await sendMessage(runId, messageFor, text);
+      setMessageText('');
+      setMessageFor(null);
+    } catch (caught) {
+      setMessageError(forceErrorMessage(caught, 'Could not send the message.'));
+    } finally {
+      setMessageSending(false);
+    }
+  }, [messageFor, messageSending, messageText, runId, sendMessage]);
+
+  const stopOne = useCallback(
+    async (member: ForceMemberDto) => {
+      if (!runId || stoppingMember) return;
+      setStoppingMember(member.id);
+      try {
+        await stopMember(runId, member.id);
+      } catch (caught) {
+        toast.error(forceErrorMessage(caught, `Could not stop ${member.name}.`));
+      } finally {
+        setStoppingMember(null);
+      }
+    },
+    [runId, stopMember, stoppingMember],
+  );
+
+  if (loading && !run) {
+    return (
+      <div data-force-panel className="flex flex-col gap-3" aria-busy="true">
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+
+  if (error && !run) {
+    return (
+      <div data-force-panel className="flex flex-col gap-2 px-1 py-6">
+        <div
+          role="alert"
+          className="rounded-md border border-error-border bg-error-bg px-2.5 py-2 text-ui text-error-text"
+        >
+          <p className="break-words">{error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedRunId) void selectRun(selectedRunId);
+              else void refreshRuns();
+            }}
+            className="mt-2 rounded-md border border-error-border px-2 py-0.5 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!run) {
+    return (
+      <div data-force-panel className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+        <span
+          aria-hidden="true"
+          className="grid h-10 w-10 place-items-center rounded-lg border border-border bg-muted text-muted-foreground"
+        >
+          <UserGroup className="h-4 w-4" />
+        </span>
+        <h2 className="text-display text-foreground">No Force run yet</h2>
+        <p className="max-w-xs text-body text-muted-foreground">
+          Force runs a coordinator with parallel workers on separate branches. Launch one from the
+          composer; its roster and board appear here.
+        </p>
+      </div>
+    );
+  }
+
+  const members = run.members ?? [];
+  const workerMembers = members.filter((member) => member.role === 'worker');
+  const useTable = workerMembers.length > 4;
+  const elapsed = forceElapsedSeconds(run, nowMs);
+  const budgetPercent = forceBudgetPercent(run);
+  const warning = budget?.exceeded ? true : (budget?.warning ?? forceBudgetWarning(run));
+  const budgetExceeded = budget?.exceeded === true || run.error_code === 'TOKEN_CEILING';
+
+  const renderMessageInput = (member: ForceMemberDto) => (
+    <div className="mt-2 flex flex-col gap-1.5">
+      <Textarea
+        aria-label={`Message ${member.name}`}
+        value={messageText}
+        rows={2}
+        maxLength={FORCE_MESSAGE_MAX_CHARS}
+        disabled={messageSending}
+        placeholder={`Message ${member.name}…`}
+        onChange={(event) => setMessageText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            void submitMessage();
+          }
+        }}
+        className="min-h-14 resize-none font-mono text-code"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-micro text-muted-foreground">Enter sends · Shift+Enter newline</span>
+        <Button
+          type="button"
+          size="xs"
+          disabled={messageSending || messageText.trim().length === 0}
+          aria-busy={messageSending || undefined}
+          onClick={() => void submitMessage()}
+        >
+          {messageSending ? (
+            <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" />
+          ) : (
+            <ArrowUp aria-hidden="true" />
+          )}
+          <span>Send</span>
+        </Button>
+      </div>
+      {messageError ? (
+        <p role="alert" className="text-micro text-error-text">
+          {messageError}
+        </p>
+      ) : null}
     </div>
+  );
+
+  return (
+    <div data-force-panel className="@container/force flex flex-col gap-3">
+      {/* Header */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', forceRunDotClass(run.status))}
+          />
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-ui font-medium text-foreground">Force · {run.title}</h2>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
+              <span>{forceRunStatusLabel(run.status)}</span>
+              {!active ? (
+                <span className="font-mono">
+                  · Read-only · finished {formatTimeUTC(run.finished_at)} UTC
+                </span>
+              ) : null}
+              {run.error_code ? (
+                <Badge variant="destructive" className="font-mono text-micro">
+                  {run.error_code}
+                </Badge>
+              ) : null}
+            </p>
+          </div>
+          {active ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="xs"
+              onClick={openStopDialog}
+              className="shrink-0"
+            >
+              Stop force
+            </Button>
+          ) : null}
+        </div>
+
+        {/* Budgets readout */}
+        <div
+          aria-label="Budgets"
+          className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 font-mono text-micro tabular-nums text-muted-foreground"
+        >
+          <span>
+            {formatTokens(run.tokens_used)} / {formatTokens(run.token_ceiling)} tokens
+          </span>
+          <span>
+            {formatDuration(elapsed)} / {formatDuration(run.wall_clock_seconds)}
+          </span>
+          {budgetExceeded ? (
+            <span role="status" className="text-error-text">
+              Budget reached
+            </span>
+          ) : warning ? (
+            <span role="status" className="text-warning-text">
+              80% budget used
+            </span>
+          ) : null}
+          <span className="sr-only">{Math.round(budgetPercent)}% of the token ceiling used</span>
+        </div>
+      </div>
+
+      {streamState === 'error' ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2.5 py-1.5 text-micro text-error-text"
+        >
+          <span className="break-words">{error ?? 'The live stream was interrupted.'}</span>
+          <button
+            type="button"
+            onClick={() => void selectRun(run.id)}
+            className={cn('shrink-0 rounded-md border border-error-border px-2 py-0.5', FOCUS_RING)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      {/* Roster */}
+      <section aria-label="Roster" aria-live="polite" className="flex flex-col gap-2">
+        <h3 className="text-micro uppercase text-muted-foreground">
+          Roster · {members.length} {members.length === 1 ? 'member' : 'members'}
+        </h3>
+        {useTable ? (
+          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+            <table className="w-full border-collapse text-start text-ui">
+              <thead>
+                <tr className="border-b border-border text-micro uppercase text-muted-foreground">
+                  <th scope="col" className="px-2.5 py-1.5 text-start font-medium">
+                    Agent
+                  </th>
+                  <th scope="col" className="px-2.5 py-1.5 text-start font-medium">
+                    Role
+                  </th>
+                  <th scope="col" className="px-2.5 py-1.5 text-start font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-2.5 py-1.5 text-end font-medium">
+                    Tokens
+                  </th>
+                  <th scope="col" className="px-2.5 py-1.5 text-end font-medium">
+                    Files
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((member) => {
+                  const diff = findWorkerDiff(diffs, member.id);
+                  return (
+                    <tr
+                      key={member.id}
+                      data-force-member={member.name}
+                      className="border-b border-border last:border-0"
+                    >
+                      <td className="px-2.5 py-1.5">
+                        <span className="flex flex-col">
+                          <span className="font-medium text-foreground">{member.name}</span>
+                          <span className="flex gap-1.5">
+                            <button
+                              type="button"
+                              className={QUIET_BUTTON}
+                              disabled={!active || isTerminalMemberStatus(member.status)}
+                              onClick={() => openMessage(member)}
+                            >
+                              Message
+                            </button>
+                            {active && !isTerminalMemberStatus(member.status) ? (
+                              <button
+                                type="button"
+                                className={QUIET_BUTTON}
+                                disabled={stoppingMember === member.id}
+                                onClick={() => void stopOne(member)}
+                              >
+                                Stop
+                              </button>
+                            ) : null}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <Badge variant={member.role === 'coordinator' ? 'default' : 'secondary'}>
+                          {member.role === 'coordinator' ? 'Coordinator' : 'Worker'}
+                        </Badge>
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <span className="flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'h-1.5 w-1.5 rounded-full',
+                              forceMemberDotClass(member.status),
+                            )}
+                          />
+                          <span>{forceMemberStatusLabel(member.status)}</span>
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 text-end font-mono text-micro tabular-nums">
+                        {formatTokens(member.tokens_used)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-end font-mono text-micro tabular-nums">
+                        {member.role === 'worker' ? (diff ? diff.files_changed : '—') : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {members.map((member) => {
+              const diff = findWorkerDiff(diffs, member.id);
+              const selected = messageFor === member.name;
+              const terminal = isTerminalMemberStatus(member.status);
+              return (
+                <li
+                  key={member.id}
+                  data-force-member={member.name}
+                  className={cn(
+                    'rounded-lg border bg-card p-3 shadow-highlight',
+                    selected ? 'border-primary-border bg-primary-surface' : 'border-border',
+                    member.status === 'failed' && 'border-error-border',
+                  )}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                        forceMemberDotClass(member.status),
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+                      {member.name}
+                    </span>
+                    <Badge variant={member.role === 'coordinator' ? 'default' : 'secondary'}>
+                      {member.role === 'coordinator' ? 'Coordinator' : 'Worker'}
+                    </Badge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-micro">
+                    <span className="text-muted-foreground">
+                      {forceMemberStatusLabel(member.status)}
+                    </span>
+                    <span className="font-mono tabular-nums text-muted-foreground">
+                      {formatTokens(member.tokens_used)} tokens
+                    </span>
+                    {member.role === 'worker' ? (
+                      <span className="font-mono tabular-nums text-muted-foreground">
+                        {diff ? (
+                          <>
+                            <span>
+                              {diff.files_changed} {diff.files_changed === 1 ? 'file' : 'files'}
+                            </span>{' '}
+                            <span className="text-success-text">+{diff.additions}</span>{' '}
+                            <span className="text-error-text">−{diff.deletions}</span>
+                          </>
+                        ) : (
+                          workerDiffSummary(undefined)
+                        )}
+                      </span>
+                    ) : null}
+                    {member.error_code ? (
+                      <Badge variant="destructive" className="font-mono text-micro">
+                        {member.error_code}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1">
+                    <button
+                      type="button"
+                      className={QUIET_BUTTON}
+                      aria-expanded={selected}
+                      disabled={!active || terminal}
+                      onClick={() => openMessage(member)}
+                    >
+                      Message
+                    </button>
+                    {active && !terminal ? (
+                      <button
+                        type="button"
+                        className={QUIET_BUTTON}
+                        disabled={stoppingMember === member.id}
+                        onClick={() => void stopOne(member)}
+                      >
+                        {stoppingMember === member.id ? 'Stopping…' : 'Stop'}
+                      </button>
+                    ) : null}
+                  </div>
+                  {selected ? renderMessageInput(member) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Board feed */}
+      <section aria-label="Board" className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-micro uppercase text-muted-foreground">Board</h3>
+          <div role="group" aria-label="Channel filter" className="flex items-center gap-0.5">
+            {CHANNELS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={channel === option}
+                onClick={() => setChannel(option)}
+                className={cn(
+                  'h-6 rounded-md px-1.5 font-mono text-micro transition-colors duration-150',
+                  channel === option
+                    ? 'bg-muted font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  FOCUS_RING,
+                )}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
+        {graph ? (
+          <p
+            aria-label="Mention graph"
+            className="truncate font-mono text-micro text-muted-foreground"
+            title={graph}
+          >
+            {graph}
+          </p>
+        ) : null}
+        {visibleBoard.length === 0 ? (
+          <p className="rounded-md border border-border bg-card px-2.5 py-2 text-micro text-muted-foreground">
+            {board.length === 0 ? 'No board messages yet.' : `No ${channel} channel messages.`}
+          </p>
+        ) : (
+          <ul
+            aria-label="Board feed"
+            className="overflow-hidden rounded-lg border border-border bg-card"
+          >
+            {visibleBoard.map((entry) => (
+              <BoardItem key={entry.id} entry={entry} />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Worker diffs + apply */}
+      {!active ? (
+        <section aria-label="Worker diffs" className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-micro uppercase text-muted-foreground">Worker diffs</h3>
+            {run.status === 'completed' ? (
+              <Button
+                type="button"
+                size="xs"
+                disabled={diffsLoading && !diffs}
+                onClick={() => {
+                  if (!diffs) void loadDiffs(run.id);
+                  openApplyDialog();
+                }}
+              >
+                Review &amp; apply
+              </Button>
+            ) : null}
+          </div>
+          {diffsLoading && !diffs ? (
+            <p role="status" className="text-micro text-muted-foreground">
+              diff loading…
+            </p>
+          ) : diffsError && !diffs ? (
+            <p
+              role="alert"
+              className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2.5 py-1.5 text-micro text-error-text"
+            >
+              <span className="break-words">{diffsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadDiffs(run.id)}
+                className={cn('rounded-md border border-error-border px-2 py-0.5', FOCUS_RING)}
+              >
+                Retry
+              </button>
+            </p>
+          ) : (
+            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+              {workerRows.map((row) => (
+                <li
+                  key={row.workerId}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5"
+                >
+                  <span className="text-ui font-medium text-foreground">{row.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-code text-muted-foreground">
+                    {row.branchName ?? '—'}
+                  </span>
+                  <span className="font-mono text-micro tabular-nums text-muted-foreground">
+                    {row.hasChanges ? (
+                      <>
+                        {row.filesChanged} {row.filesChanged === 1 ? 'file' : 'files'}{' '}
+                        <span className="text-success-text">+{row.additions}</span>{' '}
+                        <span className="text-error-text">−{row.deletions}</span>
+                      </>
+                    ) : (
+                      'No commits'
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {diffs?.merged?.conflicts?.length ? (
+            <p className="text-micro text-warning-text">
+              {diffs.merged.conflicts.length} conflicting{' '}
+              {diffs.merged.conflicts.length === 1 ? 'path' : 'paths'}:{' '}
+              <span className="font-mono">
+                {diffs.merged.conflicts.map((conflict) => conflict.path).join(', ')}
+              </span>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function BoardItem({ entry }: { entry: ForceBoardEntryDto }) {
+  const segments = mentionSegments(entry.text, entry.mentions);
+  return (
+    <li className="border-b border-border px-3 py-2 last:border-0">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-micro font-medium text-foreground">{entry.agent}</span>
+        <span className="rounded-sm border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
+          {entry.channel}
+        </span>
+        <span className="ms-auto font-mono text-micro tabular-nums text-muted-foreground">
+          #{entry.seq} · {formatTimeUTC(entry.created_at)} UTC
+        </span>
+      </div>
+      <p className="mt-1 whitespace-pre-wrap break-words font-mono text-code text-foreground">
+        {segments.map((segment, index) =>
+          segment.mention ? (
+            <span key={index} className="rounded-sm bg-primary-surface px-0.5 text-primary-text">
+              {segment.text}
+            </span>
+          ) : (
+            <span key={index}>{segment.text}</span>
+          ),
+        )}
+      </p>
+    </li>
   );
 }

@@ -431,7 +431,7 @@ describe('Vibe Shell component contracts', () => {
       'PERMISSION_MODE_LABELS',
       'formatTokensPerSecond',
       'Settings / About',
-      'Force:',
+      'forceStatusLine',
     ]) {
       expect(strip).toContain(snippet);
     }

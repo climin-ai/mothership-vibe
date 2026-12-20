@@ -59,7 +59,16 @@ describe('G2 slash commands', () => {
 
   it('lists all required commands and filters by prefix', () => {
     const commands = SLASH_COMMANDS.map((entry) => entry.command);
-    expect(commands).toEqual(['/next', '/compact', '/diff', '/clear', '/build', '/plan', '/ask']);
+    expect(commands).toEqual([
+      '/next',
+      '/compact',
+      '/diff',
+      '/clear',
+      '/build',
+      '/plan',
+      '/ask',
+      '/force',
+    ]);
     expect(filterSlashCommands('co').map((entry) => entry.command)).toEqual(['/compact']);
     expect(filterSlashCommands('').map((entry) => entry.command)).toEqual(commands);
     expect(filterSlashCommands('zzz')).toEqual([]);

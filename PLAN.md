@@ -261,7 +261,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: `GET /force/{id}/diffs`; `POST /force/{id}/apply` applies selected branches into main tree as one snapshot (no auto-merge; conflicts → 409 report), records `turn_snapshots`.
   - Files: `internal/force/apply.go`, `internal/httpapi/force.routes.go`, tests.
   - Verify: apply 2 clean workers → main tree updated + snapshot_id; conflicting edits → 409 with paths, tree untouched.
-- [ ] **P5.7 — UI: Force launch + Force panel** · Deps: P5.5, P5.6, P3.3
+- [x] **P5.7 — UI: Force launch + Force panel** · Deps: P5.5, P5.6, P3.3
   - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), inspector `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, main-header Force indicator.
   - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `inspector/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
   - Verify: launch from UI → panel streams roster/board; message worker; stop run; apply selected → diff card → PR flow.

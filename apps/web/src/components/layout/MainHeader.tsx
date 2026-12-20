@@ -31,6 +31,8 @@ import {
 import { windowClose, windowMinimize, windowToggleMaximize } from '@/lib/desktop';
 import { cn, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useForceStore } from '@/store/force-store';
+import { forceIndicatorLabel } from '@/lib/force-ui';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -74,7 +76,6 @@ export function MainHeader() {
     selectedProvider,
     streaming,
     tokensPerSecond,
-    sessions,
     renameSession,
     deleteSession,
   } = useSessionStore();
@@ -200,12 +201,11 @@ export function MainHeader() {
 
   const percent = contextPercent(telemetry);
   const percentText = percent === null ? '—' : `${percent.toFixed(1)}%`;
-  const forceActive = sessions.some(
-    (session) => session.kind === 'force' && session.force_run_id != null,
-  );
-  const forceWorking = sessions.filter(
-    (session) => session.kind === 'force' && session.force_run_id != null,
-  ).length;
+  // P5.7: the Force indicator reflects the live run from the Force store
+  // (roster statuses streamed over SSE); `Force · N working` toggles the panel.
+  const { activeRun: forceRun } = useForceStore();
+  const forceActive = forceRun !== null;
+  const forceLabel = forceIndicatorLabel(forceRun);
   const contextActive = inspectorOpen && inspectorTab === 'context';
   const apiLabel = healthLoading ? 'API checking…' : healthy ? 'API OK' : 'API DOWN';
   const apiDotClass = healthLoading
@@ -328,7 +328,7 @@ export function MainHeader() {
             )}
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-status-working" />
-            <span>Force · {forceWorking} working</span>
+            <span>{forceLabel ?? 'Force'}</span>
           </button>
         ) : null}
 

@@ -1,4 +1,5 @@
 import { getBootstrap } from '@/lib/bootstrap';
+import { ForceStreamParser, parseForceStreamEvent } from '@/lib/force-stream';
 import type {
   ApiErrorBody,
   AttachmentMetadata,
@@ -614,6 +615,213 @@ export interface WorkspacePullRequest {
   created_at: string;
 }
 
+// ---------------------------------------------------------------------------
+// P5.7 — Force (multi-agent) DTOs (docs/API.md §9)
+// ---------------------------------------------------------------------------
+
+export type ForceRunStatus = 'planning' | 'running' | 'completed' | 'stopped' | 'failed';
+export type ForceMemberRole = 'coordinator' | 'worker';
+export type ForceMemberStatus = 'idle' | 'working' | 'waiting' | 'done' | 'failed' | 'stopped';
+export type ForceChannel = 'ALL' | 'DEFAULT' | 'TOPIC';
+export type ForceTaskStatus = 'open' | 'claimed' | 'done' | 'failed';
+
+export interface ForceMemberDto {
+  id: string;
+  force_run_id: string;
+  session_id: string;
+  name: string;
+  role: ForceMemberRole;
+  status: ForceMemberStatus;
+  branch_name: string | null;
+  worktree_path: string | null;
+  tokens_used: number;
+  cost_usd: number;
+  turns_used: number;
+  error_code: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ForceTaskDto {
+  id: string;
+  force_run_id: string;
+  title: string;
+  description: string;
+  status: ForceTaskStatus;
+  claimed_by_member_id: string | null;
+  result_summary: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ForceRunDto {
+  id: string;
+  workspace_id: string;
+  coordinator_session_id: string | null;
+  title: string;
+  goal: string;
+  status: ForceRunStatus;
+  worker_count: number;
+  max_turns_per_worker: number;
+  wall_clock_seconds: number;
+  token_ceiling: number;
+  tokens_used: number;
+  cost_usd: number;
+  error_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+  members?: ForceMemberDto[];
+  tasks?: ForceTaskDto[];
+}
+
+export interface ForceLaunchInput {
+  workspace_id: string;
+  goal: string;
+  worker_count?: number;
+  max_turns_per_worker?: number;
+  wall_clock_seconds?: number;
+  token_ceiling?: number;
+  provider_id?: string;
+  model_id?: string;
+}
+
+export interface ForceBoardEntryDto {
+  id: string;
+  seq: number;
+  agent: string;
+  channel: ForceChannel;
+  mentions: string[];
+  text: string;
+  created_at: string;
+}
+
+export interface ForceDiffLine {
+  kind: 'add' | 'del' | 'context';
+  text: string;
+}
+
+export interface ForceDiffHunk {
+  header: string;
+  lines: ForceDiffLine[];
+}
+
+export interface ForceDiffFile {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  collapsed: boolean;
+  hunks?: ForceDiffHunk[];
+}
+
+export interface ForceWorkerDiffDto {
+  member_id: string;
+  name: string;
+  branch_name: string;
+  files_changed: number;
+  additions: number;
+  deletions: number;
+  diff: {
+    snapshot_id: string;
+    files: ForceDiffFile[];
+    collapsed_files?: ForceDiffFile[];
+    truncated?: boolean;
+    bytes?: number;
+  };
+}
+
+export interface ForceApplyConflict {
+  path: string;
+  members: string[];
+}
+
+export interface ForceDiffsResult {
+  workers: ForceWorkerDiffDto[];
+  merged?: {
+    files_changed: number;
+    additions: number;
+    deletions: number;
+    conflicts: ForceApplyConflict[];
+  };
+}
+
+export interface ForceApplyResult {
+  force_run_id: string;
+  applied_members: string[];
+  snapshot_id: string;
+  turn_snapshot_id: string;
+  files_changed: number;
+  conflicts: ForceApplyConflict[];
+}
+
+export interface ForceMessageResult {
+  id: string;
+  seq: number;
+  agent: string;
+  channel: ForceChannel;
+  mentions: string[];
+  text: string;
+  created_at: string;
+}
+
+export interface ForceStopResult {
+  id: string;
+  status: ForceRunStatus;
+  stopped_members: string[];
+  finished_at: string | null;
+}
+
+export interface ForceDeleteResult {
+  id: string;
+  deleted_at: string;
+  worktrees_removed: number;
+}
+
+export interface ForceRunStatusEvent {
+  id: string;
+  status: ForceRunStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+  error_code?: string | null;
+}
+
+export interface ForceMemberEvent {
+  id: string;
+  name: string;
+  role: ForceMemberRole;
+  status: ForceMemberStatus;
+  tokens_used: number;
+  cost_usd: number;
+  turns_used: number;
+  error_code?: string | null;
+}
+
+export interface ForceTaskEvent {
+  id: string;
+  title: string;
+  status: ForceTaskStatus;
+  claimed_by_member_id?: string | null;
+}
+
+export interface ForceBudgetEvent {
+  member?: string;
+  tokens_used: number;
+  token_ceiling: number;
+  cost_usd: number;
+  warning: boolean;
+  exceeded?: boolean;
+}
+
+export type ForceStreamEvent =
+  | { type: 'run'; data: ForceRunStatusEvent }
+  | { type: 'member'; data: ForceMemberEvent }
+  | { type: 'board'; data: ForceBoardEntryDto }
+  | { type: 'task'; data: ForceTaskEvent }
+  | { type: 'budget'; data: ForceBudgetEvent };
+
 export const api = {
   attachments: {
     /**
@@ -963,6 +1171,119 @@ export const api = {
       if (opts.cursor) params.set('cursor', opts.cursor);
       if (opts.workspace_id) params.set('workspace_id', opts.workspace_id);
       return get<ListResponse<MessageSearchHit>>(`/search/messages?${params.toString()}`);
+    },
+  },
+
+  force: {
+    /** P5.7: launch a Force run (POST /force, docs/API.md §9.1). */
+    launch: (input: ForceLaunchInput) => post<ForceRunDto>('/force', input),
+    /** Force run history for a workspace (GET /force, docs/API.md §9.2). */
+    list: (
+      query: {
+        workspace_id?: string;
+        status?: ForceRunStatus;
+        limit?: number;
+        cursor?: string;
+      } = {},
+    ) => {
+      const params = new URLSearchParams();
+      if (query.workspace_id) params.set('workspace_id', query.workspace_id);
+      if (query.status) params.set('status', query.status);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.cursor) params.set('cursor', query.cursor);
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<ListResponse<ForceRunDto>>(`/force${suffix}`);
+    },
+    get: (id: string) => get<ForceRunDto>(`/force/${encodeURIComponent(id)}`),
+    /** Send a user message to a member (or the coordinator) on the board (docs/API.md §9.5). */
+    message: (id: string, input: { to?: string; text: string }) =>
+      post<ForceMessageResult>(`/force/${encodeURIComponent(id)}/message`, input),
+    /** Stop the whole run, or one member when memberId is given (docs/API.md §9.6). */
+    stop: (id: string, memberId?: string) =>
+      post<ForceStopResult>(
+        `/force/${encodeURIComponent(id)}/stop`,
+        memberId ? { member_id: memberId } : {},
+      ),
+    /** Soft-delete a finished run and clean its worktrees (docs/API.md §9.8). */
+    remove: (id: string) => del<ForceDeleteResult>(`/force/${encodeURIComponent(id)}`),
+    /** Per-worker diffs + merged-candidate summary (docs/API.md §9.11). */
+    diffs: (id: string) => get<ForceDiffsResult>(`/force/${encodeURIComponent(id)}/diffs`),
+    /** Apply selected worker branches into the main tree as one snapshot (docs/API.md §9.7). */
+    apply: (id: string, workerIds: string[]) =>
+      post<ForceApplyResult>(`/force/${encodeURIComponent(id)}/apply`, {
+        worker_ids: workerIds,
+      }),
+    /**
+     * Open the SSE stream (GET /force/{id}/stream) and call `onEvent` for every
+     * parsed run/member/board/task/budget event. Resolves when the server
+     * closes the stream (terminal run event, or after the snapshot of a
+     * finished run); rejects with ApiClientError on a non-2xx answer.
+     */
+    stream: async (
+      id: string,
+      options: { onEvent: (event: ForceStreamEvent) => void; signal?: AbortSignal },
+    ): Promise<void> => {
+      const headers = new Headers(authHeaders());
+      headers.set('Accept', 'text/event-stream');
+      const boot = getBootstrap();
+      const base = boot?.apiBaseUrl ?? '';
+      let response: Response;
+      try {
+        response = await fetch(apiUrl(`/force/${encodeURIComponent(id)}/stream`), {
+          headers,
+          credentials: base ? 'omit' : 'include',
+          signal: options.signal,
+        });
+      } catch (caught) {
+        if (options.signal?.aborted) return;
+        if (caught instanceof DOMException && caught.name === 'AbortError') return;
+        throw new ApiClientError(0, null, 'Could not reach the server.');
+      }
+      if (!response.ok) {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(await response.text());
+        } catch {
+          body = null;
+        }
+        throw new ApiClientError(
+          response.status,
+          body as ApiErrorBody | null,
+          `Request failed with status ${response.status}`,
+        );
+      }
+      if (!response.body) {
+        throw new ApiClientError(0, null, 'Streaming is not supported in this environment.');
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const parser = new ForceStreamParser();
+      const emit = (raw: { event: string; data: string }): void => {
+        const parsed = parseForceStreamEvent(raw);
+        if (parsed) options.onEvent(parsed as ForceStreamEvent);
+      };
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          for (const raw of parser.push(chunk)) emit(raw);
+        }
+        const tail = decoder.decode();
+        if (tail.length > 0) for (const raw of parser.push(tail)) emit(raw);
+        for (const raw of parser.flush()) emit(raw);
+      } catch (caught) {
+        if (options.signal?.aborted) return;
+        throw caught instanceof ApiClientError
+          ? caught
+          : new ApiClientError(0, null, 'The Force stream was interrupted.');
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {
+          // Already released.
+        }
+      }
     },
   },
 };
