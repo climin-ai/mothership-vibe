@@ -1,7 +1,7 @@
 <div align="center">
   <a id="top"></a>
   <p>
-    <img src="apps/web/public/mothership-logo-dark.png" alt="Mothership Vibe logo" width="140" height="140" />
+    <img src="apps/web/public/mothership-logo.png" alt="Mothership Vibe official logo" width="140" height="140" />
   </p>
 
   <h1>Mothership Vibe</h1>
