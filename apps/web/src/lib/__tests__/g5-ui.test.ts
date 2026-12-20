@@ -114,7 +114,10 @@ describe('G5 full-pane Settings contract', () => {
   it('is a full-pane workspace with back button, search, mobile picker and Escape', () => {
     expect(settings).toContain('fixed inset-0');
     expect(settings).toContain('h-dvh');
-    expect(settings).toContain('← Back to app');
+    // Floating panel: centered card over a backdrop with a close button.
+    expect(settings).toContain('items-center justify-center bg-backdrop');
+    expect(settings).toContain('aria-label="Close settings"');
+    expect(settings).not.toContain('← Back to app');
     expect(settings).toContain('Search settings…');
     expect(settings).toContain('Search settings');
     expect(settings).toContain('Settings section');

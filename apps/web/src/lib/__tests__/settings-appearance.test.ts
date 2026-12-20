@@ -59,7 +59,8 @@ describe('E4 Settings → Appearance contract', () => {
     expect(settings).toContain('h-dvh');
     expect(settings).toContain('overflow-hidden');
     expect(settings).toContain('overflow-y-auto');
-    expect(settings).toContain('← Back to app');
+    expect(settings).toContain('aria-label="Close settings"');
+    expect(settings).toContain('bg-backdrop');
     expect(settings).toContain('settingsTrigger?.focus()');
     expect(settings).toContain("event.key === 'Escape'");
     expect(settings).toContain("window.addEventListener('keydown', onKeyDown)");

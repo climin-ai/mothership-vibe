@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, Lock, Search, Plus, Trash } from '@neaticons/react';
+import { Check, Close, Lock, Search, Plus, Trash } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import {
@@ -65,6 +65,14 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'server', label: 'Commands' },
   { id: 'security', label: 'Security' },
   { id: 'about', label: 'About' },
+];
+
+/** Visual grouping in the settings rail, separated by hairlines. */
+const SECTION_GROUPS: ReadonlyArray<ReadonlyArray<SettingsSection>> = [
+  ['preferences', 'appearance', 'shortcuts'],
+  ['providers', 'models'],
+  ['projects', 'server', 'security'],
+  ['about'],
 ];
 
 const OPTIONS: Array<{ value: ThemePreference; label: string; description: string }> = [
@@ -191,6 +199,9 @@ export function SettingsDialog({
     if (needle.length === 0) return SECTIONS;
     return SECTIONS.filter((section) => section.label.toLowerCase().includes(needle));
   }, [sectionQuery]);
+  const groupedSections = SECTION_GROUPS.map((group) =>
+    filteredSections.filter((section) => group.includes(section.id)),
+  ).filter((group) => group.length > 0);
   const activeSectionVisible = filteredSections.some((section) => section.id === activeSection);
   const showSearchFallback = sectionQuery.trim().length > 0 && !activeSectionVisible;
 
@@ -683,20 +694,24 @@ export function SettingsDialog({
       aria-modal="true"
       aria-label="Settings"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden rounded-lg bg-background focus:outline-hidden"
+      className="fixed inset-0 z-50 flex h-dvh w-full items-center justify-center bg-backdrop p-3 focus:outline-hidden sm:p-6"
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-3">
-        <button type="button" onClick={() => closeSettings()} className={buttonClass}>
-          <span>← Back to app</span>
-        </button>
-        <h1 className="truncate text-title font-semibold text-foreground">Settings</h1>
-        <span className="flex-1" />
-        <span className="hidden font-mono text-micro text-muted-foreground sm:inline">
-          Mothership Vibe · Settings
-        </span>
-      </header>
+      <div className="flex h-[min(780px,90dvh)] w-full max-w-[1000px] flex-col overflow-hidden rounded-xl border border-border bg-sidebar shadow-dialog">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-4">
+          <h1 className="truncate text-title font-semibold text-foreground">Settings</h1>
+          <span className="flex-1" />
+          <button
+            type="button"
+            aria-label="Close settings"
+            title="Close"
+            onClick={() => closeSettings()}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Close aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </header>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-sidebar">
         <aside className="hidden w-56 shrink-0 flex-col gap-3 border-e border-border bg-sidebar p-3 sm:flex">
           <div className="relative">
             <Search
@@ -713,22 +728,29 @@ export function SettingsDialog({
               className={cn(fieldClass, 'w-full ps-7 font-sans text-ui')}
             />
           </div>
-          <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
-            {filteredSections.map((section) => (
-              <button
-                key={section.id}
-                type="button"
-                aria-current={activeSection === section.id ? 'page' : undefined}
-                onClick={() => setActiveSection(section.id)}
-                className={cn(
-                  'rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                  activeSection === section.id
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                )}
-              >
-                {section.label}
-              </button>
+          <nav aria-label="Settings sections" className="flex flex-col">
+            {groupedSections.map((group, groupIndex) => (
+              <div key={group[0]!.id} className="flex flex-col gap-0.5">
+                {groupIndex > 0 ? (
+                  <div role="separator" className="my-2 h-px bg-border" />
+                ) : null}
+                {group.map((section) => (
+                  <button
+                    key={section.id}
+                    type="button"
+                    aria-current={activeSection === section.id ? 'page' : undefined}
+                    onClick={() => setActiveSection(section.id)}
+                    className={cn(
+                      'rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                      activeSection === section.id
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {section.label}
+                  </button>
+                ))}
+              </div>
             ))}
             {filteredSections.length === 0 ? (
               <p className="px-2 py-2 text-ui text-muted-foreground">No matching settings.</p>
@@ -736,7 +758,7 @@ export function SettingsDialog({
           </nav>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar">
           <div className="flex flex-col gap-2 border-b border-border bg-sidebar p-3 sm:hidden">
             <div className="relative">
               <Search
@@ -1994,6 +2016,7 @@ export function SettingsDialog({
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       <RemoveWorkspaceDialog

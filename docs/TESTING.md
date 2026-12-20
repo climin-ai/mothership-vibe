@@ -895,6 +895,8 @@ Workflow: pick the next feature from §3 → write its tests → run them → fi
 
 | 74 | **Compact window controls** | Web | Done | Shrunk the Main header minimize / maximize / close buttons from `h-10 w-10` (40px) to `h-8 w-8` (32px), kept the square shape (no rounding change), and tightened the cluster gap to `gap-0.5` (2px). `appearance-contract.test.ts` updated; `pnpm test:web` 678/678, `pnpm typecheck` green; live screenshot confirms the compact cluster. |
 
+| 75 | **Floating grouped Settings panel** | Web | Done | Settings is now a centered floating dialog over the app (`fixed inset-0 flex items-center justify-center bg-backdrop p-3 sm:p-6`, inner `h-[min(780px,90dvh)] max-w-[1000px] rounded-xl border border-border bg-sidebar shadow-dialog`) with a `Settings` title + `Close settings` X button header (removed `← Back to app` and the footer tagline). Both the rail and content pane use the sidebar colour (`bg-sidebar`) in dark and light; the category rail is grouped with hairline separators (`SECTION_GROUPS`: General/Appearance/Shortcuts · AI providers/Models · Projects/Commands/Security · About). Updated `g5-ui.test.ts` and `settings-appearance.test.ts`; `pnpm test:web` 678/678, `pnpm typecheck` green; live screenshot confirms the floating panel in Carbon dark. |
+
 ### Contract drift — reconciled in P1.2 (2026-12-19)
 
 `packages/shared` was copied from Mothership Code and reconciled with Vibe's `docs/API.md` / `docs/DATABASE.md` in P1.2:
