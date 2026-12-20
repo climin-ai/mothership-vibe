@@ -17,7 +17,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ArrowUp, ChevronDown, Sparkles, Attachment, Stop } from '@neaticons/react';
+import { ArrowUp, ChevronDown, Sparkles, Plus, Stop } from '@neaticons/react';
 import { BorderBeam } from 'border-beam';
 import { MetalFx, useMetalBend } from 'metal-fx';
 import {
@@ -682,7 +682,7 @@ export function FloatingComposer({
         strength={0.8}
         theme={beamTheme}
         active={streaming && !reducedMotion}
-        borderRadius={15}
+        borderRadius={19}
         className="-m-[3px] p-[3px]"
       >
       <form
@@ -692,7 +692,7 @@ export function FloatingComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'composer-surface relative rounded-xl border bg-card transition-colors duration-150',
+          'composer-surface relative rounded-2xl border bg-card transition-colors duration-150',
           error || failed ? 'border-error-border' : 'border-border focus-within:border-ring',
           dragging && 'border-ring',
         )}
@@ -700,7 +700,7 @@ export function FloatingComposer({
         {dragging ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-muted"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-muted"
           >
             <span className="text-ui text-muted-foreground">Drop to attach</span>
           </div>
@@ -811,16 +811,16 @@ export function FloatingComposer({
               aria-label="Attach files"
               disabled={attachmentsDisabled}
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Attachment aria-hidden="true" className="h-4 w-4" />
+              <Plus aria-hidden="true" className="h-4 w-4" />
             </button>
 
             {!chatMode ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-                  className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground data-open:bg-muted data-open:text-foreground"
+                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-3 text-ui text-foreground transition-colors duration-150 hover:border-border-strong data-open:border-border-strong data-open:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <span>{SESSION_MODE_LABELS[mode]}</span>
                   <ChevronDown aria-hidden="true" className="h-3 w-3 opacity-70" />
@@ -860,7 +860,7 @@ export function FloatingComposer({
               type="button"
               onClick={(event) => onOpenProviderModal(event.currentTarget)}
               aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
-              className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="flex h-8 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-3 text-ui text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               title="Choose provider, model and reasoning effort"
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />

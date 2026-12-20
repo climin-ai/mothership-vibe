@@ -40,7 +40,7 @@ export function PermissionSelector({
         disabled={disabled}
         aria-label={`File access: ${PERMISSION_MODE_LABELS[value]}`}
         className={cn(
-          'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-ui transition-colors duration-150',
+          'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-ui transition-colors duration-150',
           'disabled:pointer-events-none disabled:opacity-60',
           isReadOnly
             ? 'border-success-border bg-success-bg text-success-text'
@@ -48,6 +48,7 @@ export function PermissionSelector({
               ? 'border-primary-border bg-primary-surface text-primary-text'
               : 'border-warning-border bg-warning-bg text-warning-text',
           'data-open:border-foreground',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         )}
       >
         <Shield aria-hidden="true" className="h-3.5 w-3.5" />
