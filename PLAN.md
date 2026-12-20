@@ -269,7 +269,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: finished runs listed in the rail, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
   - Files: `apps/web/src/components/layout/RailPanel.tsx`, `inspector/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
   - Verify: reopen a completed run → read-only badge, data intact; delete soft-hides it and cleans worktrees.
-- [ ] **P5.9 — Phase 5 E2E smoke** · Deps: P5.7
+- [x] **P5.9 — Phase 5 E2E smoke** · Deps: P5.7
   - Build: scripted smoke: launch Force with 2 workers on a scratch repo → wait → review diffs → apply → PR.
   - Files: `docs/TESTING.md`.
   - Verify: passes via `agent-desktop` CLI; nothing merged without Apply.
