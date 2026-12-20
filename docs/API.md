@@ -805,6 +805,7 @@ On conflict: `409 CONFLICT` with `details: { "conflicts": [ { "path": "src/app.t
 * **Query:** `status`, `limit`, `cursor`.
 * **200 response:** list envelope of tasks.
 * **Errors:** `404`, `401`.
+* **Implementation (P5.8):** both §9.9 and §9.10 are served for active and finished runs (`404` for an unknown or soft-deleted run). `GET /force/{id}/board` rows are `{id, seq, agent, channel, mentions_json, text, created_at}` ordered by `seq` ascending; `channel=ALL` (or omitted) shows every channel, `DEFAULT`/`TOPIC` filter to that channel; `agent`, `since_seq` and `limit` (default 100, 1–500) filter; `cursor` pages via `next_cursor`/`has_more`; invalid values → `400 VALIDATION_ERROR`. `GET /force/{id}/tasks` returns the run's tasks (`{items, next_cursor, has_more}`) in creation order. The SPA's `force-store` uses `GET /force/{id}/board` when a finished run is re-opened read-only (active runs stream live over §9.4).
 
 ### 9.11 `GET /api/v1/force/{id}/diffs`
 * **Purpose:** Per-worker diff summary + merged-candidate diff summary for the review step.

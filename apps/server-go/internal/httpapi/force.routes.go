@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -477,6 +478,74 @@ func (h *ForceHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, dto)
+}
+
+type forceBoardEntryResponse struct {
+	ID           string `json:"id"`
+	Seq          int    `json:"seq"`
+	Agent        string `json:"agent"`
+	Channel      string `json:"channel"`
+	MentionsJSON string `json:"mentions_json"`
+	Text         string `json:"text"`
+	CreatedAt    string `json:"created_at"`
+}
+
+// GET /api/v1/force/{id}/board — board feed with filtering and cursor paging
+// (docs/API.md §9.9).
+func (h *ForceHandler) Board(w http.ResponseWriter, r *http.Request) {
+	runID := chi.URLParam(r, "id")
+	if _, err := h.runtime.Get(r.Context(), runID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	query := r.URL.Query()
+	limit := 100
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > force.MaxBoardReadLimit {
+			writeError(w, http.StatusBadRequest, CodeValidationError, fmt.Sprintf("limit must be an integer between 1 and %d", force.MaxBoardReadLimit), nil)
+			return
+		}
+		limit = n
+	}
+	sinceSeq := 0
+	if raw := strings.TrimSpace(query.Get("since_seq")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "since_seq must be a non-negative integer", nil)
+			return
+		}
+		sinceSeq = n
+	}
+	cursor := strings.TrimSpace(query.Get("cursor"))
+	entries, next, err := h.board.ReadPage(r.Context(), runID, force.ReadFilter{
+		Channel:  query.Get("channel"),
+		Agent:    query.Get("agent"),
+		SinceSeq: sinceSeq,
+		Limit:    limit,
+	}, cursor)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	items := make([]forceBoardEntryResponse, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, forceBoardEntryResponse{
+			ID: e.ID, Seq: e.Seq, Agent: e.Agent, Channel: e.Channel,
+			MentionsJSON: e.MentionsJSON, Text: e.Text, CreatedAt: e.CreatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, newListResponse(items, next))
+}
+
+// GET /api/v1/force/{id}/tasks — the run's task list (docs/API.md §9.10).
+func (h *ForceHandler) Tasks(w http.ResponseWriter, r *http.Request) {
+	run, err := h.runtime.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newListResponse(run.Tasks, nil))
 }
 
 type forceDeleteResponse struct {

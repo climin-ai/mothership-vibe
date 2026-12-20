@@ -20,6 +20,7 @@ import {
   applyMemberEvent,
   applyTaskEvent,
   applyWorkerRows,
+  boardEntryFromRow,
   clampMaxTurns,
   clampWorkerCount,
   filterBoardEntries,
@@ -374,6 +375,39 @@ describe('force-ui helpers', () => {
     expect(parseApplyConflicts(new Error('boom'))).toBeNull();
   });
 
+  it('converts GET /force/{id}/board rows to feed entries', () => {
+    expect(
+      boardEntryFromRow({
+        id: 'fb_1',
+        seq: 3,
+        agent: 'worker-1',
+        channel: 'DEFAULT',
+        mentions_json: '["coordinator","all"]',
+        text: '@coordinator hi @all',
+        created_at: '2026-12-19T12:00:30.000Z',
+      }),
+    ).toEqual({
+      id: 'fb_1',
+      seq: 3,
+      agent: 'worker-1',
+      channel: 'DEFAULT',
+      mentions: ['coordinator', 'all'],
+      text: '@coordinator hi @all',
+      created_at: '2026-12-19T12:00:30.000Z',
+    });
+    expect(
+      boardEntryFromRow({
+        id: 'fb_2',
+        seq: 4,
+        agent: 'user',
+        channel: 'TOPIC',
+        mentions_json: 'not json',
+        text: 'hi',
+        created_at: '2026-12-19T12:00:31.000Z',
+      }).mentions,
+    ).toEqual([]);
+  });
+
   it('builds apply dialog rows with change flags', () => {
     const rows = applyWorkerRows(run(), diffs());
     expect(rows).toHaveLength(2);
@@ -485,6 +519,14 @@ describe('api.force adapter (P5.7)', () => {
     await api.force.stop('fr_1', 'fm_w1');
     await api.force.diffs('fr_1');
     await api.force.apply('fr_1', ['fm_w1', 'fm_w2']);
+    await api.force.board('fr_1', {
+      channel: 'DEFAULT',
+      agent: 'worker-1',
+      since_seq: 2,
+      limit: 10,
+      cursor: 'c1',
+    });
+    await api.force.tasks('fr_1');
     await api.force.remove('fr_1');
 
     expect(calls.map((c) => `${c.method} ${c.url.replace('http://127.0.0.1:47613', '')}`)).toEqual([
@@ -496,6 +538,8 @@ describe('api.force adapter (P5.7)', () => {
       'POST /api/v1/force/fr_1/stop',
       'GET /api/v1/force/fr_1/diffs',
       'POST /api/v1/force/fr_1/apply',
+      'GET /api/v1/force/fr_1/board?channel=DEFAULT&agent=worker-1&since_seq=2&limit=10&cursor=c1',
+      'GET /api/v1/force/fr_1/tasks',
       'DELETE /api/v1/force/fr_1',
     ]);
     expect(calls.every((c) => c.auth === 'Bearer tok-123')).toBe(true);
@@ -709,8 +753,7 @@ describe('P5.7 Force UI source contracts', () => {
       'aria-label="Mention graph"',
       'aria-label="Board feed"',
       'No board messages yet.',
-      'Review &amp; apply',
-      'openApplyDialog',
+      'Delete run',
       'diff loading…',
       '<table',
       'Agent',
@@ -718,6 +761,41 @@ describe('P5.7 Force UI source contracts', () => {
     ]) {
       expect(panel).toContain(snippet);
     }
+    // P5.8: the panel is read-only for finished runs — run-control actions are
+    // gated behind `!readOnly`, and apply lives on the canvas summary card.
+    expect(panel).toContain('const readOnly = !active;');
+    expect(panel).toContain('{!readOnly ? (');
+    expect(panel).toContain('data-force-readonly');
+    expect(panel).toContain('Read-only · finished');
+    expect(panel).toContain('formatRelativeTime(run.finished_at ?? run.updated_at)');
+    expect(panel).not.toContain('Review &amp; apply');
+    expect(panel).not.toContain('openApplyDialog');
+    expect(panel).toContain('Delete Force run?');
+    expect(panel).toContain("deleting ? 'Deleting…' : 'Delete run'");
+    expect(panel).toContain('deleteRun(runId)');
+  });
+
+  it('lists Force runs in the rail and re-opens them read-only (P5.8)', () => {
+    const rail = source('components/layout/RailPanel.tsx');
+    for (const snippet of [
+      'useForceStore',
+      'runs: forceRuns',
+      'selectRun: selectForceRun',
+      'forceRunDotClass(forceRun.status)',
+      'forceRunStatusLabel(forceRun.status)',
+      'data-force-run={forceRun.id}',
+      'aria-label="Force runs"',
+      'selectForceRun(forceRun.id)',
+      "openInspector('force')",
+      'formatRelativeTime(finishedAt)',
+    ]) {
+      expect(rail).toContain(snippet);
+    }
+    expect(rail).not.toContain('forceSessions');
+    const store = source('store/force-store.tsx');
+    expect(store).toContain('api.force.board(runId, { limit: 500 })');
+    expect(store).toContain('boardEntryFromRow');
+    expect(store).toContain('// P5.8: a finished run re-opens read-only');
   });
 
   it('ships the Stop force and Apply selected workers dialogs', () => {

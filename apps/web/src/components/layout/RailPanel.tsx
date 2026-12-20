@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useForceStore } from '@/store/force-store';
 import { useCommandStore } from '@/store/command-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -49,6 +50,7 @@ import {
 } from '@/lib/preferences';
 import { cn, formatRelativeTime, latestCompletedRun } from '@/lib/utils';
 import { planCounts } from '@/lib/next-slice';
+import { forceRunDotClass, forceRunStatusLabel } from '@/lib/force-ui';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { MessageSearchResults } from '@/components/layout/MessageSearchResults';
 
@@ -125,7 +127,6 @@ export function RailPanel() {
     system,
   } = useWorkspaceStore();
   const {
-    sessions,
     codeSessions,
     chatSessions,
     activeSession,
@@ -263,10 +264,9 @@ export function RailPanel() {
     );
   }, [workspaces, needle, sessionsByWorkspace]);
 
-  const forceSessions = useMemo(
-    () => sessions.filter((session) => session.kind === 'force'),
-    [sessions],
-  );
+  // P5.8: the Forces list shows the active workspace's Force runs (history +
+  // live), from the Force store; a finished run re-opens read-only.
+  const { runs: forceRuns, run: selectedForceRun, selectRun: selectForceRun } = useForceStore();
 
   const planRemaining = planCounts(plan)?.remaining ?? null;
 
@@ -651,7 +651,7 @@ export function RailPanel() {
               )}
             />
             <span>Forces</span>
-            {forceSessions.length > 0 ? <CountBadge count={forceSessions.length} /> : null}
+            {forceRuns.length > 0 ? <CountBadge count={forceRuns.length} /> : null}
           </button>
           <button
             type="button"
@@ -1011,7 +1011,7 @@ export function RailPanel() {
               </>
             )}
 
-            {forceSessions.length > 0 ? (
+            {forceRuns.length > 0 ? (
               <div className="mt-3">
                 <button
                   type="button"
@@ -1032,28 +1032,47 @@ export function RailPanel() {
                   <span>Forces</span>
                 </button>
                 {forcesOpen ? (
-                  <ul className="flex flex-col gap-0.5">
-                    {forceSessions.map((session) => (
-                      <li key={session.id}>
-                        <button
-                          type="button"
-                          onClick={() => selectSession(session.id)}
-                          className={cn(
-                            'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
-                            FOCUS_RING,
-                          )}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-idle"
-                          />
-                          <span className="min-w-0 flex-1 truncate">{session.title}</span>
-                          <span className="shrink-0 font-mono text-micro">
-                            {formatRelativeTime(session.last_activity_at)}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
+                  <ul aria-label="Force runs" className="flex flex-col gap-0.5">
+                    {forceRuns.map((forceRun) => {
+                      const selected =
+                        selectedForceRun?.id === forceRun.id &&
+                        inspectorOpen &&
+                        inspectorTab === 'force';
+                      const finishedAt = forceRun.finished_at ?? forceRun.updated_at;
+                      return (
+                        <li key={forceRun.id}>
+                          <button
+                            type="button"
+                            data-force-run={forceRun.id}
+                            title={`${forceRunStatusLabel(forceRun.status)} · ${forceRun.title}`}
+                            aria-current={selected ? 'true' : undefined}
+                            onClick={() => {
+                              void selectForceRun(forceRun.id);
+                              openInspector('force');
+                            }}
+                            className={cn(
+                              'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start text-ui transition-colors duration-150 hover:bg-muted hover:text-foreground',
+                              selected
+                                ? 'bg-muted font-medium text-foreground'
+                                : 'text-muted-foreground',
+                              FOCUS_RING,
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'h-1.5 w-1.5 shrink-0 rounded-full',
+                                forceRunDotClass(forceRun.status),
+                              )}
+                            />
+                            <span className="min-w-0 flex-1 truncate">{forceRun.title}</span>
+                            <span className="shrink-0 font-mono text-micro">
+                              {formatRelativeTime(finishedAt)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : null}
               </div>

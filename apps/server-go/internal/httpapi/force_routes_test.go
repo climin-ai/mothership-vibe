@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -430,6 +431,8 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 		{http.MethodPost, "/api/v1/force/fr_x/stop"},
 		{http.MethodGet, "/api/v1/force/fr_x/diffs"},
 		{http.MethodPost, "/api/v1/force/fr_x/apply"},
+		{http.MethodGet, "/api/v1/force/fr_x/board"},
+		{http.MethodGet, "/api/v1/force/fr_x/tasks"},
 		{http.MethodDelete, "/api/v1/force/fr_x"},
 	} {
 		rec := httptest.NewRecorder()
@@ -575,6 +578,8 @@ func TestForceRoutesUnavailableWithoutHandler(t *testing.T) {
 		{http.MethodPost, "/api/v1/force/fr_x/stop", "{}"},
 		{http.MethodGet, "/api/v1/force/fr_x/diffs", ""},
 		{http.MethodPost, "/api/v1/force/fr_x/apply", "{}"},
+		{http.MethodGet, "/api/v1/force/fr_x/board", ""},
+		{http.MethodGet, "/api/v1/force/fr_x/tasks", ""},
 		{http.MethodDelete, "/api/v1/force/fr_x", ""},
 	} {
 		rec := httptest.NewRecorder()
@@ -1264,6 +1269,155 @@ func TestForceDiffsAndApplyRoutes(t *testing.T) {
 	}
 	if rec := env.do(t, http.MethodPost, "/api/v1/force/"+active.ID+"/apply", jsonBody(map[string]any{"worker_ids": []string{c1.ID}})); rec.Code != http.StatusConflict {
 		t.Fatalf("apply active = %d (%s)", rec.Code, rec.Body.String())
+	}
+	env.rt.Stop(active.ID)
+	env.waitRun(t, active.ID)
+}
+
+func TestForceBoardAndTasksRoutes(t *testing.T) {
+	llm := newForceRouteLLM(t)
+	env := newForceRouteEnv(t, llm)
+
+	run := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "Add retry logic", "worker_count": 2}))
+	env.waitRun(t, run.ID)
+
+	type boardList struct {
+		Items      []forceBoardEntryResponse `json:"items"`
+		NextCursor *string                   `json:"next_cursor"`
+		HasMore    bool                      `json:"has_more"`
+	}
+	// GET /force/{id}/board: entries in seq order with the documented row shape.
+	rec := env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/board", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET board = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var board boardList
+	if err := json.Unmarshal(rec.Body.Bytes(), &board); err != nil {
+		t.Fatalf("decode board: %v", err)
+	}
+	if len(board.Items) != 2 || board.HasMore || board.NextCursor != nil {
+		t.Fatalf("board = %+v", board)
+	}
+	if board.Items[0].Seq != 1 || board.Items[1].Seq != 2 {
+		t.Fatalf("board seqs = %d,%d", board.Items[0].Seq, board.Items[1].Seq)
+	}
+	agents := map[string]bool{}
+	for _, item := range board.Items {
+		agents[item.Agent] = true
+		if item.ID == "" || item.Channel != "DEFAULT" || item.MentionsJSON != `["coordinator"]` ||
+			!strings.Contains(item.Text, "wrote") || item.CreatedAt == "" {
+			t.Fatalf("board item = %+v", item)
+		}
+	}
+	if !agents["worker-1"] || !agents["worker-2"] {
+		t.Fatalf("board agents = %v", agents)
+	}
+
+	// Filters: channel (ALL = every channel), agent, since_seq, limit + cursor.
+	getBoard := func(query string) boardList {
+		t.Helper()
+		rec := env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/board?"+query, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET board?%s = %d (%s)", query, rec.Code, rec.Body.String())
+		}
+		var out boardList
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode board?%s: %v", query, err)
+		}
+		return out
+	}
+	if got := getBoard("channel=ALL"); len(got.Items) != 2 {
+		t.Fatalf("channel=ALL items = %d", len(got.Items))
+	}
+	if got := getBoard("channel=DEFAULT"); len(got.Items) != 2 {
+		t.Fatalf("channel=DEFAULT items = %d", len(got.Items))
+	}
+	if got := getBoard("channel=TOPIC"); len(got.Items) != 0 {
+		t.Fatalf("channel=TOPIC items = %d", len(got.Items))
+	}
+	// The two workers post concurrently, so the author of seq 2 is whichever
+	// worker finished second.
+	secondAgent := board.Items[1].Agent
+	if got := getBoard("agent=" + url.QueryEscape(secondAgent)); len(got.Items) != 1 || got.Items[0].Seq != 2 {
+		t.Fatalf("agent filter (%s) = %+v", secondAgent, got.Items)
+	}
+	if got := getBoard("since_seq=1"); len(got.Items) != 1 || got.Items[0].Seq != 2 {
+		t.Fatalf("since_seq filter = %+v", got.Items)
+	}
+	page1 := getBoard("limit=1")
+	if len(page1.Items) != 1 || page1.Items[0].Seq != 1 || !page1.HasMore || page1.NextCursor == nil {
+		t.Fatalf("page 1 = %+v", page1)
+	}
+	page2 := getBoard("limit=1&cursor=" + url.QueryEscape(*page1.NextCursor))
+	if len(page2.Items) != 1 || page2.Items[0].Seq != 2 || page2.HasMore || page2.NextCursor != nil {
+		t.Fatalf("page 2 = %+v", page2)
+	}
+
+	// Invalid filters → 400; missing run → 404.
+	for _, query := range []string{"channel=SIDEBAR", "limit=0", "limit=501", "limit=abc", "since_seq=-1", "since_seq=x", "cursor=!!"} {
+		rec := env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/board?"+query, "")
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != CodeValidationError {
+			t.Fatalf("GET board?%s = %d (%s)", query, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := env.do(t, http.MethodGet, "/api/v1/force/fr_missing/board", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("board missing run = %d", rec.Code)
+	}
+
+	// GET /force/{id}/tasks: list envelope of the run's tasks.
+	rec = env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+"/tasks", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET tasks = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var tasks struct {
+		Items      []force.TaskDTO `json:"items"`
+		NextCursor *string         `json:"next_cursor"`
+		HasMore    bool            `json:"has_more"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tasks); err != nil {
+		t.Fatalf("decode tasks: %v", err)
+	}
+	if len(tasks.Items) != 2 || tasks.HasMore || tasks.NextCursor != nil {
+		t.Fatalf("tasks = %+v", tasks)
+	}
+	if tasks.Items[0].Title != "Add retry helper" || tasks.Items[0].Status != "done" ||
+		tasks.Items[0].ClaimedByMemberID == nil || tasks.Items[0].ResultSummary == nil ||
+		tasks.Items[0].Description == "" {
+		t.Fatalf("task[0] = %+v", tasks.Items[0])
+	}
+	if rec := env.do(t, http.MethodGet, "/api/v1/force/fr_missing/tasks", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("tasks missing run = %d", rec.Code)
+	}
+
+	// Deleting the finished run soft-hides it (board + tasks 404 afterwards).
+	if rec := env.do(t, http.MethodDelete, "/api/v1/force/"+run.ID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE = %d (%s)", rec.Code, rec.Body.String())
+	}
+	for _, path := range []string{"/board", "/tasks", "/diffs", "/stream", ""} {
+		if rec := env.do(t, http.MethodGet, "/api/v1/force/"+run.ID+path, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s after delete = %d", path, rec.Code)
+		}
+	}
+
+	// Board and tasks are also served while a run is active (after planning).
+	llm.mu.Lock()
+	llm.callSeq = 0
+	llm.blockAfter = 1 // planning succeeds, worker calls block
+	llm.entered = make(chan struct{})
+	llm.enteredOnce = sync.Once{}
+	llm.mu.Unlock()
+	active := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "active run", "worker_count": 1}))
+	select {
+	case <-llm.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("active run never reached the model")
+	}
+	rec = env.do(t, http.MethodGet, "/api/v1/force/"+active.ID+"/tasks", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Add retry helper") {
+		t.Fatalf("active tasks = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(t, http.MethodGet, "/api/v1/force/"+active.ID+"/board", ""); rec.Code != http.StatusOK {
+		t.Fatalf("active board = %d (%s)", rec.Code, rec.Body.String())
 	}
 	env.rt.Stop(active.ID)
 	env.waitRun(t, active.ID)

@@ -698,6 +698,17 @@ export interface ForceBoardEntryDto {
   created_at: string;
 }
 
+/** One row of GET /force/{id}/board (docs/API.md §9.9). */
+export interface ForceBoardRowDto {
+  id: string;
+  seq: number;
+  agent: string;
+  channel: ForceChannel;
+  mentions_json: string;
+  text: string;
+  created_at: string;
+}
+
 export interface ForceDiffLine {
   kind: 'add' | 'del' | 'context';
   text: string;
@@ -1206,6 +1217,29 @@ export const api = {
       ),
     /** Soft-delete a finished run and clean its worktrees (docs/API.md §9.8). */
     remove: (id: string) => del<ForceDeleteResult>(`/force/${encodeURIComponent(id)}`),
+    /** Board feed with filters + cursor paging (GET /force/{id}/board, docs/API.md §9.9). */
+    board: (
+      id: string,
+      query: {
+        channel?: ForceChannel;
+        agent?: string;
+        since_seq?: number;
+        limit?: number;
+        cursor?: string;
+      } = {},
+    ) => {
+      const params = new URLSearchParams();
+      if (query.channel) params.set('channel', query.channel);
+      if (query.agent) params.set('agent', query.agent);
+      if (query.since_seq !== undefined) params.set('since_seq', String(query.since_seq));
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.cursor) params.set('cursor', query.cursor);
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<ListResponse<ForceBoardRowDto>>(`/force/${encodeURIComponent(id)}/board${suffix}`);
+    },
+    /** The run's task list (GET /force/{id}/tasks, docs/API.md §9.10). */
+    tasks: (id: string) =>
+      get<ListResponse<ForceTaskDto>>(`/force/${encodeURIComponent(id)}/tasks`),
     /** Per-worker diffs + merged-candidate summary (docs/API.md §9.11). */
     diffs: (id: string) => get<ForceDiffsResult>(`/force/${encodeURIComponent(id)}/diffs`),
     /** Apply selected worker branches into the main tree as one snapshot (docs/API.md §9.7). */

@@ -2,6 +2,7 @@ import { ApiClientError } from '@/lib/api';
 import type {
   ForceApplyConflict,
   ForceBoardEntryDto,
+  ForceBoardRowDto,
   ForceChannel,
   ForceDiffsResult,
   ForceMemberDto,
@@ -316,6 +317,28 @@ export function filterBoardEntries(
 ): ForceBoardEntryDto[] {
   if (channel === 'ALL') return entries;
   return entries.filter((entry) => entry.channel === channel);
+}
+
+/** Convert a GET /force/{id}/board row (`mentions_json` string) to a feed entry. */
+export function boardEntryFromRow(row: ForceBoardRowDto): ForceBoardEntryDto {
+  let mentions: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.mentions_json || '[]');
+    if (Array.isArray(parsed)) {
+      mentions = parsed.filter((item): item is string => typeof item === 'string');
+    }
+  } catch {
+    mentions = [];
+  }
+  return {
+    id: row.id,
+    seq: row.seq,
+    agent: row.agent,
+    channel: row.channel,
+    mentions,
+    text: row.text,
+    created_at: row.created_at,
+  };
 }
 
 /** Insert or replace one board entry, keeping the feed ordered by seq. */

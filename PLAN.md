@@ -265,7 +265,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: composer `Force` mode + `ForceLaunchRow` (worker stepper 1–8, budgets), inspector `ForcePanel` (roster cards/table, board feed, channels, mention graph, budgets, Message/Stop), `StopForceDialog`, `ApplyWorkersDialog`, `ForceSummaryCard`, main-header Force indicator.
   - Files: `apps/web/src/store/force-store.tsx`, `apps/web/src/components/composer/ForceLaunchRow.tsx`, `inspector/ForcePanel.tsx`, `modals/StopForceDialog.tsx`, `ApplyWorkersDialog.tsx`, `canvas/ForceSummaryCard.tsx`.
   - Verify: launch from UI → panel streams roster/board; message worker; stop run; apply selected → diff card → PR flow.
-- [ ] **P5.8 — Force history + read-only view** · Deps: P5.7
+- [x] **P5.8 — Force history + read-only view** · Deps: P5.7
   - Build: finished runs listed in the rail, re-open read-only (roster, board, per-worker diffs, no actions); `GET /force/{id}/board|tasks`.
   - Files: `apps/web/src/components/layout/RailPanel.tsx`, `inspector/ForcePanel.tsx`, `internal/httpapi/force.routes.go`.
   - Verify: reopen a completed run → read-only badge, data intact; delete soft-hides it and cleans worktrees.

@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
-import { cn } from '@/lib/utils';
+import { cn, formatRelativeTime } from '@/lib/utils';
 import type { ForceBoardEntryDto, ForceChannel, ForceMemberDto } from '@/lib/api';
 import {
   FORCE_MESSAGE_MAX_CHARS,
@@ -58,9 +59,10 @@ function useNowMs(active: boolean): number {
  * Inspector Force panel (DESIGN.md §5.5, §5.12, §6.4): run header with status
  * and `Stop force`, budgets readout, roster cards (or the roster table above
  * four workers) with `Message` / `Stop` per agent, the board feed with channel
- * filter tabs and mention graph, and the per-worker diffs with `Review &
- * apply` once the run is finished. Data comes from the Force store, which is
- * fed live by the SSE stream.
+ * filter tabs and mention graph, and the per-worker diffs. Active runs stream
+ * live from the Force store; a finished run re-opens read-only (roster, board
+ * and diffs intact, no Message/Stop/apply buttons) with a `Delete run` action
+ * (soft-delete + worktree cleanup, P5.8).
  */
 export function ForcePanel() {
   const {
@@ -80,7 +82,7 @@ export function ForcePanel() {
     sendMessage,
     stopMember,
     openStopDialog,
-    openApplyDialog,
+    deleteRun,
   } = useForceStore();
 
   const [channel, setChannel] = useState<ForceChannel>('ALL');
@@ -88,11 +90,16 @@ export function ForcePanel() {
   const [messageText, setMessageText] = useState('');
   const [messageSending, setMessageSending] = useState(false);
   const [messageError, setMessageError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [stoppingMember, setStoppingMember] = useState<string | null>(null);
 
   const runId = run?.id ?? null;
   const runStatus = run?.status ?? null;
   const active = runStatus !== null && isActiveForceStatus(runStatus);
+  // P5.8: finished runs re-open read-only — no run-control actions in the panel.
+  const readOnly = !active;
   const nowMs = useNowMs(active);
 
   // Reset the inline message input when the run changes.
@@ -101,6 +108,9 @@ export function ForcePanel() {
     setMessageText('');
     setMessageError(null);
     setMessageSending(false);
+    setDeleteOpen(false);
+    setDeleting(false);
+    setDeleteError(null);
   }, [runId]);
 
   // Finished runs load their per-worker diffs for the roster summaries.
@@ -137,6 +147,20 @@ export function ForcePanel() {
       setMessageSending(false);
     }
   }, [messageFor, messageSending, messageText, runId, sendMessage]);
+
+  const confirmDelete = useCallback(async () => {
+    if (!runId || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteRun(runId);
+      setDeleteOpen(false);
+    } catch (caught) {
+      setDeleteError(forceErrorMessage(caught, 'Could not delete the Force run.'));
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleteRun, deleting, runId]);
 
   const stopOne = useCallback(
     async (member: ForceMemberDto) => {
@@ -268,9 +292,9 @@ export function ForcePanel() {
             <h2 className="break-words text-ui font-medium text-foreground">Force · {run.title}</h2>
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
               <span>{forceRunStatusLabel(run.status)}</span>
-              {!active ? (
-                <span className="font-mono">
-                  · Read-only · finished {formatTimeUTC(run.finished_at)} UTC
+              {readOnly ? (
+                <span className="font-mono" data-force-readonly>
+                  · Read-only · finished {formatRelativeTime(run.finished_at ?? run.updated_at)}
                 </span>
               ) : null}
               {run.error_code ? (
@@ -290,7 +314,20 @@ export function ForcePanel() {
             >
               Stop force
             </Button>
-          ) : null}
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
+              className="shrink-0"
+            >
+              Delete run
+            </Button>
+          )}
         </div>
 
         {/* Budgets readout */}
@@ -372,26 +409,28 @@ export function ForcePanel() {
                       <td className="px-2.5 py-1.5">
                         <span className="flex flex-col">
                           <span className="font-medium text-foreground">{member.name}</span>
-                          <span className="flex gap-1.5">
-                            <button
-                              type="button"
-                              className={QUIET_BUTTON}
-                              disabled={!active || isTerminalMemberStatus(member.status)}
-                              onClick={() => openMessage(member)}
-                            >
-                              Message
-                            </button>
-                            {active && !isTerminalMemberStatus(member.status) ? (
+                          {!readOnly ? (
+                            <span className="flex gap-1.5">
                               <button
                                 type="button"
                                 className={QUIET_BUTTON}
-                                disabled={stoppingMember === member.id}
-                                onClick={() => void stopOne(member)}
+                                disabled={isTerminalMemberStatus(member.status)}
+                                onClick={() => openMessage(member)}
                               >
-                                Stop
+                                Message
                               </button>
-                            ) : null}
-                          </span>
+                              {!isTerminalMemberStatus(member.status) ? (
+                                <button
+                                  type="button"
+                                  className={QUIET_BUTTON}
+                                  disabled={stoppingMember === member.id}
+                                  onClick={() => void stopOne(member)}
+                                >
+                                  Stop
+                                </button>
+                              ) : null}
+                            </span>
+                          ) : null}
                         </span>
                       </td>
                       <td className="px-2.5 py-1.5">
@@ -482,28 +521,30 @@ export function ForcePanel() {
                       </Badge>
                     ) : null}
                   </div>
-                  <div className="mt-1.5 flex items-center gap-1">
-                    <button
-                      type="button"
-                      className={QUIET_BUTTON}
-                      aria-expanded={selected}
-                      disabled={!active || terminal}
-                      onClick={() => openMessage(member)}
-                    >
-                      Message
-                    </button>
-                    {active && !terminal ? (
+                  {!readOnly ? (
+                    <div className="mt-1.5 flex items-center gap-1">
                       <button
                         type="button"
                         className={QUIET_BUTTON}
-                        disabled={stoppingMember === member.id}
-                        onClick={() => void stopOne(member)}
+                        aria-expanded={selected}
+                        disabled={terminal}
+                        onClick={() => openMessage(member)}
                       >
-                        {stoppingMember === member.id ? 'Stopping…' : 'Stop'}
+                        Message
                       </button>
-                    ) : null}
-                  </div>
-                  {selected ? renderMessageInput(member) : null}
+                      {!terminal ? (
+                        <button
+                          type="button"
+                          className={QUIET_BUTTON}
+                          disabled={stoppingMember === member.id}
+                          onClick={() => void stopOne(member)}
+                        >
+                          {stoppingMember === member.id ? 'Stopping…' : 'Stop'}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {!readOnly && selected ? renderMessageInput(member) : null}
                 </li>
               );
             })}
@@ -560,24 +601,11 @@ export function ForcePanel() {
         )}
       </section>
 
-      {/* Worker diffs + apply */}
-      {!active ? (
+      {/* Worker diffs (read-only history view; apply lives on the canvas card) */}
+      {readOnly ? (
         <section aria-label="Worker diffs" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-micro uppercase text-muted-foreground">Worker diffs</h3>
-            {run.status === 'completed' ? (
-              <Button
-                type="button"
-                size="xs"
-                disabled={diffsLoading && !diffs}
-                onClick={() => {
-                  if (!diffs) void loadDiffs(run.id);
-                  openApplyDialog();
-                }}
-              >
-                Review &amp; apply
-              </Button>
-            ) : null}
           </div>
           {diffsLoading && !diffs ? (
             <p role="status" className="text-micro text-muted-foreground">
@@ -634,6 +662,63 @@ export function ForcePanel() {
           ) : null}
         </section>
       ) : null}
+
+      <Dialog
+        open={deleteOpen && readOnly}
+        onOpenChange={(next) => {
+          if (deleting) return;
+          if (!next) {
+            setDeleteOpen(false);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-dialog shadow-highlight sm:max-w-md">
+          <DialogHeader className="border-b border-border px-4 py-3">
+            <DialogTitle className="text-title">Delete Force run?</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            <p className="text-body text-muted-foreground">
+              <span className="font-medium text-foreground">{run.title}</span> will be hidden from
+              history and its worktrees removed. Worker branches are kept, and the roster, board and
+              transcripts stay in the database.
+            </p>
+            {deleteError ? (
+              <p
+                role="alert"
+                className="mt-3 break-words rounded-md border border-error-border bg-error-bg px-2.5 py-2 text-ui text-error-text"
+              >
+                {deleteError}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border bg-sidebar px-4 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => {
+                setDeleteOpen(false);
+                setDeleteError(null);
+              }}
+            >
+              <span>Cancel</span>
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              aria-busy={deleting || undefined}
+              onClick={() => void confirmDelete()}
+            >
+              {deleting ? (
+                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              <span>{deleting ? 'Deleting…' : 'Delete run'}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import {
   FORCE_MAX_WORKERS,
   applyMemberEvent,
   applyTaskEvent,
+  boardEntryFromRow,
   clampWorkerCount,
   forceErrorMessage,
   isActiveForceStatus,
@@ -291,6 +292,16 @@ export function ForceProvider({ children }: { children: ReactNode }) {
         if (token !== streamTokenRef.current) return;
         setRun(detail);
         if (isTerminalForceStatus(detail.status)) {
+          // Re-read the board from the server (GET /force/{id}/board) so the
+          // finished run's history view is the authoritative feed.
+          try {
+            const page = await api.force.board(runId, { limit: 500 });
+            if (token === streamTokenRef.current) {
+              setBoard(page.items.map(boardEntryFromRow));
+            }
+          } catch {
+            // Keep the streamed board when the final read fails.
+          }
           if (detail.status === 'completed') void loadDiffs(runId);
           void refreshSessions().catch(() => undefined);
           const wsId = workspaceIdRef.current;
@@ -344,12 +355,30 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       if (token !== streamTokenRef.current) return;
       setLoading(false);
       setRun(detail);
-      // The stream opens with a snapshot (run, members, tasks, board entries)
-      // and then streams live events; a finished run's stream closes after the
-      // snapshot.
-      void openStream(runId, token, isActiveForceStatus(detail.status));
+      if (isActiveForceStatus(detail.status)) {
+        // Active run: the stream opens with a snapshot (run, members, tasks,
+        // board entries) and then streams live events.
+        void openStream(runId, token, true);
+        return;
+      }
+      // P5.8: a finished run re-opens read-only — load its board from the API
+      // (GET /force/{id}/board) and its worker diffs, with no live stream.
+      setStreamState('closed');
+      void (async () => {
+        try {
+          const page = await api.force.board(runId, { limit: 500 });
+          if (token === streamTokenRef.current) setBoard(page.items.map(boardEntryFromRow));
+        } catch (caught) {
+          if (token === streamTokenRef.current) {
+            setError(forceErrorMessage(caught, 'Could not load the board.'));
+          }
+        }
+        if (token === streamTokenRef.current && detail.status === 'completed') {
+          void loadDiffs(runId);
+        }
+      })();
     },
-    [openStream, setBoard],
+    [loadDiffs, openStream, setBoard],
   );
 
   const refreshRuns = useCallback(async () => {

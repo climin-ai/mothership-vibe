@@ -413,6 +413,47 @@ func (s *BoardService) Read(ctx context.Context, runID string, filter ReadFilter
 	return entries, nil
 }
 
+// ReadPage returns one page of board entries ordered by seq with cursor paging
+// (GET /force/{id}/board, docs/API.md §9.9). Channel "" or "ALL" means every
+// channel; limit defaults to 100 and must be 1..MaxBoardReadLimit (500).
+func (s *BoardService) ReadPage(ctx context.Context, runID string, filter ReadFilter, cursor string) ([]db.ForceBoardEntry, *string, error) {
+	if err := validateRunID(runID); err != nil {
+		return nil, nil, err
+	}
+	channel := strings.ToUpper(strings.TrimSpace(filter.Channel))
+	if channel == "ALL" {
+		channel = ""
+	}
+	if channel != "" && !validChannel(channel) {
+		return nil, nil, services.ValidationErr("channel must be ALL, DEFAULT or TOPIC")
+	}
+	if filter.SinceSeq < 0 {
+		return nil, nil, services.ValidationErr("since_seq must be >= 0")
+	}
+	limit := filter.Limit
+	if limit == 0 {
+		limit = 100
+	}
+	if limit < 1 || limit > MaxBoardReadLimit {
+		return nil, nil, services.ValidationErr("limit must be between 1 and %d", MaxBoardReadLimit)
+	}
+	entries, next, err := s.q.ListForceBoardEntries(ctx, runID, db.ForceBoardFilter{
+		Channel:  channel,
+		Agent:    strings.TrimSpace(filter.Agent),
+		SinceSeq: filter.SinceSeq,
+	}, db.ListParams{Limit: limit, Cursor: strings.TrimSpace(cursor)})
+	if err != nil {
+		if errors.Is(err, db.ErrInvalidCursor) {
+			return nil, nil, services.ValidationErr("Invalid cursor")
+		}
+		return nil, nil, err
+	}
+	if entries == nil {
+		entries = []db.ForceBoardEntry{}
+	}
+	return entries, next, nil
+}
+
 // ---------------------------------------------------------------------- wait
 
 type wakeSignal struct {
