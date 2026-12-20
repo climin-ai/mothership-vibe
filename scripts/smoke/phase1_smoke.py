@@ -16,7 +16,7 @@ What this script does, from a brand-new profile directory:
   4. drives the UI like a user:
        Settings -> Providers -> Connect Custom OpenAI API -> name "Smoke Local",
        API URL = the fake LLM, model "smoke-model", API key "smoke-key",
-       "Set as default" -> Add Provider;
+       "Set as default" -> Add provider;
        Open Folder -> native "Select Folder" dialog -> <workdir>/repo;
        type "List the files in this repository." in the composer and press Enter;
   5. asserts the streamed reply + tool call in the UI and in SQLite:
@@ -601,7 +601,7 @@ class Phase1Smoke:
         mid_x = window["x"] + window["width"] // 2
         mid_y = window["y"] + window["height"] // 2
         for _ in range(40):
-            buttons = self.find(role="button", name="Add Provider")
+            buttons = self.find(role="button", name="Add provider")
             if buttons:
                 _, y, _, h = self.extents(buttons[0])
                 if y >= window["y"] + 30 and y + h <= window["y"] + window["height"] - 8:
@@ -624,7 +624,7 @@ class Phase1Smoke:
             self.fail("'Set as default' checkbox did not become checked")
         self.screenshot("01-provider-form.png")
 
-        self.click(self.find(role="button", name="Add Provider")[0])
+        self.click(self.find(role="button", name="Add provider")[0])
 
         def provider_row():
             rows = self.query(

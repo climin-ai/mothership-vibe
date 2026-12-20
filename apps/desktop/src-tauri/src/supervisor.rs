@@ -125,6 +125,45 @@ fn expand_home(path: &str, home: &str) -> PathBuf {
     }
 }
 
+/// Resolve the directory that holds packaged sidecar resources.
+///
+/// Tauri resolves `${exe_dir}/../lib/${productName}` (so `/usr/lib/Mothership
+/// Vibe` for this app), but the nfpm packages install resources under
+/// `/usr/lib/mothership-vibe` (the package name). Prefer a directory that
+/// actually contains the Go sidecar: Tauri's resource dir first, then
+/// `${exe_dir}/../lib/mothership-vibe`, then `/usr/lib/mothership-vibe`, and
+/// finally Tauri's original answer so spawn errors still name a real path.
+pub fn resolve_resource_dir(tauri_resource_dir: Option<PathBuf>) -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    pick_resource_dir(tauri_resource_dir, exe_dir.as_deref())
+}
+
+/// Pure precedence rule for [`resolve_resource_dir`] (unit-tested with temp
+/// paths instead of the real install layout).
+fn pick_resource_dir(
+    tauri_resource_dir: Option<PathBuf>,
+    exe_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = &tauri_resource_dir {
+        if dir.join("vibe-server").exists() {
+            return Some(dir.clone());
+        }
+    }
+    if let Some(exe_dir) = exe_dir {
+        let packaged = exe_dir.join("../lib/mothership-vibe");
+        if packaged.join("vibe-server").exists() {
+            return Some(packaged.canonicalize().unwrap_or(packaged));
+        }
+    }
+    let system = PathBuf::from("/usr/lib/mothership-vibe");
+    if system.join("vibe-server").exists() {
+        return Some(system);
+    }
+    tauri_resource_dir
+}
+
 /// Locate the Go sidecar binary:
 /// 1. `VIBE_API_BIN` override,
 /// 2. (debug builds only) dev build at `apps/server-go/bin/vibe-server`,
@@ -1106,6 +1145,34 @@ mod tests {
         assert_eq!(program.program, PathBuf::from("/custom/vibe-automation"));
         let blank = pick_automation_program(Some("   "), &dev_dist, Some(&exe_dir), Some(&resource_dir), &venv_python, &module_dir);
         assert_eq!(blank.program, dev_dist);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pick_resource_dir_prefers_the_directory_with_the_go_sidecar() {
+        let root = std::env::temp_dir().join(format!("mv-sup-res-{}", generate_token()));
+        let exe_dir = root.join("usr/bin");
+        let package_lib = root.join("usr/lib/mothership-vibe");
+        let tauri_lib = root.join("usr/lib/Mothership Vibe");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::create_dir_all(&package_lib).unwrap();
+        std::fs::create_dir_all(&tauri_lib).unwrap();
+
+        // Neither directory has the sidecar: Tauri's answer is returned as-is.
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir));
+        assert_eq!(picked, Some(tauri_lib.clone()));
+
+        // The nfpm layout (/usr/lib/mothership-vibe) wins over Tauri's
+        // productName directory when it holds the Go sidecar.
+        touch(&package_lib.join("vibe-server"));
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir)).unwrap();
+        assert_eq!(picked.canonicalize().unwrap(), package_lib.canonicalize().unwrap());
+
+        // Tauri's own resource dir still wins when it contains the sidecar.
+        touch(&tauri_lib.join("vibe-server"));
+        let picked = pick_resource_dir(Some(tauri_lib.clone()), Some(&exe_dir)).unwrap();
+        assert_eq!(picked, tauri_lib);
 
         let _ = std::fs::remove_dir_all(&root);
     }

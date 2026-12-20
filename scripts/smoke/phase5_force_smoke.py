@@ -521,7 +521,7 @@ class ForceSmoke(p1.Phase1Smoke):
         self.log("run completed with captain verdict PASS; main tree untouched while private branches hold the work")
 
     def step_apply_and_pr(self) -> None:
-        self.log("step 7/8: Review & apply both privates, then Commit & Open PR")
+        self.log("step 7/8: Review & apply both privates, then Commit and open PR")
         self.click(self.wait_find(role="button", name="Review & apply", timeout=15))
         self.wait_text("Apply selected privates", timeout=10)
         for name in ("Apply private-1", "Apply private-2"):
@@ -553,7 +553,7 @@ class ForceSmoke(p1.Phase1Smoke):
         self.screenshot("06-diff-card.png")
         self.log("Apply wrote both private files into the main tree; diff card shows them")
 
-        self.scroll_until_visible(role="button", contains="Commit & Open PR")
+        self.scroll_until_visible(role="button", contains="Commit and open PR")
         self.fill(self.wait_find(role="entry", name="Branch name", timeout=10), "vibe/force-smoke")
         self.fill(
             self.wait_find(role="entry", name="Commit message", timeout=10),
@@ -564,7 +564,7 @@ class ForceSmoke(p1.Phase1Smoke):
             "Force: add retry logic",
         )
         time.sleep(0.2)
-        self.click(self.wait_find(role="button", contains="Commit & Open PR", timeout=10))
+        self.click(self.wait_find(role="button", contains="Commit and open PR", timeout=10))
         pr = self.wait_for(
             lambda: (
                 self.query(

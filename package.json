@@ -15,6 +15,7 @@
     "build:web": "pnpm --filter @mothership/web build",
     "dev:desktop": "pnpm --filter @mothership/desktop dev",
     "build:desktop": "pnpm --filter @mothership/desktop build",
+    "build:packages": "bash packaging/build.sh",
     "typecheck": "pnpm -r typecheck",
     "test:web": "pnpm --filter @mothership/web test",
     "test:shared": "pnpm --filter @mothership/shared test",

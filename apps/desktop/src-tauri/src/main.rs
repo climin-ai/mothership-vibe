@@ -77,7 +77,10 @@ fn main() {
             }
         }))
         .setup(|app| {
-            let resource_dir = app.path().resource_dir().ok();
+            // Tauri resolves /usr/lib/<productName>; the nfpm packages use
+            // /usr/lib/mothership-vibe, so resolve the directory that actually
+            // holds the bundled sidecars.
+            let resource_dir = supervisor::resolve_resource_dir(app.path().resource_dir().ok());
             let cfg = SidecarConfig::from_env(resource_dir);
             let supervisor = Supervisor::new(cfg);
             supervisor.start();

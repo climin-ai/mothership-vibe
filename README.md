@@ -278,6 +278,7 @@ Run from the repository root:
 | `pnpm build:web` | Type-check and build the SPA (`tsc` + `vite build`) |
 | `pnpm dev:desktop` | Launch the Tauri 2 desktop shell in dev mode |
 | `pnpm build:desktop` | Build the Tauri desktop app |
+| `pnpm build:packages` | Build the production binaries and the three Linux packages (`.deb`, `.rpm`, `.pkg.tar.zst` + `SHA256SUMS`) into `dist/packages/` via `packaging/build.sh` (requires `nfpm` on PATH) |
 | `pnpm test:web` | Run the web Vitest suite (`--passWithNoTests`) |
 | `pnpm typecheck` | Run `typecheck` across all workspace packages |
 | `pnpm lint` | ESLint across the repo + the [languages.md](languages.md) boundary check |
@@ -285,6 +286,17 @@ Run from the repository root:
 | `pnpm format` / `pnpm format:check` | Prettier write / check |
 
 Package-level scripts: `apps/web` (`dev`, `build`, `preview`, `typecheck`, `test`) and `apps/desktop` (`dev`, `build`, `tauri`, `build:automation`). `apps/desktop` `dev`/`build` first run `../automation-py/build.sh` to build and stage the PyInstaller automation binary (`binaries/vibe-automation-<triple>`) that `tauri.conf.json`'s `bundle.externalBin` requires — create `apps/automation-py/.venv` with the `build` extra first (see [docs/SETUP.md](docs/SETUP.md#2-clone-and-install)).
+
+### Build the Linux packages
+
+`packaging/build.sh` (wrapped by `pnpm build:packages`) produces the same three x86_64 packages the release workflow publishes: it checks manifest version parity (`apps/web`, `packages/shared`, `apps/desktop`, `tauri.conf.json`, `Cargo.toml`), builds the SPA and copies it into `apps/desktop/dist`, builds the static Go sidecar (`target/release/vibe-server`) and the PyInstaller automation sidecar (`target/release/vibe-automation`), runs the production Tauri build with `--features tauri/custom-protocol`, verifies `mothership-vibe --version`, then packages with `nfpm` from `packaging/nfpm.yaml`:
+
+```bash
+VERSION=0.1.0 pnpm build:packages              # or: VERSION=0.1.0 packaging/build.sh
+VERSION=0.1.0 packaging/build.sh --skip-build  # re-package existing artifacts
+```
+
+The package layout is `/usr/bin/mothership-vibe`, `/usr/bin/vibe-automation`, `/usr/lib/mothership-vibe/vibe-server`, a desktop entry, hicolor icons 32–512 and the LICENSE; installs are `/usr/share/doc/mothership-vibe/LICENSE` (deb/rpm) or `/usr/share/licenses/mothership-vibe/LICENSE` (Arch). AppImage, Flatpak, Snap and tarballs are not produced.
 
 ---
 
