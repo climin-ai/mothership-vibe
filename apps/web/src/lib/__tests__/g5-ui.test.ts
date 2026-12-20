@@ -177,7 +177,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Keyring');
     expect(settings).toContain('Master key');
     expect(settings).toContain('VibeGlyph');
-    expect(settings).toContain('Version 0.1.0');
+    expect(settings).toContain('Version {__APP_VERSION__}');
     expect(settings).toContain(
       'Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL',
     );

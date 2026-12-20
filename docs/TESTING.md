@@ -573,7 +573,7 @@ Suite (651 tests in 51 files) covers stores, diff-review state machine, composer
 
 | Scenario | Input | Expected result |
 | :--- | :--- | :--- |
-| Version parity | `VERSION=0.1.0 packaging/build.sh`; any manifest at a different version | all five manifests (`apps/web/package.json`, `packages/shared/package.json`, `apps/desktop/package.json`, `tauri.conf.json`, `Cargo.toml`) must equal `$VERSION`; a mismatch fails before building |
+| Version parity | `packaging/build.sh` (default version from `apps/web/package.json`); any manifest at a different version | all five manifests (`apps/web/package.json`, `packages/shared/package.json`, `apps/desktop/package.json`, `tauri.conf.json`, `Cargo.toml`) must equal `$VERSION`; a mismatch fails before building |
 | Production build | `packaging/build.sh` (or `--skip-build` on existing artifacts) | builds `apps/web/dist` → `apps/desktop/dist` (embedded), static Go `target/release/vibe-server`, PyInstaller `target/release/vibe-automation`, Tauri release with `--features tauri/custom-protocol`; `mothership-vibe --version` prints `mothership-vibe 0.1.0` |
 | `.deb` contents | `nfpm pkg --packager deb` | `mothership-vibe_0.1.0_amd64.deb`; files `/usr/bin/mothership-vibe`, `/usr/bin/vibe-automation`, `/usr/lib/mothership-vibe/vibe-server`, `/usr/share/applications/mothership-vibe.desktop`, hicolor icons 32–512, `/usr/share/doc/mothership-vibe/LICENSE`; Depends `libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1`; `postinst`/`prerm` scripts present |
 | `.rpm` contents | `nfpm pkg --packager rpm` | `mothership-vibe-0.1.0-1.x86_64.rpm`; same files with `/usr/share/doc/mothership-vibe/LICENSE`; Requires `webkit2gtk4.1, gtk3, libayatana-appindicator-gtk3`; postinstall/preuninstall scriptlets |

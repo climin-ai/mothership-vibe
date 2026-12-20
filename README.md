@@ -292,8 +292,9 @@ Package-level scripts: `apps/web` (`dev`, `build`, `preview`, `typecheck`, `test
 `packaging/build.sh` (wrapped by `pnpm build:packages`) produces the same three x86_64 packages the release workflow publishes: it checks manifest version parity (`apps/web`, `packages/shared`, `apps/desktop`, `tauri.conf.json`, `Cargo.toml`), builds the SPA and copies it into `apps/desktop/dist`, builds the static Go sidecar (`target/release/vibe-server`) and the PyInstaller automation sidecar (`target/release/vibe-automation`), runs the production Tauri build with `--features tauri/custom-protocol`, verifies `mothership-vibe --version`, then packages with `nfpm` from `packaging/nfpm.yaml`:
 
 ```bash
-VERSION=0.1.0 pnpm build:packages              # or: VERSION=0.1.0 packaging/build.sh
-VERSION=0.1.0 packaging/build.sh --skip-build  # re-package existing artifacts
+pnpm build:packages              # version comes from apps/web/package.json
+packaging/build.sh --skip-build  # re-package existing artifacts
+VERSION=0.1.0 pnpm build:packages  # optional explicit version (must match all manifests)
 ```
 
 The package layout is `/usr/bin/mothership-vibe`, `/usr/bin/vibe-automation`, `/usr/lib/mothership-vibe/vibe-server`, a desktop entry, hicolor icons 32–512 and the LICENSE; installs are `/usr/share/doc/mothership-vibe/LICENSE` (deb/rpm) or `/usr/share/licenses/mothership-vibe/LICENSE` (Arch). AppImage, Flatpak, Snap and tarballs are not produced.

@@ -1936,7 +1936,7 @@ export function SettingsDialog({
                   <div className="flex flex-col items-center gap-3 text-center">
                     <VibeGlyph className="h-12 w-12" title="Mothership Vibe" />
                     <h2 className="text-display text-foreground">Mothership Vibe</h2>
-                    <p className="font-mono text-code text-muted-foreground">Version 0.1.0</p>
+                    <p className="font-mono text-code text-muted-foreground">Version {__APP_VERSION__}</p>
                     <p className="text-body text-muted-foreground">
                       Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL
                     </p>

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the three native Linux packages (P6.3) from source with nfpm.
 #
-#   VERSION=0.1.0 packaging/build.sh                # build everything + package
-#   VERSION=0.1.0 packaging/build.sh --skip-build   # package existing artifacts
+#   packaging/build.sh                # build everything + package (version from package.json)
+#   VERSION=0.1.0-rc.1 packaging/build.sh --skip-build   # override / package existing artifacts
 #   OUT_DIR=dist/packages packaging/build.sh
 #
 # Artifacts produced in $OUT_DIR (same names as the release workflow):
@@ -22,7 +22,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${VERSION:-0.1.0}"
+# Default to the version in apps/web/package.json (all manifests must match it).
+DEFAULT_VERSION="$(node -e 'const fs=require("node:fs");process.stdout.write(String(JSON.parse(fs.readFileSync("apps/web/package.json","utf8")).version??""))')"
+VERSION="${VERSION:-$DEFAULT_VERSION}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist/packages}"
 SKIP_BUILD=0
 for arg in "$@"; do

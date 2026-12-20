@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -18,6 +19,10 @@ import { themeBootstrapPlugin } from './src/lib/theme-bootstrap';
  * app still works because `localhost` is a secure context, so the Secure cookie
  * is accepted over plain HTTP.
  */
+const packageVersion: string = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+).version;
+
 export default defineConfig(() => {
   const useHttps = process.env.DEV_HTTPS !== 'false';
   // scripts/dev-web.mjs starts the Go sidecar with a random per-launch bearer
@@ -35,6 +40,10 @@ export default defineConfig(() => {
   };
 
   return {
+    define: {
+      // Surface the app version (package.json) in the UI (Settings → About).
+      __APP_VERSION__: JSON.stringify(packageVersion),
+    },
     plugins: [
       ...(useHttps ? [react(), tailwindcss(), mkcert()] : [react(), tailwindcss()]),
       // E2: emits the pre-paint appearance asset at `/theme.js` and serves it in dev.
