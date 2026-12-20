@@ -159,29 +159,32 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
     );
   });
 
-  it('Rust shell exposes the native menu, tray and notification command', () => {
+  it('Rust shell exposes the tray and notification command with no native menubar', () => {
     const main = repoSource('apps/desktop/src-tauri/src/main.rs');
     expect(main).toContain('mod menu;');
     expect(main).toContain('mod notifications;');
     expect(main).toContain('mod tray;');
     expect(main).toContain('tauri_plugin_notification::init()');
-    expect(main).toContain('menu::build_menu(');
+    // No in-window GTK menubar: the Vibe Shell header is the only chrome.
+    expect(main).not.toContain('menu::build_menu(');
+    expect(main).not.toContain('app.set_menu(');
     expect(main).toContain('tray::build_tray(');
-    expect(main).toContain('on_menu_event');
     expect(main).toContain('notifications::vibe_notify');
 
     const menu = repoSource('apps/desktop/src-tauri/src/menu.rs');
+    expect(menu).not.toContain('pub fn build_menu');
     for (const label of ['"File"', '"Edit"', '"View"', '"Window"', '"Help"']) {
-      expect(menu).toContain(label);
+      expect(menu).not.toContain(label);
     }
-    expect(menu).toContain('PredefinedMenuItem::undo');
-    expect(menu).toContain('PredefinedMenuItem::copy');
-    expect(menu).toContain('PredefinedMenuItem::paste');
     expect(menu).toContain('ID_ZOOM_IN');
     expect(menu).toContain('ID_ZOOM_OUT');
     expect(menu).toContain('ID_ZOOM_RESET');
     expect(menu).toContain('vibe-native-menu');
     expect(menu).toContain('window.set_zoom(zoom)');
+
+    const config = repoSource('apps/desktop/src-tauri/tauri.conf.json');
+    expect(config).toContain('"decorations": false');
+    expect(config).toContain('"transparent": true');
 
     const notifications = repoSource('apps/desktop/src-tauri/src/notifications.rs');
     expect(notifications).toContain('#[tauri::command]');

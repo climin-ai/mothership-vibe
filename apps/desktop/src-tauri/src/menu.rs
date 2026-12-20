@@ -1,14 +1,12 @@
-//! Native application menu (PRD §5.1 A5): File / Edit / View / Window / Help.
+//! Native menu actions for the system tray (no in-window menubar).
 //!
-//! Items with app behavior emit a `vibe-native-menu` DOM event into the main
-//! webview; the SPA's VibeShell listener runs the same action as its keyboard
-//! shortcut. Edit items use the platform predefined roles and zoom is applied
-//! directly to the webview, so no business logic lives in Rust (languages.md
-//! §6.5).
+//! The app has no GTK menubar — the Vibe Shell header is the only chrome. Tray
+//! items emit a `vibe-native-menu` DOM event into the main webview; the SPA's
+//! VibeShell listener runs the same action as its keyboard shortcut, so no
+//! business logic lives in Rust (languages.md §6.5).
 
 use std::sync::Mutex;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 /// DOM event name the webview listens on (`window.addEventListener`).
@@ -32,7 +30,7 @@ pub const MIN_ZOOM: f64 = 0.5;
 pub const MAX_ZOOM: f64 = 2.0;
 pub const ZOOM_STEP: f64 = 0.1;
 
-/// Zoom factor shared by the menu items (managed Tauri state).
+/// Zoom factor shared by the zoom actions (managed Tauri state).
 #[derive(Debug)]
 pub struct ZoomState(pub Mutex<f64>);
 
@@ -71,8 +69,8 @@ fn emit_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 }
 
 /// Dispatches one app-action id to the webview as a `vibe-native-menu` event.
-/// Shared by the native menu and the tray (P6.2) so both go through the same
-/// Vibe Shell handler.
+/// Used by the tray (P6.2) so tray actions go through the same Vibe Shell
+/// handler as keyboard shortcuts.
 pub fn dispatch_menu_action<R: Runtime>(app: &AppHandle<R>, id: &str) {
     emit_menu_event(app, id);
 }
@@ -84,79 +82,6 @@ fn apply_zoom<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, zoom: f
             *current = zoom;
         }
     }
-}
-
-/// Builds the application menu. App-action items carry no GTK accelerator so
-/// the webview's own keyboard map (Ctrl+N, Ctrl+K, …) stays the single handler;
-/// only the native zoom items are bound (Ctrl+= / Ctrl+- / Ctrl+0).
-pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let file = Submenu::with_items(
-        app,
-        "File",
-        true,
-        &[
-            &MenuItem::with_id(app, ID_NEW_SESSION, "New Session", true, None::<&str>)?,
-            &MenuItem::with_id(app, ID_NEW_CHAT, "New Chat", true, None::<&str>)?,
-            &MenuItem::with_id(app, ID_OPEN_FOLDER, "Open Folder…", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, ID_SETTINGS, "Settings…", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some("Quit"))?,
-        ],
-    )?;
-
-    let edit = Submenu::with_items(
-        app,
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, Some("Undo"))?,
-            &PredefinedMenuItem::redo(app, Some("Redo"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, Some("Cut"))?,
-            &PredefinedMenuItem::copy(app, Some("Copy"))?,
-            &PredefinedMenuItem::paste(app, Some("Paste"))?,
-            &PredefinedMenuItem::select_all(app, Some("Select All"))?,
-        ],
-    )?;
-
-    let view = Submenu::with_items(
-        app,
-        "View",
-        true,
-        &[
-            &MenuItem::with_id(app, ID_COMMAND_PALETTE, "Command Palette", true, None::<&str>)?,
-            &MenuItem::with_id(app, ID_TOGGLE_RAIL, "Toggle Rail Panel", true, None::<&str>)?,
-            &MenuItem::with_id(app, ID_TOGGLE_INSPECTOR, "Toggle Inspector", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, ID_ZOOM_IN, "Zoom In", true, Some("CmdOrCtrl+="))?,
-            &MenuItem::with_id(app, ID_ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?,
-            &MenuItem::with_id(app, ID_ZOOM_RESET, "Reset Zoom", true, Some("CmdOrCtrl+0"))?,
-        ],
-    )?;
-
-    let window = Submenu::with_items(
-        app,
-        "Window",
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, Some("Minimize"))?,
-            &PredefinedMenuItem::maximize(app, Some("Maximize"))?,
-            &PredefinedMenuItem::close_window(app, Some("Close Window"))?,
-        ],
-    )?;
-
-    let help = Submenu::with_items(
-        app,
-        "Help",
-        true,
-        &[
-            &MenuItem::with_id(app, ID_WELCOME_TOUR, "Welcome Tour", true, None::<&str>)?,
-            &MenuItem::with_id(app, ID_ABOUT, "About Mothership Vibe", true, None::<&str>)?,
-        ],
-    )?;
-
-    Menu::with_items(app, &[&file, &edit, &view, &window, &help])
 }
 
 /// Handles one native menu selection. Returns `true` when the event was

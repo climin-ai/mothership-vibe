@@ -47,7 +47,7 @@ export function App() {
 
   if (boot.status === 'checking') {
     return (
-      <main className="grid h-full place-items-center bg-background">
+      <main className="grid h-full place-items-center rounded-2xl bg-background">
         <div className="flex items-center gap-2 text-ui text-muted-foreground">
           <Spinner aria-hidden="true" className="h-4 w-4 animate-spin" />
           <span role="status">Connecting to sidecar…</span>
@@ -58,7 +58,7 @@ export function App() {
 
   if (boot.status === 'error') {
     return (
-      <main className="grid min-h-dvh place-items-center bg-background p-4">
+      <main className="grid min-h-dvh place-items-center rounded-2xl bg-background p-4">
         <div
           role="alert"
           className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-error-border bg-error-bg p-4 text-ui text-error-text"

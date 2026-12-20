@@ -223,7 +223,7 @@ function VibeShell() {
   ]);
 
   return (
-    <div className="flex h-dvh w-screen min-w-0 gap-2 overflow-hidden bg-background p-2 pb-[env(safe-area-inset-bottom)]">
+    <div className="flex h-dvh w-screen min-w-0 gap-2 overflow-hidden bg-background p-2 pb-[env(safe-area-inset-bottom)] rounded-2xl">
       <RailPanel />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-highlight">

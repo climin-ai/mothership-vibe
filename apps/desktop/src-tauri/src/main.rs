@@ -85,11 +85,9 @@ fn main() {
             let supervisor = Supervisor::new(cfg);
             supervisor.start();
             app.manage(supervisor);
-            // Native menu (File/Edit/View/Window/Help) + system tray icon.
+            // No native menubar: the app header is the only chrome, so the
+            // window has no top title bar. The system tray keeps quick actions.
             app.manage(menu::ZoomState::default());
-            if let Ok(menu) = menu::build_menu(app.handle()) {
-                let _ = app.set_menu(menu);
-            }
             if let Err(error) = tray::build_tray(app.handle()) {
                 eprintln!("[tray] unavailable: {error}");
             }

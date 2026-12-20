@@ -430,8 +430,16 @@ html {
     height: 100%;
   }
 
+  /* Transparent window: the shell paints its own rounded background so the
+     window corners show the desktop behind them. */
+  html,
+  body,
+  #root {
+    background: transparent;
+  }
+
   body {
-    @apply bg-background font-sans text-body text-foreground antialiased;
+    @apply font-sans text-body text-foreground antialiased;
     text-rendering: optimizeLegibility;
   }
 
