@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
   type ClipboardEvent,
   type DragEvent,
   type FormEvent,
@@ -18,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ArrowUp, ChevronDown, Sparkles, Attachment, Stop } from '@neaticons/react';
 import { BorderBeam } from 'border-beam';
+import { MetalFx, useMetalBend } from 'metal-fx';
 import {
   REASONING_EFFORT_LABELS,
   SESSION_MODE_LABELS,
@@ -163,6 +165,51 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+/**
+ * Circular liquid-metal send button (Libraries.dev metal-fx): the composer's
+ * send action, with the cursor dent (`useMetalBend`) and a reflection on the
+ * model chip. Mounted only in the idle state, so its bend hook always sees a
+ * mounted node; the shader pauses under reduced motion and the package falls
+ * back to the plain child without WebGL2.
+ */
+function MetalSendButton({
+  disabled,
+  theme,
+  reducedMotion,
+  reflectionTargets,
+}: {
+  disabled: boolean;
+  theme: 'dark' | 'light';
+  reducedMotion: boolean;
+  reflectionTargets: ReadonlyArray<{ ref: RefObject<HTMLElement | null>; strength?: number }>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMetalBend(ref as RefObject<HTMLElement | null>);
+  return (
+    <MetalFx
+      ref={ref}
+      variant="circle"
+      preset="chromatic"
+      theme={theme}
+      strength={0.9}
+      innerShadow
+      paused={reducedMotion}
+      disableGlow={reducedMotion}
+      reflectionTargets={reflectionTargets}
+      style={{ opacity: disabled ? 0.45 : 1 }}
+    >
+      <button
+        type="submit"
+        disabled={disabled}
+        aria-label="Send prompt"
+        className="flex h-8 w-8 items-center justify-center rounded-full text-foreground transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+      >
+        <ArrowUp aria-hidden="true" className="h-4 w-4" />
+      </button>
+    </MetalFx>
+  );
+}
+
 export function FloatingComposer({
   value,
   onChange,
@@ -201,6 +248,11 @@ export function FloatingComposer({
   const reducedMotion = usePrefersReducedMotion();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const modelChipRef = useRef<HTMLButtonElement>(null);
+  const metalReflectionTargets = useMemo(
+    () => [{ ref: modelChipRef as RefObject<HTMLElement | null>, strength: 0.64 }],
+    [],
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -804,6 +856,7 @@ export function FloatingComposer({
             ) : null}
 
             <button
+              ref={modelChipRef}
               type="button"
               onClick={(event) => onOpenProviderModal(event.currentTarget)}
               aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
@@ -851,15 +904,12 @@ export function FloatingComposer({
                 <Stop aria-hidden="true" className="fill-current" />
               </Button>
             ) : (
-              <Button
-                type="submit"
+              <MetalSendButton
                 disabled={!canSubmit}
-                aria-label="Send prompt"
-                size="icon-sm"
-                className="bg-primary text-primary-foreground hover:bg-primary-hover"
-              >
-                <ArrowUp aria-hidden="true" />
-              </Button>
+                theme={beamTheme}
+                reducedMotion={reducedMotion}
+                reflectionTargets={metalReflectionTargets}
+              />
             )}
           </div>
         </div>
