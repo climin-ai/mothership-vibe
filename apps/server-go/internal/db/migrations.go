@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,11 @@ import (
 type Migration struct {
 	ID  string
 	SQL string
+	// Rebuild marks migrations that rebuild tables (SQLite's only way to change
+	// a CHECK constraint or add a foreign key to an existing table). They run
+	// on a dedicated connection with PRAGMA foreign_keys=OFF and run PRAGMA
+	// foreign_key_check before committing (docs/DATABASE.md §7).
+	Rebuild bool
 }
 
 // Migrations is the ordered list applied on boot. Schema migrations from
@@ -296,6 +302,173 @@ CREATE TRIGGER IF NOT EXISTS trg_messages_fts_au AFTER UPDATE OF content ON mess
 END;
 INSERT INTO messages_fts(messages_fts) VALUES('rebuild');`,
 	},
+	{
+		// Multi-agent Force schema (docs/DATABASE.md §2.11–2.14, P5.1). The plan
+		// numbered this migration 010; the Force tool names, approval_status and
+		// sandbox_layer already live in 007_create_tool_calls, so only the four
+		// Force tables plus the sessions/runs extensions are added here. The
+		// sessions and runs tables are rebuilt (Rebuild: true) because SQLite
+		// cannot ALTER a CHECK constraint or add a column-level FK in place.
+		ID:      "016_create_force_tables",
+		Rebuild: true,
+		SQL: `
+CREATE TABLE IF NOT EXISTS force_runs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  coordinator_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planning'
+    CHECK (status IN ('planning','running','completed','stopped','failed')),
+  worker_count INTEGER NOT NULL DEFAULT 3 CHECK (worker_count BETWEEN 1 AND 8),
+  max_turns_per_worker INTEGER NOT NULL DEFAULT 20 CHECK (max_turns_per_worker > 0),
+  wall_clock_seconds INTEGER NOT NULL DEFAULT 1800 CHECK (wall_clock_seconds > 0),
+  token_ceiling INTEGER NOT NULL DEFAULT 2000000 CHECK (token_ceiling > 0),
+  tokens_used INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  error_code TEXT DEFAULT NULL,
+  started_at TEXT DEFAULT NULL,
+  finished_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_force_runs_workspace_created
+  ON force_runs(workspace_id, created_at DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS force_members (
+  id TEXT PRIMARY KEY,
+  force_run_id TEXT NOT NULL REFERENCES force_runs(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('coordinator','worker')),
+  status TEXT NOT NULL DEFAULT 'idle'
+    CHECK (status IN ('idle','working','waiting','done','failed','stopped')),
+  branch_name TEXT DEFAULT NULL,
+  worktree_path TEXT DEFAULT NULL,
+  tokens_used INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  turns_used INTEGER NOT NULL DEFAULT 0 CHECK (turns_used >= 0),
+  error_code TEXT DEFAULT NULL,
+  finished_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (force_run_id, name),
+  CHECK (role <> 'worker' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_force_members_run ON force_members(force_run_id, name);
+
+CREATE TABLE IF NOT EXISTS force_board (
+  id TEXT PRIMARY KEY,
+  force_run_id TEXT NOT NULL REFERENCES force_runs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  agent TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'DEFAULT' CHECK (channel IN ('ALL','DEFAULT','TOPIC')),
+  mentions_json TEXT NOT NULL DEFAULT '[]',
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_force_board_run_seq
+  ON force_board(force_run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_force_board_run_channel
+  ON force_board(force_run_id, channel, seq);
+
+CREATE TABLE IF NOT EXISTS force_tasks (
+  id TEXT PRIMARY KEY,
+  force_run_id TEXT NOT NULL REFERENCES force_runs(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','done','failed')),
+  claimed_by_member_id TEXT REFERENCES force_members(id) ON DELETE SET NULL,
+  result_summary TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_force_tasks_run_status ON force_tasks(force_run_id, status);
+CREATE INDEX IF NOT EXISTS idx_force_tasks_claimed_by
+  ON force_tasks(claimed_by_member_id) WHERE claimed_by_member_id IS NOT NULL;
+
+-- Rebuild sessions: Force columns + kind='force' requires workspace_id and force_run_id.
+DROP TABLE IF EXISTS sessions_new;
+CREATE TABLE sessions_new (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat', 'force')),
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  force_role TEXT CHECK (force_role IN ('coordinator', 'worker')),
+  branch_name TEXT DEFAULT NULL,
+  worktree_path TEXT DEFAULT NULL,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'New session',
+  model_id TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat', 'force')),
+  reasoning_effort TEXT NOT NULL DEFAULT 'max'
+    CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+  permission_mode TEXT NOT NULL DEFAULT 'folder_jail'
+    CHECK (permission_mode IN ('folder_jail', 'read_only', 'extended_path', 'full_disk')),
+  total_tokens INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+  total_cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+  last_activity_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL,
+  parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  compacted_at TEXT DEFAULT NULL,
+  CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))
+);
+INSERT INTO sessions_new (id, workspace_id, kind, provider_id, title, model_id, mode,
+  reasoning_effort, permission_mode, total_tokens, total_cost_usd, last_activity_at,
+  created_at, updated_at, deleted_at, parent_session_id, compacted_at)
+SELECT id, workspace_id, kind, provider_id, title, model_id, mode,
+  reasoning_effort, permission_mode, total_tokens, total_cost_usd, last_activity_at,
+  created_at, updated_at, deleted_at, parent_session_id, compacted_at
+FROM sessions;
+DROP TABLE sessions;
+ALTER TABLE sessions_new RENAME TO sessions;
+CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+  ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_parent
+  ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_force_run
+  ON sessions(force_run_id) WHERE force_run_id IS NOT NULL;
+
+-- Rebuild runs: add force_run_id for per-run Force aggregation.
+DROP TABLE IF EXISTS runs_new;
+CREATE TABLE runs_new (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  model_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'aborted', 'failed')),
+  input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  context_tokens INTEGER DEFAULT NULL CHECK (context_tokens >= 0),
+  context_limit INTEGER DEFAULT NULL CHECK (context_limit > 0),
+  tokens_per_sec REAL NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  error_code TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO runs_new (id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
+  cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
+  error_code, created_at, updated_at)
+SELECT id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
+  cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
+  error_code, created_at, updated_at
+FROM runs;
+DROP TABLE runs;
+ALTER TABLE runs_new RENAME TO runs;
+CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_force_run
+  ON runs(force_run_id) WHERE force_run_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in
@@ -318,7 +491,13 @@ func Run(ctx context.Context, conn *sql.DB, migrations []Migration) error {
 		if applied[m.ID] {
 			continue
 		}
-		if err := applyOne(ctx, conn, m); err != nil {
+		var err error
+		if m.Rebuild {
+			err = applyRebuild(ctx, conn, m)
+		} else {
+			err = applyOne(ctx, conn, m)
+		}
+		if err != nil {
 			return fmt.Errorf("migration %s: %w", m.ID, err)
 		}
 	}
@@ -350,6 +529,13 @@ func applyOne(ctx context.Context, conn *sql.DB, m Migration) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := execMigration(ctx, tx, m); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func execMigration(ctx context.Context, tx *sql.Tx, m Migration) error {
 	if m.SQL != "" {
 		if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
 			return err
@@ -361,5 +547,67 @@ func applyOne(ctx context.Context, conn *sql.DB, m Migration) error {
 	); err != nil {
 		return err
 	}
+	return nil
+}
+
+// applyRebuild runs a table-rebuilding migration with foreign-key enforcement
+// turned off on a dedicated connection (PRAGMA foreign_keys is per-connection
+// and cannot change inside a transaction), then verifies the whole schema with
+// PRAGMA foreign_key_check before committing. Enforcement is restored on the
+// connection afterwards, whether the migration succeeded or not.
+func applyRebuild(ctx context.Context, conn *sql.DB, m Migration) error {
+	c, err := conn.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire connection: %w", err)
+	}
+	defer func() { _ = c.Close() }()
+
+	if _, err := c.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
+		return fmt.Errorf("disable foreign keys: %w", err)
+	}
+	defer func() {
+		// Restore enforcement even when the migration failed or ctx was cancelled.
+		_, _ = c.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys=ON`)
+	}()
+
+	tx, err := c.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := execMigration(ctx, tx, m); err != nil {
+		return err
+	}
+	if err := foreignKeyCheck(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// foreignKeyCheck runs PRAGMA foreign_key_check and reports any violations.
+func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return fmt.Errorf("foreign_key_check: %w", err)
+	}
+	defer rows.Close()
+
+	var violations []string
+	for rows.Next() {
+		var table, parent string
+		var rowid sql.NullInt64
+		var fkid int
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return fmt.Errorf("scan foreign_key_check: %w", err)
+		}
+		violations = append(violations, fmt.Sprintf("%s rowid=%v -> %s (fk %d)", table, rowid, parent, fkid))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("foreign_key_check: %w", err)
+	}
+	if len(violations) > 0 {
+		return fmt.Errorf("foreign_key_check failed: %s", strings.Join(violations, "; "))
+	}
+	return nil
 }

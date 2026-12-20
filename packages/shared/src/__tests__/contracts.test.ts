@@ -30,14 +30,24 @@ import {
   FORCE_MIN_WORKERS,
   FORCE_RUN_STATUSES,
   FORCE_TASK_STATUSES,
+  FORCE_COORDINATOR_NAME,
+  FORCE_DEFAULTS,
+  FORCE_LIMITS,
   forceApplySchema,
+  forceBoardEntryRowSchema,
   forceChannelSchema,
   forceLaunchSchema,
+  forceMemberNameSchema,
   forceMemberRoleSchema,
+  forceMemberRowSchema,
   forceMessageSchema,
+  forceRunRowSchema,
   forceRunStatusSchema,
   forceStopSchema,
+  forceTaskRowSchema,
   forceTaskStatusSchema,
+  forceWorkerBranch,
+  forceWorkerName,
 } from '../force.schema';
 import {
   CODE_SESSION_MODES,
@@ -403,5 +413,120 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(forceMessageSchema.safeParse({ text: '' }).success).toBe(false);
     expect(forceStopSchema.safeParse({}).success).toBe(true);
     expect(forceStopSchema.safeParse({ member_id: 'fm_1' }).success).toBe(true);
+  });
+
+  it('force member names and worker branches follow the DB schema', () => {
+    expect(FORCE_COORDINATOR_NAME).toBe('coordinator');
+    expect(forceWorkerName(1)).toBe('worker-1');
+    expect(forceWorkerName(8)).toBe('worker-8');
+    expect(forceWorkerBranch('fr_01J', 'worker-2')).toBe('vibe/force-fr_01J/worker-2');
+    expect(forceMemberNameSchema.safeParse('coordinator').success).toBe(true);
+    expect(forceMemberNameSchema.safeParse('worker-3').success).toBe(true);
+    expect(forceMemberNameSchema.safeParse('Worker 3').success).toBe(false);
+    expect(forceMemberNameSchema.safeParse('').success).toBe(false);
+    expect(forceMemberNameSchema.safeParse('a'.repeat(33)).success).toBe(false);
+    expect(FORCE_DEFAULTS).toEqual({
+      maxTurnsPerWorker: 20,
+      wallClockSeconds: 1800,
+      tokenCeiling: 2_000_000,
+    });
+    expect(FORCE_LIMITS.maxTurnsPerWorker).toBe(200);
+    expect(FORCE_LIMITS.wallClockSeconds).toBe(24 * 3600);
+  });
+
+  it('force row schemas mirror the DB constraints', () => {
+    const run = {
+      id: 'fr_1',
+      workspace_id: 'ws_1',
+      coordinator_session_id: 'sess_c',
+      title: 'Docs polish',
+      goal: 'Tighten README',
+      status: 'planning',
+      worker_count: 3,
+      max_turns_per_worker: 20,
+      wall_clock_seconds: 1800,
+      token_ceiling: 2_000_000,
+      tokens_used: 0,
+      cost_usd: 0,
+      error_code: null,
+      started_at: null,
+      finished_at: null,
+      created_at: '2026-12-19T12:00:00.000Z',
+      updated_at: '2026-12-19T12:00:00.000Z',
+      deleted_at: null,
+    };
+    expect(forceRunRowSchema.safeParse(run).success).toBe(true);
+    expect(forceRunRowSchema.safeParse({ ...run, worker_count: 0 }).success).toBe(false);
+    expect(forceRunRowSchema.safeParse({ ...run, worker_count: 9 }).success).toBe(false);
+    expect(forceRunRowSchema.safeParse({ ...run, status: 'paused' }).success).toBe(false);
+    expect(forceRunRowSchema.safeParse({ ...run, tokens_used: -1 }).success).toBe(false);
+    expect(forceRunRowSchema.safeParse({ ...run, token_ceiling: 0 }).success).toBe(false);
+
+    const member = {
+      id: 'fm_1',
+      force_run_id: 'fr_1',
+      session_id: 'sess_c',
+      name: 'coordinator',
+      role: 'coordinator',
+      status: 'idle',
+      branch_name: null,
+      worktree_path: null,
+      tokens_used: 0,
+      cost_usd: 0,
+      turns_used: 0,
+      error_code: null,
+      finished_at: null,
+      created_at: '2026-12-19T12:00:00.000Z',
+      updated_at: '2026-12-19T12:00:00.000Z',
+    };
+    expect(forceMemberRowSchema.safeParse(member).success).toBe(true);
+    expect(forceMemberRowSchema.safeParse({ ...member, role: 'lead' }).success).toBe(false);
+    expect(
+      forceMemberRowSchema.safeParse({ ...member, name: 'worker-1', role: 'worker' }).success,
+    ).toBe(false);
+    expect(
+      forceMemberRowSchema.safeParse({
+        ...member,
+        name: 'worker-1',
+        role: 'worker',
+        branch_name: 'vibe/force-fr_1/worker-1',
+        worktree_path: '/data/force/fr_1/worktrees/worker-1',
+      }).success,
+    ).toBe(true);
+
+    const entry = {
+      id: 'fb_1',
+      force_run_id: 'fr_1',
+      seq: 1,
+      agent: 'user',
+      channel: 'DEFAULT',
+      mentions_json: '["worker-1"]',
+      text: 'Focus on retries',
+      created_at: '2026-12-19T12:00:00.000Z',
+      updated_at: '2026-12-19T12:00:00.000Z',
+    };
+    expect(forceBoardEntryRowSchema.safeParse(entry).success).toBe(true);
+    expect(forceBoardEntryRowSchema.safeParse({ ...entry, seq: 0 }).success).toBe(false);
+    expect(forceBoardEntryRowSchema.safeParse({ ...entry, channel: 'RANDOM' }).success).toBe(false);
+    expect(forceBoardEntryRowSchema.safeParse({ ...entry, mentions_json: 'nope' }).success).toBe(
+      false,
+    );
+    expect(forceBoardEntryRowSchema.safeParse({ ...entry, mentions_json: '{"a":1}' }).success).toBe(
+      false,
+    );
+
+    const task = {
+      id: 'ft_1',
+      force_run_id: 'fr_1',
+      title: 'Extract retry client',
+      description: '',
+      status: 'open',
+      claimed_by_member_id: null,
+      result_summary: null,
+      created_at: '2026-12-19T12:00:00.000Z',
+      updated_at: '2026-12-19T12:00:00.000Z',
+    };
+    expect(forceTaskRowSchema.safeParse(task).success).toBe(true);
+    expect(forceTaskRowSchema.safeParse({ ...task, status: 'blocked' }).success).toBe(false);
   });
 });

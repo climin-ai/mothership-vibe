@@ -237,7 +237,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: launch a Force (Coordinator + Workers in isolated worktrees), watch it live, steer/stop it, review and apply selected workers.*
 
-- [ ] **P5.1 — Force schema + migrations** · Deps: P1.2
+- [x] **P5.1 — Force schema + migrations** · Deps: P1.2
   - Build: migration `010` — `force_runs`, `force_members`, `force_board`, `force_tasks` + session/run/tool_calls extensions (`force_run_id`, `force_role`, `branch_name`, `worktree_path`, Force tool names, `approval_status`, `sandbox_layer`).
   - Files: `internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/force.schema.ts`.
   - Verify: migrations idempotent; `foreign_key_check` clean; CHECK constraints reject bad roles.

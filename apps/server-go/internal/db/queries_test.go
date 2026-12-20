@@ -206,11 +206,18 @@ func TestSessionCRUDAndFilters(t *testing.T) {
 		t.Fatalf("create chat session: %v", err)
 	}
 
-	// Chat session without workspace is valid; force session without workspace is not.
+	// Chat session without workspace is valid; force sessions need a workspace
+	// AND a Force run (docs/DATABASE.md §2.3 CHECK).
+	if err := q.CreateForceRun(ctx, &ForceRun{ID: "fr_1", WorkspaceID: "ws_1", Title: "Force", Goal: "Do work"}); err != nil {
+		t.Fatalf("force run: %v", err)
+	}
 	if err := q.CreateSession(ctx, &Session{ID: "sess_bad_force", Kind: "force", ModelID: "m", Mode: "force"}); err == nil {
 		t.Fatal("force session without workspace must violate the CHECK constraint")
 	}
-	if err := q.CreateSession(ctx, &Session{ID: "sess_force", WorkspaceID: strPtr("ws_1"), Kind: "force", ModelID: "m", Mode: "force"}); err != nil {
+	if err := q.CreateSession(ctx, &Session{ID: "sess_bad_force_run", WorkspaceID: strPtr("ws_1"), Kind: "force", ModelID: "m", Mode: "force"}); err == nil {
+		t.Fatal("force session without force_run_id must violate the CHECK constraint")
+	}
+	if err := q.CreateSession(ctx, &Session{ID: "sess_force", WorkspaceID: strPtr("ws_1"), Kind: "force", ForceRunID: strPtr("fr_1"), ForceRole: strPtr("coordinator"), ModelID: "m", Mode: "force"}); err != nil {
 		t.Fatalf("force session with workspace: %v", err)
 	}
 

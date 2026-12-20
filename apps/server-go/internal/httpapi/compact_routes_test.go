@@ -367,8 +367,13 @@ func TestCompactForceSessionRejected(t *testing.T) {
 	llm := newFakeLLM(t, compactSummaryScript("summary"))
 	_, workspaceID := env.setupSession(t, llm.baseURL(), "code")
 	ctx := context.Background()
+	if err := env.q.CreateForceRun(ctx, &db.ForceRun{ID: "fr_1", WorkspaceID: workspaceID, Title: "Force", Goal: "goal"}); err != nil {
+		t.Fatalf("create force run: %v", err)
+	}
+	forceRunID, forceRole := "fr_1", "coordinator"
 	force := &db.Session{
 		ID: "sess_force1", WorkspaceID: &workspaceID, Kind: "force", Title: "Force",
+		ForceRunID: &forceRunID, ForceRole: &forceRole,
 		ModelID: "fake-model", Mode: "force", PermissionMode: "folder_jail",
 	}
 	if err := env.q.CreateSession(ctx, force); err != nil {

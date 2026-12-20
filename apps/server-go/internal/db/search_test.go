@@ -289,20 +289,33 @@ func TestMessagesFTSSnippetTruncatesLongContent(t *testing.T) {
 func TestMessagesFTSRebuildBackfillsExistingRows(t *testing.T) {
 	conn := openTestDB(t)
 	ctx := context.Background()
-	// Apply every migration except the FTS one, seed messages, then apply it.
-	if err := Run(ctx, conn, Migrations[:len(Migrations)-1]); err != nil {
+	// Apply every migration before the FTS one, seed messages (raw SQL: the
+	// sessions/runs Force columns arrive later in 016), then apply the rest.
+	ftsIdx := -1
+	for i, m := range Migrations {
+		if m.ID == "015_create_messages_fts" {
+			ftsIdx = i
+			break
+		}
+	}
+	if ftsIdx < 0 {
+		t.Fatal("015_create_messages_fts migration not found")
+	}
+	if err := Run(ctx, conn, Migrations[:ftsIdx]); err != nil {
 		t.Fatalf("pre-FTS migrations: %v", err)
 	}
-	q := NewQueries(conn)
-	if err := q.CreateSession(ctx, &Session{ID: "sess_old", Kind: "chat", Title: "Old", ModelID: "m", Mode: "chat"}); err != nil {
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO sessions (id, kind, title, model_id, mode) VALUES ('sess_old', 'chat', 'Old', 'm', 'chat')`); err != nil {
 		t.Fatalf("session: %v", err)
 	}
-	if err := q.InsertMessage(ctx, &Message{ID: "m_old", SessionID: "sess_old", Role: "user", Content: "a message from before the index existed"}); err != nil {
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO messages (id, session_id, role, content) VALUES ('m_old', 'sess_old', 'user', 'a message from before the index existed')`); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 	if err := Run(ctx, conn, Migrations); err != nil {
 		t.Fatalf("full migrations: %v", err)
 	}
+	q := NewQueries(conn)
 	hits, _, err := q.SearchMessages(ctx, BuildFTSQuery("index existed"), SearchMessagesFilter{}, ListParams{})
 	if err != nil {
 		t.Fatalf("search after rebuild: %v", err)

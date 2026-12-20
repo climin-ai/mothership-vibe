@@ -780,32 +780,31 @@ SQLite has **no native Row-Level Security (RLS)** like PostgreSQL. Security is e
 
 ### Migration order (`apps/server-go/internal/db/migrations.go`)
 
-Migrations run synchronously and idempotently on Go sidecar boot, inside a single transaction, respecting foreign-key dependencies. Each migration is a numbered `const` with `CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE` statements. Table rebuilds (SQLite's only way to change a CHECK constraint) follow the documented pattern: `PRAGMA foreign_keys=OFF` **outside** the transaction → create `*_new` → copy rows → drop → rename → recreate indexes → `PRAGMA foreign_key_check` → `PRAGMA foreign_keys=ON` in `finally`.
+Migrations run synchronously and idempotently on Go sidecar boot, respecting foreign-key dependencies. Each pending migration runs in its own transaction and records its ID; re-running skips applied IDs. Migrations marked `Rebuild: true` follow SQLite's table-rebuild pattern to change a CHECK constraint or add a column-level FK: `PRAGMA foreign_keys=OFF` on a dedicated connection **outside** the transaction → create `*_new` → copy rows → drop old → rename → recreate indexes → `PRAGMA foreign_key_check` → commit → `PRAGMA foreign_keys=ON` in `defer` (even on failure). The plan's earlier numbering (force at 010, FTS at 013) predates the order the slices actually landed in; the IDs below are the ones in code.
 
 | # | Migration | Contents |
 | :--- | :--- | :--- |
-| 001 | `create_providers` | `providers` table |
+| 001 | `create_providers` | `providers` table + single-default and active indexes |
 | 002 | `create_workspaces` | `workspaces` table + partial unique active indexes |
-| 003 | `create_sessions` | `sessions` table (nullable `workspace_id`, `kind`) |
-| 004 | `create_messages` | `messages` table |
-| 005 | `create_runs` | `runs` table |
-| 006 | `create_tool_calls` | `tool_calls` table (12-tool CHECK incl. Force tools) |
-| 007 | `create_pull_requests` | `pull_requests` table (incl. `snapshot_id`) |
-| 008 | `create_attachments` | `attachments` table + 2 indexes |
-| 009 | `create_indexes` | All non-partial indexes from §5 (the ones created in 002–008 are `IF NOT EXISTS` no-ops) |
-| 010 | `create_force_tables` | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes; then rebuild `sessions` to add `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `kind IN ('code','chat','force')` + `mode IN (...,'force')` CHECKs; rebuild `runs` to add `force_run_id`; rebuild `tool_calls` to add the Force tool names + `approval_status` + `sandbox_layer` |
+| 003 | `create_sessions` | `sessions` table (nullable `workspace_id`, `kind IN ('code','chat','force')`, `mode` incl. `force`) |
+| 004 | `create_messages` | `messages` table + `idx_messages_session_created` |
+| 005 | `seed_builtin_providers` | Built-in provider presets (`INSERT OR IGNORE`) — see below |
+| 006 | `create_runs` | `runs` table + `idx_runs_session_created` |
+| 007 | `create_tool_calls` | `tool_calls` table (12-tool CHECK incl. the 5 Force tools, `approval_status`, `sandbox_layer`) |
+| 008 | `add_messages_run_id` | `messages.run_id` FK + `idx_messages_run` |
+| 009 | `create_approval_grants` | `approval_grants` table + unique index |
+| 010 | `create_app_settings` | `app_settings` table |
 | 011 | `create_turn_snapshots` | `turn_snapshots` table + indexes |
-| 012 | `create_approval_grants` | `approval_grants` table + unique index |
-| 013 | `create_messages_fts` | `messages_fts` FTS5 virtual table + 3 sync triggers + backfill `INSERT INTO messages_fts(messages_fts) VALUES('rebuild')` |
-| 014 | `create_app_settings` | `app_settings` table + seed defaults (idempotent `INSERT OR IGNORE`) |
-| 015 | `seed_builtin_providers` | Built-in provider presets (`INSERT OR IGNORE`) — see below |
-| 016 | `add_session_continuation` | In code: `014_add_session_continuation` (after `013_create_attachments`) — adds `sessions.parent_session_id`, `sessions.compacted_at` and the partial index `idx_sessions_parent` for `/compact` continuations |
-| 017 | `create_messages_fts` | In code: `015_create_messages_fts` (after `014_add_session_continuation`) — the §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
-| 018 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` (copy rows, recreate indexes, `PRAGMA foreign_key_check`, idempotent) |
-| 019 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
-| 020 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
-| 021 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
-| 022 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
+| 012 | `create_pull_requests` | `pull_requests` table + indexes |
+| 013 | `create_attachments` | `attachments` table + 2 indexes |
+| 014 | `add_session_continuation` | `sessions.parent_session_id`, `sessions.compacted_at`, `idx_sessions_parent` (`/compact` continuations) |
+| 015 | `create_messages_fts` | §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
+| 016 | `create_force_tables` (P5.1) | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes (`idx_force_*`); then table rebuilds (`Rebuild: true`): `sessions` gains `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))`; `runs` gains `force_run_id` + `idx_runs_force_run`. The Force tool names, `approval_status` and `sandbox_layer` already shipped in 007, so `tool_calls` is not rebuilt |
+| 017 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` |
+| 018 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
+| 019 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
+| 020 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 021 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -822,7 +821,7 @@ VALUES
   ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1, 0),
   ('prov_custom', 'Custom OpenAI API', 'custom', 'https://api.openai.com/v1', 'gpt-4o', 0, 0);
 
--- 2. Default app settings (migration 014, INSERT OR IGNORE)
+-- 2. Default app settings (applied on boot by internal/services/settings.go, not a migration)
 INSERT OR IGNORE INTO app_settings (key, value_json) VALUES
   ('shell_enabled', 'false'),
   ('shell_timeout_seconds', '60'),

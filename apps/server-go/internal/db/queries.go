@@ -21,6 +21,10 @@ var ErrNotFound = errors.New("db: not found")
 // ErrInvalidCursor is returned for a malformed or empty pagination cursor.
 var ErrInvalidCursor = errors.New("db: invalid cursor")
 
+// ErrConflict is returned when a conditional update lost a race (e.g. a Force
+// task that is no longer open, or is claimed by another member).
+var ErrConflict = errors.New("db: conflict")
+
 // ListParams are the shared cursor pagination inputs (docs/API.md §2).
 type ListParams struct {
 	Limit  int
@@ -432,6 +436,10 @@ type Session struct {
 	ID              string
 	WorkspaceID     *string
 	Kind            string
+	ForceRunID      *string
+	ForceRole       *string
+	BranchName      *string
+	WorktreePath    *string
 	ProviderID      *string
 	Title           string
 	ModelID         string
@@ -452,22 +460,28 @@ type Session struct {
 	CompactedAt *string
 }
 
-const sessionCols = `id, workspace_id, kind, provider_id, title, model_id, mode, reasoning_effort,
-	permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at,
-	parent_session_id, compacted_at`
+const sessionCols = `id, workspace_id, kind, force_run_id, force_role, branch_name, worktree_path,
+	provider_id, title, model_id, mode, reasoning_effort, permission_mode, total_tokens,
+	total_cost_usd, last_activity_at, created_at, updated_at, deleted_at, parent_session_id,
+	compacted_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var s Session
-	var ws, prov, deleted, parent, compacted sql.NullString
-	if err := row.Scan(&s.ID, &ws, &s.Kind, &prov, &s.Title, &s.ModelID, &s.Mode,
-		&s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens, &s.TotalCostUSD,
-		&s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted, &parent, &compacted); err != nil {
+	var ws, forceRun, forceRole, branch, worktree, prov, deleted, parent, compacted sql.NullString
+	if err := row.Scan(&s.ID, &ws, &s.Kind, &forceRun, &forceRole, &branch, &worktree, &prov,
+		&s.Title, &s.ModelID, &s.Mode, &s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens,
+		&s.TotalCostUSD, &s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted, &parent,
+		&compacted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	s.WorkspaceID = fromNullString(ws)
+	s.ForceRunID = fromNullString(forceRun)
+	s.ForceRole = fromNullString(forceRole)
+	s.BranchName = fromNullString(branch)
+	s.WorktreePath = fromNullString(worktree)
 	s.ProviderID = fromNullString(prov)
 	s.DeletedAt = fromNullString(deleted)
 	s.ParentSessionID = fromNullString(parent)
@@ -502,13 +516,16 @@ func (q *Queries) CreateSession(ctx context.Context, s *Session) error {
 		s.PermissionMode = "folder_jail"
 	}
 	_, err := q.db.ExecContext(ctx, `
-		INSERT INTO sessions (id, workspace_id, kind, provider_id, title, model_id, mode,
-			reasoning_effort, permission_mode, total_tokens, total_cost_usd,
-			last_activity_at, created_at, updated_at, parent_session_id, compacted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
-		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
-		s.LastActivityAt, s.CreatedAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt))
+		INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, branch_name,
+			worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
+			total_tokens, total_cost_usd, last_activity_at, created_at, updated_at,
+			parent_session_id, compacted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
+		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
+		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
+		s.LastActivityAt, s.CreatedAt, s.UpdatedAt, nullString(s.ParentSessionID),
+		nullString(s.CompactedAt))
 	return err
 }
 
@@ -570,12 +587,14 @@ func (q *Queries) UpdateSession(ctx context.Context, s *Session) error {
 		s.LastActivityAt = now
 	}
 	res, err := q.db.ExecContext(ctx, `
-		UPDATE sessions SET workspace_id = ?, kind = ?, provider_id = ?, title = ?, model_id = ?,
+		UPDATE sessions SET workspace_id = ?, kind = ?, force_run_id = ?, force_role = ?,
+			branch_name = ?, worktree_path = ?, provider_id = ?, title = ?, model_id = ?,
 			mode = ?, reasoning_effort = ?, permission_mode = ?, total_tokens = ?, total_cost_usd = ?,
 			last_activity_at = ?, updated_at = ?, parent_session_id = ?, compacted_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
-		nullString(s.WorkspaceID), s.Kind, nullString(s.ProviderID), s.Title, s.ModelID,
-		s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
+		nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
+		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
+		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
 		s.LastActivityAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt), s.ID)
 	if err != nil {
 		return err
@@ -834,6 +853,7 @@ func likePattern(s string) string {
 type RunRecord struct {
 	ID              string
 	SessionID       string
+	ForceRunID      *string
 	ProviderID      *string
 	ModelID         string
 	Status          string
@@ -862,13 +882,13 @@ func (q *Queries) CreateRun(ctx context.Context, r *RunRecord) error {
 		r.Status = "running"
 	}
 	_, err := q.db.ExecContext(ctx, `
-		INSERT INTO runs (id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
-			cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
-			error_code, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.SessionID, nullString(r.ProviderID), r.ModelID, r.Status, r.InputTokens, r.OutputTokens,
-		r.CacheReadTokens, r.ContextTokens, r.ContextLimit, r.TokensPerSec, r.CostUSD, r.DurationMS,
-		nullString(r.ErrorCode), r.CreatedAt, r.UpdatedAt)
+		INSERT INTO runs (id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
+			output_tokens, cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
+			duration_ms, error_code, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.SessionID, nullString(r.ForceRunID), nullString(r.ProviderID), r.ModelID, r.Status,
+		r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.ContextTokens, r.ContextLimit,
+		r.TokensPerSec, r.CostUSD, r.DurationMS, nullString(r.ErrorCode), r.CreatedAt, r.UpdatedAt)
 	return err
 }
 
@@ -885,21 +905,22 @@ func (q *Queries) FinishRun(ctx context.Context, r *RunRecord) error {
 	return err
 }
 
-const runCols = `id, session_id, provider_id, model_id, status, input_tokens, output_tokens,
-	cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd, duration_ms,
-	error_code, created_at, updated_at`
+const runCols = `id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
+	output_tokens, cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
+	duration_ms, error_code, created_at, updated_at`
 
 func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
 	var r RunRecord
-	var prov, ctxTokens, ctxLimit, errCode sql.NullString
-	if err := row.Scan(&r.ID, &r.SessionID, &prov, &r.ModelID, &r.Status, &r.InputTokens, &r.OutputTokens,
-		&r.CacheReadTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD, &r.DurationMS,
-		&errCode, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	var forceRun, prov, ctxTokens, ctxLimit, errCode sql.NullString
+	if err := row.Scan(&r.ID, &r.SessionID, &forceRun, &prov, &r.ModelID, &r.Status, &r.InputTokens,
+		&r.OutputTokens, &r.CacheReadTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD,
+		&r.DurationMS, &errCode, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
+	r.ForceRunID = fromNullString(forceRun)
 	r.ProviderID = fromNullString(prov)
 	r.ErrorCode = fromNullString(errCode)
 	if ctxTokens.Valid {
@@ -1638,4 +1659,536 @@ func (q *Queries) ListSettings(ctx context.Context) (map[string]string, error) {
 		out[key] = value
 	}
 	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// Force runs, members, board and tasks (docs/DATABASE.md §2.11–2.14)
+// ---------------------------------------------------------------------------
+
+// ForceRun is one multi-agent Force run.
+type ForceRun struct {
+	ID                   string
+	WorkspaceID          string
+	CoordinatorSessionID *string
+	Title                string
+	Goal                 string
+	Status               string
+	WorkerCount          int
+	MaxTurnsPerWorker    int
+	WallClockSeconds     int
+	TokenCeiling         int
+	TokensUsed           int
+	CostUSD              float64
+	ErrorCode            *string
+	StartedAt            *string
+	FinishedAt           *string
+	CreatedAt            string
+	UpdatedAt            string
+	DeletedAt            *string
+}
+
+const forceRunCols = `id, workspace_id, coordinator_session_id, title, goal, status, worker_count,
+	max_turns_per_worker, wall_clock_seconds, token_ceiling, tokens_used, cost_usd, error_code,
+	started_at, finished_at, created_at, updated_at, deleted_at`
+
+func scanForceRun(row interface{ Scan(...any) error }) (*ForceRun, error) {
+	var r ForceRun
+	var coord, errCode, started, finished, deleted sql.NullString
+	if err := row.Scan(&r.ID, &r.WorkspaceID, &coord, &r.Title, &r.Goal, &r.Status, &r.WorkerCount,
+		&r.MaxTurnsPerWorker, &r.WallClockSeconds, &r.TokenCeiling, &r.TokensUsed, &r.CostUSD,
+		&errCode, &started, &finished, &r.CreatedAt, &r.UpdatedAt, &deleted); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	r.CoordinatorSessionID = fromNullString(coord)
+	r.ErrorCode = fromNullString(errCode)
+	r.StartedAt = fromNullString(started)
+	r.FinishedAt = fromNullString(finished)
+	r.DeletedAt = fromNullString(deleted)
+	return &r, nil
+}
+
+// CreateForceRun inserts a Force run, filling the documented defaults for
+// status (planning), worker_count (3) and the budgets when left zero.
+func (q *Queries) CreateForceRun(ctx context.Context, r *ForceRun) error {
+	now := nowUTC()
+	if r.CreatedAt == "" {
+		r.CreatedAt = now
+	}
+	if r.UpdatedAt == "" {
+		r.UpdatedAt = now
+	}
+	if r.Status == "" {
+		r.Status = "planning"
+	}
+	if r.WorkerCount == 0 {
+		r.WorkerCount = 3
+	}
+	if r.MaxTurnsPerWorker == 0 {
+		r.MaxTurnsPerWorker = 20
+	}
+	if r.WallClockSeconds == 0 {
+		r.WallClockSeconds = 1800
+	}
+	if r.TokenCeiling == 0 {
+		r.TokenCeiling = 2000000
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO force_runs (id, workspace_id, coordinator_session_id, title, goal, status,
+			worker_count, max_turns_per_worker, wall_clock_seconds, token_ceiling, tokens_used,
+			cost_usd, error_code, started_at, finished_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.WorkspaceID, nullString(r.CoordinatorSessionID), r.Title, r.Goal, r.Status,
+		r.WorkerCount, r.MaxTurnsPerWorker, r.WallClockSeconds, r.TokenCeiling, r.TokensUsed,
+		r.CostUSD, nullString(r.ErrorCode), nullString(r.StartedAt), nullString(r.FinishedAt),
+		r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+func (q *Queries) GetForceRun(ctx context.Context, id string) (*ForceRun, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+forceRunCols+` FROM force_runs WHERE id = ? AND deleted_at IS NULL`, id)
+	return scanForceRun(row)
+}
+
+// ForceRunFilter narrows ListForceRuns.
+type ForceRunFilter struct {
+	WorkspaceID string
+	Status      string
+}
+
+// ListForceRuns returns active Force runs newest-first with cursor paging.
+func (q *Queries) ListForceRuns(ctx context.Context, params ListParams, filter ForceRunFilter) ([]ForceRun, *string, error) {
+	limit := params.limit()
+	where := []string{"deleted_at IS NULL"}
+	var args []any
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if params.Cursor != "" {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		where = append(where, "(created_at < ? OR (created_at = ? AND id < ?))")
+		args = append(args, key, key, id)
+	}
+	query := `SELECT ` + forceRunCols + ` FROM force_runs WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY created_at DESC, id DESC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanForceRun, limit, func(r *ForceRun) string { return r.CreatedAt }, func(r *ForceRun) string { return r.ID })
+}
+
+// UpdateForceRun persists lifecycle, totals and timing fields of a run.
+func (q *Queries) UpdateForceRun(ctx context.Context, r *ForceRun) error {
+	r.UpdatedAt = nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_runs SET coordinator_session_id = ?, title = ?, status = ?, worker_count = ?,
+			max_turns_per_worker = ?, wall_clock_seconds = ?, token_ceiling = ?, tokens_used = ?,
+			cost_usd = ?, error_code = ?, started_at = ?, finished_at = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		nullString(r.CoordinatorSessionID), r.Title, r.Status, r.WorkerCount,
+		r.MaxTurnsPerWorker, r.WallClockSeconds, r.TokenCeiling, r.TokensUsed, r.CostUSD,
+		nullString(r.ErrorCode), nullString(r.StartedAt), nullString(r.FinishedAt), r.UpdatedAt, r.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AddForceRunUsage atomically adds a turn's tokens and cost to a run's totals.
+func (q *Queries) AddForceRunUsage(ctx context.Context, id string, tokens int, costUSD float64) error {
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_runs SET tokens_used = tokens_used + ?, cost_usd = cost_usd + ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		tokens, costUSD, nowUTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SoftDeleteForceRun marks one Force run deleted (history hides it).
+func (q *Queries) SoftDeleteForceRun(ctx context.Context, id string) (string, error) {
+	now := nowUTC()
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE force_runs SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		now, now, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	return now, nil
+}
+
+// ForceMember is one participant (coordinator or worker) in a Force run.
+type ForceMember struct {
+	ID           string
+	ForceRunID   string
+	SessionID    string
+	Name         string
+	Role         string
+	Status       string
+	BranchName   *string
+	WorktreePath *string
+	TokensUsed   int
+	CostUSD      float64
+	TurnsUsed    int
+	ErrorCode    *string
+	FinishedAt   *string
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+const forceMemberCols = `id, force_run_id, session_id, name, role, status, branch_name,
+	worktree_path, tokens_used, cost_usd, turns_used, error_code, finished_at, created_at, updated_at`
+
+func scanForceMember(row interface{ Scan(...any) error }) (*ForceMember, error) {
+	var m ForceMember
+	var branch, worktree, errCode, finished sql.NullString
+	if err := row.Scan(&m.ID, &m.ForceRunID, &m.SessionID, &m.Name, &m.Role, &m.Status, &branch,
+		&worktree, &m.TokensUsed, &m.CostUSD, &m.TurnsUsed, &errCode, &finished, &m.CreatedAt,
+		&m.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	m.BranchName = fromNullString(branch)
+	m.WorktreePath = fromNullString(worktree)
+	m.ErrorCode = fromNullString(errCode)
+	m.FinishedAt = fromNullString(finished)
+	return &m, nil
+}
+
+func (q *Queries) CreateForceMember(ctx context.Context, m *ForceMember) error {
+	now := nowUTC()
+	if m.CreatedAt == "" {
+		m.CreatedAt = now
+	}
+	if m.UpdatedAt == "" {
+		m.UpdatedAt = now
+	}
+	if m.Status == "" {
+		m.Status = "idle"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO force_members (id, force_run_id, session_id, name, role, status, branch_name,
+			worktree_path, tokens_used, cost_usd, turns_used, error_code, finished_at, created_at,
+			updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ForceRunID, m.SessionID, m.Name, m.Role, m.Status, nullString(m.BranchName),
+		nullString(m.WorktreePath), m.TokensUsed, m.CostUSD, m.TurnsUsed, nullString(m.ErrorCode),
+		nullString(m.FinishedAt), m.CreatedAt, m.UpdatedAt)
+	return err
+}
+
+func (q *Queries) GetForceMember(ctx context.Context, id string) (*ForceMember, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+forceMemberCols+` FROM force_members WHERE id = ?`, id)
+	return scanForceMember(row)
+}
+
+// GetForceMemberBySession resolves the member that owns a session (one-to-one).
+func (q *Queries) GetForceMemberBySession(ctx context.Context, sessionID string) (*ForceMember, error) {
+	row := q.db.QueryRowContext(ctx,
+		`SELECT `+forceMemberCols+` FROM force_members WHERE session_id = ?`, sessionID)
+	return scanForceMember(row)
+}
+
+// ListForceMembers returns a run's roster in creation order (coordinator first).
+func (q *Queries) ListForceMembers(ctx context.Context, forceRunID string) ([]ForceMember, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+forceMemberCols+` FROM force_members WHERE force_run_id = ?
+		 ORDER BY created_at ASC, id ASC`, forceRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	members := make([]ForceMember, 0)
+	for rows.Next() {
+		m, err := scanForceMember(rows)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, *m)
+	}
+	return members, rows.Err()
+}
+
+// UpdateForceMember persists a member's live status, branch/worktree, totals
+// and terminal fields.
+func (q *Queries) UpdateForceMember(ctx context.Context, m *ForceMember) error {
+	m.UpdatedAt = nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_members SET status = ?, branch_name = ?, worktree_path = ?, tokens_used = ?,
+			cost_usd = ?, turns_used = ?, error_code = ?, finished_at = ?, updated_at = ?
+		WHERE id = ?`,
+		m.Status, nullString(m.BranchName), nullString(m.WorktreePath), m.TokensUsed,
+		m.CostUSD, m.TurnsUsed, nullString(m.ErrorCode), nullString(m.FinishedAt), m.UpdatedAt, m.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AddForceMemberUsage atomically adds one turn's tokens, cost and turn count.
+func (q *Queries) AddForceMemberUsage(ctx context.Context, id string, tokens int, costUSD float64, turns int) error {
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_members SET tokens_used = tokens_used + ?, cost_usd = cost_usd + ?,
+			turns_used = turns_used + ?, updated_at = ?
+		WHERE id = ?`,
+		tokens, costUSD, turns, nowUTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ForceBoardEntry is one append-only board message.
+type ForceBoardEntry struct {
+	ID           string
+	ForceRunID   string
+	Seq          int
+	Agent        string
+	Channel      string
+	MentionsJSON string
+	Text         string
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+const forceBoardCols = `id, force_run_id, seq, agent, channel, mentions_json, text, created_at, updated_at`
+
+func scanForceBoardEntry(row interface{ Scan(...any) error }) (*ForceBoardEntry, error) {
+	var e ForceBoardEntry
+	if err := row.Scan(&e.ID, &e.ForceRunID, &e.Seq, &e.Agent, &e.Channel, &e.MentionsJSON,
+		&e.Text, &e.CreatedAt, &e.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (q *Queries) CreateForceBoardEntry(ctx context.Context, e *ForceBoardEntry) error {
+	now := nowUTC()
+	if e.CreatedAt == "" {
+		e.CreatedAt = now
+	}
+	if e.UpdatedAt == "" {
+		e.UpdatedAt = now
+	}
+	if e.Channel == "" {
+		e.Channel = "DEFAULT"
+	}
+	if e.MentionsJSON == "" {
+		e.MentionsJSON = "[]"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO force_board (id, force_run_id, seq, agent, channel, mentions_json, text,
+			created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ID, e.ForceRunID, e.Seq, e.Agent, e.Channel, e.MentionsJSON, e.Text, e.CreatedAt, e.UpdatedAt)
+	return err
+}
+
+// NextForceBoardSeq returns the next board sequence number for a run (max + 1).
+// Callers that must not race wrap it and CreateForceBoardEntry in one transaction.
+func (q *Queries) NextForceBoardSeq(ctx context.Context, forceRunID string) (int, error) {
+	var next int
+	err := q.db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(seq), 0) + 1 FROM force_board WHERE force_run_id = ?`, forceRunID).Scan(&next)
+	return next, err
+}
+
+// ForceBoardFilter narrows ListForceBoardEntries.
+type ForceBoardFilter struct {
+	Channel  string
+	Agent    string
+	SinceSeq int
+}
+
+// ListForceBoardEntries returns board entries ordered by seq ascending.
+func (q *Queries) ListForceBoardEntries(ctx context.Context, forceRunID string, filter ForceBoardFilter, params ListParams) ([]ForceBoardEntry, *string, error) {
+	limit := params.limit()
+	where := []string{"force_run_id = ?"}
+	args := []any{forceRunID}
+	if filter.Channel != "" {
+		where = append(where, "channel = ?")
+		args = append(args, filter.Channel)
+	}
+	if filter.Agent != "" {
+		where = append(where, "agent = ?")
+		args = append(args, filter.Agent)
+	}
+	if filter.SinceSeq > 0 {
+		where = append(where, "seq > ?")
+		args = append(args, filter.SinceSeq)
+	}
+	if params.Cursor != "" {
+		key, id, cerr := decodeCursor(params.Cursor)
+		if cerr != nil {
+			return nil, nil, cerr
+		}
+		where = append(where, "(seq > ? OR (seq = ? AND id > ?))")
+		args = append(args, key, key, id)
+	}
+	query := `SELECT ` + forceBoardCols + ` FROM force_board WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY seq ASC, id ASC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	return collectPage(rows, scanForceBoardEntry, limit,
+		func(e *ForceBoardEntry) string { return strconv.Itoa(e.Seq) },
+		func(e *ForceBoardEntry) string { return e.ID })
+}
+
+// ForceTask is one work item the coordinator creates and workers claim.
+type ForceTask struct {
+	ID                string
+	ForceRunID        string
+	Title             string
+	Description       string
+	Status            string
+	ClaimedByMemberID *string
+	ResultSummary     *string
+	CreatedAt         string
+	UpdatedAt         string
+}
+
+const forceTaskCols = `id, force_run_id, title, description, status, claimed_by_member_id,
+	result_summary, created_at, updated_at`
+
+func scanForceTask(row interface{ Scan(...any) error }) (*ForceTask, error) {
+	var t ForceTask
+	var claimed, summary sql.NullString
+	if err := row.Scan(&t.ID, &t.ForceRunID, &t.Title, &t.Description, &t.Status, &claimed,
+		&summary, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	t.ClaimedByMemberID = fromNullString(claimed)
+	t.ResultSummary = fromNullString(summary)
+	return &t, nil
+}
+
+func (q *Queries) CreateForceTask(ctx context.Context, t *ForceTask) error {
+	now := nowUTC()
+	if t.CreatedAt == "" {
+		t.CreatedAt = now
+	}
+	if t.UpdatedAt == "" {
+		t.UpdatedAt = now
+	}
+	if t.Status == "" {
+		t.Status = "open"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO force_tasks (id, force_run_id, title, description, status, claimed_by_member_id,
+			result_summary, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.ForceRunID, t.Title, t.Description, t.Status, nullString(t.ClaimedByMemberID),
+		nullString(t.ResultSummary), t.CreatedAt, t.UpdatedAt)
+	return err
+}
+
+func (q *Queries) GetForceTask(ctx context.Context, id string) (*ForceTask, error) {
+	row := q.db.QueryRowContext(ctx, `SELECT `+forceTaskCols+` FROM force_tasks WHERE id = ?`, id)
+	return scanForceTask(row)
+}
+
+// ListForceTasks returns a run's tasks in creation order.
+func (q *Queries) ListForceTasks(ctx context.Context, forceRunID string) ([]ForceTask, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+forceTaskCols+` FROM force_tasks WHERE force_run_id = ?
+		 ORDER BY created_at ASC, id ASC`, forceRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	tasks := make([]ForceTask, 0)
+	for rows.Next() {
+		t, err := scanForceTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, *t)
+	}
+	return tasks, rows.Err()
+}
+
+// ClaimForceTask atomically moves an open task to claimed by memberID. It
+// returns ErrNotFound when the task does not exist and ErrConflict when the
+// task is already claimed, done or failed.
+func (q *Queries) ClaimForceTask(ctx context.Context, taskID, memberID string) (*ForceTask, error) {
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_tasks SET status = 'claimed', claimed_by_member_id = ?, updated_at = ?
+		WHERE id = ? AND status = 'open'`,
+		memberID, nowUTC(), taskID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := q.GetForceTask(ctx, taskID); err != nil {
+			return nil, err
+		}
+		return nil, ErrConflict
+	}
+	return q.GetForceTask(ctx, taskID)
+}
+
+// CompleteForceTask marks a task claimed by memberID as done or failed with a
+// result summary. It returns ErrNotFound when the task does not exist and
+// ErrConflict when it is not claimed by memberID.
+func (q *Queries) CompleteForceTask(ctx context.Context, taskID, memberID, status string, resultSummary *string) error {
+	if status != "done" && status != "failed" {
+		return fmt.Errorf("invalid task completion status %q", status)
+	}
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE force_tasks SET status = ?, result_summary = ?, updated_at = ?
+		WHERE id = ? AND status = 'claimed' AND claimed_by_member_id = ?`,
+		status, nullString(resultSummary), nowUTC(), taskID, memberID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := q.GetForceTask(ctx, taskID); err != nil {
+			return err
+		}
+		return ErrConflict
+	}
+	return nil
 }
