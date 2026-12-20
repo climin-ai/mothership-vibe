@@ -173,7 +173,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                 onClick={(event) => onOpenTour(event.currentTarget)}
                 className={SECONDARY_BUTTON}
               >
-                Welcome Tour
+                Welcome tour
               </button>
             ) : null}
           </div>
@@ -242,7 +242,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                   onClick={(event) => onOpenTour(event.currentTarget)}
                   className={SECONDARY_BUTTON}
                 >
-                  Welcome Tour
+                  Welcome tour
                 </button>
               ) : null}
               <button
@@ -461,7 +461,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                         href={safeUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 text-ui font-semibold text-success-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="shrink-0 text-ui font-medium text-success-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         Open pull request
                       </a>

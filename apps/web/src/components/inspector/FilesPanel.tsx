@@ -335,7 +335,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
                 >
                   <span aria-live="polite">
                     {previewCopyState === 'copied'
-                      ? 'Copied ✓'
+                      ? 'Copied'
                       : previewCopyState === 'failed'
                         ? 'Copy failed'
                         : 'Copy'}
@@ -587,7 +587,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
             </p>
           ) : plan.next === null || !counts ? (
             <p className="mt-1.5 text-ui text-muted-foreground">
-              All PLAN.md tasks complete ✓ ({counts?.completed ?? 0}/{counts?.total ?? 0})
+              All PLAN.md tasks complete ({counts?.completed ?? 0}/{counts?.total ?? 0})
             </p>
           ) : (
             <>

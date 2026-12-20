@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Close, Shield } from '@neaticons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import {
   approvalDecisionInput,
@@ -25,12 +26,6 @@ import {
  * retried).
  */
 type Phase = 'pending' | 'approving' | 'denying' | 'approved' | 'denied';
-
-const denyClass =
-  'flex items-center justify-center gap-1.5 rounded-md border border-error-border bg-card px-2.5 py-1.5 text-ui text-error-text transition-colors duration-150 hover:bg-error-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60';
-
-const approveClass =
-  'flex items-center justify-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-2.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground';
 
 export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
   const [phase, setPhase] = useState<Phase>('pending');
@@ -119,11 +114,13 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
       </div>
 
       <footer className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => void decide('deny')}
           disabled={submitting}
-          className={denyClass}
+          className="border-error-border text-error-text hover:bg-error-bg hover:text-error-text"
         >
           {phase === 'denying' ? (
             <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -131,12 +128,12 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
             <Close aria-hidden="true" className="h-3.5 w-3.5" />
           )}
           <span>Deny</span>
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          size="sm"
           onClick={() => void decide('approve')}
           disabled={submitting}
-          className={approveClass}
         >
           {phase === 'approving' ? (
             <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -144,7 +141,7 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
             <Check aria-hidden="true" className="h-3.5 w-3.5" />
           )}
           <span>Approve</span>
-        </button>
+        </Button>
         <label className="ms-auto flex items-center gap-1.5 text-ui text-muted-foreground">
           <input
             type="checkbox"

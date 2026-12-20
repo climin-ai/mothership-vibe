@@ -262,18 +262,18 @@ export function DiffViewerCard() {
               href={shipped.url}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text hover:underline"
+              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-medium text-success-text hover:underline"
             >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
-              PR #{shipped.number} Opened ✓
+              PR #{shipped.number} opened
             </a>
           ) : (
             <span
               role="status"
-              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text"
+              className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-medium text-success-text"
             >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
-              PR #{shipped.number} Opened ✓
+              PR #{shipped.number} opened
             </span>
           )}
         </div>
@@ -803,7 +803,7 @@ export function DiffViewerCard() {
                     href={recovery.prUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-1 inline-block text-ui font-semibold underline"
+                    className="mt-1 inline-block text-ui font-medium underline"
                   >
                     Open pull request
                   </a>
@@ -813,7 +813,7 @@ export function DiffViewerCard() {
                     type="button"
                     onClick={() => void ship(lastPayload ?? undefined)}
                     disabled={shipping || !lastPayload || reverting}
-                    className="mt-1.5 rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
+                    className="mt-1.5 rounded-md border border-warning-border px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                   >
                     {shipping
                       ? 'Retrying…'
@@ -829,7 +829,7 @@ export function DiffViewerCard() {
                       type="button"
                       onClick={() => void reviewCurrentChanges()}
                       disabled={shownFreshReviewState === 'loading' || shipping || reverting}
-                      className="w-fit rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
+                      className="w-fit rounded-md border border-warning-border px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                     >
                       {shownFreshReviewState === 'loading'
                         ? 'Checking current changes…'
@@ -891,34 +891,34 @@ export function DiffViewerCard() {
                       href={shipped.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text hover:underline"
+                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-medium text-success-text hover:underline"
                     >
                       <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                      PR #{shipped.number} Opened ✓
+                      PR #{shipped.number} opened
                     </a>
                   ) : (
                     <span
                       role="status"
-                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-semibold text-success-text"
+                      className="flex items-center gap-1.5 rounded-md border border-success-border bg-success-bg px-3 py-1.5 text-ui font-medium text-success-text"
                     >
                       <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                      PR #{shipped.number} Opened ✓
+                      PR #{shipped.number} opened
                     </span>
                   )
                 ) : (
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
                     onClick={() => void ship()}
                     disabled={!canShip || shipping || reverting}
-                    className="flex items-center gap-2 rounded-md border border-muted-foreground bg-primary px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
                   >
                     {shipping ? (
                       <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <GitBranch aria-hidden="true" className="h-3.5 w-3.5" />
                     )}
-                    <span>{shipping ? 'Shipping…' : 'Commit & Open PR'}</span>
-                  </button>
+                    <span>{shipping ? 'Shipping…' : 'Commit and open PR'}</span>
+                  </Button>
                 )}
               </div>
             </div>

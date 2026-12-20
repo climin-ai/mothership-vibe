@@ -31,54 +31,65 @@ export function Heatmap({
         <p className="text-ui text-muted-foreground">No activity yet</p>
       ) : null}
 
-      <div className="flex gap-1.5">
-        <div className="grid shrink-0 grid-rows-7 gap-[2px]">
+      <div className="flex gap-2">
+        <div className="grid shrink-0 grid-rows-7 gap-0.5">
           {model.rowDays.map((day, row) => (
             <span
               key={`${day}-${row}`}
-              className="flex h-1.5 items-center font-mono text-micro leading-none text-muted-foreground"
+              className="flex h-2.5 items-center font-mono text-micro leading-none text-muted-foreground"
             >
               {day}
             </span>
           ))}
         </div>
 
-        <div
-          role="group"
-          aria-label="Tokens per hour, last 7 days (UTC)"
-          className="grid grid-flow-col grid-rows-7 gap-[2px]"
-        >
-          {Array.from({ length: HEATMAP_HOURS }, (_, hour) =>
-            Array.from({ length: 7 }, (_, row) => {
-              const cell = model.cells[row * HEATMAP_HOURS + hour];
-              if (!cell) return null;
-              return (
-                <span
-                  key={`${row}-${hour}`}
-                  title={cell.label}
-                  aria-label={cell.label}
-                  data-heat-level={cell.level}
-                  className={cn('h-1.5 w-1.5 rounded-[2px]', HEAT_BG[cell.level])}
-                />
-              );
-            }),
-          )}
-        </div>
-      </div>
+        <div className="flex flex-col gap-1">
+          <div
+            role="group"
+            aria-label="Tokens per hour, last 7 days (UTC)"
+            className="grid grid-flow-col grid-rows-7 gap-0.5"
+          >
+            {Array.from({ length: HEATMAP_HOURS }, (_, hour) =>
+              Array.from({ length: 7 }, (_, row) => {
+                const cell = model.cells[row * HEATMAP_HOURS + hour];
+                if (!cell) return null;
+                return (
+                  <span
+                    key={`${row}-${hour}`}
+                    title={cell.label}
+                    aria-label={cell.label}
+                    data-heat-level={cell.level}
+                    className={cn('h-2.5 w-2.5 rounded-sm', HEAT_BG[cell.level])}
+                  />
+                );
+              }),
+            )}
+          </div>
 
-      <div className="flex items-center justify-between gap-2 font-mono text-micro text-muted-foreground">
-        <span aria-hidden="true" className="relative grid grid-cols-24 gap-[2px] ps-6">
-          {Array.from({ length: HEATMAP_HOURS }, (_, hour) =>
-            (HEATMAP_AXIS_HOURS as readonly number[]).includes(hour) ? (
-              <span key={hour} className="col-span-1 whitespace-nowrap">
-                {String(hour).padStart(2, '0')}
-              </span>
-            ) : (
-              <span key={hour} className="col-span-1" />
-            ),
-          )}
-        </span>
-        <span>UTC</span>
+          <div className="flex items-center gap-2 font-mono text-micro leading-none text-muted-foreground">
+            <div
+              aria-hidden="true"
+              className="grid grid-cols-[repeat(24,10px)] gap-0.5"
+            >
+              {Array.from({ length: HEATMAP_HOURS }, (_, hour) =>
+                (HEATMAP_AXIS_HOURS as readonly number[]).includes(hour) ? (
+                  <span
+                    key={hour}
+                    className={cn(
+                      'whitespace-nowrap',
+                      hour === HEATMAP_HOURS - 1 && 'justify-self-end',
+                    )}
+                  >
+                    {String(hour).padStart(2, '0')}
+                  </span>
+                ) : (
+                  <span key={hour} />
+                ),
+              )}
+            </div>
+            <span>UTC</span>
+          </div>
+        </div>
       </div>
 
       <div
@@ -87,7 +98,7 @@ export function Heatmap({
       >
         <span>Low</span>
         {HEAT_BG.slice(1).map((tone) => (
-          <span key={tone} aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-[2px]', tone)} />
+          <span key={tone} aria-hidden="true" className={cn('h-2 w-2 rounded-sm', tone)} />
         ))}
         <span>High</span>
       </div>

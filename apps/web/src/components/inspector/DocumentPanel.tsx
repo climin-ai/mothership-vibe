@@ -6,6 +6,7 @@ import {
   type DocumentDraft,
 } from '@/lib/document-draft';
 import { downloadMarkdownFile } from '@/lib/chat-export';
+import { Button } from '@/components/ui/button';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
@@ -153,21 +154,22 @@ export function DocumentPanel({
           className={cnBtn}
         >
           <span aria-live="polite">
-            {copyFailed ? 'Copy failed' : copied ? 'Copied ✓' : 'Copy'}
+            {copyFailed ? 'Copy failed' : copied ? 'Copied' : 'Copy'}
           </span>
         </button>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           disabled={!hasContent}
           onClick={() => {
             const filename = sanitizeMarkdownFilename(draft.filename);
             downloadMarkdownFile(filename, draft.content);
             toast.success(`Exported ${filename}`);
           }}
-          className="rounded-md border border-muted-foreground bg-muted px-2.5 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
         >
           Export .md
-        </button>
+        </Button>
         <button
           type="button"
           disabled={!hasContent}

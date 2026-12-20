@@ -700,7 +700,7 @@ export function ForcePanel() {
           }
         }}
       >
-        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-dialog shadow-highlight sm:max-w-md">
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 sm:max-w-md">
           <DialogHeader className="border-b border-border px-4 py-3">
             <DialogTitle className="text-title">Delete Force run?</DialogTitle>
           </DialogHeader>

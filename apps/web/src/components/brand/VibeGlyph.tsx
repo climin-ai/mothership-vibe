@@ -15,7 +15,7 @@ export function VibeGlyph({ className, title }: { className?: string; title?: st
       aria-label={title}
       aria-hidden={title ? undefined : 'true'}
       draggable={false}
-      className={cn('h-6 w-6 shrink-0 rounded-[22%] object-cover', className)}
+      className={cn('h-6 w-6 shrink-0 rounded-md object-cover', className)}
     />
   );
 }

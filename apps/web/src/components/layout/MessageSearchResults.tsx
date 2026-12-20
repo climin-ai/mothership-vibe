@@ -81,7 +81,7 @@ export function MessageSearchResults({
                     segment.match ? (
                       <mark
                         key={index}
-                        className="rounded-[2px] bg-primary-surface px-0.5 text-foreground"
+                        className="rounded-sm bg-primary-surface px-0.5 text-foreground"
                       >
                         {segment.text}
                       </mark>

@@ -53,9 +53,7 @@ import { planCounts } from '@/lib/next-slice';
 import { forceRunDotClass, forceRunStatusLabel } from '@/lib/force-ui';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { MessageSearchResults } from '@/components/layout/MessageSearchResults';
-
-const KBD_CLASS =
-  'rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-muted-foreground';
+import { kbdClass } from '@/components/ui/kbd';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
@@ -80,8 +78,8 @@ function IdentityTile({ label, size = 20 }: { label: string; size?: 20 | 24 }) {
     <span
       aria-hidden="true"
       className={cn(
-        'grid shrink-0 place-items-center rounded-md bg-muted font-semibold text-muted-foreground',
-        size === 24 ? 'h-6 w-6 text-[11px]' : 'h-5 w-5 text-[10px]',
+        'grid shrink-0 place-items-center rounded-md bg-muted font-medium leading-none text-muted-foreground',
+        size === 24 ? 'h-6 w-6 text-micro' : 'h-5 w-5 text-micro',
       )}
     >
       {label.slice(0, 1).toUpperCase() || '?'}
@@ -590,8 +588,8 @@ export function RailPanel() {
           <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-start">Search or run a command…</span>
           <span className="flex shrink-0 items-center gap-0.5">
-            <kbd className={KBD_CLASS}>Ctrl</kbd>
-            <kbd className={KBD_CLASS}>K</kbd>
+            <kbd className={kbdClass}>Ctrl</kbd>
+            <kbd className={kbdClass}>K</kbd>
           </span>
         </button>
 
@@ -782,7 +780,10 @@ export function RailPanel() {
                               >
                                 {formatRelativeTime(session.last_activity_at)}
                               </span>
-                              <span className="max-w-[96px] truncate rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
+                              <span aria-hidden="true" className="text-text-muted">
+                                ·
+                              </span>
+                              <span className="max-w-[96px] truncate font-mono text-micro text-text-muted">
                                 {modelLabel(session.model_id)}
                               </span>
                             </span>
@@ -967,7 +968,10 @@ export function RailPanel() {
                                           >
                                             {formatRelativeTime(session.last_activity_at)}
                                           </span>
-                                          <span className="max-w-[96px] truncate rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
+                                          <span aria-hidden="true" className="text-text-muted">
+                                            ·
+                                          </span>
+                                          <span className="max-w-[96px] truncate font-mono text-micro text-text-muted">
                                             {modelLabel(session.model_id)}
                                           </span>
                                         </span>
@@ -1106,7 +1110,7 @@ export function RailPanel() {
           >
             <Settings aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>Settings</span>
-            <kbd className={cn(KBD_CLASS, 'ms-auto')}>Ctrl ,</kbd>
+            <kbd className={cn(kbdClass, 'ms-auto')}>Ctrl ,</kbd>
           </button>
 
           <div

@@ -39,12 +39,10 @@ import { cn, formatRelativeTime } from '@/lib/utils';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { useCommandStore, type PaletteMode, type PaletteScope } from '@/store/command-store';
+import { kbdClass } from '@/components/ui/kbd';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
-
-const KBD_CLASS =
-  'rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-muted-foreground';
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
   dark: 'light',
@@ -406,7 +404,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
   return (
     <div
       data-palette-backdrop
-      className="fixed inset-0 z-50 flex items-start justify-center bg-backdrop px-4 pt-[88px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-backdrop px-4 pt-22"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -417,7 +415,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
         aria-modal="true"
         aria-label={fileMode ? 'Quick open files' : 'Command palette'}
         data-palette
-        className="flex max-h-[min(520px,calc(100dvh-112px))] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-overlay-surface shadow-palette shadow-highlight backdrop-blur-xl"
+        className="flex max-h-[min(520px,calc(100dvh-112px))] w-full max-w-160 flex-col overflow-hidden rounded-xl border border-border bg-overlay-surface shadow-palette shadow-highlight backdrop-blur-xl"
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
           <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -437,7 +435,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
             placeholder={fileMode ? 'Search files in this workspace…' : 'Search or run a command…'}
             className="min-w-0 flex-1 border-0 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none"
           />
-          <kbd className={KBD_CLASS}>Esc</kbd>
+          <kbd className={kbdClass}>Esc</kbd>
         </div>
 
         {!fileMode ? (
@@ -482,7 +480,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
                   className="flex h-9 items-center justify-between gap-2 rounded-md px-2.5 text-ui"
                 >
                   <span className="text-foreground">{shortcut.label}</span>
-                  <kbd className={KBD_CLASS}>{shortcut.keys}</kbd>
+                  <kbd className={kbdClass}>{shortcut.keys}</kbd>
                 </div>
               ))}
               {SHORTCUT_MAP_EXTRAS.map((extra) => (
@@ -491,7 +489,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
                   className="flex h-9 items-center justify-between gap-2 rounded-md px-2.5 text-ui"
                 >
                   <span className="text-foreground">{extra.label}</span>
-                  <kbd className={KBD_CLASS}>{extra.keys}</kbd>
+                  <kbd className={kbdClass}>{extra.keys}</kbd>
                 </div>
               ))}
             </div>
@@ -581,7 +579,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
                             {item.description}
                           </span>
                         ) : null}
-                        {item.shortcut ? <kbd className={KBD_CLASS}>{item.shortcut}</kbd> : null}
+                        {item.shortcut ? <kbd className={kbdClass}>{item.shortcut}</kbd> : null}
                       </div>
                     );
                   })}

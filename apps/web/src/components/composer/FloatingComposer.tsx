@@ -514,7 +514,7 @@ export function FloatingComposer({
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="rounded-md border border-warning-border px-2.5 py-1 text-ui font-semibold text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md border border-warning-border px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Add API key
           </button>

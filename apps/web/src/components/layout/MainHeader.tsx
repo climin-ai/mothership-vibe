@@ -5,6 +5,7 @@ import {
   Download,
   Edit,
   Expand,
+  LayoutSidebar,
   Minus,
   MoreHorizontal,
   Trash,
@@ -393,18 +394,7 @@ export function MainHeader() {
           onClick={toggleInspector}
           className={cn(ICON_BUTTON, inspectorOpen && 'bg-muted text-foreground')}
         >
-          <svg
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-            className="h-4 w-4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          >
-            <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
-            <line x1="10" y1="2.75" x2="10" y2="13.25" />
-          </svg>
+          <LayoutSidebar aria-hidden="true" className="h-4 w-4" />
         </button>
 
         <div className="ms-1 flex shrink-0 items-center" data-window-controls>

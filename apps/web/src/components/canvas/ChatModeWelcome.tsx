@@ -42,7 +42,7 @@ export function ChatModeWelcome() {
         <Card>
           <CardContent className="flex flex-col gap-3 p-6">
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-display text-foreground">Chat Mode</h1>
+              <h1 className="text-display text-foreground">Chat mode</h1>
               <p className="max-w-xl text-body text-muted-foreground">
                 Chat with the selected model without opening a folder. Test speed and reasoning,
                 draft Markdown files, or send a reply to the Document panel.
@@ -61,7 +61,7 @@ export function ChatModeWelcome() {
                 disabled={creating || !selectedProvider}
                 onClick={() => void startChat()}
               >
-                {creating ? 'Starting…' : 'Start New Chat'}
+                {creating ? 'Starting…' : 'Start new chat'}
               </Button>
               <Button
                 type="button"
@@ -69,23 +69,26 @@ export function ChatModeWelcome() {
                 size="sm"
                 onClick={() => openInspector('document')}
               >
-                Open Document Canvas
+                Open document canvas
               </Button>
             </div>
 
-            <div className="mt-1 flex flex-wrap gap-2">
-              {CHAT_WELCOME_STARTS.map((item) => (
-                <Button
-                  key={item.label}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={creating || !selectedProvider}
-                  onClick={() => void startChat(item.prompt)}
-                >
-                  {item.label}
-                </Button>
-              ))}
+            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
+              <p className="label-micro text-muted-foreground">Quick starts</p>
+              <div className="flex flex-wrap gap-2">
+                {CHAT_WELCOME_STARTS.map((item) => (
+                  <Button
+                    key={item.label}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={creating || !selectedProvider}
+                    onClick={() => void startChat(item.prompt)}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
             </div>
           </CardContent>
         </Card>

@@ -146,7 +146,7 @@
   --shadow-palette: var(--shadow-dialog-value);
 
   --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
-  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-fade-in: fade-in 150ms var(--ease-out);
 }
 
 /* Theme-independent motion tokens (DESIGN.md §4). */
@@ -158,10 +158,6 @@ html {
   --duration-hover: 140ms;
   --duration-panel: 200ms;
   --duration-exit: 90ms;
-  /* Loop timings still used by the copied Welcome tour graphics until P1.11. */
-  --dur-tour-pulse: 2400ms;
-  --dur-tour-spin: 12000ms;
-  --dur-tour-flow: 1800ms;
 }
 
 @keyframes pulse-dot {
@@ -202,104 +198,6 @@ html {
 /* Ring meter (DESIGN.md §5.14): the arc eases over 200ms. */
 .ring-meter-arc {
   transition: stroke-dasharray var(--duration-panel) var(--ease-out);
-}
-
-/* Welcome tour graphics (DESIGN.md §6.1). */
-@keyframes tour-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes tour-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(1.08);
-  }
-}
-
-@keyframes tour-flow {
-  to {
-    stroke-dashoffset: -24;
-  }
-}
-
-@keyframes tour-scan {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(42px);
-  }
-}
-
-@keyframes tour-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes tour-knob {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(28px);
-  }
-}
-
-.tour-orbit {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tour-spin var(--dur-tour-spin) linear infinite;
-}
-
-.tour-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
-}
-
-.tour-pulse-delayed {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
-  animation-delay: 400ms;
-}
-
-.tour-flow {
-  stroke-dasharray: 4 6;
-  animation: tour-flow var(--dur-tour-flow) linear infinite;
-}
-
-.tour-scan {
-  animation: tour-scan var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
-}
-
-.tour-float {
-  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
-}
-
-.tour-float-delayed {
-  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
-  animation-delay: 400ms;
-}
-
-.tour-knob {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tour-knob var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
 }
 
 /* Composer: one unified input surface; focus indication lives on the outer form. */
@@ -544,7 +442,7 @@ html {
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--input) transparent;
+    scrollbar-color: var(--border-strong) transparent;
   }
 
   ::-webkit-scrollbar {
@@ -611,9 +509,7 @@ html {
     scroll-behavior: auto !important;
   }
 
-  .vibe-wave-bar,
-  .tour-motion,
-  .tour-motion * {
+  .vibe-wave-bar {
     animation: none !important;
   }
 

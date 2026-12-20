@@ -96,7 +96,7 @@ export function ApplyWorkersDialog() {
         if (!next) closeApplyDialog();
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-dialog shadow-highlight sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 sm:max-w-lg">
         <DialogHeader className="border-b border-border px-4 py-3">
           <DialogTitle className="text-title">Apply selected privates</DialogTitle>
         </DialogHeader>

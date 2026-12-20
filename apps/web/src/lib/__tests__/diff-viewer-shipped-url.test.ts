@@ -29,6 +29,6 @@ describe('AUD-06 DiffViewerCard shipped PR URL validation', () => {
     expect(anchors).toBeGreaterThanOrEqual(2);
     expect(guards).toBe(anchors);
     expect(source).toContain('role="status"');
-    expect(source).toContain('PR #{shipped.number} Opened ✓');
+    expect(source).toContain('PR #{shipped.number} opened');
   });
 });

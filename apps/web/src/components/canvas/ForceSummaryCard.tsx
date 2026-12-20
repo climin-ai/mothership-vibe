@@ -82,12 +82,9 @@ export function ForceSummaryCard() {
             </span>
           ) : null}
         </p>
-        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Roster">
+        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="Roster">
           {(run.members ?? []).map((member) => (
-            <li
-              key={member.id}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-micro text-muted-foreground"
-            >
+            <li key={member.id} className="inline-flex items-center gap-1.5 text-micro text-muted-foreground">
               <span
                 aria-hidden="true"
                 className={cn('h-1.5 w-1.5 rounded-full', forceMemberDotClass(member.status))}

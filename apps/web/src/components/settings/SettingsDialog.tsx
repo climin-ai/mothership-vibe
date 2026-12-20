@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Lock, Search, Plus, Trash } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
+import { Button } from '@/components/ui/button';
 import {
   REASONING_EFFORTS,
   REASONING_EFFORT_LABELS,
@@ -116,9 +117,6 @@ const fieldClass =
 
 const buttonClass =
   'flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground';
-
-const primaryButtonClass =
-  'flex items-center justify-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground';
 
 export function SettingsDialog({
   onOpenTour,
@@ -1002,7 +1000,7 @@ export function SettingsDialog({
                   </div>
                   {onOpenTour ? (
                     <div className="flex flex-col gap-2 border-t border-border pt-3">
-                      <h3 className="text-ui font-semibold text-foreground">Welcome Tour</h3>
+                      <h3 className="text-ui font-medium text-foreground">Welcome tour</h3>
                       <p className="text-ui text-muted-foreground">
                         Open the five-step welcome tour again.
                       </p>
@@ -1014,7 +1012,7 @@ export function SettingsDialog({
                         }}
                         className={cn(buttonClass, 'w-fit')}
                       >
-                        Open Welcome Tour
+                        Open Welcome tour
                       </button>
                     </div>
                   ) : null}
@@ -1314,12 +1312,12 @@ export function SettingsDialog({
                         </p>
                       ) : null}
                       <div className="flex items-center gap-2">
-                        <button type="submit" disabled={connecting} className={primaryButtonClass}>
+                        <Button type="submit" size="sm" disabled={connecting}>
                           {connecting ? (
                             <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                           ) : null}
-                          <span>{connecting ? 'Adding…' : 'Add Provider'}</span>
-                        </button>
+                          <span>{connecting ? 'Adding…' : 'Add provider'}</span>
+                        </Button>
                         <button
                           type="button"
                           onClick={() => {
@@ -1974,7 +1972,7 @@ export function SettingsDialog({
                         }}
                         className={buttonClass}
                       >
-                        Open Welcome Tour
+                        Open Welcome tour
                       </button>
                     ) : null}
                   </div>
@@ -2034,7 +2032,7 @@ export function SettingsDialog({
 
                   <section className="rounded-xl border border-border bg-card p-4">
                     <div className="flex items-start gap-3">
-                      <div className="shrink-0 rounded-md border border-border bg-[#FFFFFF] p-1">
+                      <div className="shrink-0 rounded-md border border-border bg-muted p-1">
                         <img
                           src="/climin-logo.png"
                           alt="Climin AI"

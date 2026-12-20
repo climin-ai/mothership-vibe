@@ -123,13 +123,18 @@ describe('E3 component token migration', () => {
   });
 
   it('uses the primary foreground token on the cherry send and PR buttons', () => {
+    const composer = allFiles.find(
+      (entry) => entry.file === 'components/composer/FloatingComposer.tsx',
+    )!.code;
+    expect(composer).toContain('text-primary-foreground');
+    // The modal and PR actions use the shared Button primitive, which carries
+    // the primary foreground token in ui/button.tsx.
     for (const relative of [
-      'components/composer/FloatingComposer.tsx',
       'components/canvas/DiffViewerCard.tsx',
       'components/modals/ModelProviderModal.tsx',
     ]) {
       const code = allFiles.find((entry) => entry.file === relative)!.code;
-      expect(code, relative).toContain('text-primary-foreground');
+      expect(code, relative).toContain('<Button');
     }
   });
 
@@ -151,8 +156,8 @@ describe('E3 component token migration', () => {
 
   it('keeps the palette, inspector and dialogs inside the viewport', () => {
     const palette = allFiles.find((entry) => entry.file.endsWith('CommandPalette.tsx'))!.code;
-    expect(palette).toContain('max-w-[640px]');
-    expect(palette).toContain('pt-[88px]');
+    expect(palette).toContain('max-w-160');
+    expect(palette).toContain('pt-22');
     expect(palette).toContain('max-h-[min(520px,calc(100dvh-112px))]');
 
     const inspector = allFiles.find((entry) => entry.file.endsWith('Inspector.tsx'))!.code;
@@ -503,7 +508,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     const diff = file('components/canvas/DiffViewerCard.tsx');
     expect(diff).toContain('showShippedSummary');
     expect(diff).toContain('aria-label="Pull request shipped"');
-    expect(diff).toContain('PR #{shipped.number} Opened ✓');
+    expect(diff).toContain('PR #{shipped.number} opened');
     expect(diff).toContain('shouldClearShipped');
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
@@ -533,25 +538,25 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(tour).toContain('max-h-[90dvh]');
     expect(tour).toContain('w-[calc(100%-2rem)]');
     expect(tour).toContain('max-w-2xl');
-    expect(tour).toContain('h-[190px]');
-    expect(tour).toContain('sm:h-[220px]');
-    expect(tour).toContain('sm:w-[250px]');
+    expect(tour).toContain('h-48');
+    expect(tour).toContain('sm:h-56');
+    expect(tour).toContain('sm:w-64');
     expect(tour).toContain('overflow-y-auto');
     expect(tour).toContain('focus-visible:outline-2');
     expect(tour).toContain('focus-visible:outline-offset-2');
     expect(tour).toContain('focus-visible:outline-ring');
     expect(tour).not.toMatch(/backdrop-blur|shadow-|opacity-|outline-none|\/\d{1,2}\b/);
-    expect(tour).toContain('bg-primary');
-    expect(tour).toContain('text-primary-foreground');
+    expect(tour).toContain('<Button');
+    expect(tour).toContain('variant="outline"');
     expect(tour).toContain('border-border');
     expect(tour).toContain('text-start');
   });
 
-  it('gives each welcome tour card its own solid-token animated SVG graphic', () => {
+  it('gives each welcome tour card its own static solid-token SVG graphic', () => {
     const tour = file('components/modals/WelcomeTourDialog.tsx');
     const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');
     expect(tour).toContain('data-tour-graphic={step}');
-    expect(tour).toContain('className="tour-motion h-full w-full"');
+    expect(tour).toContain('className="h-full w-full"');
     expect(tour.match(/<svg/g)?.length).toBe(5);
     expect(tour).toContain('Graphic: WelcomeGraphic');
     expect(tour).toContain('Graphic: ProviderGraphic');
@@ -559,17 +564,16 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(tour).toContain('Graphic: ReviewGraphic');
     expect(tour).toContain('Graphic: AttachmentsGraphic');
     expect(tour).not.toMatch(/<linearGradient|<radialGradient|<filter|backdrop-blur/);
-    expect(css).toContain('@keyframes tour-spin');
-    expect(css).toContain('@keyframes tour-pulse');
-    expect(css).toContain('@keyframes tour-flow');
-    expect(css).toContain('.tour-motion,');
-    expect(css).toContain('--dur-tour-pulse');
+    // Explanatory graphics are static: no infinite ambient loops (UI-003).
+    expect(tour).not.toMatch(/tour-(?:orbit|pulse|pulse-delayed|flow|scan|float|float-delayed|knob)/);
+    expect(css).not.toContain('@keyframes tour-');
+    expect(css).not.toContain('--dur-tour-');
   });
 
   it('keeps the new helpers and copy control within the solid token contract', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
     expect(markdown).toContain('aria-label="Copy code"');
-    expect(markdown).toContain('Copied ✓');
+    expect(markdown).toContain("copied ? 'Copied' : 'Copy'");
     expect(markdown).toContain('bg-card');
     expect(markdown).toContain('text-muted-foreground');
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
@@ -605,7 +609,7 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
 
   it('keeps the Add Provider form and Vision badge on solid tokens', () => {
     const modal = file('components/modals/ModelProviderModal.tsx');
-    expect(modal).toContain('+ Add Provider');
+    expect(modal).toContain('+ Add provider');
     expect(modal).toMatch(/>\s*Images\s*</);
     expect(modal).toContain('border-border-strong bg-background');
     expect(modal).toContain(

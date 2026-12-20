@@ -146,7 +146,7 @@ describe('P3.5 DocumentPanel rendering', () => {
       'Click Send to Document on any reply or code block, or switch to Edit to write Markdown.',
     );
     // Copy, Export .md and Clear are disabled when there is nothing to export.
-    expect(html.match(/disabled=""/g)?.length).toBe(3);
+    expect(html.match(/(?<!-)disabled=""/g)?.length).toBe(3);
   });
 
   it('switches to a monospace textarea in Edit view', () => {
@@ -160,7 +160,7 @@ describe('P3.5 DocumentPanel rendering', () => {
   it('wires Copy, Export .md and Clear actions', () => {
     const panel = source('components/inspector/DocumentPanel.tsx');
     expect(panel).toContain('copyTextToClipboard(draft.content)');
-    expect(panel).toContain("copied ? 'Copied ✓' : 'Copy'");
+    expect(panel).toContain("copied ? 'Copied' : 'Copy'");
     expect(panel).toContain('downloadMarkdownFile(filename, draft.content)');
     expect(panel).toContain('sanitizeMarkdownFilename(draft.filename)');
     expect(panel).toContain('toast.success(`Exported ${filename}`)');

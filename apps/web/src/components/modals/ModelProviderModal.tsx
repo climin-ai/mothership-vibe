@@ -39,7 +39,7 @@ import { useSessionStore } from '@/store/session-store';
  *
  * `max-w-2xl`, a searchable grouped provider/model list on the left and a fixed
  * `208px` Reasoning Effort column on the right, plus inline API-key management,
- * live model discovery with Refresh, All/Free/Paid filters and + Add Provider.
+ * live model discovery with Refresh, All/Free/Paid filters and + Add provider.
  */
 export function ModelProviderModal() {
   const {
@@ -432,7 +432,7 @@ export function ModelProviderModal() {
               }}
               className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <span>+ Add Provider</span>
+              <span>+ Add provider</span>
             </button>
 
             {addOpen ? (
@@ -503,16 +503,12 @@ export function ModelProviderModal() {
                 ) : null}
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={addingProvider}
-                    className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
-                  >
+                  <Button type="submit" size="sm" disabled={addingProvider}>
                     {addingProvider ? (
                       <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                     ) : null}
-                    <span>{addingProvider ? 'Adding…' : 'Add Provider'}</span>
-                  </button>
+                    <span>{addingProvider ? 'Adding…' : 'Add provider'}</span>
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -763,11 +759,12 @@ export function ModelProviderModal() {
                   placeholder="Paste an API key"
                   className="min-w-0 flex-1 rounded-md border border-border-strong bg-background px-3 py-1.5 font-mono text-code text-foreground placeholder:text-muted-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                 />
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => void handleSaveKey()}
                   disabled={savingKey || apiKey.trim().length === 0}
-                  className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-muted px-3 py-1.5 text-ui text-foreground transition-colors duration-150 hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
                 >
                   {savingKey ? (
                     <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -775,7 +772,7 @@ export function ModelProviderModal() {
                     <Lock aria-hidden="true" className="h-3.5 w-3.5" />
                   )}
                   <span>Save</span>
-                </button>
+                </Button>
               </div>
 
               <p className="mt-1.5 text-micro text-muted-foreground">
@@ -795,21 +792,21 @@ export function ModelProviderModal() {
           <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
             Cancel
           </Button>
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={() => void handleApply()}
             disabled={
               savingSelection ||
               !draftProvider ||
               !canUseModelSelection(draftProvider, draftModelId)
             }
-            className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-border disabled:bg-border disabled:text-muted-foreground"
           >
             {savingSelection ? (
               <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
             ) : null}
             <span>{savingSelection ? 'Saving…' : 'Use this model'}</span>
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

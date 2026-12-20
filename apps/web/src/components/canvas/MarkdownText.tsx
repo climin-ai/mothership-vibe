@@ -59,8 +59,8 @@ function MarkdownBlockView({
         block.level === 1
           ? 'text-title font-semibold text-foreground'
           : block.level === 2
-            ? 'text-ui font-semibold text-foreground'
-            : 'text-body font-semibold text-foreground';
+            ? 'text-ui font-medium text-foreground'
+            : 'text-body font-medium text-foreground';
       if (block.level === 1) {
         return <h1 className={className}>{renderInline(block.children, `${prefix}-h`)}</h1>;
       }
@@ -199,7 +199,7 @@ function CodeBlock({
   const lines = useMemo(() => tokenizeCode(code, language), [code, language]);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const copyLabel = copied ? 'Copied ✓' : 'Copy';
+  const copyLabel = copied ? 'Copied' : 'Copy';
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {

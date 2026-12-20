@@ -13,10 +13,10 @@ describe('P3.4 Chat Mode — welcome surface', () => {
   const welcome = source('components/canvas/ChatModeWelcome.tsx');
 
   it('offers Start New Chat, quick starts and the Document Canvas without a folder', () => {
-    expect(welcome).toContain('Chat Mode');
+    expect(welcome).toContain('Chat mode');
     expect(welcome).toContain('without opening a folder');
-    expect(welcome).toContain("'Start New Chat'");
-    expect(welcome).toContain('Open Document Canvas');
+    expect(welcome).toContain("'Start new chat'");
+    expect(welcome).toContain('Open document canvas');
     expect(welcome).toContain("openInspector('document')");
     for (const label of ['Draft a PLAN.md', 'Draft an AGENTS.md', 'Compare reasoning']) {
       expect(welcome).toContain(label);

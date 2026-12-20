@@ -125,15 +125,15 @@ describe('P3.3 DiffViewerCard contract', () => {
     expect(card).toContain('commit_message:');
     expect(card).toContain('pr_title:');
     expect(card).toContain('pr_body:');
-    expect(card).toContain('Commit & Open PR');
-    expect(card).toContain("shipping ? 'Shipping…' : 'Commit & Open PR'");
+    expect(card).toContain('Commit and open PR');
+    expect(card).toContain("shipping ? 'Shipping…' : 'Commit and open PR'");
     expect(card).toContain('disabled={!canShip || shipping || reverting}');
   });
 
   it('opens the PR link after shipping and refreshes the PR history', () => {
     expect(card).toContain('isPullRequestUrl(shipped.url)');
     expect(card).toContain('target="_blank"');
-    expect(card).toContain('PR #{shipped.number} Opened ✓');
+    expect(card).toContain('PR #{shipped.number} opened');
     expect(card).toContain('bumpPrsVersion()');
     expect(card).toContain('aria-label="Pull request shipped"');
   });

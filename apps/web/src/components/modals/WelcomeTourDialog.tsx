@@ -28,22 +28,22 @@ const STEPS: Array<{ title: string; body: string; Graphic: ComponentType }> = [
     Graphic: WelcomeGraphic,
   },
   {
-    title: 'Connect Your AI Provider',
+    title: 'Connect your AI provider',
     body: 'Connect Fireworks Nexus, Climin AI Gateway, or another AI service with its own API URL. See how fast replies arrive and choose how much thinking the model does for each session.',
     Graphic: ProviderGraphic,
   },
   {
-    title: 'Run Tasks & Mention Files',
+    title: 'Run tasks and mention files',
     body: 'Use /next to run the next task in PLAN.md, and type @ to reference a file. When commands are allowed, they run in a separate sandbox with the limits set for this app and session.',
     Graphic: TasksGraphic,
   },
   {
-    title: 'Review Changes & Open Pull Requests',
-    body: 'Review a live diff before you commit. Commit & Open PR sends exactly what you reviewed, and every pull request you open appears in the pull request list.',
+    title: 'Review changes and open pull requests',
+    body: 'Review a live diff before you commit. Commit and open PR sends exactly what you reviewed, and every pull request you open appears in the pull request list.',
     Graphic: ReviewGraphic,
   },
   {
-    title: 'Attachments, Images & Themes',
+    title: 'Attachments, images and themes',
     body: 'Attach text and image files. If a model cannot read images, the app tells you instead of failing. Copy code blocks with one click, and switch between accessible Dark and Light themes.',
     Graphic: AttachmentsGraphic,
   },
@@ -53,13 +53,13 @@ function WelcomeGraphic() {
   return (
     <svg
       viewBox="0 0 240 180"
-      className="tour-motion h-full w-full"
+      className="h-full w-full"
       aria-hidden="true"
       focusable="false"
     >
       <rect x="18" y="16" width="204" height="148" rx="14" className="fill-card stroke-border" />
       <path d="M36 36 H204 M36 144 H204" className="stroke-border" />
-      <g className="tour-orbit">
+      <g>
         <circle
           cx="120"
           cy="90"
@@ -80,7 +80,7 @@ function WelcomeGraphic() {
         strokeWidth="1.5"
       />
       <rect x="82" y="62" width="62" height="14" rx="4" className="fill-card stroke-border" />
-      <circle cx="92" cy="69" r="2.5" className="fill-success-text tour-pulse" />
+      <circle cx="92" cy="69" r="2.5" className="fill-success-text" />
       <path
         d="M102 69 H134"
         className="stroke-muted-foreground"
@@ -88,7 +88,7 @@ function WelcomeGraphic() {
         strokeLinecap="round"
       />
       <rect x="82" y="82" width="62" height="14" rx="4" className="fill-card stroke-border" />
-      <circle cx="92" cy="89" r="2.5" className="fill-primary-text tour-pulse-delayed" />
+      <circle cx="92" cy="89" r="2.5" className="fill-primary-text-delayed" />
       <path
         d="M102 89 H126"
         className="stroke-muted-foreground"
@@ -96,15 +96,15 @@ function WelcomeGraphic() {
         strokeLinecap="round"
       />
       <rect x="82" y="102" width="62" height="14" rx="4" className="fill-card stroke-border" />
-      <circle cx="92" cy="109" r="2.5" className="fill-primary-text tour-pulse" />
+      <circle cx="92" cy="109" r="2.5" className="fill-primary-text" />
       <path
         d="M102 109 H130"
         className="stroke-muted-foreground"
         strokeWidth="2"
         strokeLinecap="round"
       />
-      <path d="M70 54 H156" className="stroke-primary-text tour-scan" strokeWidth="1.5" />
-      <g className="tour-float">
+      <path d="M70 54 H156" className="stroke-primary-text" strokeWidth="1.5" />
+      <g>
         <path
           d="M154 94 L178 103 V121 C178 134 168 143 154 148 C140 143 130 134 130 121 V103 Z"
           className="fill-card stroke-primary-text"
@@ -131,7 +131,7 @@ function ProviderGraphic() {
   return (
     <svg
       viewBox="0 0 240 180"
-      className="tour-motion h-full w-full"
+      className="h-full w-full"
       aria-hidden="true"
       focusable="false"
     >
@@ -139,22 +139,26 @@ function ProviderGraphic() {
       <g fill="none" strokeLinecap="round">
         <path
           d="M74 52 C92 52 96 66 104 76"
-          className="stroke-primary-text tour-flow"
+          className="stroke-primary-text"
+          strokeDasharray="4 6"
           strokeWidth="1.5"
         />
         <path
           d="M166 52 C148 52 144 66 136 76"
-          className="stroke-primary-text tour-flow"
+          className="stroke-primary-text"
+          strokeDasharray="4 6"
           strokeWidth="1.5"
         />
         <path
           d="M74 128 C92 128 96 114 104 104"
-          className="stroke-primary-text tour-flow"
+          className="stroke-primary-text"
+          strokeDasharray="4 6"
           strokeWidth="1.5"
         />
         <path
           d="M166 128 C148 128 144 114 136 104"
-          className="stroke-primary-text tour-flow"
+          className="stroke-primary-text"
+          strokeDasharray="4 6"
           strokeWidth="1.5"
         />
       </g>
@@ -167,7 +171,7 @@ function ProviderGraphic() {
         className="fill-muted stroke-border"
         strokeWidth="1.5"
       />
-      <circle cx="38" cy="52" r="3.5" className="fill-success-text tour-pulse" />
+      <circle cx="38" cy="52" r="3.5" className="fill-success-text" />
       <path
         d="M48 49 H68 M48 55 H62"
         className="stroke-muted-foreground"
@@ -183,7 +187,7 @@ function ProviderGraphic() {
         className="fill-muted stroke-border"
         strokeWidth="1.5"
       />
-      <circle cx="174" cy="52" r="3.5" className="fill-primary-text tour-pulse-delayed" />
+      <circle cx="174" cy="52" r="3.5" className="fill-primary-text-delayed" />
       <path
         d="M184 49 H204 M184 55 H198"
         className="stroke-muted-foreground"
@@ -199,7 +203,7 @@ function ProviderGraphic() {
         className="fill-muted stroke-border"
         strokeWidth="1.5"
       />
-      <circle cx="38" cy="128" r="3.5" className="fill-primary-text tour-pulse-delayed" />
+      <circle cx="38" cy="128" r="3.5" className="fill-primary-text-delayed" />
       <path
         d="M48 125 H68 M48 131 H62"
         className="stroke-muted-foreground"
@@ -215,7 +219,7 @@ function ProviderGraphic() {
         className="fill-muted stroke-border"
         strokeWidth="1.5"
       />
-      <circle cx="174" cy="128" r="3.5" className="fill-warning-text tour-pulse" />
+      <circle cx="174" cy="128" r="3.5" className="fill-warning-text" />
       <path
         d="M184 125 H204 M184 131 H198"
         className="stroke-muted-foreground"
@@ -239,7 +243,7 @@ function ProviderGraphic() {
       />
       <path
         d="M120 76 L124 86 L134 90 L124 94 L120 104 L116 94 L106 90 L116 86 Z"
-        className="fill-primary-text tour-pulse"
+        className="fill-primary-text"
       />
     </svg>
   );
@@ -249,26 +253,28 @@ function TasksGraphic() {
   return (
     <svg
       viewBox="0 0 240 180"
-      className="tour-motion h-full w-full"
+      className="h-full w-full"
       aria-hidden="true"
       focusable="false"
     >
       <rect x="18" y="16" width="204" height="148" rx="14" className="fill-card stroke-border" />
       <path
         d="M74 130 C64 130 62 122 70 114"
-        className="stroke-primary-text tour-flow"
+        className="stroke-primary-text"
+        strokeDasharray="4 6"
         strokeWidth="1.5"
         fill="none"
         strokeLinecap="round"
       />
       <path
         d="M166 44 C154 44 154 52 166 58"
-        className="stroke-primary-text tour-flow"
+        className="stroke-primary-text"
+        strokeDasharray="4 6"
         strokeWidth="1.5"
         fill="none"
         strokeLinecap="round"
       />
-      <g className="tour-float">
+      <g>
         <rect
           x="72"
           y="24"
@@ -323,9 +329,9 @@ function TasksGraphic() {
           strokeWidth="1.5"
         />
         <path d="M104 116 H140" className="stroke-border" strokeWidth="2" strokeLinecap="round" />
-        <path d="M72 28 H168" className="stroke-primary-text tour-scan" strokeWidth="1.5" />
+        <path d="M72 28 H168" className="stroke-primary-text" strokeWidth="1.5" />
       </g>
-      <g className="tour-float-delayed">
+      <g>
         <rect
           x="14"
           y="120"
@@ -345,7 +351,7 @@ function TasksGraphic() {
           @file
         </text>
       </g>
-      <g className="tour-float">
+      <g>
         <rect
           x="166"
           y="26"
@@ -373,7 +379,7 @@ function ReviewGraphic() {
   return (
     <svg
       viewBox="0 0 240 180"
-      className="tour-motion h-full w-full"
+      className="h-full w-full"
       aria-hidden="true"
       focusable="false"
     >
@@ -407,12 +413,12 @@ function ReviewGraphic() {
         strokeLinecap="round"
       />
       <path d="M30 150 H130" className="stroke-border" strokeWidth="1.5" />
-      <circle cx="42" cy="150" r="4" className="fill-primary-text tour-pulse" />
+      <circle cx="42" cy="150" r="4" className="fill-primary-text" />
       <circle cx="86" cy="150" r="4" className="fill-muted-foreground" />
-      <circle cx="126" cy="150" r="4" className="fill-primary-text tour-pulse-delayed" />
+      <circle cx="126" cy="150" r="4" className="fill-primary-text-delayed" />
       <path
         d="M138 84 H160"
-        className="stroke-primary-text tour-flow"
+        className="stroke-primary-text"
         strokeWidth="2"
         fill="none"
         strokeLinecap="round"
@@ -425,7 +431,7 @@ function ReviewGraphic() {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <g className="tour-float">
+      <g>
         <rect
           x="166"
           y="54"
@@ -465,12 +471,12 @@ function AttachmentsGraphic() {
   return (
     <svg
       viewBox="0 0 240 180"
-      className="tour-motion h-full w-full"
+      className="h-full w-full"
       aria-hidden="true"
       focusable="false"
     >
       <rect x="18" y="16" width="204" height="148" rx="14" className="fill-card stroke-border" />
-      <g className="tour-float">
+      <g>
         <rect
           x="18"
           y="34"
@@ -480,7 +486,7 @@ function AttachmentsGraphic() {
           className="fill-card stroke-border"
           strokeWidth="1.5"
         />
-        <circle cx="44" cy="58" r="8" className="fill-warning-text tour-pulse" />
+        <circle cx="44" cy="58" r="8" className="fill-warning-text" />
         <path
           d="M24 100 L48 72 L64 90 L76 76 L100 100 Z"
           className="fill-muted stroke-muted-foreground"
@@ -488,7 +494,7 @@ function AttachmentsGraphic() {
           strokeLinejoin="round"
         />
       </g>
-      <g className="tour-float-delayed">
+      <g>
         <rect
           x="136"
           y="24"
@@ -523,7 +529,7 @@ function AttachmentsGraphic() {
           strokeLinecap="round"
         />
       </g>
-      <g className="tour-float">
+      <g>
         <rect
           x="84"
           y="94"
@@ -564,7 +570,7 @@ function AttachmentsGraphic() {
           className="fill-card stroke-border"
           strokeWidth="1.5"
         />
-        <circle cx="167" cy="149" r="9" className="fill-primary tour-knob" />
+        <circle cx="167" cy="149" r="9" className="fill-primary" />
         <path
           d="M220 141 C214 141 210 145 210 150 C210 155 214 159 220 159 C217 156 216 153 216 150 C216 147 217 144 220 141 Z"
           className="fill-primary-text"
@@ -667,7 +673,7 @@ export function WelcomeTourDialog({
         showCloseButton={false}
       >
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
-          <DialogTitle className="text-title">Welcome Tour</DialogTitle>
+          <DialogTitle className="text-title">Welcome tour</DialogTitle>
           <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
             <Close aria-hidden="true" />
           </DialogClose>
@@ -680,7 +686,7 @@ export function WelcomeTourDialog({
           <div
             key={step}
             data-tour-graphic={step}
-            className="flex h-[190px] w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-background sm:h-[220px] sm:w-[250px]"
+            className="flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-background sm:h-56 sm:w-64"
           >
             <Graphic />
           </div>
@@ -708,36 +714,34 @@ export function WelcomeTourDialog({
           </button>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setStep((currentStep) => Math.max(currentStep - 1, 0))}
               disabled={step === 0}
-              className="flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
+              className="text-muted-foreground hover:text-foreground disabled:text-muted-foreground"
             >
               <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Previous</span>
-            </button>
+            </Button>
 
             {isLast ? (
-              <button
-                type="button"
-                onClick={handleFinish}
-                className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <span>{hasWorkspace ? 'Get Started' : 'Open Folder'}</span>
+              <Button type="button" size="sm" onClick={handleFinish}>
+                <span>{hasWorkspace ? 'Get started' : 'Open folder'}</span>
                 <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
                 type="button"
+                size="sm"
                 onClick={() =>
                   setStep((currentStep) => Math.min(currentStep + 1, STEPS.length - 1))
                 }
-                className="flex items-center gap-1.5 rounded-md border border-muted-foreground bg-primary px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span>Next</span>
                 <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             )}
           </div>
         </div>

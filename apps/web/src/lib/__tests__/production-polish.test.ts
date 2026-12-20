@@ -358,13 +358,13 @@ describe('shared primitive polish contracts', () => {
     expect(dropdown).toContain('closeOnSelect = true');
 
     const badge = source('components/ui/badge.tsx');
-    expect(badge).toContain('rounded-sm');
+    expect(badge).toContain('rounded-full');
 
     const dialog = source('components/ui/dialog.tsx');
     expect(dialog).not.toContain('ring-1 ring-border');
     expect(dialog).not.toContain('shadow-xl');
     expect(dialog).toContain('rounded-xl border border-border bg-popover');
-    expect(dialog).toContain('shadow-drawer');
+    expect(dialog).toContain('shadow-dialog shadow-highlight');
 
     const toast = source('components/ui/toast.tsx');
     expect(toast).toContain('rounded-lg');
@@ -377,7 +377,7 @@ describe('shared primitive polish contracts', () => {
     expect(alert).toContain('border-error-border bg-error-bg text-error-text');
 
     const button = source('components/ui/button.tsx');
-    expect(button).toContain('disabled:bg-border disabled:text-muted-foreground');
+    expect(button).toContain('disabled:bg-muted disabled:text-muted-foreground');
     expect(button).not.toContain('disabled:opacity-50');
 
     const input = source('components/ui/input.tsx');

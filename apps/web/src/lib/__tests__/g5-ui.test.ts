@@ -82,7 +82,7 @@ describe('G5 VPS Files tree and preview contract', () => {
     expect(drawer).toContain('data-file-tree');
     expect(drawer).toContain('api.workspaces.file(workspaceId, path)');
     expect(drawer).toContain('Copy file content');
-    expect(drawer).toContain('Copied ✓');
+    expect(drawer).toContain('Copied');
     expect(drawer).toContain('Insert @path in prompt');
     expect(drawer).toContain('setQueuedPrompt(`@${selectedPath} `)');
     expect(drawer).toContain('Preview cut off at 500 lines / 50 KB.');
@@ -181,7 +181,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain(
       'Tauri 2 · Rust · Go · Python · React 19 · Tailwind CSS · SQLite WAL',
     );
-    expect(settings).toContain('Open Welcome Tour');
+    expect(settings).toContain('Open Welcome tour');
   });
 
   it('makes a provider active as soon as Settings marks it default (P1.12)', () => {
@@ -264,7 +264,7 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
       'The AI gateway built for Mothership Vibe. It handles model access, billing, and model checks for developers.',
     );
     expect(settings).toContain('href="https://github.com/climin-ai"');
-    expect(settings).toContain('bg-[#FFFFFF]');
+    expect(settings).toContain('bg-muted');
     expect(settingsText).toContain(
       'Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution; Mothership Vibe is an independent project. © 2026 Mothership Vibe.',
     );

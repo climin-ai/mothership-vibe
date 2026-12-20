@@ -447,8 +447,8 @@ describe('Vibe Shell component contracts', () => {
     const palette = source('components/command/CommandPalette.tsx');
     for (const snippet of [
       'bg-backdrop',
-      'pt-[88px]',
-      'max-w-[640px]',
+      'pt-22',
+      'max-w-160',
       'bg-overlay-surface',
       'backdrop-blur-xl',
       'rounded-xl',

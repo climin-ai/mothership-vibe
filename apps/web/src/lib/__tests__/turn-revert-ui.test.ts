@@ -328,7 +328,7 @@ describe('P2.10 RevertTurnDialog wiring', () => {
     expect(dialog).toContain('toast.error(message)');
     expect(dialog).toContain('role="alert"');
     expect(dialog).toContain('rounded-2xl');
-    expect(dialog).toContain('shadow-dialog shadow-highlight');
+    expect(source('components/ui/dialog.tsx')).toContain('shadow-dialog shadow-highlight');
     expect(dialog).toContain('aria-busy={reverting || undefined}');
   });
 });

@@ -106,7 +106,7 @@ describe('G1 MarkdownText copy UI contract', () => {
   it('renders a Copy/Copied button with cleanup and solid tokens', () => {
     const markdown = source('components/canvas/MarkdownText.tsx');
     expect(markdown).toContain('aria-label="Copy code"');
-    expect(markdown).toContain("copied ? 'Copied ✓' : 'Copy'");
+    expect(markdown).toContain("copied ? 'Copied' : 'Copy'");
     expect(markdown).toContain('copyTextToClipboard(code)');
     expect(markdown).toContain('clearTimeout(timerRef.current)');
     expect(markdown).toContain('timerRef.current = setTimeout');
@@ -148,12 +148,12 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(page).toContain('onOpenTour={openTourFromDetails}');
 
     const settings = source('components/settings/SettingsDialog.tsx');
-    expect(settings).toContain('Welcome Tour');
+    expect(settings).toContain('Welcome tour');
     expect(settings).toContain('onOpenTour');
     expect(settings).toContain('closeSettings();');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Welcome Tour');
+    expect(details).toContain('Welcome tour');
     expect(details).toContain('onOpenTour');
 
     const tour = source('components/modals/WelcomeTourDialog.tsx');
@@ -161,18 +161,18 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('Previous');
     expect(tour).toContain('Next');
     expect(tour).toContain('Skip');
-    expect(tour).toContain('Get Started');
-    expect(tour).toContain('Open Folder');
+    expect(tour).toContain('Get started');
+    expect(tour).toContain('Open folder');
     expect(tour).toContain('ArrowLeft');
     expect(tour).toContain('ArrowRight');
     expect(tour).toContain('useEscapeKey(open');
     expect(tour).toContain('{step + 1} / {STEPS.length}');
     expect(tour.match(/title: '/g)?.length).toBe(5);
     expect(tour).toContain('Welcome to Mothership Vibe');
-    expect(tour).toContain('Connect Your AI Provider');
-    expect(tour).toContain('Run Tasks & Mention Files');
-    expect(tour).toContain('Review Changes & Open Pull Requests');
-    expect(tour).toContain('Attachments, Images & Themes');
+    expect(tour).toContain('Connect your AI provider');
+    expect(tour).toContain('Run tasks and mention files');
+    expect(tour).toContain('Review changes and open pull requests');
+    expect(tour).toContain('Attachments, images and themes');
   });
 
   it('describes optional runner execution and provider data processing accurately', () => {
