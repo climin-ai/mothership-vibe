@@ -6,15 +6,18 @@ const srcRoot = path.resolve(import.meta.dirname, '../..');
 const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative), 'utf8');
 
 /**
- * P6.1 — Settings polish contracts: Shell & Sandbox (toggle, timeout, sandbox
+ * P6.1 — Settings polish contracts: Commands (toggle, timeout, sandbox
  * mode, engaged layers), Security (keyring status, encrypted secret count) and
  * the default provider selection persisted in app_settings.
  */
 describe('P6.1 Settings polish contracts', () => {
   const settings = source('components/settings/SettingsDialog.tsx');
 
-  it('Shell & Sandbox: toggle, timeout, sandbox mode and engaged layers', () => {
-    expect(settings).toContain('title="Shell & Sandbox"');
+  it('Commands: toggle, timeout, sandbox mode and engaged layers', () => {
+    expect(settings).toContain('title="Commands"');
+    expect(settings).toContain(
+      'description="Let the agent run terminal commands, with a timeout and sandbox."',
+    );
     expect(settings).toContain('role="switch"');
     expect(settings).toContain('aria-label="Allow shell commands"');
     expect(settings).toContain('shell_enabled: !appSettings.shell_enabled');
@@ -42,7 +45,7 @@ describe('P6.1 Settings polish contracts', () => {
   });
 
   it('Default provider selection persists through PATCH /settings and stays in sync', () => {
-    // Loaded when the Providers section opens (not only Shell & Sandbox).
+    // Loaded when the AI providers section opens (not only Commands).
     expect(settings).toContain(
       "if (!settingsOpen || (activeSection !== 'server' && activeSection !== 'providers')) return;",
     );

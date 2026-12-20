@@ -12,8 +12,6 @@ import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { RailPanel } from '@/components/layout/RailPanel';
 import { MainHeader } from '@/components/layout/MainHeader';
-import { SessionTabs } from '@/components/layout/SessionTabs';
-import { StatusStrip } from '@/components/layout/StatusStrip';
 import { Inspector } from '@/components/inspector/Inspector';
 import { CommandPalette } from '@/components/command/CommandPalette';
 import { QuickOpen } from '@/components/command/QuickOpen';
@@ -52,7 +50,7 @@ function VibeShell() {
     workspaces,
   } = useWorkspaceStore();
   const { requestForceMode } = useForceStore();
-  const { activeSession, selectedProvider, createSession, createChatSession, closeSessionTab } =
+  const { activeSession, selectedProvider, createSession, createChatSession } =
     useSessionStore();
   const { openPalette, open: paletteOpen, closePalette } = useCommandStore();
   const preferences = usePreferences();
@@ -76,12 +74,6 @@ function VibeShell() {
     // P3.5: fill the canvas and bring the Document tab into view.
     setDocumentDraft((current) => ({ ...current, content: markdown, view: 'preview' }));
     openInspector('document');
-  }
-
-  function openTourFromDetails(trigger?: HTMLElement): void {
-    tourReturnFocusRef.current = trigger ?? null;
-    tourFromSettingsRef.current = false;
-    setTourOpen(true);
   }
 
   function openTourFromSettings(trigger?: HTMLElement | null): void {
@@ -136,10 +128,6 @@ function VibeShell() {
           event.preventDefault();
           if (selectedProvider) void createChatSession();
           break;
-        case 'closeTab':
-          event.preventDefault();
-          if (activeSession) closeSessionTab(activeSession.id);
-          break;
         case 'switchWorkspace': {
           event.preventDefault();
           const target = matched.digit ? workspaces[matched.digit - 1] : undefined;
@@ -148,7 +136,7 @@ function VibeShell() {
         }
         case 'focusSearch':
           event.preventDefault();
-          window.dispatchEvent(new CustomEvent('vibe:focus-session-search'));
+          openPalette('all');
           break;
       }
     }
@@ -161,7 +149,6 @@ function VibeShell() {
     toggleInspector,
     createSession,
     createChatSession,
-    closeSessionTab,
     selectWorkspace,
     openSettings,
     activeWorkspace,
@@ -241,7 +228,6 @@ function VibeShell() {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-highlight">
         <MainHeader />
-        <SessionTabs />
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <main className="@container/canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -281,21 +267,19 @@ function VibeShell() {
                 </div>
               </div>
             ) : !activeWorkspace ? (
-              <WorkspaceDetails onOpenTour={openTourFromDetails} />
+              <WorkspaceDetails />
             ) : activeSession ? (
               // Keyed so switching sessions starts a clean streaming thread.
               <ErrorBoundary key={activeSession.id} scope="The conversation view">
                 <AgentWorkspace />
               </ErrorBoundary>
             ) : (
-              <WorkspaceDetails onOpenTour={openTourFromDetails} />
+              <WorkspaceDetails />
             )}
           </main>
 
           <Inspector draft={documentDraft} onDraftChange={setDocumentDraft} />
         </div>
-
-        {preferences.showStatusBar ? <StatusStrip /> : null}
       </div>
 
       <CommandPalette />

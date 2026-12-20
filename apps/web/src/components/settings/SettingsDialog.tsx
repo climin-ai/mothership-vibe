@@ -40,8 +40,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * G5 — full-pane Settings workspace (OpenCode-inspired).
  *
  * Replaces the small appearance popup with a responsive left rail + content
- * pane: Preferences, Appearance, Shortcuts, Providers, Models, Projects,
- * Server & Security and About. The Appearance radio group preserves the E4
+ * pane: General, Appearance, Shortcuts, AI providers, Models, Projects,
+ * Commands, Security and About. The Appearance radio group preserves the E4
  * WCAG-verified ARIA/keyboard contract verbatim.
  */
 type SettingsSection =
@@ -56,13 +56,13 @@ type SettingsSection =
   | 'about';
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: 'preferences', label: 'Preferences' },
+  { id: 'preferences', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'shortcuts', label: 'Shortcuts' },
-  { id: 'providers', label: 'Providers' },
+  { id: 'providers', label: 'AI providers' },
   { id: 'models', label: 'Models' },
-  { id: 'projects', label: 'Workspaces' },
-  { id: 'server', label: 'Shell & Sandbox' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'server', label: 'Commands' },
   { id: 'security', label: 'Security' },
   { id: 'about', label: 'About' },
 ];
@@ -131,7 +131,6 @@ export function SettingsDialog({
     system,
     healthy,
     healthLoading,
-    refresh,
     refreshSystem,
     openFolder,
   } = useWorkspaceStore();
@@ -184,9 +183,6 @@ export function SettingsDialog({
   const modelSeqRef = useRef<Map<string, number>>(new Map());
 
   const [projectQuery, setProjectQuery] = useState('');
-  const [projectPats, setProjectPats] = useState<Record<string, string>>({});
-  const [projectPatSavingId, setProjectPatSavingId] = useState<string | null>(null);
-  const [projectError, setProjectError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<(typeof workspaces)[number] | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
 
@@ -359,7 +355,6 @@ export function SettingsDialog({
 
   function clearSensitiveDrafts(): void {
     setProviderKeys({});
-    setProjectPats({});
     setConnectApiKey('');
     setConnectError(null);
     setConfirmRemoveProviderId(null);
@@ -428,7 +423,6 @@ export function SettingsDialog({
   useEffect(() => {
     if (settingsOpen) return;
     setProviderKeys({});
-    setProjectPats({});
     setConnectApiKey('');
     setConnectError(null);
     setConfirmRemoveProviderId(null);
@@ -648,26 +642,6 @@ export function SettingsDialog({
     void applyShellPatch({ shell_timeout_seconds: parsed }, 'timeout');
   }
 
-  async function handleSaveProjectPat(workspaceId: string): Promise<void> {
-    const value = (projectPats[workspaceId] ?? '').trim();
-    if (value.length === 0 || projectPatSavingId) return;
-    setProjectPatSavingId(workspaceId);
-    setProjectError(null);
-    try {
-      await api.workspaces.update(workspaceId, { github_pat: value });
-      setProjectPats((current) => ({ ...current, [workspaceId]: '' }));
-      await refresh();
-    } catch (caught) {
-      setProjectError(
-        caught instanceof ApiClientError
-          ? caught.message
-          : 'Could not save the GitHub access token.',
-      );
-    } finally {
-      setProjectPatSavingId(null);
-    }
-  }
-
   const connectedProviders = providers.filter((provider) => provider.has_api_key);
   const modelRowsByProvider = connectedProviders.map((provider) => ({
     provider,
@@ -837,7 +811,7 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'preferences' ? (
                 <>
                   <SectionHeading
-                    title="Preferences"
+                    title="General"
                     description="These options change the app right away."
                   />
                   <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
@@ -863,7 +837,7 @@ export function SettingsDialog({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <span className="text-ui text-foreground">Rail panel width</span>
+                      <span className="text-ui text-foreground">Sidebar width</span>
                       <button
                         type="button"
                         onClick={() => setPreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}
@@ -886,11 +860,6 @@ export function SettingsDialog({
                       label="Expand changed files automatically"
                       checked={preferences.expandDiffViewer}
                       onChange={(checked) => setPreferences({ expandDiffViewer: checked })}
-                    />
-                    <PreferenceToggle
-                      label="Show bottom status bar"
-                      checked={preferences.showStatusBar}
-                      onChange={(checked) => setPreferences({ showStatusBar: checked })}
                     />
                     <PreferenceToggle
                       label="Show welcome tour on startup"
@@ -1044,7 +1013,7 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'providers' ? (
                 <>
                   <SectionHeading
-                    title="Providers"
+                    title="AI providers"
                     description="Connected AI services, saved API keys, and common presets."
                   />
                   <div className="mb-2 rounded-lg border border-border bg-card p-3">
@@ -1506,14 +1475,9 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'projects' ? (
                 <>
                   <SectionHeading
-                    title="Workspaces"
-                    description="Local folders, GitHub access tokens, and removal."
+                    title="Projects"
+                    description="Folders you have opened."
                   />
-                  {projectError ? (
-                    <p role="alert" className="text-ui text-error-text">
-                      {projectError}
-                    </p>
-                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="search"
@@ -1542,78 +1506,35 @@ export function SettingsDialog({
                       {filteredProjects.map((workspace) => (
                         <div
                           key={workspace.id}
-                          className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="flex items-center gap-1.5 text-ui font-medium text-foreground">
-                                <span className="truncate">{workspace.name}</span>
-                                {workspace.has_plan_md ? (
-                                  <span className="rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
-                                    PLAN.md
-                                  </span>
-                                ) : null}
-                              </p>
-                              <p className="truncate font-mono text-code text-muted-foreground">
-                                {workspace.local_path}
-                              </p>
-                            </div>
-                            <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
-                              {workspace.has_pat ? 'Token saved' : 'No token'}
-                            </span>
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1.5 text-ui font-medium text-foreground">
+                              <span className="truncate">{workspace.name}</span>
+                              {workspace.has_plan_md ? (
+                                <span className="rounded border border-border bg-muted px-1 font-mono text-micro text-muted-foreground">
+                                  PLAN.md
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="truncate font-mono text-code text-muted-foreground">
+                              {workspace.local_path}
+                            </p>
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <label
-                              htmlFor={`settings-project-pat-${workspace.id}`}
-                              className="sr-only"
-                            >
-                              {workspace.name} GitHub access token
-                            </label>
-                            <input
-                              id={`settings-project-pat-${workspace.id}`}
-                              type="password"
-                              autoComplete="off"
-                              value={projectPats[workspace.id] ?? ''}
-                              onChange={(event) =>
-                                setProjectPats((current) => ({
-                                  ...current,
-                                  [workspace.id]: event.target.value,
-                                }))
-                              }
-                              placeholder="Add or replace GitHub access token"
-                              className={cn(fieldClass, 'min-w-0 flex-1')}
-                            />
-                            <button
-                              type="button"
-                              disabled={
-                                projectPatSavingId === workspace.id ||
-                                (projectPats[workspace.id] ?? '').trim().length === 0
-                              }
-                              onClick={() => void handleSaveProjectPat(workspace.id)}
-                              className={buttonClass}
-                            >
-                              {projectPatSavingId === workspace.id ? (
-                                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
-                              )}
-                              <span>Save token</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRemoveTarget(workspace);
-                                setRemoveOpen(true);
-                              }}
-                              className={cn(
-                                buttonClass,
-                                'border-error-border text-error-text hover:bg-error-bg',
-                              )}
-                            >
-                              <Trash aria-hidden="true" className="h-3.5 w-3.5" />
-                              <span>Remove workspace</span>
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRemoveTarget(workspace);
+                              setRemoveOpen(true);
+                            }}
+                            className={cn(
+                              buttonClass,
+                              'border-error-border text-error-text hover:bg-error-bg',
+                            )}
+                          >
+                            <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                            <span>Remove</span>
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -1624,8 +1545,8 @@ export function SettingsDialog({
               {!showSearchFallback && activeSection === 'server' ? (
                 <>
                   <SectionHeading
-                    title="Shell & Sandbox"
-                    description="Shell execution, sandbox layers, and sidecar health."
+                    title="Commands"
+                    description="Let the agent run terminal commands, with a timeout and sandbox."
                   />
                   <div className="mb-2 grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
@@ -1922,9 +1843,8 @@ export function SettingsDialog({
                       <p className="label-micro">Encryption at rest</p>
                       <p className="mt-1 text-ui text-foreground">AES-256-GCM</p>
                       <p className="mt-1 text-micro text-muted-foreground">
-                        Provider API keys and workspace GitHub tokens are encrypted with the
-                        keyring-backed master key. Plaintext secrets are never written to SQLite or
-                        returned by the API.
+                        API keys are encrypted with the keyring-backed master key. Plaintext
+                        secrets are never written to SQLite or returned by the API.
                       </p>
                     </div>
                   </div>

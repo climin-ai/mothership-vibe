@@ -131,15 +131,13 @@ export function AgentFeed({
       <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
-            <h1 className="text-display text-foreground">
-              {chatMode ? 'Start a chat without a repository' : 'Start a conversation'}
-            </h1>
-            <p className="mt-2 max-w-md text-body text-muted-foreground">
+            <h1 className="text-display text-foreground">What can I help with?</h1>
+            <p className="max-w-md text-body text-muted-foreground">
               {chatMode
-                ? 'Chat with the selected model without cloning a repository. Test speed and reasoning, or draft Markdown files.'
+                ? 'Ask anything — no folder needed.'
                 : shellAvailable
-                  ? 'Ask the agent to read, edit, or test this repository. Every tool call is logged.'
-                  : 'Ask the agent to read or review this repository. Every tool call is logged.'}
+                  ? 'Ask the agent to read, edit or test this folder.'
+                  : 'Ask the agent to read or review this folder.'}
             </p>
 
             {onQuickStart ? (
@@ -187,16 +185,10 @@ export function AgentFeed({
             key={message.id}
             className={
               isUser
-                ? 'min-w-0 self-end max-w-[85%] rounded-xl border border-border bg-muted px-3.5 py-2.5'
+                ? 'min-w-0 self-end max-w-[85%] rounded-xl bg-muted px-3.5 py-2.5'
                 : 'w-full min-w-0'
             }
           >
-            {!isUser ? (
-              <p className="label-micro mb-1.5">Mothership</p>
-            ) : (
-              <p className="label-micro mb-1 text-muted-foreground">You</p>
-            )}
-
             <div className="flex flex-col gap-2">
               {groupMessageParts(message.parts).map((entry) => {
                 if (entry.kind === 'tool-group') {
@@ -403,7 +395,7 @@ function AssistantMessageText({
             onClick={() => onSendToDocument(text)}
             className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Send to Document
+            Send to document
           </button>
         </div>
       ) : null}

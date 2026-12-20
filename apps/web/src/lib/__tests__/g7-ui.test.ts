@@ -37,9 +37,10 @@ describe('G7.5 snapshot-bound discard changes contract', () => {
     expect(diff).toContain('border-error-border bg-error-bg text-error-text');
     expect(diff).toContain('api.workspaces.revert(startedFor, { snapshot_id: snapshotId })');
     expect(diff).toContain('Promise.all([refreshDiff(), refreshFiles(), refreshPlan()])');
-    expect(diff).toContain("setBranch('')");
-    expect(diff).toContain("setCommitMessage('')");
-    expect(diff).toContain("setPrTitle('')");
+    // PR shipping / branch / commit UI was removed from the diff card.
+    expect(diff).not.toContain('setBranch');
+    expect(diff).not.toContain('setCommitMessage');
+    expect(diff).not.toContain('setPrTitle');
 
     const dialog = diff.slice(diff.indexOf('<Dialog'), diff.lastIndexOf('</Dialog>') + 9);
     expect(dialog).not.toMatch(/backdrop-blur|gradient|shadow-|bg-primary|bg-primary-surface/);

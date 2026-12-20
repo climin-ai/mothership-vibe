@@ -15,16 +15,16 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 /**
  * G1 — first-login Welcome & Feature Tour.
  *
- * Five cards explain the deployed product honestly: self-hosted storage and
- * provider data flow, BYO providers + Nexus Auto, `/next` and file tools with
- * capability-aware command execution, diff review + PR shipping, and
+ * Five cards explain the deployed product honestly: local storage and
+ * provider data flow, BYO providers, `/next` and file tools with
+ * capability-aware command execution, diff review, and
  * attachments/images/themes. Each card has its own solid-token animated SVG;
  * motion is decorative, aria-hidden, and disabled under reduced motion.
  */
 const STEPS: Array<{ title: string; body: string; Graphic: ComponentType }> = [
   {
     title: 'Welcome to Mothership Vibe',
-    body: 'Mothership Vibe is a private AI coding workspace that runs on your computer. Your folders, API keys, and GitHub access tokens stay on this machine. Only the code and attachments you send are shared with the AI provider you choose.',
+    body: 'Mothership Vibe is a private AI coding workspace that runs on your computer. Your folders and API keys stay on this machine. Only the code and attachments you send are shared with the AI provider you choose.',
     Graphic: WelcomeGraphic,
   },
   {
@@ -38,8 +38,8 @@ const STEPS: Array<{ title: string; body: string; Graphic: ComponentType }> = [
     Graphic: TasksGraphic,
   },
   {
-    title: 'Review changes and open pull requests',
-    body: 'Review a live diff before you commit. Commit and open PR sends exactly what you reviewed, and every pull request you open appears in the pull request list.',
+    title: 'Review changes and stay in control',
+    body: 'Review a live diff of every change before you keep it. Revert a turn or discard changes from the Changes card, and let the agent commit or push through the shell with your own git setup.',
     Graphic: ReviewGraphic,
   },
   {

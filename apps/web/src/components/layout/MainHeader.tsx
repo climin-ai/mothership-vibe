@@ -11,7 +11,6 @@ import {
   Trash,
 } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
-import { VibeWaveform } from '@/components/brand/VibeGlyph';
 import { RingMeter } from '@/components/widgets/RingMeter';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -54,18 +53,15 @@ function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | nu
 }
 
 /**
- * Main header (DESIGN.md §5.6 / §6.2): `h-11`, carries `data-tauri-drag-region`
- * for the frameless window, the `Workspace / Session` breadcrumb + `…` session
- * menu on the left, and the live cluster (waveform + tok/s, Force indicator,
- * Context ring, Export .md, API dot, inspector toggle, window controls) on the
- * right.
+ * Main header (DESIGN.md §5.6): a quiet title row — project / conversation on
+ * the left, the single context ring, Force indicator, inspector toggle and
+ * window controls on the right. Export, rename and delete live in the
+ * conversation menu.
  */
 export function MainHeader() {
   const {
     activeWorkspace,
     appMode,
-    healthy,
-    healthLoading,
     inspectorOpen,
     inspectorTab,
     toggleInspector,
@@ -75,8 +71,6 @@ export function MainHeader() {
     activeSession,
     activeMessages,
     selectedProvider,
-    streaming,
-    tokensPerSecond,
     renameSession,
     deleteSession,
   } = useSessionStore();
@@ -139,7 +133,7 @@ export function MainHeader() {
       await deleteSession(activeSession.id);
       setConfirmOpen(false);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not delete this session.');
+      toast.error(caught instanceof Error ? caught.message : 'Could not delete this conversation.');
     } finally {
       setDeleting(false);
     }
@@ -186,7 +180,9 @@ export function MainHeader() {
       downloadMarkdownFile(filename, markdown);
       toast.success(`Exported ${filename}`);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not export this conversation.');
+      toast.error(
+        caught instanceof Error ? caught.message : 'Could not export this conversation.',
+      );
     } finally {
       setExporting(false);
     }
@@ -202,21 +198,13 @@ export function MainHeader() {
 
   const percent = contextPercent(telemetry);
   const percentText = percent === null ? '—' : `${percent.toFixed(1)}%`;
-  // P5.7: the Force indicator reflects the live run from the Force store
-  // (roster statuses streamed over SSE); `Force · N working` toggles the panel.
   const { activeRun: forceRun } = useForceStore();
   const forceActive = forceRun !== null;
   const forceLabel = forceIndicatorLabel(forceRun);
   const contextActive = inspectorOpen && inspectorTab === 'context';
-  const apiLabel = healthLoading ? 'API checking…' : healthy ? 'API OK' : 'API DOWN';
-  const apiDotClass = healthLoading
-    ? 'bg-muted-foreground'
-    : healthy
-      ? 'bg-success-text'
-      : 'bg-error-text';
 
   const breadcrumbParent =
-    appMode === 'chat' ? 'Chat Mode' : (activeWorkspace?.name ?? 'No workspace');
+    appMode === 'chat' ? 'Chat' : (activeWorkspace?.name ?? 'No folder');
 
   return (
     <header
@@ -241,7 +229,7 @@ export function MainHeader() {
             {renaming ? (
               <span className="flex min-w-0 items-center gap-1">
                 <label htmlFor={titleId} className="sr-only">
-                  Session title
+                  Conversation title
                 </label>
                 <input
                   id={titleId}
@@ -286,13 +274,24 @@ export function MainHeader() {
             )}
 
             <DropdownMenu>
-              <DropdownMenuTrigger aria-label="Session actions" className={ICON_BUTTON}>
+              <DropdownMenuTrigger aria-label="Conversation actions" className={ICON_BUTTON}>
                 <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-[168px]">
+              <DropdownMenuContent align="start" className="min-w-[184px]">
                 <DropdownMenuItem onClick={startRename}>
                   <Edit aria-hidden="true" />
                   <span>Rename</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={exporting}
+                  onClick={() => void handleExportMarkdown()}
+                >
+                  {exporting ? (
+                    <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download aria-hidden="true" />
+                  )}
+                  <span>Export as Markdown</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
                   <Trash aria-hidden="true" />
@@ -305,19 +304,6 @@ export function MainHeader() {
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1">
-        {streaming ? (
-          <span
-            data-streaming-indicator
-            className="hidden items-center gap-2 pe-1 sm:flex"
-            aria-live="off"
-          >
-            <VibeWaveform />
-            <span className="font-mono text-code tabular-nums text-primary-text">
-              {tokensPerSecond > 0 ? `${Math.round(tokensPerSecond)} tok/s` : '…'}
-            </span>
-          </span>
-        ) : null}
-
         {forceActive ? (
           <button
             type="button"
@@ -340,7 +326,7 @@ export function MainHeader() {
             percent === null ? 'Context usage not available' : `Context usage ${percentText}`
           }
           aria-pressed={contextActive}
-          title="Open Context panel"
+          title="Context usage"
           className={cn(
             'flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors duration-150 hover:bg-muted',
             contextActive && 'bg-muted',
@@ -350,41 +336,6 @@ export function MainHeader() {
           <RingMeter percent={percent} size={20} />
           <span className="font-mono text-micro tabular-nums text-primary-text">{percentText}</span>
         </button>
-
-        {activeSession ? (
-          <button
-            type="button"
-            onClick={() => void handleExportMarkdown()}
-            disabled={exporting}
-            aria-label="Export chat as Markdown"
-            title="Export chat as Markdown"
-            className={cn(
-              'hidden h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground md:inline-flex',
-              FOCUS_RING,
-            )}
-          >
-            {exporting ? (
-              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download aria-hidden="true" className="h-3.5 w-3.5" />
-            )}
-            <span>{exporting ? 'Exporting…' : 'Export .md'}</span>
-          </button>
-        ) : null}
-
-        <span
-          className="hidden shrink-0 items-center gap-1.5 px-1 font-mono text-micro text-muted-foreground xl:inline-flex"
-          title={
-            healthLoading
-              ? 'Checking API health'
-              : healthy
-                ? 'API is healthy'
-                : 'API is unavailable'
-          }
-        >
-          <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', apiDotClass)} />
-          <span>{apiLabel}</span>
-        </span>
 
         <button
           type="button"
@@ -440,12 +391,12 @@ export function MainHeader() {
       <Dialog open={confirmOpen} onOpenChange={handleDialogChange}>
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm flex-col gap-4 overflow-y-auto p-4 sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-title">Delete session?</DialogTitle>
+            <DialogTitle className="text-title">Delete conversation?</DialogTitle>
           </DialogHeader>
 
           <p className="text-body text-muted-foreground">
             <span className="font-medium text-foreground">{activeSession?.title}</span> will be
-            soft-deleted. Its messages, runs, and tool calls stay in the database.
+            removed from your list.
           </p>
 
           <div className="flex justify-end gap-2">
@@ -463,7 +414,7 @@ export function MainHeader() {
               ) : (
                 <Trash aria-hidden="true" />
               )}
-              <span>Delete session</span>
+              <span>Delete</span>
             </Button>
           </div>
         </DialogContent>

@@ -233,16 +233,13 @@ describe('R32 actual incomplete-rollback response shapes', () => {
     expect(canRetryShipRecovery(merged)).toBe(false);
   });
 
-  it('keeps the recovery UI honest about missing identity and blocks stale actions', () => {
+  it('removes PR shipping and recovery UI from the changes card', () => {
     const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain('canRetryShipRecovery(recovery)');
-    expect(card).toContain('recovery.branchName ? (');
-    expect(card).toContain('recovery.commitSha ? (');
-    expect(card).toContain('Check the workspace before continuing');
-    expect(card).toContain('Restore incomplete');
-    expect(card).toContain('Review current changes');
-    expect(card).toContain('const canShip = !recovery');
-    expect(card).toContain('const canDiscard = !recovery');
+    expect(card).not.toContain('recovery');
+    expect(card).not.toContain('canShipReview');
+    expect(card).not.toContain('Review current changes');
+    expect(card).toContain('Discard changes');
+    expect(card).toContain('Changes');
   });
 });
 
@@ -286,18 +283,13 @@ describe('R33 distinct fresh-review outcomes', () => {
     expect(canStartDiscard(incomplete)).toBe(false);
   });
 
-  it('wires distinct messages and verifies current review before clearing recovery', () => {
+  it('keeps the changes card free of fresh-review outcome wiring', () => {
     const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain('classifyFreshReview(fresh, startedFor)');
-    expect(card).toContain("outcome === 'truncated'");
-    expect(card).toContain("outcome === 'clean'");
-    expect(card).toContain("outcome === 'incomplete'");
-    expect(card).toContain('Remove some changes');
-    expect(card).toContain('There are no current changes to review');
-    expect(card).toContain('no usable review version');
-    expect(card).toContain('isCurrentReview({');
-    expect(card).toContain('workspaceId: startedFor');
-    expect(card).not.toContain('if (!fresh.snapshot_id || fresh.files_changed === 0)');
+    expect(card).not.toContain('classifyFreshReview');
+    expect(card).not.toContain('isCurrentReview');
+    expect(card).not.toContain('There are no current changes to review');
+    expect(card).toContain('if (diffLoaded && filesChanged === 0)');
+    expect(card).toContain('This diff is too large to preview.');
   });
 });
 

@@ -46,7 +46,6 @@ describe('G5 preferences', () => {
       wrapCodeBlocks: true,
       collapseLongMessages: false,
       expandDiffViewer: false,
-      showStatusBar: false,
       showWelcomeTour: false,
       defaultComposerMode: 'plan' as const,
       defaultReasoningEffort: 'low' as const,

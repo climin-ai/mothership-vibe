@@ -278,11 +278,11 @@ describe('P2.10 RevertTurnDialog states (DESIGN.md §5.4)', () => {
 });
 
 describe('P2.10 TurnDiffCard rendering', () => {
-  it('renders the header, loading state and quiet Revert this turn button', () => {
+  it('renders the header, loading state and quiet Revert button', () => {
     const html = renderToStaticMarkup(createElement(TurnDiffCard, { workspaceId: 'ws_1', info }));
-    expect(html).toContain('aria-label="Turn changes"');
-    expect(html).toContain('Turn changes');
-    expect(html).toContain('Revert this turn');
+    expect(html).toContain('aria-label="Changes in this turn"');
+    expect(html).toContain('Changes in this turn');
+    expect(html).toContain('>Revert</button>');
     expect(html).toContain('aria-expanded="false"');
   });
 
@@ -294,21 +294,22 @@ describe('P2.10 TurnDiffCard rendering', () => {
       }),
     );
     expect(html).toContain('Reverted');
-    expect(html).not.toContain('Revert this turn');
+    expect(html).not.toContain('>Revert</button>');
   });
 
   it('wires the dialog, turn diff fetch and retry/refresh behaviour', () => {
     const card = source('components/canvas/TurnDiffCard.tsx');
     expect(card).toContain('api.workspaces.turnDiff(workspaceId, info.turnSnapshotId)');
-    expect(card).toContain('Revert this turn');
-    expect(card).toContain('Turn changes');
-    expect(card).toContain('Loading turn changes…');
+    expect(card).toMatch(/onClick=\{\(\) => setDialogOpen\(true\)\}[\s\S]*?>\s*Revert\s*<\/button>/);
+    expect(card).toContain('aria-label="Changes in this turn"');
+    expect(card).toContain('Changes in this turn');
+    expect(card).toContain('Loading changes…');
     expect(card).toContain('role="alert"');
     expect(card).toContain('Retry');
-    expect(card).toContain('No file changes in this turn.');
-    expect(card).toContain('This turn was reverted — the working tree matches the snapshot again.');
+    expect(card).toContain('No changes in this turn.');
+    expect(card).toContain('This turn was reverted.');
     expect(card).toContain('lockfile collapsed');
-    expect(card).toContain('Turn diff truncated at 250 KB');
+    expect(card).toContain('This diff is too large to preview here.');
     expect(card).toContain('onReverted?.(result)');
     expect(card).toContain('<RevertTurnDialog');
     expect(card).toContain('setReloadKey((current) => current + 1)');
@@ -349,10 +350,10 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
       }),
     );
     expect(html).toContain('aria-label="Agent conversation"');
-    expect(html).toContain('aria-label="Turn changes"');
-    expect(html).toContain('Revert this turn');
+    expect(html).toContain('aria-label="Changes in this turn"');
+    expect(html).toContain('>Revert</button>');
     // Exactly one card: the user message never gets one.
-    expect(html.match(/aria-label="Turn changes"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Changes in this turn"/g)).toHaveLength(1);
   });
 
   it('also renders the card for a live streamed message identified by its data-run part', () => {
@@ -370,7 +371,7 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
     const html = renderToStaticMarkup(
       createElement(AgentFeed, { messages, workspaceId: 'ws_1', turnSnapshots }),
     );
-    expect(html).toContain('aria-label="Turn changes"');
+    expect(html).toContain('aria-label="Changes in this turn"');
   });
 
   it('renders one card per run even when a turn spans several assistant messages', () => {
@@ -393,7 +394,7 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
     const html = renderToStaticMarkup(
       createElement(AgentFeed, { messages, workspaceId: 'ws_1', turnSnapshots }),
     );
-    expect(html.match(/aria-label="Turn changes"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Changes in this turn"/g)).toHaveLength(1);
   });
 
   it('shows no turn card without a snapshot, in Chat Mode, or without a workspace', () => {
@@ -405,19 +406,19 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
       renderToStaticMarkup(
         createElement(AgentFeed, { messages, workspaceId: 'ws_1', turnSnapshots: {} }),
       ),
-    ).not.toContain('Turn changes');
+    ).not.toContain('Changes in this turn');
     expect(
       renderToStaticMarkup(
         createElement(AgentFeed, { messages, workspaceId: 'ws_1', turnSnapshots, chatMode: true }),
       ),
-    ).not.toContain('Turn changes');
+    ).not.toContain('Changes in this turn');
     expect(
       renderToStaticMarkup(
         createElement(AgentFeed, { messages, workspaceId: null, turnSnapshots }),
       ),
-    ).not.toContain('Turn changes');
+    ).not.toContain('Changes in this turn');
     expect(renderToStaticMarkup(createElement(AgentFeed, { messages }))).not.toContain(
-      'Turn changes',
+      'Changes in this turn',
     );
   });
 

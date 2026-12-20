@@ -82,16 +82,16 @@ describe('R38 wrong-workspace diff response boundary', () => {
   });
 
   it('keeps consumers gated on current workspace/loaded/error state', () => {
-    const status = source('components/layout/StatusStrip.tsx');
-    expect(status).toContain('diff.workspace_id === activeWorkspace.id');
-    expect(status).toContain('diffError');
     const drawer = source('components/inspector/FilesPanel.tsx');
     expect(drawer).toContain('const changedFiles = diffLoaded && diff ? diff.files : [];');
     expect(drawer).toContain('diffError');
     const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain('if (diffError && !recovery)');
-    expect(card).toContain('const canShip = !recovery');
-    expect(card).toContain('const canDiscard = !recovery');
+    expect(card).toContain('diffError');
+    expect(card).toContain('const canDiscard = canStartDiscard(reviewState, reverting);');
+    expect(card).toContain('Discard changes');
+    expect(card).not.toContain('canShip');
+    // The bottom status strip that mirrored diff state was removed.
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
   });
 });
 
@@ -255,24 +255,15 @@ describe('R39 mention selection reconciles existing ranges', () => {
   });
 });
 
-describe('R40 consolidated recovery errors and announcements', () => {
-  it('uses one live owner and suppresses duplicate recovery surfaces', () => {
+describe('R40 recovery surfaces removed from the changes card', () => {
+  it('has no fresh-review or recovery UI and keeps plain diff errors', () => {
     const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain('freshReviewDetail');
-    expect(card).toContain('refreshResult.error');
-    expect(card).toContain("shownFreshReviewState !== 'error'");
-    expect(card).toContain("!(recovery && shownFreshReviewState === 'truncated')");
-    expect(card).toContain("{shownFreshReviewState === 'error' ? (");
-    expect(card).toContain('Recovery details are still saved.');
-    expect(card).toContain('recovery.rollbackIncomplete ? (');
-    expect(card).not.toContain('Rollback incomplete —');
-    expect(card).toContain('Restore incomplete: the workspace files could not be fully restored.');
-    // Generic error text is visual only; toast/fresh-outcome owns live alerts.
-    expect(card).toMatch(
-      /\{error && \(!recovery \|\| error !== recoveryMessage\) \? \(\s*<p className="text-micro text-error-text">/,
-    );
-    // Network retry leaves the toast as the single live announcement.
-    expect(card).toContain("setError(null);\n        toast.error('Could not reach the server.");
+    expect(card).not.toContain('freshReviewDetail');
+    expect(card).not.toContain('shownFreshReviewState');
+    expect(card).not.toContain('recoveryTitle');
+    expect(card).not.toContain('Restore incomplete');
+    expect(card).toContain('Could not load changes.');
+    expect(card).toContain('Changes unavailable.');
     const drawer = source('components/inspector/FilesPanel.tsx');
     const diffErrorBlock = drawer.slice(
       drawer.indexOf('{diffError ? ('),
@@ -280,14 +271,5 @@ describe('R40 consolidated recovery errors and announcements', () => {
     );
     expect(diffErrorBlock).toContain('{diffError}');
     expect(diffErrorBlock).not.toContain('role="alert"');
-  });
-
-  it('keeps toast as the ship-failure announcement contract', () => {
-    const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain(
-      'toast.error(`${recoveryTitle(nextRecovery)}. Open Changed files for recovery details.`)',
-    );
-    expect(card).toContain('setFreshReviewDetail(refreshResult.error');
-    expect(card).toContain('Could not check the current changes.');
   });
 });

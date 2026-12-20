@@ -712,7 +712,7 @@ describe('P5.7 Force UI source contracts', () => {
       "mode === 'force'",
       'aria-label="Launch force"',
       "'Launching…' : 'Launch force'",
-      "'Describe the goal for the Force run…'",
+      "'Describe what you want the team to do…'",
     ]) {
       expect(composer).toContain(snippet);
     }
@@ -883,7 +883,7 @@ describe('P5.7 Force UI source contracts', () => {
     }
   });
 
-  it('shows the Force indicator in the main header and the status line in the strip', () => {
+  it('shows the Force indicator in the main header and has no status strip', () => {
     const header = source('components/layout/MainHeader.tsx');
     for (const snippet of [
       'useForceStore',
@@ -893,9 +893,9 @@ describe('P5.7 Force UI source contracts', () => {
     ]) {
       expect(header).toContain(snippet);
     }
-    const strip = source('components/layout/StatusStrip.tsx');
-    expect(strip).toContain('forceStatusLine');
-    expect(strip).toContain('useForceStore');
+    // The bottom status strip was removed in the minimal UI cleanup.
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
+    expect(source('pages/WorkspacePage.tsx')).not.toContain('StatusStrip');
     const inspector = source('components/inspector/Inspector.tsx');
     expect(inspector).toContain('forceRun !== null');
     expect(inspector).toContain('ForcePanel');

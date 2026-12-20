@@ -42,10 +42,9 @@ export function ChatModeWelcome() {
         <Card>
           <CardContent className="flex flex-col gap-3 p-6">
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-display text-foreground">Chat mode</h1>
+              <h1 className="text-display text-foreground">What can I help with?</h1>
               <p className="max-w-xl text-body text-muted-foreground">
-                Chat with the selected model without opening a folder. Test speed and reasoning,
-                draft Markdown files, or send a reply to the Document panel.
+                Chat with your AI model — no folder needed.
               </p>
               {!selectedProvider ? (
                 <p role="alert" className="text-ui text-error-text">
@@ -69,7 +68,7 @@ export function ChatModeWelcome() {
                 size="sm"
                 onClick={() => openInspector('document')}
               >
-                Open document canvas
+                Open document
               </Button>
             </div>
 

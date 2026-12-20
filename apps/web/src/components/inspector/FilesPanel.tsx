@@ -265,7 +265,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
     <div data-files-panel className="flex flex-col gap-4">
       <section aria-label="Workspace files" className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <p className="label-micro">Workspace files</p>
+          <p className="label-micro">Project files</p>
           <span className="font-mono text-micro text-muted-foreground">
             {filesLoaded ? `${files.length} items` : '—'}
           </span>
@@ -291,7 +291,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
           </div>
         ) : !filesLoaded ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
-            <span>Workspace files unavailable.</span>
+            <span>Files unavailable.</span>
             <button
               type="button"
               onClick={() => void refreshFiles()}
@@ -301,7 +301,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
             </button>
           </div>
         ) : tree.length === 0 ? (
-          <p className="text-ui text-muted-foreground">No files found in the workspace.</p>
+          <p className="text-ui text-muted-foreground">No files found in this folder.</p>
         ) : (
           <div
             className="max-h-56 overflow-y-auto rounded-lg border border-border bg-card p-1.5"
@@ -408,7 +408,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
         className="flex flex-col gap-2 border-t border-border pt-3"
       >
         <div className="flex items-center justify-between">
-          <p className="label-micro">Changed files</p>
+          <p className="label-micro">Changes</p>
           <button
             type="button"
             onClick={() => {
@@ -445,7 +445,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
           </div>
         ) : !diffLoaded || !diff ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-muted-foreground">
-            <span>Changed files unavailable.</span>
+            <span>Changes unavailable.</span>
             <button
               type="button"
               onClick={() => void refreshDiff()}
@@ -455,7 +455,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
             </button>
           </div>
         ) : diff.files_changed === 0 ? (
-          <p className="text-ui text-muted-foreground">Working tree clean</p>
+          <p className="text-ui text-muted-foreground">No changes</p>
         ) : (
           <>
             <ul className="flex flex-col gap-0.5">

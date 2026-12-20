@@ -51,7 +51,7 @@ describe('feed part renderability', () => {
 });
 
 describe('AgentFeed empty assistant suppression', () => {
-  it('does not render an orphan Mothership row for an empty failed assistant message', () => {
+  it('does not render an orphan assistant row for an empty failed assistant message', () => {
     const html = renderToStaticMarkup(
       createElement(AgentFeed, {
         messages: [
@@ -62,7 +62,8 @@ describe('AgentFeed empty assistant suppression', () => {
     );
 
     expect(html).toContain('Run this');
-    expect(html).toContain('You');
+    // Only the user message is rendered — no empty assistant article.
+    expect(html.match(/<article/g)).toHaveLength(1);
     expect(html).not.toContain('Mothership');
   });
 
@@ -73,7 +74,7 @@ describe('AgentFeed empty assistant suppression', () => {
       }),
     );
 
-    expect(html).toContain('Start a conversation');
+    expect(html).toContain('What can I help with?');
     expect(html).not.toContain('Mothership');
   });
 });
@@ -207,7 +208,7 @@ describe('G6 grouped read-only tool calls', () => {
     );
 
     expect(single).not.toContain('data-tool-group');
-    expect(single).toContain('Read File');
+    expect(single).toContain('Read file');
     expect(single).toContain('README.md');
   });
 });

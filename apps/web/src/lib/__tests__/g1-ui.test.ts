@@ -84,20 +84,17 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
     expect(api).toContain('branch_name: string');
     expect(api).toContain('commit_sha: string');
 
+    // The shipped-PR list was removed from WorkspaceDetails; the canvas is now
+    // a minimal empty state (open a folder or start a session in the project).
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('api.workspaces.prs(activeWorkspaceId)');
-    expect(details).toContain('let cancelled = false;');
-    expect(details).toContain('if (!cancelled) setPrs(result.items)');
-    expect(details).toContain('return () => {');
-    expect(details).toContain('cancelled = true;');
-    expect(details).toContain('safePullRequestUrl(pr.pr_url)');
-    expect(details).toContain('formatShippedPrDate(pr.created_at)');
-    expect(details).toContain('PR #${pr.pr_number}');
-    expect(details).toContain('Pull request pending');
-    expect(details).toContain('Loading pull requests…');
-    expect(details).toContain('No pull requests yet. Open a PR from a diff card.');
-    expect(details).toContain('role="alert"');
-    expect(details).toContain('Pull Requests');
+    expect(details).not.toContain('api.workspaces.prs');
+    expect(details).not.toContain('Pull Requests');
+    expect(details).not.toContain('safePullRequestUrl');
+    expect(details).not.toContain('formatShippedPrDate');
+    expect(details).toContain('No folder open');
+    expect(details).toContain('Open a folder to start working with the agent.');
+    expect(details).toContain('Open folder');
+    expect(details).toContain('New session');
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
   });
 });
@@ -120,13 +117,18 @@ describe('G1 MarkdownText copy UI contract', () => {
 });
 
 describe('G1 sidebar navigation contract', () => {
-  it('wires Automations to the inspector Files panel and keeps overview mode', () => {
+  it('wires the minimal rail (search palette, projects, force runs) and keeps overview mode', () => {
     const sidebar = source('components/layout/RailPanel.tsx');
-    expect(sidebar).toContain('useInspectorStore');
-    expect(sidebar).toContain('refreshPlan');
-    expect(sidebar).toContain('openInspector(');
+    expect(sidebar).toContain('useCommandStore');
+    expect(sidebar).toContain("openPalette('all')");
+    expect(sidebar).toContain('IdentityTile');
     expect(sidebar).toContain("setAppMode('code')");
-    expect(sidebar).toContain("openInspector('files')");
+    expect(sidebar).toContain("openInspector('force')");
+    // The old rail nav (Sessions/Chat/Forces/Automations) was removed.
+    expect(sidebar).not.toContain('Automations');
+    expect(sidebar).not.toContain('useInspectorStore');
+    expect(sidebar).not.toContain('refreshPlan');
+    expect(sidebar).not.toContain("openInspector('files')");
 
     const store = source('store/session-store.tsx');
     expect(store).toContain('selectSession: (sessionId: string | null) => void');
@@ -138,14 +140,15 @@ describe('G1 sidebar navigation contract', () => {
 });
 
 describe('G1 Welcome Tour wiring contract', () => {
-  it('opens automatically once, persists dismissal and reopens from Settings/WorkspaceDetails', () => {
+  it('opens automatically once, persists dismissal and reopens from Settings', () => {
     const page = source('pages/WorkspacePage.tsx');
     expect(page).toContain('isWelcomeTourDismissed()');
     expect(page).toContain('WelcomeTourDialog');
     expect(page).toContain('open={tourOpen}');
     expect(page).toContain('<SettingsDialog');
     expect(page).toContain('onOpenTour={openTourFromSettings}');
-    expect(page).toContain('onOpenTour={openTourFromDetails}');
+    // WorkspaceDetails no longer hosts a tour opener after the UI cleanup.
+    expect(page).not.toContain('openTourFromDetails');
 
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain('Welcome tour');
@@ -153,8 +156,8 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(settings).toContain('closeSettings();');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Welcome tour');
-    expect(details).toContain('onOpenTour');
+    expect(details).not.toContain('Welcome tour');
+    expect(details).not.toContain('onOpenTour');
 
     const tour = source('components/modals/WelcomeTourDialog.tsx');
     expect(tour).toContain('dismissWelcomeTour()');
@@ -171,7 +174,7 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('Welcome to Mothership Vibe');
     expect(tour).toContain('Connect your AI provider');
     expect(tour).toContain('Run tasks and mention files');
-    expect(tour).toContain('Review changes and open pull requests');
+    expect(tour).toContain('Review changes and stay in control');
     expect(tour).toContain('Attachments, images and themes');
   });
 
@@ -180,9 +183,7 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain(
       'Mothership Vibe is a private AI coding workspace that runs on your computer.',
     );
-    expect(tour).toContain(
-      'Your folders, API keys, and GitHub access tokens stay on this machine.',
-    );
+    expect(tour).toContain('Your folders and API keys stay on this machine.');
     expect(tour).toContain(
       'Only the code and attachments you send are shared with the AI provider you choose.',
     );
@@ -200,17 +201,14 @@ describe('G1 Welcome Tour wiring contract', () => {
 });
 
 describe('D5 Welcome Tour focus restoration wiring', () => {
-  it('captures explicit Product Tour and Settings openers and resolves surviving targets', () => {
+  it('captures the Settings opener and resolves surviving targets', () => {
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('onOpenTour?: (trigger?: HTMLElement) => void');
-    expect(
-      details.match(/onClick=\{\(event\) => onOpenTour\(event\.currentTarget\)\}/g)?.length,
-    ).toBe(2);
+    expect(details).not.toContain('onOpenTour');
 
     const page = source('pages/WorkspacePage.tsx');
     expect(page).toContain('tourReturnFocusRef');
     expect(page).toContain('tourFromSettingsRef');
-    expect(page).toContain('openTourFromDetails(trigger?: HTMLElement)');
+    expect(page).not.toContain('openTourFromDetails');
     expect(page).toContain('openTourFromSettings(trigger?: HTMLElement | null)');
     expect(page).toContain('resolveTourFocusTarget');
     expect(page).toContain('findUsableFocusTarget');

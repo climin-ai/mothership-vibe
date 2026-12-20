@@ -125,7 +125,7 @@ describe('Run /next composer + queue wiring (P4.4)', () => {
     expect(composer).toContain('filterSlashCommands(slash.query, hasPlanMd)');
     expect(composer).toContain("const nextMode = !chatMode && mode === 'next' && hasPlanMd;");
     expect(composer).toContain('(value.trim().length > 0 || canSendAttachments || nextMode)');
-    expect(composer).toContain("'Run /next — sends the next PLAN.md slice'");
+    expect(composer).toContain('SESSION_MODE_LABELS[option]');
   });
 
   it('runs the slice prompt on submit and checks the box after a successful turn', () => {
@@ -167,9 +167,8 @@ describe('Run /next composer + queue wiring (P4.4)', () => {
     expect(filesPanel).toContain('Run next task');
     expect(filesPanel).toContain('if (!plan?.next) return;');
     expect(filesPanel).not.toContain('next_slice');
-    expect(source('components/layout/RailPanel.tsx')).toContain(
-      'planCounts(plan)?.remaining ?? null',
-    );
+    // The simplified rail no longer renders the PLAN.md queue card; it lives in FilesPanel.
+    expect(source('components/layout/RailPanel.tsx')).not.toContain('planCounts');
     expect(source('components/command/CommandPalette.tsx')).toContain(
       'hasNextSlice: Boolean(plan?.next)',
     );

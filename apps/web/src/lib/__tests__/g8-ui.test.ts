@@ -66,7 +66,7 @@ describe('G8 layout polish contracts', () => {
     const rail = source('components/layout/RailPanel.tsx');
     expect(rail).toContain('role="separator"');
     expect(rail).toContain('aria-orientation="vertical"');
-    expect(rail).toContain('aria-label="Resize rail panel"');
+    expect(rail).toContain('aria-label="Resize sidebar"');
     expect(rail).toContain('aria-valuemin={MIN_SIDEBAR_WIDTH}');
     expect(rail).toContain('aria-valuemax={MAX_SIDEBAR_WIDTH}');
     expect(rail).toContain('aria-valuenow={railWidth}');
@@ -126,9 +126,11 @@ describe('G8 layout polish contracts', () => {
     expect(composer).toContain('min-w-0');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('timelineWidthClass(preferences.timelineWidth)');
-    expect(details).toContain('px-6');
-    expect(details).toContain('sm:px-8');
+    // WorkspaceDetails is now a centered empty state without a timeline column.
+    expect(details).toContain('px-6 py-10');
+    expect(details).toContain('No folder open');
+    expect(details).toContain('Open a folder to start working with the agent.');
+    expect(details).not.toContain('timelineWidthClass');
   });
 
   it('wires the live activity indicator and activity strip from useChat status', () => {
@@ -155,7 +157,7 @@ describe('G8 layout polish contracts', () => {
     expect(strip).toContain('role="status"');
     expect(strip).toContain('data-activity-strip={activity.phase}');
     expect(strip).toContain('<VibeWaveform />');
-    expect(strip).toContain('estimateLiveTokensPerSecond');
-    expect(strip).toContain('tok/s');
+    // Plain-language activity only: no tok/s readout above the composer.
+    expect(strip).not.toContain('tok/s');
   });
 });

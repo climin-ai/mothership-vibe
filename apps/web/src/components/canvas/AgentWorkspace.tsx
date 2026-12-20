@@ -359,8 +359,6 @@ function AgentCanvas({
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
   const lastSubmittedRef = useRef('');
-  /** Submission time for the live tok/s estimate in the activity strip. */
-  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
   /**
    * P4.4: the PLAN.md slice a live `/next` turn is executing. When that turn
    * settles as `ready`, the slice's checkbox is checked and the queue
@@ -923,7 +921,6 @@ function AgentCanvas({
       setRunFailed(false);
       lastSubmittedRef.current = prompt;
       setInput('');
-      setStreamStartedAt(Date.now());
       // G8: sending a prompt always re-engages sticky follow immediately.
       autoFollowRef.current = true;
       setShowJumpToBottom(false);
@@ -1183,11 +1180,7 @@ function AgentCanvas({
 
       {streaming && activity ? (
         <div className={cn('mx-auto w-full min-w-0 px-6 pb-1.5 sm:px-8', timelineMaxWidth)}>
-          <ActivityStrip
-            activity={activity}
-            messages={messages as UIMessage[]}
-            startedAtMs={streamStartedAt}
-          />
+          <ActivityStrip activity={activity} />
         </div>
       ) : null}
 

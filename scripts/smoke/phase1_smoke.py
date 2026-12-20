@@ -14,10 +14,10 @@ What this script does, from a brand-new profile directory:
      VIBE_DATA_DIR / VIBE_CONFIG_DIR pointing at the fresh profile and
      NO_AT_BRIDGE=0 so the WebKitGTK webview is on the AT-SPI bus;
   4. drives the UI like a user:
-       Settings -> Providers -> Connect Custom OpenAI API -> name "Smoke Local",
+       Settings -> AI providers -> Connect Custom OpenAI API -> name "Smoke Local",
        API URL = the fake LLM, model "smoke-model", API key "smoke-key",
        "Set as default" -> Add provider;
-       Open Folder -> native "Select Folder" dialog -> <workdir>/repo;
+       Open folder -> native "Select Folder" dialog -> <workdir>/repo;
        type "List the files in this repository." in the composer and press Enter;
   5. asserts the streamed reply + tool call in the UI and in SQLite:
        providers.api_key_encrypted is set, is not the plaintext key, and the
@@ -591,7 +591,7 @@ class Phase1Smoke:
     def step_set_provider(self) -> None:
         self.log("step 1/5: add a custom provider with an encrypted key")
         self.click(self.wait_find(role="button", name="Settings"))
-        self.click(self.wait_find(role="button", name="Providers"))
+        self.click(self.wait_find(role="button", name="AI providers"))
         self.click(self.wait_find(role="button", name="Connect Custom OpenAI API"))
         self.wait_find(role="entry", name="API URL")
 
@@ -674,7 +674,7 @@ class Phase1Smoke:
 
     def step_open_folder(self) -> None:
         self.log("step 2/5: open the fixture folder via the native picker")
-        self.click(self.wait_find(role="button", name="Open Folder"))
+        self.click(self.wait_find(role="button", name="Open folder"))
         dialog = self.wait_for(
             lambda: self.window_bounds(DIALOG_TITLE),
             timeout=15,
@@ -732,7 +732,7 @@ class Phase1Smoke:
         self.workspace_id = workspace_id
 
         self.wait_find(role="button", contains=workspace_name, timeout=15, description="rail workspace")
-        self.wait_find(role="page tab", contains="New session", timeout=15, description="session tab")
+        self.wait_find(role="button", name="New session", timeout=15, description="New session button")
         self.screenshot("03-folder-open.png")
         self.log(f"workspace {workspace_id} ({workspace_name}) and session {self.session_id} open")
 
@@ -809,11 +809,11 @@ class Phase1Smoke:
             self.fail(f"list_files output preview missing fixture files: {output_preview!r}")
 
         self.wait_for(
-            lambda: "List Files" in self.conversation_text()
+            lambda: "List files" in self.conversation_text()
             and "PLAN.md and README.md." in self.conversation_text(),
             timeout=20,
             interval=0.3,
-            description="streamed reply and List Files tool card in the conversation",
+            description="streamed reply and List files tool card in the conversation",
         )
         self.screenshot("04-streamed-reply.png")
         self.log(
@@ -847,7 +847,7 @@ class Phase1Smoke:
         self.wait_for(
             lambda: PROMPT in self.conversation_text()
             and "PLAN.md and README.md." in self.conversation_text()
-            and "List Files" in self.conversation_text(),
+            and "List files" in self.conversation_text(),
             timeout=25,
             interval=0.3,
             description="restored conversation history (prompt, tool card, reply)",

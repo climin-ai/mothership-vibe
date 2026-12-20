@@ -12,11 +12,11 @@ const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative
 describe('P3.4 Chat Mode — welcome surface', () => {
   const welcome = source('components/canvas/ChatModeWelcome.tsx');
 
-  it('offers Start New Chat, quick starts and the Document Canvas without a folder', () => {
-    expect(welcome).toContain('Chat mode');
-    expect(welcome).toContain('without opening a folder');
+  it('offers Start new chat, quick starts and the document canvas without a folder', () => {
+    expect(welcome).toContain('What can I help with?');
+    expect(welcome).toContain('Chat with your AI model — no folder needed.');
     expect(welcome).toContain("'Start new chat'");
-    expect(welcome).toContain('Open document canvas');
+    expect(welcome).toContain('Open document');
     expect(welcome).toContain("openInspector('document')");
     for (const label of ['Draft a PLAN.md', 'Draft an AGENTS.md', 'Compare reasoning']) {
       expect(welcome).toContain(label);
@@ -54,11 +54,13 @@ describe('P3.4 Chat Mode — composer contract', () => {
 
   it('uses chat copy and the chat slash contract (no @ file mentions, no shell)', () => {
     // Chat copy is the chatMode branch of the placeholder; Code mode keeps
-    // 'Prompt the agent' (and `Run /next` mode explains itself).
-    expect(composer).toContain("'Message the model…'");
-    expect(composer).toContain("'Prompt the agent'");
-    expect(composer).toContain("chatMode\n              ? 'Message the model…'");
-    expect(composer).toContain('commands · attach files or images');
+    // 'Ask anything, @ to mention files, / for commands' (and `Run /next` mode
+    // explains itself).
+    expect(composer).toContain("'Ask anything…'");
+    expect(composer).toContain("'Ask anything, @ to mention files, / for commands'");
+    expect(composer).toContain("chatMode\n              ? 'Ask anything…'");
+    expect(composer).toContain("'Describe what you want the team to do…'");
+    expect(composer).toContain("'Run the next task from PLAN.md'");
     expect(composer).toContain(
       'chatMode ? null : findFileMention(value, caret, completedMentions)',
     );
@@ -116,7 +118,8 @@ describe('P3.4 Chat Mode — feed', () => {
         onQuickStart: () => {},
       }),
     );
-    expect(html).toContain('Start a chat without a repository');
+    expect(html).toContain('What can I help with?');
+    expect(html).toContain('Ask anything — no folder needed.');
     expect(html).toContain('Draft a PLAN.md');
     expect(html).toContain('Draft an AGENTS.md');
     expect(html).toContain('Compare reasoning');
@@ -143,7 +146,7 @@ describe('P3.4 Chat Mode — feed', () => {
       }),
     );
     expect(html).toContain('Hi there.');
-    expect(html).not.toContain('Turn changes');
-    expect(html).not.toContain('Revert this turn');
+    expect(html).not.toContain('Changes in this turn');
+    expect(html).not.toContain('>Revert</button>');
   });
 });

@@ -39,7 +39,7 @@ describe('G10 RailPanel per-row session delete', () => {
       2,
     );
     expect(sidebar.match(/aria-label=\{`Delete \$\{session\.title\}`\}/g)?.length ?? 0).toBe(2);
-    expect(sidebar.match(/title="Delete session"/g)?.length ?? 0).toBe(2);
+    expect(sidebar.match(/title="Delete"/g)?.length ?? 0).toBe(2);
     expect(sidebar).toContain('<Trash aria-hidden="true" className="h-3.5 w-3.5" />');
     expect(sidebar).toContain('opacity-0');
     expect(sidebar).toContain('group-hover/session:opacity-100');
@@ -47,30 +47,23 @@ describe('G10 RailPanel per-row session delete', () => {
     expect(sidebar).toContain('min-w-0 flex-1');
   });
 
-  it('switches Automations /next to Code Mode before opening the inspector Files tab', () => {
+  it('removed the rail Automations nav entry', () => {
     const sidebar = source('components/layout/RailPanel.tsx');
-    const start = sidebar.indexOf("aria-pressed={inspectorOpen && inspectorTab === 'files'}");
-    const end = sidebar.indexOf('Automations', start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const block = sidebar.slice(start, end);
-    const setMode = block.indexOf("setAppMode('code')");
-    const refresh = block.indexOf('void refreshPlan();');
-    const drawer = block.indexOf("openInspector('files')");
-    expect(setMode).toBeGreaterThan(-1);
-    expect(refresh).toBeGreaterThan(setMode);
-    expect(drawer).toBeGreaterThan(refresh);
+    expect(sidebar).not.toContain('Automations');
+    expect(sidebar).not.toContain('aria-pressed={inspectorOpen && inspectorTab === \'files\'}');
+    expect(sidebar).not.toContain('refreshPlan');
+    expect(sidebar).not.toContain("openInspector('files')");
   });
 
-  it('wires a solid confirmation dialog with loading guard and attachment-purge copy', () => {
+  it('wires a solid confirmation dialog with loading guard and plain removal copy', () => {
     const sidebar = source('components/layout/RailPanel.tsx');
-    expect(sidebar).toContain('Delete session?');
-    expect(sidebar.replace(/\s+/g, ' ')).toContain('attachments are purged');
+    expect(sidebar).toContain('Delete conversation?');
+    expect(sidebar.replace(/\s+/g, ' ')).toContain('will be removed from your list.');
     expect(sidebar).toContain('Spinner');
     expect(sidebar).toContain('deletingSession');
     expect(sidebar).toContain('if (!open && deletingSession) return;');
     expect(sidebar).toContain('await deleteSession(deleteTarget.id)');
-    expect(sidebar).toContain('Delete session');
+    expect(sidebar).toContain("deletingSession ? 'Deleting…' : 'Delete'");
     expect(sidebar).toContain('role="alert"');
   });
 
@@ -109,7 +102,7 @@ describe('G10 web_fetch UI support', () => {
         output: { ok: true, output: 'Fetched' },
       }),
     );
-    expect(clean).toContain('Web Fetch');
+    expect(clean).toContain('Web fetch');
     expect(clean).toContain('https://example.com/docs');
     expect(clean).not.toContain('<details');
 
@@ -122,14 +115,14 @@ describe('G10 web_fetch UI support', () => {
       }),
     );
     expect(blocked).toContain('<details');
-    expect(blocked).toContain('BLOCKED');
+    expect(blocked).toContain('Blocked');
     expect(blocked).toContain('http://169.254.169.254/latest/meta-data');
   });
 
   it('registers web_fetch metadata and groups clean tool-web_fetch parts as read-only', () => {
     const card = source('components/canvas/ToolCallCard.tsx');
     expect(card).toContain('Globe');
-    expect(card).toContain("web_fetch: { label: 'Web Fetch', icon: Globe, tone: 'royal' }");
+    expect(card).toContain("web_fetch: { label: 'Web fetch', icon: Globe, tone: 'royal' }");
     expect(card).toContain("name === 'web_fetch' && typeof record.url === 'string'");
     expect(card).toContain("name === 'web_fetch'");
 

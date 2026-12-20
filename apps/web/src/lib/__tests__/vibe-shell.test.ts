@@ -8,7 +8,6 @@ import { VibeGlyph, VibeWaveform } from '@/components/brand/VibeGlyph';
 import { Heatmap } from '@/components/widgets/Heatmap';
 import { RingMeter } from '@/components/widgets/RingMeter';
 import { Sparkline } from '@/components/widgets/Sparkline';
-import { UsageCard } from '@/components/widgets/UsageCard';
 import {
   buildCommands,
   buildWorkspaceItems,
@@ -75,7 +74,6 @@ describe('Vibe Shell keyboard map (DESIGN.md §6.7)', () => {
       'toggleInspector',
       'newSession',
       'newChat',
-      'closeTab',
       'switchWorkspace',
       'focusSearch',
       'openSettings',
@@ -97,7 +95,8 @@ describe('Vibe Shell keyboard map (DESIGN.md §6.7)', () => {
     expect(matchShortcut(key({ key: 'i' }))).toBeNull();
     expect(matchShortcut(key({ key: 'n' }))).toEqual({ id: 'newSession' });
     expect(matchShortcut(key({ key: 'N', shiftKey: true }))).toEqual({ id: 'newChat' });
-    expect(matchShortcut(key({ key: 'w' }))).toEqual({ id: 'closeTab' });
+    // The tab strip is gone, so Ctrl+W is no longer a shortcut.
+    expect(matchShortcut(key({ key: 'w' }))).toBeNull();
     expect(matchShortcut(key({ key: 'f' }))).toEqual({ id: 'focusSearch' });
     expect(matchShortcut(key({ key: ',' }))).toEqual({ id: 'openSettings' });
     expect(matchShortcut(key({ key: '3' }))).toEqual({ id: 'switchWorkspace', digit: 3 });
@@ -280,17 +279,6 @@ describe('Vibe Shell data widgets (DESIGN.md §5.14)', () => {
     expect(ring).toContain('ring-meter-arc stroke-primary');
     expect(ring).toContain('stroke-dasharray');
 
-    const usage = renderToStaticMarkup(
-      createElement(UsageCard, {
-        percent: null,
-        label: 'Context · session',
-        onClick: () => undefined,
-      }),
-    );
-    expect(usage).toContain('data-usage-card');
-    expect(usage).toContain('Context · session');
-    expect(usage).toContain('—');
-
     const heat = renderToStaticMarkup(
       createElement(Heatmap, {
         runs: [{ created_at: '2026-12-19T14:00:00.000Z', input_tokens: 12_400 }],
@@ -336,9 +324,7 @@ describe('Vibe Shell component contracts', () => {
     for (const snippet of [
       '<RailPanel />',
       '<MainHeader />',
-      '<SessionTabs />',
       '<Inspector draft={documentDraft} onDraftChange={setDocumentDraft} />',
-      '<StatusStrip />',
       '<CommandPalette />',
       '<QuickOpen />',
       '<SettingsDialog onOpenTour={openTourFromSettings} />',
@@ -348,6 +334,9 @@ describe('Vibe Shell component contracts', () => {
     ]) {
       expect(page).toContain(snippet);
     }
+    // SessionTabs and StatusStrip were removed in the minimal shell cleanup.
+    expect(page).not.toContain('<SessionTabs');
+    expect(page).not.toContain('<StatusStrip');
     expect(page).toContain('overflow-hidden bg-background p-2');
     expect(page).toContain('gap-2');
   });
@@ -362,85 +351,84 @@ describe('Vibe Shell component contracts', () => {
     expect(page).toContain('rounded-xl border border-border bg-background shadow-highlight');
   });
 
-  it('builds the rail per §5.6', () => {
+  it('builds the minimal rail per §5.6', () => {
     const rail = source('components/layout/RailPanel.tsx');
     for (const snippet of [
       'VibeGlyph',
-      'Switch workspace',
-      'Search or run a command…',
-      'Sessions',
-      'Chat',
-      'Forces',
-      'Automations',
-      '/next',
-      'Workspaces',
-      'Search sessions…',
-      'No sessions yet. Start one below.',
-      'No chats match that search.',
-      'UsageCard',
-      'Context · session',
+      "openPalette('all')",
+      'New session',
+      'New chat',
+      'Search',
+      'Projects',
+      'Chats',
+      'Force runs',
+      'No folders yet.',
+      'No sessions yet.',
+      'No chats yet.',
+      'Delete conversation?',
+      'Delete',
       'Settings',
-      'Keyring',
       'IdentityTile',
-      'Provider and model:',
-      'aria-label="Resize rail panel"',
+      'formatRelativeTime',
+      'Trash',
+      'aria-label="Resize sidebar"',
       'onDoubleClick={() => updatePreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}',
       'role="separator"',
     ]) {
       expect(rail).toContain(snippet);
     }
+    for (const removed of [
+      'Switch workspace',
+      'Search or run a command…',
+      'Forces',
+      'Automations',
+      '/next',
+      'Workspaces',
+      'Search sessions…',
+      'UsageCard',
+      'Context · session',
+      'Keyring',
+      'Provider and model:',
+      'MessageSearchResults',
+    ]) {
+      expect(rail).not.toContain(removed);
+    }
   });
 
-  it('builds the main header, session tabs and status strip per §5.6', () => {
+  it('builds the minimal main header and removes the tab strip and status strip', () => {
     const header = source('components/layout/MainHeader.tsx');
     for (const snippet of [
       'data-tauri-drag-region',
-      'Session actions',
-      'Export .md',
+      'Conversation actions',
+      'Export as Markdown',
       'Context usage',
       'RingMeter',
-      'API OK',
-      'API checking…',
-      'API DOWN',
       'Toggle inspector',
       'windowMinimize',
       'windowToggleMaximize',
       'windowClose',
       'Rename',
-      'Delete session?',
+      'Delete conversation?',
+      "activeWorkspace?.name ?? 'No folder'",
+      'forceIndicatorLabel',
     ]) {
       expect(header).toContain(snippet);
     }
-    expect(header).toContain('VibeWaveform');
-
-    const tabs = source('components/layout/SessionTabs.tsx');
-    for (const snippet of [
-      'role="tablist"',
-      'role="tab"',
-      'aria-selected={active}',
-      'aria-label={`Close ${session.title}`}',
-      'aria-label="New session"',
-      'Closed tabs',
-      'scrollIntoView',
-      'bg-primary',
+    for (const removed of [
+      'Session actions',
+      'API OK',
+      'API checking…',
+      'API DOWN',
+      'VibeWaveform',
+      'Delete session?',
     ]) {
-      expect(tabs).toContain(snippet);
+      expect(header).not.toContain(removed);
     }
+    expect(header).not.toContain('Export .md<');
 
-    const strip = source('components/layout/StatusStrip.tsx');
-    for (const snippet of [
-      'aria-label="Status strip"',
-      'Chat Mode (no repo)',
-      'No open workspace',
-      'openInspector(',
-      'shellStatusLabel(shell)',
-      'PERMISSION_MODE_LABELS',
-      'formatTokensPerSecond',
-      'Settings / About',
-      'forceStatusLine',
-    ]) {
-      expect(strip).toContain(snippet);
-    }
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/SessionTabs.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(srcRoot, 'components/widgets/UsageCard.tsx'))).toBe(false);
   });
 
   it('builds the command palette and quick open per §5.3', () => {
@@ -506,7 +494,7 @@ describe('Vibe Shell component contracts', () => {
     const files = source('components/inspector/FilesPanel.tsx');
     expect(files).toContain('requestedFilePath');
     expect(files).toContain('openFile(path)');
-    expect(files).toContain('Working tree clean');
+    expect(files).toContain('No changes');
     expect(files).toContain('Changed files');
 
     const document = source('components/inspector/DocumentPanel.tsx');

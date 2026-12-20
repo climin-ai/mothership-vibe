@@ -335,42 +335,9 @@ class ForceSmoke(p1.Phase1Smoke):
     # ------------------------------------------------------------- steps
 
     def step_set_pat(self) -> None:
-        self.log("step 3/8: save a workspace GitHub token (Settings -> Workspaces)")
-        self.click(self.wait_find(role="button", name="Settings"))
-        self.click(self.wait_find(role="button", name="Workspaces"))
-        time.sleep(1.0)
-        fields = self.find(role="password text")
-        entry = None
-        for field in fields:
-            if "github" in (field.get_name() or "").lower() or "token" in (
-                field.get_name() or ""
-            ).lower():
-                entry = field
-                break
-        if entry is None and fields:
-            entry = fields[0]
-        if entry is None:
-            self.fail("GitHub token password field not found in Settings -> Workspaces")
-        self.fill(entry, GH_TOKEN)
-        self.click(self.wait_find(role="button", name="Save token"))
-        encrypted = self.wait_for(
-            lambda: (
-                self.query(
-                    "select github_pat_encrypted from workspaces where local_path = ?",
-                    (str(self.repo),),
-                )
-                or [(None,)]
-            )[0][0],
-            timeout=10,
-            interval=0.25,
-            description="workspace PAT saved",
-        )
-        if not encrypted or GH_TOKEN in encrypted:
-            self.fail("workspace github_pat_encrypted missing or contains the plaintext token")
-        self.press("Escape")
-        self.wait_gone(role="button", name="Save token", description="Settings closed")
-        time.sleep(0.4)
-        self.log("workspace PAT stored (encrypted)")
+        # PR shipping UI (and the per-project GitHub token form) was removed:
+        # the agent pushes/pulls through the shell with the user's own SSH/auth.
+        self.log("step 3/8: skipped GitHub token (PR shipping UI removed)")
 
     def switch_to_force_mode(self) -> None:
         self.click(self.wait_find(role="combo box", contains="Mode:", timeout=15))
@@ -521,7 +488,7 @@ class ForceSmoke(p1.Phase1Smoke):
         self.log("run completed with captain verdict PASS; main tree untouched while private branches hold the work")
 
     def step_apply_and_pr(self) -> None:
-        self.log("step 7/8: Review & apply both privates, then Commit and open PR")
+        self.log("step 7/8: Review & apply both privates, then verify the Changes card")
         self.click(self.wait_find(role="button", name="Review & apply", timeout=15))
         self.wait_text("Apply selected privates", timeout=10)
         for name in ("Apply private-1", "Apply private-2"):
@@ -547,52 +514,11 @@ class ForceSmoke(p1.Phase1Smoke):
         status = self.git("status", "--porcelain")
         if "private-1.txt" not in status or "private-2.txt" not in status:
             self.fail(f"git status after Apply = {status!r}")
-        self.wait_text("Changed files", timeout=15)
+        self.wait_text("Changes", timeout=15)
         self.wait_text("private-1.txt", timeout=15)
         self.wait_text("private-2.txt", timeout=15)
         self.screenshot("06-diff-card.png")
-        self.log("Apply wrote both private files into the main tree; diff card shows them")
-
-        self.scroll_until_visible(role="button", contains="Commit and open PR")
-        self.fill(self.wait_find(role="entry", name="Branch name", timeout=10), "vibe/force-smoke")
-        self.fill(
-            self.wait_find(role="entry", name="Commit message", timeout=10),
-            "Force: add retry logic",
-        )
-        self.fill(
-            self.wait_find(role="entry", name="Pull request title", timeout=10),
-            "Force: add retry logic",
-        )
-        time.sleep(0.2)
-        self.click(self.wait_find(role="button", contains="Commit and open PR", timeout=10))
-        pr = self.wait_for(
-            lambda: (
-                self.query(
-                    "select pr_number, pr_url, branch_name from pull_requests "
-                    "where workspace_id = ? order by created_at desc limit 1",
-                    (self.workspace_id,),
-                )
-                or [None]
-            )[0],
-            timeout=25,
-            interval=0.25,
-            description="pull_requests row",
-        )
-        if pr[0] != PR_NUMBER or pr[1] != PR_URL or pr[2] != "vibe/force-smoke":
-            self.fail(f"pull request row = {pr}")
-        requests = self.github_requests()
-        if len(requests) != 1 or not requests[0]["path"].startswith("/repos/climin-ai/demo/pulls"):
-            self.fail(f"fake GitHub requests = {requests}")
-        pushed = subprocess.run(
-            ["git", "-C", str(self.bare), "rev-parse", "refs/heads/vibe/force-smoke"],
-            capture_output=True,
-            text=True,
-        )
-        if pushed.returncode != 0:
-            self.fail(f"branch vibe/force-smoke not pushed to the bare remote: {pushed.stderr}")
-        self.wait_text(f"PR #{PR_NUMBER} Opened", timeout=15)
-        self.screenshot("07-pr-shipped.png")
-        self.log(f"PR #{PR_NUMBER} opened through the fake GitHub API")
+        self.log("Apply wrote both private files into the main tree; Changes card shows them")
 
     def step_reopen_readonly(self) -> None:
         self.log("step 8/8: relaunch, reopen the run read-only, then stop a second run")

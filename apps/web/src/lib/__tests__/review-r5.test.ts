@@ -260,46 +260,14 @@ describe('R41 identical completed mentions', () => {
   });
 });
 
-describe('R42 request-bound fresh review outcomes', () => {
-  it('binds fresh-review outcomes to the shared preview request identity', () => {
+describe('R42 fresh-review outcome wiring removed with PR shipping UI', () => {
+  it('keeps request identity in the store but drops fresh-review outcome state from the card', () => {
     const store = source('store/inspector-store.tsx');
     const card = source('components/canvas/DiffViewerCard.tsx');
     expect(store).toContain('diffRequestId');
     expect(store).toContain('onRequestStart');
-    expect(store).toContain('current: false');
-    expect(store).toContain('current: true');
-    expect(card).toContain('freshReviewRequestId');
-    expect(card).toContain('diffRequestId');
-    expect(card).toContain('shownFreshReviewState');
-  });
-
-  it('clears only transient outcome state on a newer shared preview request', () => {
-    const card = source('components/canvas/DiffViewerCard.tsx');
-    const effectStart = card.indexOf('// R42: transient fresh-review outcomes');
-    const effectEnd = card.indexOf('const freshReviewCurrent', effectStart);
-    const effect = card.slice(effectStart, effectEnd);
-    expect(effect).toContain(
-      'if (freshReviewRequestId === null || diffRequestId === freshReviewRequestId) return;',
-    );
-    expect(effect).toContain("setFreshReviewState('idle')");
-    expect(effect).toContain('setFreshReviewDetail(null)');
-    expect(effect).toContain('setFreshReviewRequestId(null)');
-    expect(effect).not.toContain('setRecovery');
-    expect(effect).not.toContain('setRecoveryMessage');
-    expect(effect).not.toContain('setLastPayload');
-    expect(card).toContain('if (!refreshResult.current || startedRequestId === null)');
-    expect(card).toContain('onRequestStart: (requestId)');
-  });
-
-  it('uses the request-bound state for all recovery messages and preserves single-owner suppression', () => {
-    const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain("shownFreshReviewState !== 'error'");
-    expect(card).toContain("!(recovery && shownFreshReviewState === 'truncated')");
-    expect(card).toContain("shownFreshReviewState === 'error'");
-    expect(card).toContain("shownFreshReviewState === 'truncated'");
-    expect(card).toContain("shownFreshReviewState === 'incomplete'");
-    expect(card).toContain("shownFreshReviewState === 'clean'");
-    expect(card).toContain("shownFreshReviewState === 'loading'");
-    expect(card).not.toContain('if (!recovery || !canRetryShipRecovery(recovery))');
+    expect(card).not.toContain('freshReviewRequestId');
+    expect(card).not.toContain('shownFreshReviewState');
+    expect(card).not.toContain('onRequestStart');
   });
 });

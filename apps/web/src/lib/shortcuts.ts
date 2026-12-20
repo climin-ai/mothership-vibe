@@ -12,7 +12,6 @@ export type ShortcutId =
   | 'toggleInspector'
   | 'newSession'
   | 'newChat'
-  | 'closeTab'
   | 'switchWorkspace'
   | 'focusSearch'
   | 'openSettings';
@@ -39,11 +38,10 @@ export interface ShortcutDefinition {
 export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'commandPalette', keys: 'Ctrl K', label: 'Command palette', key: 'k' },
   { id: 'quickOpen', keys: 'Ctrl P', label: 'Quick open files', key: 'p' },
-  { id: 'toggleRail', keys: 'Ctrl B', label: 'Toggle rail panel', key: 'b' },
+  { id: 'toggleRail', keys: 'Ctrl B', label: 'Toggle sidebar', key: 'b' },
   { id: 'toggleInspector', keys: 'Ctrl Shift I', label: 'Toggle inspector', key: 'i', shift: true },
-  { id: 'newSession', keys: 'Ctrl N', label: 'New Code session', key: 'n' },
+  { id: 'newSession', keys: 'Ctrl N', label: 'New session', key: 'n' },
   { id: 'newChat', keys: 'Ctrl Shift N', label: 'New chat', key: 'n', shift: true },
-  { id: 'closeTab', keys: 'Ctrl W', label: 'Close active session tab', key: 'w' },
   {
     id: 'switchWorkspace',
     keys: 'Ctrl 1…9',
@@ -51,7 +49,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: '1-9',
     digit: true,
   },
-  { id: 'focusSearch', keys: 'Ctrl F', label: 'Focus session search', key: 'f' },
+  { id: 'focusSearch', keys: 'Ctrl F', label: 'Search', key: 'f' },
   { id: 'openSettings', keys: 'Ctrl ,', label: 'Open Settings', key: ',' },
 ];
 

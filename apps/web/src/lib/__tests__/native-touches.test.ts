@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { notifyDesktop } from '../desktop';
-import { notificationsEnabled, notifyPRCreated, notifyRunComplete } from '../notifications';
+import { notificationsEnabled, notifyRunComplete } from '../notifications';
 import { DEFAULT_PREFERENCES, parsePreferences, setPreferences } from '../preferences';
 import { resetBootstrapForTests } from '../bootstrap';
 
@@ -27,7 +27,6 @@ describe('P3.10 desktop notifications (PRD §5.1 A5)', () => {
   it('is a no-op outside Tauri', async () => {
     expect(notificationsEnabled()).toBe(false);
     await expect(notifyRunComplete('Fix retry')).resolves.toBeUndefined();
-    await expect(notifyPRCreated(42, 'Fix retry')).resolves.toBeUndefined();
   });
 
   it('sends a run-complete notification through vibe_notify inside Tauri', async () => {
@@ -54,28 +53,12 @@ describe('P3.10 desktop notifications (PRD §5.1 A5)', () => {
     });
   });
 
-  it('sends a PR-created notification', async () => {
-    const invoke = vi.fn().mockResolvedValue(undefined);
-    installTauri(invoke);
-    await notifyPRCreated(42, 'Add retry helper');
-    expect(invoke).toHaveBeenCalledWith('vibe_notify', {
-      title: 'PR created',
-      body: 'PR #42 — Add retry helper',
-    });
-    await notifyPRCreated(7, null);
-    expect(invoke).toHaveBeenLastCalledWith('vibe_notify', {
-      title: 'PR created',
-      body: 'PR #7 — Pull request',
-    });
-  });
-
   it('respects the Desktop notifications preference', async () => {
     const invoke = vi.fn().mockResolvedValue(undefined);
     installTauri(invoke);
     setPreferences({ notifications: false });
     expect(notificationsEnabled()).toBe(false);
     await notifyRunComplete('Fix retry');
-    await notifyPRCreated(1, 'x');
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -106,7 +89,7 @@ describe('P3.10 preferences', () => {
 describe('P3.10 Settings sections + native wiring contracts', () => {
   const settings = source('components/settings/SettingsDialog.tsx');
 
-  it('has a dedicated Security section separate from Shell & Sandbox', () => {
+  it('has a dedicated Security section separate from Commands', () => {
     expect(settings).toContain("{ id: 'security', label: 'Security' }");
     expect(settings).toContain("activeSection === 'security'");
     expect(settings).toContain('title="Security"');
@@ -120,25 +103,38 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
     expect(settings).toContain('system.automation.reachable');
     expect(settings).toContain("'reachable'");
     expect(settings).toContain("'unreachable'");
-    expect(settings).toContain('title="Shell & Sandbox"');
+    expect(settings).toContain('title="Commands"');
     expect(settings).toContain('label="Desktop notifications"');
     expect(settings).toContain('setPreferences({ notifications: checked })');
     // Native Help → About lands on the About section.
     expect(settings).toContain("window.addEventListener('vibe:settings-section', onSection)");
   });
 
-  it('fires notifications when a run settles and when a PR is created', () => {
+  it('fires run-complete notifications and keeps PR notifications out of the UI', () => {
     const workspace = source('components/canvas/AgentWorkspace.tsx');
     expect(workspace).toContain("import { notifyRunComplete } from '@/lib/notifications'");
     expect(workspace).toContain("void notifyRunComplete(activeSession?.title, status === 'error')");
     expect(workspace).toContain(
       "const wasActive = previous === 'streaming' || previous === 'submitted'",
     );
+    // PR shipping UI is gone from DiffViewerCard; nothing in components imports notifyPRCreated.
     const diff = source('components/canvas/DiffViewerCard.tsx');
-    expect(diff).toContain("import { notifyPRCreated } from '@/lib/notifications'");
-    expect(diff).toContain(
-      'void notifyPRCreated(result.pr_number, prTitle.trim() || commitMessage.trim())',
-    );
+    expect(diff).not.toContain('notifyPRCreated');
+    const componentsDir = path.join(srcRoot, 'components');
+    const componentFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(entry.name)) componentFiles.push(full);
+      }
+    };
+    walk(componentsDir);
+    for (const file of componentFiles) {
+      expect(fs.readFileSync(file, 'utf8'), file).not.toContain('notifyPRCreated');
+    }
+    // PR notifications were removed along with the PR shipping UI.
+    expect(source('lib/notifications.ts')).not.toContain('notifyPRCreated');
   });
 
   it('runs native menu actions in the Vibe Shell', () => {
@@ -192,12 +188,12 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
     expect(notifications).toContain('pub fn vibe_notify(');
     expect(notifications).toContain('pub fn normalize(');
     expect(notifications).toContain('app.notification()');
-    // P6.2 notification copy: Run complete / PR created / Force finished.
+    // P6.2 notification copy: Run complete / Force finished.
     const copy = source('lib/notifications.ts');
     expect(copy).toContain("send('Run complete'");
-    expect(copy).toContain("send('PR created'");
     expect(copy).toContain("send('Force finished'");
     expect(copy).not.toContain('Pull request opened');
+    expect(copy).not.toContain('PR created');
 
     const tray = repoSource('apps/desktop/src-tauri/src/tray.rs');
     expect(tray).toContain('TrayIconBuilder');

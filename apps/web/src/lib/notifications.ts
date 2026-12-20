@@ -3,12 +3,12 @@ import { notifyDesktop } from './desktop';
 import { getPreferences } from './preferences';
 
 /**
- * PRD §5.1 A5 — desktop notifications on run completion and PR creation.
+ * PRD §5.1 A5 — desktop notifications on run completion and Force runs.
  *
  * The OS notification itself is delivered by the Rust shell (`vibe_notify`,
  * apps/desktop/src-tauri/src/notifications.rs); this module only decides when
  * to fire and formats the copy. It is a no-op in a plain browser session, when
- * the user turned notifications off in Settings → Preferences, or when the
+ * the user turned notifications off in Settings → General, or when the
  * notification service is unavailable.
  */
 export function notificationsEnabled(): boolean {
@@ -35,12 +35,6 @@ export async function notifyRunComplete(
     return;
   }
   await send('Run complete', `${name} — the agent finished this turn.`);
-}
-
-/** Fires once a pull request has been opened for a reviewed snapshot (`PR created`). */
-export async function notifyPRCreated(prNumber: number, title?: string | null): Promise<void> {
-  const label = title?.trim() || 'Pull request';
-  await send('PR created', `PR #${prNumber} — ${label}`);
 }
 
 /** P5.7: fires when a Force run reaches a terminal status (`Force finished`). */

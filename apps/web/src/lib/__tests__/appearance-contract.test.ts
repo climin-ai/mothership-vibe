@@ -206,8 +206,9 @@ describe('E3 responsive layout contract', () => {
     expect(rail).toContain('data-rail="expanded"');
     expect(rail).toContain('data-rail="collapsed"');
     expect(rail).toContain('w-14');
-    expect(rail).toContain('aria-label="Collapse rail"');
-    expect(rail).toContain('aria-label="Expand rail (Ctrl B)"');
+    expect(rail).toContain('aria-label="Collapse sidebar"');
+    expect(rail).toContain('aria-label="Expand sidebar"');
+    expect(rail).toContain('title="Expand sidebar (Ctrl B)"');
     expect(rail).toContain('bg-sidebar');
     expect(rail).toContain('rounded-xl');
   });
@@ -362,12 +363,16 @@ describe('E3 review corrections', () => {
   it('R1 — the rail exposes accessible nav, search and palette controls', () => {
     const rail = file('components/layout/RailPanel.tsx');
     expect(rail).toContain('aria-label="Navigation"');
-    expect(rail).toContain('aria-label="Switch workspace"');
-    expect(rail).toContain('aria-label="Search or run a command"');
-    expect(rail).toContain('aria-label="Search sessions"');
+    expect(rail).toContain('aria-label="Search"');
+    expect(rail).toContain("openPalette('all')");
     expect(rail).toContain('aria-label="Open folder"');
-    expect(rail).toContain("aria-current={appMode === 'code' ? 'page' : undefined}");
-    expect(rail).toContain("aria-current={appMode === 'chat' ? 'page' : undefined}");
+    expect(rail).toContain('aria-label="Settings"');
+    expect(rail).toContain("aria-label={primaryIsSession ? 'New session' : 'New chat'}");
+    // The old rail workspace switcher, sessions search and mode nav are gone.
+    expect(rail).not.toContain('aria-label="Switch workspace"');
+    expect(rail).not.toContain('aria-label="Search or run a command"');
+    expect(rail).not.toContain('aria-label="Search sessions"');
+    expect(rail).not.toContain('MessageSearchResults');
   });
 
   it('R1 — the inspector closes on Escape and exposes its tabs', () => {
@@ -393,12 +398,14 @@ describe('E3 review corrections', () => {
     );
   });
 
-  it('R3 — pins the new-session and closed-tab controls outside the scrolling tabs', () => {
-    const tabs = file('components/layout/SessionTabs.tsx');
-    expect(tabs).toContain('overflow-x-auto');
-    expect(tabs).toContain('aria-label="New session"');
-    expect(tabs).toContain('aria-label="Closed tabs"');
-    expect(tabs).toContain('ms-auto flex shrink-0 items-center');
+  it('R3 — has no session tab strip or status bar; focusSearch opens the palette', () => {
+    expect(file('components/layout/SessionTabs.tsx')).toBe('');
+    expect(file('components/layout/StatusStrip.tsx')).toBe('');
+    const page = file('pages/WorkspacePage.tsx');
+    expect(page).not.toContain('SessionTabs');
+    expect(page).not.toContain('StatusStrip');
+    expect(page).toContain("case 'focusSearch':");
+    expect(page).toContain("openPalette('all')");
   });
 
   it('R3 — uses dynamic viewport height and safe areas', () => {
@@ -425,12 +432,12 @@ describe('E3 review corrections', () => {
     );
   });
 
-  it('R4 — uses the boundary token on the raw inputs in the diff card', () => {
+  it('R4 — keeps the diff card preview on solid tokens without raw inputs', () => {
     const diff = file('components/canvas/DiffViewerCard.tsx');
-    expect(diff.match(/border-border-strong bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(
-      3,
-    );
+    expect(diff).toContain('bg-background');
+    expect(diff).toContain('border-border');
     expect(diff).not.toContain('border-muted-foreground bg-background');
+    expect(diff).not.toContain('<input');
   });
 });
 
@@ -481,7 +488,8 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
 
     const composer = file('components/composer/FloatingComposer.tsx');
     expect(composer).toContain('providerNeedsKey');
-    expect(composer).toContain('Add API key');
+    expect(composer).toContain('Add an API key to use {providerLabel}.');
+    expect(composer).toContain('Add key');
     expect(file('components/canvas/AgentWorkspace.tsx')).toContain('isProviderKeyMissing');
   });
 
@@ -489,7 +497,11 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     const drawer = file('components/inspector/FilesPanel.tsx');
     expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** items for /next.');
     expect(drawer).toContain("file.path === 'PLAN.md'");
-    expect(file('components/canvas/WorkspaceDetails.tsx')).toContain('plan?.has_plan_md');
+    // The PLAN.md banner left the canvas; WorkspaceDetails is now the plain empty state.
+    const details = file('components/canvas/WorkspaceDetails.tsx');
+    expect(details).toContain('New session');
+    expect(details).toContain('Add an AI provider in Settings to start a session.');
+    expect(details).not.toContain('PLAN.md');
   });
 
   it('renders safe markdown without raw HTML and scrolls wide blocks internally', () => {
@@ -504,27 +516,28 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     expect(file('components/canvas/AgentFeed.tsx')).toContain('visibleFeedMessages');
   });
 
-  it('collapses the diff card after shipping and offers inline PAT update with approved tokens', () => {
+  it('keeps the diff card to working-tree changes and drops PR shipping and inline PAT UI', () => {
     const diff = file('components/canvas/DiffViewerCard.tsx');
-    expect(diff).toContain('showShippedSummary');
-    expect(diff).toContain('aria-label="Pull request shipped"');
-    expect(diff).toContain('PR #{shipped.number} opened');
-    expect(diff).toContain('shouldClearShipped');
+    expect(diff).toContain('aria-label="Changes"');
+    expect(diff).toContain('Discard changes');
+    expect(diff).toContain('This diff is too large to preview. Review it in the terminal or editor.');
+    expect(diff).toContain('Could not load changes.');
+    // A clean working tree renders nothing.
+    expect(diff).toContain('if (diffLoaded && filesChanged === 0)');
+    for (const removed of ['showShippedSummary', 'Pull request', 'PR #', 'shouldClearShipped']) {
+      expect(diff).not.toContain(removed);
+    }
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('api.workspaces.update(activeWorkspace.id, { github_pat: trimmed })');
-    expect(details).toContain('border-border-strong bg-background');
-    expect(details).toContain(
-      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-    );
-    expect(details).toContain('role="alert"');
-    expect(details).toContain('Replace token');
-    expect(details).toContain('Add token');
-    expect(details).toContain('type="password"');
-    expect(details).toContain('autoComplete="off"');
-    expect(details).toContain('await refresh()');
-    // Never echo a stored PAT into the form.
-    expect(details).not.toContain('activeWorkspace.github_pat');
+    expect(details).toContain('No folder open');
+    expect(details).toContain('Open folder');
+    expect(details).toContain('Add an AI provider in Settings to start a session.');
+    // No inline GitHub token form and no PR history on the canvas.
+    expect(details).not.toContain('github_pat');
+    expect(details).not.toContain('type="password"');
+    expect(details).not.toContain('Replace token');
+    expect(details).not.toContain('Add token');
+    expect(details).not.toContain('Pull Requests');
   });
 });
 
@@ -579,14 +592,15 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Pull Requests');
-    expect(details).toContain('border border-border bg-card');
-    expect(details).toContain('text-success-text');
+    expect(details).toContain('Open a folder to start working with the agent.');
+    expect(details).toContain('border border-border bg-muted');
+    expect(details).not.toContain('Pull Requests');
+    expect(details).not.toContain('github_pat');
 
     const sidebar = file('components/layout/RailPanel.tsx');
     expect(sidebar).toContain('focus-visible:outline-2');
-    expect(sidebar).toContain("openInspector('files')");
-    expect(sidebar).toContain('UsageCard');
+    expect(sidebar).toContain("openPalette('all')");
+    expect(sidebar).not.toContain('UsageCard');
 
     expect(source('lib/welcome-tour.ts')).toContain('mothership.tour.dismissed');
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
@@ -603,7 +617,8 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     expect(composer).toContain('role="listbox"');
     expect(composer).toContain('focus-visible:outline-2');
     expect(composer).toContain('shellStateFromCapability');
-    expect(composer).toContain('shell.hint');
+    // The hint paragraph was removed; the toolbar keeps only model + effort.
+    expect(composer).not.toContain('shell.hint');
     expect(composer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
   });
 

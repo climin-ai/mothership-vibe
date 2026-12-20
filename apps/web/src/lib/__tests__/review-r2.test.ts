@@ -191,28 +191,6 @@ describe('R26 terminal shipping recovery', () => {
     });
     expect(loadShipRecovery(storage, 'ws-2')?.payload?.snapshot_id).toBe('snap-1');
   });
-
-  it('wires an explicit fresh review path and never replays terminal payloads', () => {
-    const card = source('components/canvas/DiffViewerCard.tsx');
-    expect(card).toContain('async function reviewCurrentChanges()');
-    expect(card).toContain('Review current changes');
-    expect(card).toContain(
-      'if (recovery || !diffLoaded || !canShipReview(reviewState, branch, false))',
-    );
-    expect(card).toContain(
-      'else if (!recovery || !canRetryShipRecovery(recovery) || !lastPayload)',
-    );
-    expect(card).toContain(
-      'setLastPayload(nextRecovery && canRetryShipRecovery(nextRecovery) ? payload : null)',
-    );
-    expect(card).toContain('There are no current changes to review');
-    expect(card).toContain("shownFreshReviewState === 'error'");
-    expect(card).toContain('recoveryTitle(recovery)');
-    expect(card).toContain('recovery.commitSha');
-    expect(card).toContain('Restore incomplete');
-    expect(card).toContain('recoveryRetryable ? (');
-    expect(card).not.toMatch(/auto.*retry/i);
-  });
 });
 
 describe('R27 mention lifecycle', () => {
@@ -392,17 +370,13 @@ describe('R29 newly discovered repository state', () => {
     ).toEqual({ openIds: [], knownIds: ['a', 'b', 'c'], activeId: null });
   });
 
-  it('never claims all tabs are closed while open tabs exist and removes duplicate status wording', () => {
+  it('shows the clean canvas empty state and has no status strip', () => {
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('openWorkspaces.length > 0');
-    expect(details).toContain('Select an open workspace');
-    expect(details.indexOf('openWorkspaces.length > 0')).toBeLessThan(
-      details.indexOf('{firstRun ?'),
-    );
-    const status = source('components/layout/StatusStrip.tsx');
-    expect(status).toContain(": 'No open workspace'");
-    expect(status).toContain("? '—'");
-    expect(status).not.toContain("'no workspace'");
+    expect(details).toContain('No folder open');
+    expect(details).toContain('Open a folder to start working with the agent.');
+    expect(details).toContain('Add an AI provider in Settings to start a session.');
+    expect(details).not.toContain('Select an open workspace');
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
   });
 });
 

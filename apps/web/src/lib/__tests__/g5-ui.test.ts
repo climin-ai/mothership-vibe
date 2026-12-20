@@ -27,20 +27,15 @@ describe('G5 file tree', () => {
 });
 
 describe('G5 status bar contract', () => {
-  it('renders the 28px IDE bar with live states and quick settings trigger', () => {
-    const bar = source('components/layout/StatusStrip.tsx');
-    expect(bar).toContain('h-6');
-    expect(bar).toContain('aria-label="Status strip"');
-    expect(bar).toContain("streaming ? 'live' : 'ready'");
-    expect(bar).toContain('@${activeWorkspace.default_branch}');
-    expect(bar).toContain('changed');
-    expect(bar).toContain('shellState(system, effectiveMode, effectivePermission)');
-    expect(bar).toContain('Settings / About');
-    expect(bar).toContain('openSettings');
-    expect(bar).toContain('formatTokensPerSecond');
-    expect(source('pages/WorkspacePage.tsx')).toContain(
-      'preferences.showStatusBar ? <StatusStrip />',
-    );
+  it('has no bottom status strip; the rail hosts search and settings instead', () => {
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
+    const page = source('pages/WorkspacePage.tsx');
+    expect(page).not.toContain('StatusStrip');
+    expect(page).not.toContain('showStatusBar');
+    const rail = source('components/layout/RailPanel.tsx');
+    expect(rail).toContain("openPalette('all')");
+    expect(rail).toContain('aria-label="Settings"');
+    expect(rail).toContain('openSettings(event.currentTarget)');
   });
 });
 
@@ -57,7 +52,7 @@ describe('G5 repo removal contract', () => {
     );
   });
 
-  it('confirms removal without touching files in both WorkspaceDetails and Settings', () => {
+  it('confirms removal without touching files in Settings', () => {
     const dialog = source('components/modals/RemoveWorkspaceDialog.tsx');
     expect(dialog).toContain('Remove workspace?');
     expect(dialog.replace(/\s+/g, ' ')).toContain('the folder on disk is never touched');
@@ -65,12 +60,13 @@ describe('G5 repo removal contract', () => {
     expect(dialog).toContain('role="alert"');
     expect(dialog).toContain('toast.error');
 
+    // Workspace removal moved out of WorkspaceDetails into Settings only.
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Remove workspace');
-    expect(details).toContain('RemoveWorkspaceDialog');
+    expect(details).not.toContain('Remove workspace');
+    expect(details).not.toContain('RemoveWorkspaceDialog');
     const settings = source('components/settings/SettingsDialog.tsx');
-    expect(settings).toContain('Remove workspace');
     expect(settings).toContain('RemoveWorkspaceDialog');
+    expect(settings).toContain('<span>Remove</span>');
   });
 });
 
@@ -128,13 +124,13 @@ describe('G5 full-pane Settings contract', () => {
 
   it('has all nine sections and real preference controls', () => {
     for (const label of [
-      'Preferences',
+      'General',
       'Appearance',
       'Shortcuts',
-      'Providers',
+      'AI providers',
       'Models',
-      'Workspaces',
-      'Shell & Sandbox',
+      'Projects',
+      'Commands',
       'Security',
       'About',
     ]) {
@@ -142,11 +138,10 @@ describe('G5 full-pane Settings contract', () => {
     }
     for (const control of [
       'Message width',
-      'Rail panel width',
+      'Sidebar width',
       'Wrap code blocks',
       'Collapse long replies',
       'Expand changed files automatically',
-      'Show bottom status bar',
       'Show welcome tour on startup',
       'Desktop notifications',
       'Default message mode',
@@ -154,6 +149,7 @@ describe('G5 full-pane Settings contract', () => {
     ]) {
       expect(settings).toContain(control);
     }
+    expect(settings).not.toContain('Show bottom status bar');
     expect(source('lib/preferences.ts')).toContain(
       "PREFERENCES_STORAGE_KEY = 'mothership.preferences'",
     );
@@ -170,9 +166,11 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Set default');
     expect(settings).toContain('Refresh');
     expect(settings).toContain('api.providers.models(providerId)');
-    expect(settings).toContain('Add or replace GitHub access token');
+    // Per-project GitHub PAT inputs were removed in the UI cleanup.
+    expect(settings).not.toContain('Add or replace GitHub access token');
+    expect(settings).not.toContain('github_token');
     expect(settings).toContain('+ Open Folder');
-    expect(settings).toContain('Remove workspace');
+    expect(settings).toContain('RemoveWorkspaceDialog');
     expect(settings).toContain('shellPolicyLabel(system)');
     expect(settings).toContain('Keyring');
     expect(settings).toContain('Master key');
@@ -223,12 +221,16 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     }
   });
 
-  it('exposes the provider card in the rail instead of a sub-header trigger', () => {
+  it('keeps the provider trigger in the composer instead of a rail provider card', () => {
     const rail = source('components/layout/RailPanel.tsx');
-    expect(rail).toContain('openProviderModal(event.currentTarget)');
-    expect(rail).toContain('aria-label={`Provider and model:');
-    expect(rail).toContain('selectedProvider?.name');
-    expect(rail).toContain('Choose provider, model and reasoning effort');
+    expect(rail).not.toContain('openProviderModal');
+    expect(rail).not.toContain('Provider and model:');
+    expect(rail).not.toContain('Choose provider, model and reasoning effort');
+
+    const composer = source('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('onOpenProviderModal(event.currentTarget)');
+    expect(composer).toContain('aria-label={`Provider and model:');
+    expect(composer).toContain('Choose provider, model and reasoning effort');
   });
 
   it('shows model metadata in the provider rail and enriched About attribution cards', () => {

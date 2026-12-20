@@ -151,30 +151,30 @@ describe('workspace and health correctness contracts', () => {
     expect(store).toContain('refreshHealth');
     expect(store).toContain("result.status === 'ok'");
 
-    const tabs = source('components/layout/SessionTabs.tsx');
-    expect(tabs).toContain('openTabIds');
-    expect(tabs).toContain('closedTabs');
-    expect(tabs).toContain('scrollIntoView');
-    expect(tabs).toContain('No open session tabs');
+    // SessionTabs was removed in the minimal shell cleanup.
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/SessionTabs.tsx'))).toBe(false);
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('No open workspace');
-    expect(details).toContain('No workspaces yet');
-    expect(details).toContain('Select an open workspace');
+    expect(details).toContain('No folder open');
+    expect(details).toContain('Open a folder to start working with the agent.');
+    expect(details).toContain('Add an AI provider in Settings to start a session.');
   });
 
-  it('wires Ctrl+F focus-session-search into the rail search', () => {
+  it('wires Ctrl+F focusSearch into the command palette instead of an inline rail search', () => {
     const rail = source('components/layout/RailPanel.tsx');
-    expect(rail).toContain("addEventListener('vibe:focus-session-search', onFocusSearch)");
-    expect(rail).toContain('expandRail()');
-    expect(rail).toContain('searchRef.current?.focus()');
-    expect(rail).toContain('aria-label="Search sessions"');
+    expect(rail).not.toContain('vibe:focus-session-search');
+    expect(rail).not.toContain('aria-label="Search sessions"');
+    expect(rail).toContain("onClick={() => openPalette('all')}");
 
     const shortcuts = source('lib/shortcuts.ts');
     expect(shortcuts).toContain("id: 'focusSearch'");
-    expect(source('pages/WorkspacePage.tsx')).toContain(
-      "dispatchEvent(new CustomEvent('vibe:focus-session-search'))",
+    const page = source('pages/WorkspacePage.tsx');
+    expect(page).toContain("case 'focusSearch':");
+    const focusBlock = page.slice(
+      page.indexOf("case 'focusSearch':"),
+      page.indexOf('break;', page.indexOf("case 'focusSearch':")),
     );
+    expect(focusBlock).toContain("openPalette('all')");
   });
 
   it('scopes history failures, queued prompts and quick starts to the active context', () => {
@@ -194,13 +194,15 @@ describe('workspace and health correctness contracts', () => {
     expect(feed).toContain('shellAvailable = true');
   });
 
-  it('shows honest health, shell and effective mode states in StatusStrip', () => {
-    const status = source('components/layout/StatusStrip.tsx');
-    expect(status).toContain('shellState(system, effectiveMode, effectivePermission)');
-    expect(status).toContain('healthLoading');
-    expect(status).toContain('API checking…');
-    expect(status).toContain('diffError');
-    expect(status).toContain('diffReady');
+  it('removes the StatusStrip and keeps health/shell states in their remaining surfaces', () => {
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
+    const page = source('pages/WorkspacePage.tsx');
+    expect(page).not.toContain('<StatusStrip');
+    expect(page).not.toContain('<SessionTabs');
+    // Shell capability still drives the composer's honest submission errors.
+    const composer = source('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('shellStateFromCapability');
+    expect(composer).toContain('shellSubmissionError');
   });
 });
 
@@ -219,13 +221,13 @@ describe('inspector and diff integrity contracts', () => {
 
   it('renders loading, error, unavailable, clean and truncated diff states', () => {
     const diff = source('components/canvas/DiffViewerCard.tsx');
-    expect(diff).toContain('if (diffError && !recovery)');
     expect(diff).toContain('Loading changes…');
+    expect(diff).toContain('Could not load changes.');
     expect(diff).toContain('Changes unavailable.');
-    expect(diff).toContain('No changes to review.');
-    expect(diff).toContain('currentSnapshotRef');
-    expect(diff.indexOf('if (diffError && !recovery)')).toBeLessThan(
-      diff.indexOf('No changes to review.'),
+    expect(diff).toContain('if (diffLoaded && filesChanged === 0)');
+    expect(diff).toContain('This diff is too large to preview. Review it in the terminal or editor.');
+    expect(diff.indexOf('Changes unavailable.')).toBeLessThan(
+      diff.indexOf('if (diffLoaded && filesChanged === 0)'),
     );
     expect(diff).toContain('onClick={() => void refreshDiff()}');
   });
@@ -261,7 +263,7 @@ describe('settings correctness contracts', () => {
     expect(settings).toContain('connectOpen');
     expect(settings).toContain('clearSensitiveDrafts');
     expect(settings).toContain('setProviderKeys({})');
-    expect(settings).toContain('setProjectPats({})');
+    expect(settings).not.toContain('setProjectPats');
     expect(settings).toContain('providerActionId');
     expect(settings).toContain('providerActionKind');
     expect(settings).toContain('modelActionId');

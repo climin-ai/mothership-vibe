@@ -6,8 +6,8 @@ import { cn } from '@/lib/utils';
  * Tool execution card (DESIGN.md §5.3, §6.2).
  *
  * Read / Search / List stay as quiet inline rows with a royal icon; Shell and
- * Edit File get collapsible cards. Running shows a royal RUNNING badge, a
- * failure shows a crimson EXIT badge, and a sandbox refusal shows BLOCKED.
+ * Edit file get collapsible cards. Labels are sentence case and statuses are
+ * plain words: Running, Done, Blocked, Truncated, Failed (exit N).
  */
 export type ToolState = 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
 
@@ -21,13 +21,13 @@ interface ToolResultShape {
 
 const TOOL_META: Record<string, { label: string; icon: typeof FileText; tone: 'royal' | 'amber' }> =
   {
-    list_files: { label: 'List Files', icon: Layers, tone: 'royal' },
-    read_file: { label: 'Read File', icon: FileText, tone: 'royal' },
-    search_code: { label: 'Search Code', icon: Search, tone: 'royal' },
-    git_diff: { label: 'Git Diff', icon: GitBranch, tone: 'royal' },
-    write_file: { label: 'Edit File', icon: Edit, tone: 'amber' },
-    run_command: { label: 'Command', icon: Terminal, tone: 'royal' },
-    web_fetch: { label: 'Web Fetch', icon: Globe, tone: 'royal' },
+    list_files: { label: 'List files', icon: Layers, tone: 'royal' },
+    read_file: { label: 'Read file', icon: FileText, tone: 'royal' },
+    search_code: { label: 'Search code', icon: Search, tone: 'royal' },
+    git_diff: { label: 'Git diff', icon: GitBranch, tone: 'royal' },
+    write_file: { label: 'Edit file', icon: Edit, tone: 'amber' },
+    run_command: { label: 'Run command', icon: Terminal, tone: 'royal' },
+    web_fetch: { label: 'Web fetch', icon: Globe, tone: 'royal' },
   };
 
 function isToolResult(value: unknown): value is ToolResultShape {
@@ -91,13 +91,13 @@ export function ToolCallCard({
           <span className="flex-1" />
         )}
         {running ? (
-          <span className="flex shrink-0 items-center gap-1 font-mono text-micro text-primary-text">
+          <span className="flex shrink-0 items-center gap-1 text-micro text-primary-text">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary-text" />
-            RUNNING
+            Running
           </span>
         ) : null}
         {result?.truncated ? (
-          <span className="shrink-0 font-mono text-micro text-warning-text">TRUNCATED</span>
+          <span className="shrink-0 text-micro text-warning-text">Truncated</span>
         ) : null}
       </div>
     );
@@ -119,10 +119,8 @@ export function ToolCallCard({
         />
         <span
           className={cn(
-            'inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 font-mono text-code',
-            meta.tone === 'amber'
-              ? 'border-warning-border bg-warning-bg text-warning-text'
-              : 'border-primary-border bg-primary-surface text-primary-text',
+            'inline-flex items-center gap-1.5 text-code',
+            meta.tone === 'amber' ? 'text-warning-text' : 'text-foreground',
           )}
         >
           <Icon aria-hidden="true" className="h-3 w-3" />
@@ -138,22 +136,18 @@ export function ToolCallCard({
         )}
 
         {running ? (
-          <span className="flex shrink-0 items-center gap-1 rounded border border-primary-border bg-primary-surface px-1.5 py-0.5 font-mono text-micro text-primary-text">
+          <span className="flex shrink-0 items-center gap-1 text-micro text-primary-text">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary-text" />
-            RUNNING
+            Running
           </span>
         ) : blocked ? (
-          <span className="shrink-0 rounded border border-error-border bg-error-bg px-1.5 py-0.5 font-mono text-micro text-error-text">
-            BLOCKED
-          </span>
+          <span className="shrink-0 text-micro text-error-text">Blocked</span>
         ) : failed || (exitCode !== null && exitCode !== 0) ? (
-          <span className="shrink-0 rounded border border-error-border bg-error-bg px-1.5 py-0.5 font-mono text-micro text-error-text">
-            {exitCode !== null ? `EXIT ${exitCode}` : 'ERROR'}
+          <span className="shrink-0 text-micro text-error-text">
+            {exitCode !== null ? `Failed (exit ${exitCode})` : 'Failed'}
           </span>
         ) : (
-          <span className="shrink-0 rounded border border-success-border bg-success-bg px-1.5 py-0.5 font-mono text-micro text-success-text">
-            {exitCode === 0 ? 'EXIT 0' : 'DONE'}
-          </span>
+          <span className="shrink-0 text-micro text-muted-foreground">Done</span>
         )}
       </summary>
 

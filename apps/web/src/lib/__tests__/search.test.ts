@@ -50,39 +50,16 @@ describe('splitSnippet (P3.9)', () => {
   });
 });
 
-describe('rail message search wiring (P3.9)', () => {
+describe('rail search wiring', () => {
   const rail = source('components/layout/RailPanel.tsx');
-  const results = source('components/layout/MessageSearchResults.tsx');
-  const hook = source('hooks/use-message-search.ts');
   const store = source('store/session-store.tsx');
 
-  it('mounts message results in the rail only while searching', () => {
-    expect(rail).toContain(
-      "import { MessageSearchResults } from '@/components/layout/MessageSearchResults'",
-    );
-    expect(rail).toContain('needle.length > 0 ? (');
-    expect(rail).toContain('<MessageSearchResults');
-    expect(rail).toContain('onOpenSession={(sessionId) => void openSessionById(sessionId)}');
-    expect(rail).toContain('placeholder="Search sessions…"');
-  });
-
-  it('renders snippets with highlighted marks and opens the hit session', () => {
-    expect(results).toContain('aria-label="Message search results"');
-    expect(results).toContain('splitSnippet(hit.snippet)');
-    expect(results).toContain('<mark');
-    expect(results).toContain('bg-primary-surface');
-    expect(results).toContain('onOpenSession(hit.session_id)');
-    expect(results).toContain('No messages match that search.');
-    expect(results).toContain('onClick={retry}');
-    expect(results).toContain('role="alert"');
-  });
-
-  it('debounces and sequence-guards the live search request', () => {
-    expect(hook).toContain('api.search');
-    expect(hook).toContain('.messages(trimmed, { limit })');
-    expect(hook).toContain('window.setTimeout(');
-    expect(hook).toContain('seqRef.current !== seq');
-    expect(hook).toContain('window.clearTimeout(timer)');
+  it('opens the command palette from the rail Search row instead of mounting results inline', () => {
+    expect(rail).not.toContain('MessageSearchResults');
+    expect(rail).not.toContain('placeholder="Search sessions…"');
+    expect(rail).toContain("onClick={() => openPalette('all')}");
+    expect(rail).toContain('<span className="min-w-0 flex-1 truncate text-start">Search</span>');
+    expect(rail).toContain('aria-label="Search"');
   });
 
   it('opens a hit session by id, loading it when missing from the list', () => {

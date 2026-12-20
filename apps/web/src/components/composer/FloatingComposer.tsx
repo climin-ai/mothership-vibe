@@ -160,7 +160,6 @@ export function FloatingComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
-  const hintId = useId();
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
   const dragDepth = useRef(0);
@@ -314,7 +313,6 @@ export function FloatingComposer({
     mode,
     permissionMode,
   );
-  const shellHint = shell.hint;
   const attachmentBlock = attachmentsBlockReason(drafts);
   // P5.7: Force mode launches a run with the composer text as the goal.
   const forceMode = !chatMode && mode === 'force';
@@ -510,13 +508,13 @@ export function FloatingComposer({
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-ui text-warning-text"
         >
-          <span>No API key configured for {providerLabel}. Add one in Provider &amp; Model.</span>
+          <span>Add an API key to use {providerLabel}.</span>
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
             className="rounded-md border border-warning-border px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Add API key
+            Add key
           </button>
         </div>
       ) : null}
@@ -637,7 +635,6 @@ export function FloatingComposer({
           aria-activedescendant={
             menuKind && menuCount > 0 ? `${menuId}-option-${safeMenuIndex}` : undefined
           }
-          aria-describedby={value.length === 0 ? hintId : undefined}
           value={value}
           onChange={(event) => {
             const next = event.target.value;
@@ -666,35 +663,15 @@ export function FloatingComposer({
           rows={1}
           placeholder={
             chatMode
-              ? 'Message the model…'
+              ? 'Ask anything…'
               : forceMode
-                ? 'Describe the goal for the Force run…'
+                ? 'Describe what you want the team to do…'
                 : nextMode
-                  ? 'Run /next — sends the next PLAN.md slice'
-                  : 'Prompt the agent'
+                  ? 'Run the next task from PLAN.md'
+                  : 'Ask anything, @ to mention files, / for commands'
           }
           className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
-
-        {value.length === 0 && !forceMode ? (
-          <p
-            id={hintId}
-            dir="ltr"
-            className="px-3.5 pb-1 text-start text-micro text-muted-foreground"
-          >
-            {chatMode ? (
-              <>
-                <span className="font-mono">/</span> commands · attach files or images
-              </>
-            ) : (
-              <>
-                <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
-                files · <span className="font-mono">#</span> skills ·{' '}
-                <span className="font-mono">!</span> {shellHint}
-              </>
-            )}
-          </p>
-        ) : null}
 
         {shellError ? (
           <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-error-text">
@@ -782,15 +759,10 @@ export function FloatingComposer({
               title="Choose provider, model and reasoning effort"
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              {/* R28: provider details collapse into this labelled icon trigger
-                when the available composer width is insufficient. */}
-              <span className="hidden min-w-0 max-w-[120px] truncate @2xl/composer:inline">
-                {providerLabel}
-              </span>
-              <span className="hidden min-w-0 max-w-[112px] truncate font-mono text-code text-foreground @2xl/composer:inline">
+              <span className="min-w-0 max-w-[140px] truncate font-mono text-code text-foreground">
                 {modelLabel}
               </span>
-              <span className="hidden shrink-0 font-mono text-code text-muted-foreground @2xl/composer:inline">
+              <span className="hidden shrink-0 text-code text-muted-foreground @2xl/composer:inline">
                 {REASONING_EFFORT_LABELS[reasoningEffort]}
               </span>
             </button>

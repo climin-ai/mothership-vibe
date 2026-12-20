@@ -6,28 +6,21 @@ const srcRoot = path.resolve(import.meta.dirname, '../..');
 const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative), 'utf8');
 
 describe('G6 visual hierarchy contracts', () => {
-  it('keeps the rail header, nav counts and status strip quiet and honest', () => {
+  it('keeps the minimal rail header and removes the status strip and usage card', () => {
     const rail = source('components/layout/RailPanel.tsx');
-    expect(rail).toContain('Search or run a command…');
-    expect(rail).toContain('Ctrl');
-    expect(rail).toContain('rounded-full');
-    expect(rail).toContain('bg-primary-surface text-primary-text');
-    expect(rail).toContain('h-1.5 w-1.5');
+    expect(rail).toContain('aria-label="Search"');
+    expect(rail).toContain("openPalette('all')");
+    expect(rail).toContain('title="Search (Ctrl K)"');
     expect(rail).toContain('aria-label="Open folder"');
-    expect(rail).toContain('UsageCard');
     expect(rail).toContain('IdentityTile');
+    expect(rail).toContain('aria-label="Settings"');
+    expect(rail).not.toContain('Search or run a command…');
+    expect(rail).not.toContain('UsageCard');
     expect(rail).not.toContain('border-warning-border bg-warning-bg');
 
-    const status = source('components/layout/StatusStrip.tsx');
-    expect(status).toContain('h-6');
-    expect(status).toContain('aria-label="Status strip"');
-    expect(status).toContain("streaming ? 'live' : 'ready'");
-    expect(status).toContain('h-1.5 w-1.5 rounded-full');
-    expect(status).toContain('bg-success-text');
-    expect(status).toContain('bg-error-text');
-    expect(status).toContain('shellStatusLabel(shell)');
-    expect(status).toContain('Settings / About');
-    expect(status).toContain('flex min-w-0 flex-1 items-center gap-2 overflow-hidden');
+    expect(fs.existsSync(path.join(srcRoot, 'components/layout/StatusStrip.tsx'))).toBe(false);
+    expect(source('pages/WorkspacePage.tsx')).not.toContain('StatusStrip');
+    expect(fs.existsSync(path.join(srcRoot, 'components/widgets/UsageCard.tsx'))).toBe(false);
   });
 
   it('guards the workspace shell and scroll containers against horizontal bleed', () => {
@@ -57,10 +50,11 @@ describe('G6 visual hierarchy contracts', () => {
     expect(rail).toContain('bg-muted font-medium text-foreground');
     expect(rail).not.toContain('bg-primary-surface text-foreground');
     expect(rail).toContain('disabled:text-muted-foreground');
-    expect(rail).toContain('No sessions yet. Start one below.');
-    expect(rail).toContain('No chats match that search.');
+    expect(rail).toContain('No sessions yet.');
+    expect(rail).toContain('No chats yet.');
     expect(rail).toContain('aria-label={`Delete ${session.title}`}');
-    expect(rail).toContain('Delete session?');
+    expect(rail).toContain('Delete conversation?');
+    expect(rail).not.toContain('Delete session?');
   });
 
   it('uses quiet inline rows for compact read-only tool calls', () => {
@@ -78,11 +72,15 @@ describe('G6 visual hierarchy contracts', () => {
     expect(compact).toContain('font-mono text-code text-foreground');
     expect(compact).toContain('truncate');
     expect(tool).toContain('overflow-auto');
-    expect(tool).toContain('Edit File');
-    expect(tool).toContain('RUNNING');
-    expect(tool).toContain('BLOCKED');
-    expect(tool).toContain('EXIT');
-    expect(tool).toContain('TRUNCATED');
+    // Sentence-case labels and plain statuses replaced the boxed uppercase badges.
+    expect(tool).toContain('Edit file');
+    expect(tool).toContain('Running');
+    expect(tool).toContain('Blocked');
+    expect(tool).toContain('Failed (exit ${exitCode})');
+    expect(tool).toContain('Truncated');
+    expect(tool).toContain('Done');
+    expect(tool).not.toContain("label: 'Edit File'");
+    expect(tool).not.toContain('>RUNNING');
   });
 
   it('renders grouped read-only batches as collapsible hairline details in AgentFeed', () => {

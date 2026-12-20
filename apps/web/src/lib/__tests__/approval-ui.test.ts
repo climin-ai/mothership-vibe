@@ -161,7 +161,7 @@ describe('P2.7 ApprovalCard', () => {
       }),
     );
     expect(html).toContain('NEEDS APPROVAL');
-    expect(html).toContain('BLOCKED');
+    expect(html).toContain('Blocked');
   });
 
   it('data-approval parts are renderable and never grouped with tools', () => {

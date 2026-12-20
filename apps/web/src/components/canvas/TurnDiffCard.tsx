@@ -42,7 +42,7 @@ const LINE_CLASS: Record<string, string> = {
 
 function turnDiffErrorMessage(caught: unknown): string {
   if (caught instanceof ApiClientError) return caught.message;
-  return 'Could not load the turn changes.';
+  return 'Could not load the changes.';
 }
 
 function TurnDiffFileRow({ file }: { file: TurnDiffFile }) {
@@ -119,7 +119,7 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
 
   return (
     <section
-      aria-label="Turn changes"
+      aria-label="Changes in this turn"
       className="overflow-hidden rounded-lg border border-border bg-card"
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -136,7 +136,7 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
               expanded && 'rotate-90',
             )}
           />
-          <span className="text-ui font-medium text-foreground">Turn changes</span>
+          <span className="text-ui font-medium text-foreground">Changes in this turn</span>
         </button>
 
         {loading ? (
@@ -169,7 +169,7 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
             onClick={() => setDialogOpen(true)}
             className="shrink-0 rounded-md px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Revert this turn
+            Revert
           </button>
         ) : null}
       </div>
@@ -198,13 +198,11 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
               className="flex items-center gap-2 px-3 py-2 text-ui text-muted-foreground"
             >
               <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-              <span>Loading turn changes…</span>
+              <span>Loading changes…</span>
             </p>
           ) : diff?.clean ? (
             <p role="status" className="px-3 py-2 text-ui text-muted-foreground">
-              {reverted
-                ? 'This turn was reverted — the working tree matches the snapshot again.'
-                : 'No file changes in this turn.'}
+              {reverted ? 'This turn was reverted.' : 'No changes in this turn.'}
             </p>
           ) : changedFiles.length > 0 ? (
             <>
@@ -218,7 +216,7 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
                   role="status"
                   className="border-t border-primary-border bg-error-bg px-3 py-2 text-ui text-error-text"
                 >
-                  Turn diff truncated at 250 KB — review the full change in Changed files.
+                  This diff is too large to preview here.
                 </p>
               ) : null}
               {filesWithHunks.map((file) => (

@@ -24,7 +24,6 @@ export interface Preferences {
   wrapCodeBlocks: boolean;
   collapseLongMessages: boolean;
   expandDiffViewer: boolean;
-  showStatusBar: boolean;
   showWelcomeTour: boolean;
   /** P3.10: native desktop notifications on run completion / PR created. */
   notifications: boolean;
@@ -38,7 +37,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   wrapCodeBlocks: false,
   collapseLongMessages: true,
   expandDiffViewer: true,
-  showStatusBar: true,
   showWelcomeTour: true,
   notifications: true,
   defaultComposerMode: 'build',
@@ -103,7 +101,6 @@ export function parsePreferences(raw: unknown): Preferences {
       DEFAULT_PREFERENCES.collapseLongMessages,
     ),
     expandDiffViewer: booleanOr(record.expandDiffViewer, DEFAULT_PREFERENCES.expandDiffViewer),
-    showStatusBar: booleanOr(record.showStatusBar, DEFAULT_PREFERENCES.showStatusBar),
     showWelcomeTour: booleanOr(record.showWelcomeTour, DEFAULT_PREFERENCES.showWelcomeTour),
     notifications: booleanOr(record.notifications, DEFAULT_PREFERENCES.notifications),
     defaultComposerMode,
