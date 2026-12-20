@@ -151,7 +151,7 @@ export function applyResolvedTheme(
   root.style.colorScheme = theme;
   // Keep the browser/desktop chrome colour in step with the resolved palette.
   const meta = root.ownerDocument?.querySelector?.('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#120a14' : '#e8f0f6');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#121314' : '#f8f7f4');
 }
 
 /**

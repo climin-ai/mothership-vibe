@@ -12,7 +12,7 @@
 ## 1. Brand Feel & Design Principles
 
 ### Brand Feel
-**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Velvet** plum surfaces (`#120A14` → `#1E1222` → `#2A1B2F`), translucent hairline borders, one crisp berry primary accent (`#C8407A`) with a blush companion, restrained spotlight and mesh gradients as ambient light, high-contrast Instrument Sans typography, and JetBrains Mono for code and telemetry. Light mode is its **Glacier** twin — ice-blue surfaces, ocean-blue primary (`#1E6FA8`) and a coral companion accent. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
+**Mothership Vibe** is a **sleek, dark-first desktop command surface**: layered **Carbon** surfaces (`#121314` → `#1E2022` → `#2A2C2E`), hairline dividers, one crisp deep-blue primary accent (`#0047AB`) with a bright-orange companion (`#E66A3B`), color-card code and diff hues (emerald, crimson, warm yellow), restrained spotlight and mesh gradients as ambient light, high-contrast Instrument Sans typography, and JetBrains Mono for code and telemetry. Light mode is its **Linen** twin — warm paper surfaces (`#F8F7F4` → `#F2F0EB`) with the same primary, accent and code/diff colours. It takes the calm precision of Linear, Raycast and Vercel: quiet chrome, zero clutter, keyboard-first command palettes and snappy micro-animations. It is a native app, not a website — it opens straight into your folders and your agent canvas.
 
 The brand mark is the **official Mothership Vibe logo**: a magenta rocket on a teal → amber gradient tile (`apps/web/public/mothership-logo.png`, rendered through `VibeGlyph`; the Tauri app icon `apps/desktop/src-tauri/icons/icon.png` and the package icons under `packaging/icons/hicolor/` use the same artwork). The signature motif is the **Vibe line**: a small primary-accent waveform that appears in the streaming activity strip and as the composer's live indicator.
 
@@ -20,7 +20,7 @@ The window itself is **a flat two-column shell** — a rail panel and a main pan
 
 ### 5 Core Design Principles
 1. **Dark first, light respected.** Dark is the default first paint. Light is a first-class twin with every token defined and every contrast pair passing — never an afterthought.
-2. **One primary accent, zero decoration.** The primary accent (`--primary`: Velvet berry in dark, Glacier ocean in light) is the only action colour. It marks the primary action, the active tab, the streaming state and selection — once or twice per screen. The companion accent (blush / coral) only lights the focus ring, the ambient gradient and the heatmap's hot end. Semantic colour (green / amber / red) appears only where it carries meaning. Everything else is the theme's surface ramp.
+2. **One primary accent, zero decoration.** The primary accent (`--primary`: deep blue `#0047AB` in both themes) is the only action colour. It marks the primary action, the active tab, the streaming state and selection — once or twice per screen. The companion accent (bright orange `#E66A3B`) only lights the focus ring, the ambient gradient and the heatmap's hot end. Semantic colour (green / amber / red) appears only where it carries meaning. Everything else is the theme's surface ramp.
 3. **Keyboard-first command surface.** `Ctrl+K` opens the command palette, `Ctrl+P` quick-opens files, and every primary action has a shortcut and a visible `kbd` hint. The mouse is never required.
 4. **Calm depth.** Depth comes from layered near-black surfaces, translucent hairlines and ambient spotlight/mesh gradients — never from neon glows, coloured shadows or busy chrome. Gradients are atmosphere behind content; they never sit behind text blocks or inside controls.
 5. **Explicit state & safety.** The agent runs real commands on your machine and the Force runs several agents at once. Every destructive action, permission level, sandbox layer, member state (idle, working, waiting, done, failed, stopped) and tool state (running, passed, failed, blocked, truncated, aborted) must be unmistakable through colour-coded badges, plain-text labels, and clear keyboard-accessible controls. Nothing merges or deletes without an explicit user action.
@@ -29,98 +29,99 @@ The window itself is **a flat two-column shell** — a rail panel and a main pan
 
 ## 2. Color Palette
 
-The palette is **Sleek Pro**, anchored on two palettes: **Velvet** for dark mode and **Glacier** for light mode.
+The palette is **Carbon / Linen**, built on the **Carbon** neutral ramp and the accent card (bright orange `#E66A3B`, deep blue `#0047AB`, emerald `#009E60`, warm yellow `#E8D124`, cream `#F2EBD5`, magenta `#DC143C`): **Carbon** for dark mode and **Linen** for light mode.
 
-| Palette | Background | Surface | Primary | Accent | Text |
+| Palette | Canvas | Sidebar / chat box | Primary | Accent | Text |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Velvet** (dark) | `#120A14` | `#1E1222` | `#C8407A` | `#E7B7D4` | `#F6EAF1` |
-| **Glacier** (light) | `#E8F0F6` | `#F8FBFD` | `#1E6FA8` | `#E2554F` | `#0F1E2B` |
+| **Carbon** (dark) | `#121314` | `#1E2022` | `#0047AB` | `#E66A3B` | `#F8F7F4` |
+| **Linen** (light) | `#F8F7F4` | `#F2F0EB` | `#0047AB` | `#E66A3B` | `#121314` |
 
-Velvet is a deep plum ramp with a berry primary and a blush companion accent; Glacier is an ice-blue ramp with an ocean-blue primary and a coral companion accent. Three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
+Carbon is the Carbon neutral ramp (`#121314` canvas, `#1E2022` sidebar and chat box, `#2A2C2E` elevated, `#F8F7F4` text) with deep-blue primary, orange companion accent and the color-card syntax/diff hues. Linen is the warm paper twin (`#F8F7F4` canvas, `#F2F0EB` sidebar and chat box, `#121314` text) with the same primary, accent and syntax/diff hues. Three semantic families carry meaning. Every colour is a CSS custom property; components reference tokens, never raw values.
 
 ### 2.1 Rules: one primary accent, light as atmosphere, translucency only when floating
 
-* **Chrome stays on the theme's surface ramp.** Backgrounds, surfaces, borders and text use the Velvet plum ramp (dark) or the Glacier ice-blue ramp (light). A screen whose *surfaces* read berry, blue, green or red has gone too far.
-* **The primary accent is the only action colour.** `--primary` (Velvet berry `#C8407A` / Glacier ocean `#1E6FA8`) marks the primary action (`Send`, `Stop`, `Open folder`, `New session`, `New chat`, `Apply selected`), the streaming state and selected markers. It is never a card background or a general decoration colour.
-* **The companion accent lights, never fills.** `--brand-accent` (Velvet blush `#E7B7D4` / Glacier coral `#E2554F`) is the second brand colour. It powers the focus ring (`--ring`; light mode uses a deeper coral `#D9483F` to hold 3:1), the ambient gradient's second light and the heatmap's hot end. It never fills a button, a badge or a surface.
-* **Semantic colour carries meaning only:** green for success / done / passing check, amber for warning / waiting / truncation, red for failure / error / blocked. Never decoration.
+* **Chrome stays on the theme's surface ramp.** Backgrounds, surfaces, borders and text use the Carbon neutral ramp (dark) or the Linen paper ramp (light). A screen whose *surfaces* read blue, orange, green or red has gone too far.
+* **The primary accent is the only action colour.** `--primary` (deep blue `#0047AB` in both themes) marks the primary action (`Send`, `Stop`, `Open folder`, `New session`, `New chat`, `Apply selected`), the streaming state and selected markers. It is never a card background or a general decoration colour.
+* **The companion accent lights, never fills.** `--brand-accent` (bright orange `#E66A3B` in both themes) is the second brand colour. It powers the dark-mode focus ring (`--ring`; light mode uses deep blue `#0047AB` to hold 3:1), the ambient gradient's second light and the heatmap's hot end. It never fills a button, a badge or a surface.
+* **Semantic colour carries meaning only:** emerald for success / done / passing check, yellow/amber for warning / waiting / truncation, crimson/magenta for failure / error / blocked. Never decoration.
 * **Identity tiles are the only colour outside meaning.** Small `20px`/`24px` rounded-square tiles (workspace initial, provider glyph, agent avatar) may use the primary, success, warning or error wash + text pair (§2.4) as their fill and glyph — never a new hue, and never outside a tile.
 * **Icons take a text role** (`--muted-foreground`), never the accent, unless the colour carries meaning (a diff line, a passing check, a failed command, a running tool). An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
 * **Gradients are atmosphere, never paint.** Only two gradient tokens exist — `--gradient-spotlight` and `--gradient-mesh` — both low-alpha washes of the theme's primary and companion accents. They may appear **only** on the window backdrop, the welcome/onboarding surface and empty-canvas states, always behind content. Never on buttons, cards, inputs, headers or text backgrounds.
 * **Translucency only when floating.** Translucent surfaces are reserved for floating layers: the command palette, popovers, menus and toasts (`--overlay-surface` + `backdrop-blur-xl`), plus the translucent `--border` hairlines and `--primary-surface` washes anywhere. In-flow surfaces — cards, panels, the rail, the inspector, the composer — are opaque. `backdrop-blur` never appears on an in-flow surface.
 * **No glows on controls; no coloured shadows.** Shadows are neutral black alpha (§4). A `1px` inner top highlight (`--highlight`) gives raised surfaces their sheen.
-* **Syntax tinting** reuses the approved tokens only — keywords `text-primary-text`, strings `text-success-text`, numbers `text-warning-text`, comments `text-muted-foreground`, plain code `text-foreground`. No new HEX is introduced.
+* **Syntax tinting** reuses the approved tokens only — keywords `text-primary-text` (deep blue), strings `text-success-text` (emerald), numbers `text-warning-text` (warm yellow / orange), comments `text-muted-foreground`, plain code `text-foreground`. No new HEX is introduced.
+* **Diff lines** use the dedicated `--diff-add-*`, `--diff-del-*` and `--diff-hunk-*` tokens drawn from the color card: emerald for additions, crimson/magenta for deletions, deep blue for hunk headers. Where an exact card value cannot meet a contrast threshold, an accessible variant of the same hue is used for the text role only.
 
-### 2.2 Dark Mode — Velvet (default)
+### 2.2 Dark Mode — Carbon (default)
 
 | Role | Token | Value | Measured | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| Background (base) | `--background` | `#120A14` | — | Window canvas, terminal output, diff base |
-| Chrome | `--sidebar` | `#160C19` | — | Rail panel, inspector frame, dialog footer |
-| Panel / card | `--card` | `#1E1222` | — | Composer, tool cards, panels, modals body |
-| Elevated | `--muted` / `--secondary` / `--accent` | `#2A1B2F` | — | Hover rows, secondary buttons, active tabs, skeletons |
-| Input fill | `--input` | `#26182C` | — | Fill behind text inputs and the palette trigger |
-| Popover / dialog | `--popover` | `#241729` | — | Dialogs, full menus, model browser |
-| Floating overlay | `--overlay-surface` | `rgba(36, 23, 41, 0.88)` + `backdrop-blur-xl` | — | Command palette, popovers, menus, toasts |
-| Hairline border | `--border` | `rgba(255, 255, 255, 0.08)` | `#302534` on card | Dividers and resting card borders |
-| Interactive boundary | `--border-strong` | `rgba(255, 255, 255, 0.38)` | `3.56:1` on card | Input boundaries and focused controls at rest |
-| Text primary | `--foreground` | `#F6EAF1` | `15.42:1` on card | Headings, active labels, body copy |
-| Text secondary | `--muted-foreground` | `#B8A5BA` | `7.84:1` on card | Labels, metadata, descriptions, placeholders |
-| Text muted | `--text-muted` | `#7E6C82` | `3.74:1` on card | **Decorative only** — never meaningful text |
-| Primary fill | `--primary` | `#C8407A` | white `4.70:1` | Primary buttons, Send/Stop, active indicators |
-| Primary hover | `--primary-hover` | `#BD3A74` | white `5.22:1` | Primary button hover |
-| Primary text | `--primary-text` | `#F08FBE` | `8.05:1` on card | Primary accent text, icons, links, selected markers |
-| Primary wash | `--primary-surface` | `rgba(200, 64, 122, 0.20)` | `#401B34` on card | Active chips, primary badges, diff hunk headers, selection wash |
-| Primary border | `--primary-border` | `rgba(200, 64, 122, 0.45)` | — | Primary badge and selected-card edge |
-| Companion accent | `--brand-accent` | `#E7B7D4` | `10.41:1` on card | Gradient second light, heatmap hot end, waveform peak |
-| Focus ring | `--ring` | `#E7B7D4` | `10.41:1` on card | Focus rings |
-| Destructive text | `--destructive` | `#FF8585` | `7.68:1` on card | Validation errors, `text-destructive` |
+| Background (canvas) | `--background` | `#121314` | — | Window canvas, terminal output, diff base |
+| Sidebar / chat box | `--sidebar` | `#1E2022` | — | Rail panel, inspector frame, dialog footer |
+| Panel / card | `--card` | `#1E2022` | — | Composer, tool cards, panels, modals body |
+| Elevated | `--muted` / `--secondary` / `--accent` | `#2A2C2E` | — | Hover rows, secondary buttons, active tabs, skeletons |
+| Input fill | `--input` | `#262829` | — | Fill behind text inputs and the palette trigger |
+| Popover / dialog | `--popover` | `#242628` | — | Dialogs, full menus, model browser |
+| Floating overlay | `--overlay-surface` | `rgba(30, 32, 34, 0.92)` + `backdrop-blur-xl` | — | Command palette, popovers, menus, toasts |
+| Hairline border | `--border` | `rgba(242, 240, 235, 0.10)` | `#302F2F` on card | Dividers and resting card borders |
+| Interactive boundary | `--border-strong` | `rgba(242, 240, 235, 0.42)` | `3.66:1` on card | Input boundaries and focused controls at rest |
+| Text primary | `--foreground` | `#F8F7F4` | `15.26:1` on card | Headings, active labels, body copy |
+| Text secondary | `--muted-foreground` | `#B4B0A7` | `7.56:1` on card | Labels, metadata, descriptions, placeholders |
+| Text muted | `--text-muted` | `#7B7870` | `3.71:1` on card | **Decorative only** — never meaningful text |
+| Primary fill | `--primary` | `#0047AB` | white `8.44:1` | Primary buttons, Send/Stop, active indicators |
+| Primary hover | `--primary-hover` | `#003B8E` | white `10.42:1` | Primary button hover |
+| Primary text | `--primary-text` | `#7AA7FF` | `6.85:1` on card | Primary accent text, icons, links, selected markers |
+| Primary wash | `--primary-surface` | `rgba(0, 71, 171, 0.22)` | wash over card; text `6.18:1` | Active chips, primary badges, selection wash |
+| Primary border | `--primary-border` | `rgba(122, 167, 255, 0.45)` | — | Primary badge and selected-card edge |
+| Companion accent | `--brand-accent` | `#E66A3B` | `5.05:1` on card | Gradient second light, heatmap hot end, waveform peak |
+| Focus ring | `--ring` | `#E66A3B` | `5.05:1` on card, `4.33:1` on muted | Focus rings |
+| Destructive text | `--destructive` | `#FF6B7A` | `5.94:1` on card | Validation errors, `text-destructive` |
 | Destructive fill | `--destructive-fill` | `#C93A3F` | white `5.05:1` | Solid destructive hover / confirm state |
 | Destructive hover | `--destructive-fill-hover` | `#DC2626` | white `4.83:1` | Solid destructive hover |
 | Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.06)` | — | Top sheen on raised cards, dialogs, palette |
-| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(200, 64, 122, 0.20), transparent 70%)` | — | Ambient light on the canvas / welcome surface |
-| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(200, 64, 122, 0.20), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(231, 183, 212, 0.10), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(200, 64, 122, 0.07), transparent 70%)` | — | Welcome / onboarding and empty states only |
+| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(0, 71, 171, 0.28), transparent 70%)` | — | Ambient light on the canvas / welcome surface |
+| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(0, 71, 171, 0.28), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(230, 106, 59, 0.14), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(0, 71, 171, 0.10), transparent 70%)` | — | Welcome / onboarding and empty states only |
 | Backdrop | `--backdrop` | `rgba(0, 0, 0, 0.62)` | — | Modal, palette and inspector overlay scrim backdrop |
 
-### 2.3 Light Mode — Glacier (explicit choice)
+### 2.3 Light Mode — Linen (explicit choice)
 
-The same Sleek Pro identity on the Glacier ice-blue foundation: ocean-blue primary with white text, coral companion accent, deep navy text. Every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
+The same identity on the Linen paper foundation: `#F8F7F4` canvas, `#F2F0EB` sidebar and chat box, `#121314` text, the same deep-blue primary, orange companion accent and syntax/diff hues. Every token the dark theme defines is defined here too, so nothing inherits a dark-only value. `--radius` is theme-independent and declared once on `:root`.
 
 | Role | Token | Value | Measured |
 | :--- | :--- | :--- | :--- |
-| Background | `--background` | `#E8F0F6` | — |
-| Chrome | `--sidebar` | `#F1F6FA` | — |
-| Card | `--card` | `#F8FBFD` | `16.29:1` foreground |
-| Elevated | `--muted` / `--secondary` / `--accent` | `#DDE8F0` | neutral |
-| Input fill | `--input` | `#EDF3F8` | — |
-| Popover / dialog | `--popover` | `#FFFFFF` | `16.92:1` foreground |
-| Floating overlay | `--overlay-surface` | `rgba(248, 251, 253, 0.90)` + `backdrop-blur-xl` | — |
-| Hairline border | `--border` | `rgba(15, 30, 43, 0.12)` | `#DCE0E4` on card |
-| Interactive boundary | `--border-strong` | `rgba(15, 30, 43, 0.50)` | `3.27:1` on card |
-| Foreground | `--foreground` | `#0F1E2B` | `16.29:1` on card |
-| Muted foreground | `--muted-foreground` | `#4E6274` | `6.08:1` on card |
-| Text muted | `--text-muted` | `#7A8E9F` | `3.26:1` on card — **decorative only** |
-| Primary fill | `--primary` | `#1E6FA8` | white `5.39:1` |
-| Primary hover | `--primary-hover` | `#175D8F` | white `7.00:1` |
-| Primary text | `--primary-text` | `#1A5F92` | `6.53:1` on card |
-| Primary wash | `--primary-surface` | `rgba(30, 111, 168, 0.12)` | `#DEEAF3` on card; text `5.55:1` |
-| Primary border | `--primary-border` | `rgba(30, 111, 168, 0.40)` | — |
-| Companion accent | `--brand-accent` | `#E2554F` | `3.58:1` on card — graphic use only |
-| Focus ring | `--ring` | `#D9483F` | `4.08:1` on card, `3.41:1` on muted |
-| Destructive text | `--destructive` | `#B42318` | `6.33:1` on card |
+| Background (canvas) | `--background` | `#F8F7F4` | — |
+| Sidebar / chat box | `--sidebar` | `#F2F0EB` | — |
+| Card | `--card` | `#F2F0EB` | `16.33:1` foreground |
+| Elevated | `--muted` / `--secondary` / `--accent` | `#E7E3DC` | neutral |
+| Input fill | `--input` | `#EBE7E0` | — |
+| Popover / dialog | `--popover` | `#FFFFFF` | `18.60:1` foreground |
+| Floating overlay | `--overlay-surface` | `rgba(242, 240, 235, 0.94)` + `backdrop-blur-xl` | — |
+| Hairline border | `--border` | `rgba(18, 19, 20, 0.12)` | `#E1DEDA` on card |
+| Interactive boundary | `--border-strong` | `rgba(18, 19, 20, 0.48)` | `3.20:1` on card |
+| Foreground | `--foreground` | `#121314` | `16.33:1` on card |
+| Muted foreground | `--muted-foreground` | `#5C5B56` | `5.98:1` on card |
+| Text muted | `--text-muted` | `#8A857B` | `3.22:1` on card — **decorative only** |
+| Primary fill | `--primary` | `#0047AB` | white `8.44:1` |
+| Primary hover | `--primary-hover` | `#003B8E` | white `10.42:1` |
+| Primary text | `--primary-text` | `#0047AB` | `7.41:1` on card |
+| Primary wash | `--primary-surface` | `rgba(0, 71, 171, 0.10)` | wash over card; text `6.29:1` |
+| Primary border | `--primary-border` | `rgba(0, 71, 171, 0.40)` | — |
+| Companion accent | `--brand-accent` | `#E66A3B` | graphic use only |
+| Focus ring | `--ring` | `#0047AB` | `7.41:1` on card, `6.60:1` on muted |
+| Destructive text | `--destructive` | `#B0102E` | `6.23:1` on card |
 | Destructive fill | `--destructive-fill` | `#C93A3F` | white `5.05:1` |
 | Destructive hover | `--destructive-fill-hover` | `#DC2626` | white `4.83:1` |
 | Highlight | `--highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.90)` | — |
-| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(30, 111, 168, 0.12), transparent 70%)` | — |
-| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(30, 111, 168, 0.12), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(226, 85, 79, 0.08), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(30, 111, 168, 0.05), transparent 70%)` | — |
-| Backdrop | `--backdrop` | `rgba(15, 30, 43, 0.32)` | — |
+| Spotlight | `--gradient-spotlight` | `radial-gradient(1000px 460px at 50% -160px, rgba(0, 71, 171, 0.10), transparent 70%)` | — |
+| Mesh | `--gradient-mesh` | `radial-gradient(680px 380px at 12% 0%, rgba(0, 71, 171, 0.10), transparent 65%), radial-gradient(560px 340px at 88% 8%, rgba(230, 106, 59, 0.08), transparent 65%), radial-gradient(520px 320px at 50% 110%, rgba(0, 71, 171, 0.05), transparent 70%)` | — |
+| Backdrop | `--backdrop` | `rgba(18, 19, 20, 0.32)` | — |
 
 ### 2.3.1 Input fill vs interactive boundary
 
 `--input` and `--border-strong` are deliberately two tokens:
 
-* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `7.31:1` dark, `5.65:1` light).
-* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.56:1` dark, `3.27:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
+* `--input` is the **fill tint** behind text fields and the palette trigger. It stays close to the surface so text and placeholders read comfortably (placeholder `--muted-foreground` on `--input`: `6.85:1` dark, `5.52:1` light).
+* `--border-strong` is the **boundary** and carries the `3:1` non-text requirement (`3.66:1` dark, `3.20:1` light on card). Hairline `--border` is decorative separation only and never the sole boundary of an interactive control.
 
 ### 2.4 Semantic extensions
 
@@ -128,17 +129,17 @@ Three semantic families are defined so status is never conveyed by the accent al
 
 | Family | Dark `bg` / `border` / `text` | Light `bg` / `border` / `text` |
 | :--- | :--- | :--- |
-| Success | `#0E2A20` / `#1E5A42` / `#5EE6A8` | `#E3F5EC` / `#A7DFC7` / `#0D6B45` |
-| Warning | `#2E1F0A` / `#6E4F14` / `#F5B544` | `#FDF2E0` / `#F2D096` / `#8A5206` |
-| Error | `#2E1218` / `#7E262B` / `#FF8585` | `#FCE9E8` / `#F3B4B1` / `#B42318` |
+| Success | `#0F2A1F` / `#1D5A41` / `#3ED598` | `#E6F5EE` / `#A7DFC7` / `#007A4A` |
+| Warning | `#2B2510` / `#6B5A16` / `#E8D124` | `#FBEFE6` / `#F0C4A8` / `#A6451A` |
+| Error | `#2E1119` / `#7A1F33` / `#FF6B7A` | `#FCE9EC` / `#F3B4BE` / `#B0102E` |
 
-Diff line colours, driven by semantic tokens:
+Diff line colours, driven by the color-card palette and semantic tokens:
 
 | Role | Dark | Light |
 | :--- | :--- | :--- |
-| Addition | bg `rgba(61, 214, 140, 0.12)` · text `#7EE7B4` | bg `rgba(13, 107, 69, 0.10)` · text `#0D6B45` |
-| Deletion | bg `rgba(255, 107, 107, 0.12)` · text `#FF9E9E` | bg `rgba(180, 35, 24, 0.08)` · text `#B42318` |
-| Hunk header | `--primary-surface` · `--primary-text` | `--primary-surface` · `--primary-text` |
+| Addition | bg `rgba(0, 158, 96, 0.16)` · text `#3ED598` | bg `rgba(0, 158, 96, 0.12)` · text `#006B41` |
+| Deletion | bg `rgba(220, 20, 60, 0.14)` · text `#FF7A8A` | bg `rgba(220, 20, 60, 0.10)` · text `#A30D2D` |
+| Hunk header | bg `rgba(0, 71, 171, 0.20)` · text `#7AA7FF` | bg `rgba(0, 71, 171, 0.10)` · text `#0047AB` |
 
 Force member status colours: idle `--muted-foreground` dot · working `--primary-text` dot · waiting `--warning-text` dot · done `--success-text` dot · failed `--error-text` dot · stopped `--text-muted` dot. Always dot + plain label (§5.7).
 
@@ -151,14 +152,14 @@ shadcn's variable names are canonical, so generated UI SDK primitives resolve un
 | `--surface-1`, `--surface-2`, `--surface-3` | `--card`, `--muted`, `--popover` |
 | `--hairline`, `--hairline-strong` | `--border`, `--border-strong` |
 | `--brand`, `--brand-hover`, `--brand-text`, `--brand-surface`, `--brand-border` | `--primary`, `--primary-hover`, `--primary-text`, `--primary-surface`, `--primary-border` |
-| `--brand-accent` | the companion accent (Velvet blush / Glacier coral) |
+| `--brand-accent` | the companion accent (bright orange `#E66A3B`) |
 | `--success-bg` / `--success-border` / `--success-text` | success family |
 | `--warning-bg` / `--warning-border` / `--warning-text` | warning family |
 | `--error-bg` / `--error-border` / `--error-text` | error family |
 | `--diff-add-bg` / `--diff-add-text`, `--diff-del-bg` / `--diff-del-text`, `--diff-hunk-bg` / `--diff-hunk-text` | diff roles above |
 | `--status-idle` / `--status-working` / `--status-waiting` / `--status-done` / `--status-failed` / `--status-stopped` | muted-foreground / primary-text / warning-text / success-text / error-text / text-muted |
 | `--sidebar-foreground`, `--sidebar-primary`, `--sidebar-primary-foreground`, `--sidebar-accent`, `--sidebar-border`, `--sidebar-ring` | shadcn sidebar set (`--sidebar-primary` = `--primary`, ring = `--ring`) |
-| `--heat-0` … `--heat-4` | heatmap intensity steps: `--heat-0` = `--muted`; dark `--heat-1` `rgba(200, 64, 122, 0.30)`, `--heat-2` `rgba(200, 64, 122, 0.55)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent`; light `--heat-1` `rgba(30, 111, 168, 0.20)`, `--heat-2` `rgba(30, 111, 168, 0.45)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent` |
+| `--heat-0` … `--heat-4` | heatmap intensity steps: `--heat-0` = `--muted`; dark `--heat-1` `rgba(0, 71, 171, 0.30)`, `--heat-2` `rgba(0, 71, 171, 0.55)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent`; light `--heat-1` `rgba(0, 71, 171, 0.18)`, `--heat-2` `rgba(0, 71, 171, 0.42)`, `--heat-3` = `--primary`, `--heat-4` = `--brand-accent` |
 
 No other aliases exist. In particular, no legacy names from any other product's palette are carried forward.
 
@@ -176,34 +177,34 @@ Rules:
 3. **Both themes define every token.** A missing declaration is a bug, not a fallback. `--radius` is declared once on `:root`.
 4. **One component tree.** Appearance is expressed only through CSS custom properties.
 5. **Gradients and translucency follow §2.1 in both themes.** No appearance introduces blur on in-flow surfaces, coloured shadows or glows.
-6. **The accents follow the theme.** Velvet pairs berry `#C8407A` with blush `#E7B7D4`; Glacier pairs ocean `#1E6FA8` with coral `#E2554F` (focus ring `#D9483F`). Where a brand value cannot meet a contrast threshold, an accessible variant is used for that role only.
+6. **The accents follow the theme.** Both themes use deep blue `#0047AB` primary and bright orange `#E66A3B` companion accent; Carbon uses the orange focus ring and Linen uses the deep-blue focus ring. Where a card value cannot meet a contrast threshold, an accessible variant of the same hue is used for that role only.
 
 ### 2.7 Measured contrast outcomes
 
-Measured from the resolved sRGB values with WCAG 2.x relative luminance; alpha composited in gamma-encoded sRGB (as browsers do). Asserted by the theme-token tests in `apps/web/src/lib/__tests__/theme-tokens.test.ts` (written in P1.10).
+Measured from the resolved sRGB values with WCAG 2.x relative luminance; alpha composited in gamma-encoded sRGB (as browsers do). Asserted by the theme-token tests in `apps/web/src/lib/__tests__/theme-tokens.test.ts`.
 
-| Pair | Velvet (dark) | Glacier (light) |
+| Pair | Carbon (dark) | Linen (light) |
 | :--- | ---: | ---: |
-| Body text / card | `15.42:1` | `16.29:1` |
-| Body text / background | `16.64:1` | `14.69:1` |
-| Secondary text / card | `7.84:1` | `6.08:1` |
-| Secondary text / background | `8.46:1` | `5.48:1` |
-| Secondary text / input fill | `7.31:1` | `5.65:1` |
-| Primary text / card | `8.05:1` | `6.53:1` |
-| Primary text / primary wash over card | `6.58:1` | `5.55:1` |
-| White on primary fill | `4.70:1` | `5.39:1` |
-| White on primary hover | `5.22:1` | `7.00:1` |
-| Focus ring / card | `10.41:1` | `4.08:1` |
-| Focus ring / muted | `9.35:1` | `3.41:1` |
-| Interactive boundary / card | `3.56:1` | `3.27:1` |
-| Interactive boundary / background | `3.53:1` | `3.19:1` |
-| Success text / success bg | `9.75:1` | `5.78:1` |
-| Warning text / warning bg | `8.79:1` | `5.76:1` |
-| Error text / error bg | `7.36:1` | `5.62:1` |
-| Diff addition text / addition bg over card | `9.76:1` | `5.44:1` |
-| Diff deletion text / deletion bg over card | `7.70:1` | `5.55:1` |
+| Body text / card | `15.26:1` | `16.33:1` |
+| Body text / background | `17.36:1` | `17.36:1` |
+| Secondary text / card | `7.56:1` | `5.98:1` |
+| Secondary text / background | `8.60:1` | `6.35:1` |
+| Secondary text / input fill | `6.85:1` | `5.52:1` |
+| Primary text / card | `6.85:1` | `7.41:1` |
+| Primary text / primary wash over card | `6.18:1` | `6.29:1` |
+| White on primary fill | `8.44:1` | `8.44:1` |
+| White on primary hover | `10.42:1` | `10.42:1` |
+| Focus ring / card | `5.05:1` | `7.41:1` |
+| Focus ring / muted | `4.33:1` | `6.60:1` |
+| Interactive boundary / card | `3.66:1` | `3.20:1` |
+| Interactive boundary / background | `3.74:1` | `3.24:1` |
+| Success text / success bg | `8.15:1` | `4.81:1` |
+| Warning text / warning bg | `9.88:1` | `5.33:1` |
+| Error text / error bg | `6.31:1` | `6.08:1` |
+| Diff addition text / addition bg over card | `7.11:1` | `5.09:1` |
+| Diff deletion text / deletion bg over card | `6.05:1` | `5.93:1` |
 | White on destructive fill / hover | `5.05:1` / `4.83:1` | `5.05:1` / `4.83:1` |
-| Text muted / card *(decorative only)* | `3.74:1` | `3.26:1` |
+| Text muted / card *(decorative only)* | `3.71:1` | `3.22:1` |
 
 The token set passes every required pair in both themes (body and secondary text on background/card/muted/sidebar/popover, placeholder on input, primary and hover button text, primary text on washes, success/warning/error families, diff additions/deletions/hunk headers, focus rings, interactive boundaries).
 
@@ -489,7 +490,7 @@ Data widgets show telemetry only — they never carry actions other than opening
 The Cockpit (DESIGN.md §6.9, [cockpit.md](cockpit.md)) uses two card kinds on the `--background` canvas over the ambient `--gradient-mesh` band behind its header only.
 
 * **Mode card** (Chat / Code / Vibe) — one large button surface: `bg-card border border-border rounded-xl p-5 shadow-highlight`, hover `bg-muted`, focus ring on the card (`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`). Contents: a 36px icon tile (`rounded-lg border border-border bg-primary-surface text-primary-text`, Neat Icons), the mode name (`text-title font-semibold text-foreground`), a one-line promise (`text-body text-muted-foreground`), a "Best for" line (`text-micro text-muted-foreground`), a primary `Start` button with an explicit accessible name (`Start Chat mode`, `Start Code mode`, `Start Vibe mode`), and a quiet `Continue: <session>` link when a recent session exists in that mode. States: Ready; No provider key (Start stays enabled and leads to provider setup first); Vibe before VB-0 — card disabled with a neutral `Coming soon` badge (`border-border bg-muted text-muted-foreground`), not colour alone; no hover motion beyond the token colour change.
-* **Shortcut card** (Providers / Appearance / Usage) — a live status card that is itself a button opening Settings on its section: `bg-card border border-border rounded-lg p-3 shadow-highlight`, hover `bg-muted`, focus ring. Contents: icon + label (`text-ui font-medium text-foreground`), status line (`text-micro text-muted-foreground`), value in `font-mono tabular-nums` where numeric. Providers shows `Climin AI connected` (or the active provider name) or `Add your API key`; while no provider has a key the card uses the warning family (`border-warning-border bg-warning-bg text-warning-text`) with an icon and text, never colour alone. Appearance shows the current preference (Dark / Light / System) and the palette name (Velvet for dark, Glacier for light). Usage shows tokens used in the last 7 days with a tiny meter; with no data it shows `—`, never `0`.
+* **Shortcut card** (Providers / Appearance / Usage) — a live status card that is itself a button opening Settings on its section: `bg-card border border-border rounded-lg p-3 shadow-highlight`, hover `bg-muted`, focus ring. Contents: icon + label (`text-ui font-medium text-foreground`), status line (`text-micro text-muted-foreground`), value in `font-mono tabular-nums` where numeric. Providers shows `Climin AI connected` (or the active provider name) or `Add your API key`; while no provider has a key the card uses the warning family (`border-warning-border bg-warning-bg text-warning-text`) with an icon and text, never colour alone. Appearance shows the current preference (Dark / Light / System) and the palette name (Carbon for dark, Linen for light). Usage shows tokens used in the last 7 days with a tiny meter; with no data it shows `—`, never `0`.
 * **Layout:** header row — title `Cockpit` (`text-display`) and the optional `Continue: <session>` link; wide (`lg+`): three mode cards in one row (`grid-cols-3 gap-4`), three shortcut cards in a row below (`grid-cols-3 gap-3`); narrow: one column, mode cards first, shortcut cards after. Cards never widen the page; long session names truncate with a `title`.
 * **Keyboard:** `1` `2` `3` start Chat, Code and Vibe from anywhere on the Cockpit (when the mode is available); Tab order is the three mode cards, then the three shortcut cards; Enter/Space activate.
 

@@ -35,8 +35,8 @@ export interface TurnDiffCardProps {
 }
 
 const LINE_CLASS: Record<string, string> = {
-  add: 'bg-success-bg text-success-text',
-  del: 'bg-primary-surface text-primary-text',
+  add: 'bg-diff-add-bg text-diff-add-text',
+  del: 'bg-diff-del-bg text-diff-del-text',
   context: 'text-muted-foreground',
 };
 

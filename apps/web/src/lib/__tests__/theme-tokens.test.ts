@@ -10,7 +10,7 @@ import { contrastRatio, over, resolveColour, type Srgb } from '../theme-contrast
  * missing from one theme, an alias that points at nothing, or a colour that
  * silently drops below its contrast threshold fails without any visible error.
  * These tests read the real source files and compute WCAG ratios from the real
- * resolved colours, so the Velvet (dark) and Glacier (light) palettes cannot
+ * resolved colours, so the Carbon (dark) and Linen (light) palettes cannot
  * drift from DESIGN.md §2.7.
  */
 
@@ -202,46 +202,46 @@ const NON_COLOUR_TOKENS = [
 
 /** DESIGN.md §2.7 — the measured contrast outcomes. */
 const DOCUMENTED: Array<{ label: string; fg: string; bg: string; over?: string; ratio: number }> = [
-  { label: 'body text / card', fg: 'foreground', bg: 'card', ratio: 15.42 },
-  { label: 'body text / background', fg: 'foreground', bg: 'background', ratio: 16.64 },
-  { label: 'secondary text / card', fg: 'muted-foreground', bg: 'card', ratio: 7.84 },
-  { label: 'secondary text / background', fg: 'muted-foreground', bg: 'background', ratio: 8.46 },
-  { label: 'secondary text / input fill', fg: 'muted-foreground', bg: 'input', ratio: 7.31 },
-  { label: 'primary text / card', fg: 'primary-text', bg: 'card', ratio: 8.05 },
+  { label: 'body text / card', fg: 'foreground', bg: 'card', ratio: 15.26 },
+  { label: 'body text / background', fg: 'foreground', bg: 'background', ratio: 17.36 },
+  { label: 'secondary text / card', fg: 'muted-foreground', bg: 'card', ratio: 7.56 },
+  { label: 'secondary text / background', fg: 'muted-foreground', bg: 'background', ratio: 8.6 },
+  { label: 'secondary text / input fill', fg: 'muted-foreground', bg: 'input', ratio: 6.85 },
+  { label: 'primary text / card', fg: 'primary-text', bg: 'card', ratio: 6.85 },
   {
     label: 'primary text / primary wash over card',
     fg: 'primary-text',
     bg: 'primary-surface',
     over: 'card',
-    ratio: 6.58,
+    ratio: 6.18,
   },
-  { label: 'white on primary fill', fg: 'primary-foreground', bg: 'primary', ratio: 4.7 },
-  { label: 'white on primary hover', fg: 'primary-foreground', bg: 'primary-hover', ratio: 5.22 },
-  { label: 'focus ring / card', fg: 'ring', bg: 'card', ratio: 10.41 },
-  { label: 'focus ring / muted', fg: 'ring', bg: 'muted', ratio: 9.35 },
-  { label: 'interactive boundary / card', fg: 'border-strong', bg: 'card', ratio: 3.56 },
+  { label: 'white on primary fill', fg: 'primary-foreground', bg: 'primary', ratio: 8.44 },
+  { label: 'white on primary hover', fg: 'primary-foreground', bg: 'primary-hover', ratio: 10.42 },
+  { label: 'focus ring / card', fg: 'ring', bg: 'card', ratio: 5.05 },
+  { label: 'focus ring / muted', fg: 'ring', bg: 'muted', ratio: 4.33 },
+  { label: 'interactive boundary / card', fg: 'border-strong', bg: 'card', ratio: 3.66 },
   {
     label: 'interactive boundary / background',
     fg: 'border-strong',
     bg: 'background',
-    ratio: 3.53,
+    ratio: 3.74,
   },
-  { label: 'success text / success bg', fg: 'success-text', bg: 'success-bg', ratio: 9.75 },
-  { label: 'warning text / warning bg', fg: 'warning-text', bg: 'warning-bg', ratio: 8.79 },
-  { label: 'error text / error bg', fg: 'error-text', bg: 'error-bg', ratio: 7.36 },
+  { label: 'success text / success bg', fg: 'success-text', bg: 'success-bg', ratio: 8.15 },
+  { label: 'warning text / warning bg', fg: 'warning-text', bg: 'warning-bg', ratio: 9.88 },
+  { label: 'error text / error bg', fg: 'error-text', bg: 'error-bg', ratio: 6.31 },
   {
     label: 'diff addition text / addition bg over card',
     fg: 'diff-add-text',
     bg: 'diff-add-bg',
     over: 'card',
-    ratio: 9.76,
+    ratio: 7.11,
   },
   {
     label: 'diff deletion text / deletion bg over card',
     fg: 'diff-del-text',
     bg: 'diff-del-bg',
     over: 'card',
-    ratio: 7.7,
+    ratio: 6.05,
   },
   {
     label: 'white on destructive fill',
@@ -255,19 +255,19 @@ const DOCUMENTED: Array<{ label: string; fg: string; bg: string; over?: string; 
     bg: 'destructive-fill-hover',
     ratio: 4.83,
   },
-  { label: 'text muted / card', fg: 'text-muted', bg: 'card', ratio: 3.74 },
+  { label: 'text muted / card', fg: 'text-muted', bg: 'card', ratio: 3.71 },
 ];
 
-/** The dark column of DESIGN.md §2.7 (Velvet). */
+/** The dark column of DESIGN.md §2.7 (Carbon). */
 const DOCUMENTED_DARK = [
-  15.42, 16.64, 7.84, 8.46, 7.31, 8.05, 6.58, 4.7, 5.22, 10.41, 9.35, 3.56, 3.53, 9.75, 8.79, 7.36,
-  9.76, 7.7, 5.05, 4.83, 3.74,
+  15.26, 17.36, 7.56, 8.6, 6.85, 6.85, 6.18, 8.44, 10.42, 5.05, 4.33, 3.66, 3.74, 8.15, 9.88, 6.31,
+  7.11, 6.05, 5.05, 4.83, 3.71,
 ];
 
-/** The light column of DESIGN.md §2.7 (Glacier). */
+/** The light column of DESIGN.md §2.7 (Linen). */
 const DOCUMENTED_LIGHT = [
-  16.29, 14.69, 6.08, 5.48, 5.65, 6.53, 5.55, 5.39, 7.0, 4.08, 3.41, 3.27, 3.19, 5.78, 5.76, 5.62,
-  5.44, 5.55, 5.05, 4.83, 3.26,
+  16.33, 17.36, 5.98, 6.35, 5.52, 7.41, 6.29, 8.44, 10.42, 7.41, 6.6, 3.2, 3.24, 4.81, 5.33, 6.08,
+  5.09, 5.93, 5.05, 4.83, 3.22,
 ];
 
 /** Every required token-level pair (DESIGN.md §2.7 closing paragraph). */
@@ -365,7 +365,7 @@ describe('colour maths', () => {
     const card = resolveColour('#1e1222')!;
     const edge = resolveColour('rgba(255, 255, 255, 0.38)')!;
 
-    // Gamma-encoded sRGB compositing over the Velvet card.
+    // Gamma-encoded sRGB compositing over a dark card.
     const composited = over(edge, card);
     expect(contrastRatio(composited, card)).toBeCloseTo(3.56, 1);
   });
@@ -380,7 +380,7 @@ describe('colour maths', () => {
 });
 
 describe('Sleek Pro theme token contract', () => {
-  it('finds the Velvet (dark), Glacier (light), alias and motion blocks', () => {
+  it('finds the Carbon (dark), Linen (light), alias and motion blocks', () => {
     expect(lightBlock, ':root light theme block').toBeDefined();
     expect(darkBlock, '.dark theme block').toBeDefined();
     expect(aliasBlock, ':root alias block').toBeDefined();
@@ -405,19 +405,21 @@ describe('Sleek Pro theme token contract', () => {
     }
   });
 
-  it('uses the exact Velvet and Glacier anchor colours', () => {
+  it('uses the exact Carbon and Linen anchor colours', () => {
     // DESIGN.md §2 anchor table.
-    expect(dark.get('--background')).toBe('#120a14');
-    expect(dark.get('--card')).toBe('#1e1222');
-    expect(dark.get('--primary')).toBe('#c8407a');
-    expect(dark.get('--brand-accent')).toBe('#e7b7d4');
-    expect(dark.get('--foreground')).toBe('#f6eaf1');
+    expect(dark.get('--background')).toBe('#121314');
+    expect(dark.get('--card')).toBe('#1e2022');
+    expect(dark.get('--sidebar')).toBe('#1e2022');
+    expect(dark.get('--primary')).toBe('#0047ab');
+    expect(dark.get('--brand-accent')).toBe('#e66a3b');
+    expect(dark.get('--foreground')).toBe('#f8f7f4');
 
-    expect(light.get('--background')).toBe('#e8f0f6');
-    expect(light.get('--card')).toBe('#f8fbfd');
-    expect(light.get('--primary')).toBe('#1e6fa8');
-    expect(light.get('--brand-accent')).toBe('#e2554f');
-    expect(light.get('--foreground')).toBe('#0f1e2b');
+    expect(light.get('--background')).toBe('#f8f7f4');
+    expect(light.get('--card')).toBe('#f2f0eb');
+    expect(light.get('--sidebar')).toBe('#f2f0eb');
+    expect(light.get('--primary')).toBe('#0047ab');
+    expect(light.get('--brand-accent')).toBe('#e66a3b');
+    expect(light.get('--foreground')).toBe('#121314');
   });
 
   it('declares a theme-independent radius once, on the root', () => {
