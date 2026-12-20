@@ -22,7 +22,7 @@ describe('Floating composer unified focus surface', () => {
       /\.composer-surface \.composer-input:focus,\s*\.composer-surface \.composer-input:focus-visible\s*\{[^}]*outline:\s*0;/s,
     );
     expect(css).toMatch(
-      /\.composer-surface:has\(\.composer-input:focus\)\s*\{[^}]*outline-width:\s*2px;[^}]*outline-style:\s*solid;[^}]*outline-color:\s*var\(--ring\);[^}]*outline-offset:\s*2px;/s,
+      /html:not\(\[data-input-modality='pointer'\]\)\s+\.composer-surface:has\(\.composer-input:focus\)\s*\{[^}]*outline-width:\s*2px;[^}]*outline-style:\s*solid;[^}]*outline-color:\s*var\(--ring\);[^}]*outline-offset:\s*2px;/s,
     );
   });
 

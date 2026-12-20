@@ -15,6 +15,7 @@ import './index.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initializeThemeRuntime } from './lib/theme';
+import { initializeInputModality } from './lib/input-modality';
 
 const container = document.getElementById('root');
 
@@ -26,6 +27,8 @@ if (!container) {
 // stored preference before paint; this re-reads it and starts the OS listener,
 // which runs only while the preference is `system`.
 initializeThemeRuntime();
+// Focus rings follow keyboard navigation only — pointer clicks stay clean.
+initializeInputModality();
 
 createRoot(container).render(
   <StrictMode>

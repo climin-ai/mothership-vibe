@@ -215,16 +215,24 @@ html {
   box-shadow: none;
 }
 
-.composer-surface:has(.composer-input:focus) {
+/* Keyboard focus only: clicking into the composer stays clean. The modality
+   attribute is maintained by lib/input-modality.ts. */
+html:not([data-input-modality='pointer']) .composer-surface:has(.composer-input:focus) {
   outline-width: 2px;
   outline-style: solid;
   outline-color: var(--ring);
   outline-offset: 2px;
 }
 
+/* Pointer focus keeps the resting hairline instead of the ring border. */
+html[data-input-modality='pointer']
+  .composer-surface:focus-within:not(.border-error-border):not(.border-ring) {
+  border-color: var(--border-strong);
+}
+
 /* Fallback for engines without :has(): keep a visible composer focus ring. */
 @supports not selector(:has(*)) {
-  .composer-surface:focus-within {
+  html:not([data-input-modality='pointer']) .composer-surface:focus-within {
     outline-width: 2px;
     outline-style: solid;
     outline-color: var(--ring);
@@ -488,6 +496,18 @@ html {
     outline-style: solid;
     outline-color: var(--ring);
     outline-offset: 2px;
+  }
+
+  /**
+   * Pointer clicks, typing and programmatic focus (e.g. a dialog returning
+   * focus to its trigger after a mouse close) do not draw the ring. Keyboard
+   * navigation sets `data-input-modality="keyboard"` first, so every
+   * keyboard-focused control still shows the full `--ring` outline.
+   */
+  html[data-input-modality='pointer'] :focus-visible {
+    outline-width: 0;
+    outline-style: none;
+    outline-color: transparent;
   }
 
   .label-micro {
