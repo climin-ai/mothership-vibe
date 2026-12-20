@@ -380,9 +380,11 @@ export function findSlashQuery(value: string, caret: number): MentionToken | nul
   return { start: 0, end, query: before.slice(1) };
 }
 
-export function filterSlashCommands(query: string): SlashCommand[] {
+export function filterSlashCommands(query: string, hasPlan = true): SlashCommand[] {
   const needle = query.trim().toLowerCase();
-  return SLASH_COMMANDS.filter((entry) => entry.command.slice(1).startsWith(needle));
+  return SLASH_COMMANDS.filter(
+    (entry) => (hasPlan || entry.action !== 'next') && entry.command.slice(1).startsWith(needle),
+  );
 }
 
 export const SHELL_DISABLED_MESSAGE =

@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ArrowUp, ChevronDown, Sparkles, Attachment, Stop } from '@neaticons/react';
 import {
-  CODE_SESSION_MODES,
   REASONING_EFFORT_LABELS,
   SESSION_MODE_LABELS,
   type PermissionMode,
@@ -28,6 +27,7 @@ import {
 import { cn } from '@/lib/utils';
 import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { api } from '@/lib/api';
+import { visibleCodeModes } from '@/lib/next-slice';
 import {
   filterFileMentions,
   filterSlashCommands,
@@ -72,6 +72,8 @@ interface FloatingComposerProps {
   onModeChange: (mode: SessionMode) => void;
   /** G9: repo-free Chat Mode hides coding modes, permission selector and repo triggers. */
   chatMode?: boolean;
+  /** P4.4: `Run /next` is offered in Code Mode only when the workspace has a runnable PLAN.md. */
+  hasPlanMd?: boolean;
   permissionMode: PermissionMode;
   onPermissionChange: (mode: PermissionMode) => void;
   /** A permission save is in flight; overlapping changes are refused. */
@@ -113,6 +115,7 @@ export function FloatingComposer({
   mode,
   onModeChange,
   chatMode = false,
+  hasPlanMd = true,
   permissionMode,
   onPermissionChange,
   permissionDisabled = false,
@@ -247,11 +250,11 @@ export function FloatingComposer({
     [mention, workspaceFiles],
   );
   const slashMatches = useMemo(() => {
-    const commands = slash ? filterSlashCommands(slash.query) : [];
+    const commands = slash ? filterSlashCommands(slash.query, hasPlanMd) : [];
     return chatMode
       ? commands.filter((command) => command.command === '/compact' || command.command === '/clear')
       : commands;
-  }, [slash, chatMode]);
+  }, [slash, chatMode, hasPlanMd]);
   const menuKind: 'file' | 'slash' | null = menuDismissed
     ? null
     : slash && slashMatches.length > 0
@@ -297,8 +300,14 @@ export function FloatingComposer({
   const attachmentBlock = attachmentsBlockReason(drafts);
   const canSendAttachments =
     hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming;
+  // P4.4: in `Run /next` mode the prompt comes from PLAN.md, so Send works with
+  // an empty composer (when the workspace has a runnable plan).
+  const nextMode = !chatMode && mode === 'next' && hasPlanMd;
   const canSubmit =
-    (value.trim().length > 0 || canSendAttachments) && !disabled && !streaming && !attachmentBlock;
+    (value.trim().length > 0 || canSendAttachments || nextMode) &&
+    !disabled &&
+    !streaming &&
+    !attachmentBlock;
 
   const attachmentsDisabled = disabled || streaming;
 
@@ -541,7 +550,9 @@ export function FloatingComposer({
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                 >
-                  <span className="shrink-0 font-mono text-code text-foreground">{command.command}</span>
+                  <span className="shrink-0 font-mono text-code text-foreground">
+                    {command.command}
+                  </span>
                   <span className="min-w-0 truncate text-micro text-muted-foreground">
                     {command.action === 'compact' && compacting
                       ? 'Summarizing…'
@@ -559,9 +570,7 @@ export function FloatingComposer({
         onDrop={handleDrop}
         className={cn(
           'composer-surface relative rounded-xl border bg-card transition-colors duration-150',
-          error || failed
-            ? 'border-error-border'
-            : 'border-border-strong focus-within:border-ring',
+          error || failed ? 'border-error-border' : 'border-border-strong focus-within:border-ring',
           dragging && 'border-ring',
         )}
       >
@@ -620,12 +629,22 @@ export function FloatingComposer({
           }}
           onPaste={handlePaste}
           rows={1}
-          placeholder={chatMode ? 'Message the model…' : 'Prompt the agent'}
+          placeholder={
+            chatMode
+              ? 'Message the model…'
+              : nextMode
+                ? 'Run /next — sends the next PLAN.md slice'
+                : 'Prompt the agent'
+          }
           className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
         {value.length === 0 ? (
-          <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-muted-foreground">
+          <p
+            id={hintId}
+            dir="ltr"
+            className="px-3.5 pb-1 text-start text-micro text-muted-foreground"
+          >
             {chatMode ? (
               <>
                 <span className="font-mono">/</span> commands · attach files or images
@@ -694,7 +713,7 @@ export function FloatingComposer({
                     value={mode}
                     onValueChange={(next) => onModeChange(next as SessionMode)}
                   >
-                    {CODE_SESSION_MODES.map((option) => (
+                    {visibleCodeModes(hasPlanMd).map((option) => (
                       <DropdownMenuRadioItem
                         key={option}
                         value={option}

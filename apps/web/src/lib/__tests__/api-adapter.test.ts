@@ -257,6 +257,46 @@ describe('api adapter (P1.9)', () => {
     expect(scoped.has_more).toBe(false);
   });
 
+  it('automations.next and automations.complete post to the /next routes', async () => {
+    await useTauriBootstrap();
+    const calls = stubFetch([
+      {
+        body: {
+          has_plan_md: true,
+          slice: { line: 7, title: '1.2 Next', phase: 'Phase 1', verify_command: 'go test ./...' },
+          prompt_context: 'You are executing the next unchecked slice of the repository PLAN.md.',
+        },
+      },
+      {
+        body: {
+          workspace_id: 'ws_1',
+          line: 7,
+          checked: true,
+          next: { line: 10, title: '1.3 Later' },
+        },
+      },
+    ]);
+
+    const next = await api.automations.next('ws_1');
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/automations/next',
+      method: 'POST',
+      body: { workspace_id: 'ws_1' },
+    });
+    expect(calls[0]!.headers.get('Authorization')).toBe('Bearer tok-123');
+    expect(next.slice?.line).toBe(7);
+    expect(next.prompt_context).toContain('next unchecked slice');
+
+    const done = await api.automations.complete('ws_1', 7, 'run_9');
+    expect(calls[1]).toMatchObject({
+      url: 'http://127.0.0.1:47613/api/v1/automations/next/complete',
+      method: 'POST',
+      body: { workspace_id: 'ws_1', line: 7, run_id: 'run_9' },
+    });
+    expect(done.checked).toBe(true);
+    expect(done.next?.line).toBe(10);
+  });
+
   it('attachments.raw fetches the raw bytes with the bearer token as a blob', async () => {
     await useTauriBootstrap();
     const calls: Array<{ url: string; headers: Headers }> = [];

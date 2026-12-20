@@ -48,6 +48,7 @@ import {
   usePreferences,
 } from '@/lib/preferences';
 import { cn, formatRelativeTime, latestCompletedRun } from '@/lib/utils';
+import { planCounts } from '@/lib/next-slice';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { MessageSearchResults } from '@/components/layout/MessageSearchResults';
 
@@ -267,7 +268,7 @@ export function RailPanel() {
     [sessions],
   );
 
-  const planRemaining = plan ? plan.total_count - plan.completed_count : null;
+  const planRemaining = planCounts(plan)?.remaining ?? null;
 
   async function handleNewSession(): Promise<void> {
     if (creating || !activeWorkspace || !selectedProvider) return;

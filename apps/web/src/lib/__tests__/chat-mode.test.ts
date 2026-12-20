@@ -53,9 +53,11 @@ describe('P3.4 Chat Mode — composer contract', () => {
   });
 
   it('uses chat copy and the chat slash contract (no @ file mentions, no shell)', () => {
-    expect(composer).toContain(
-      "placeholder={chatMode ? 'Message the model…' : 'Prompt the agent'}",
-    );
+    // Chat copy is the chatMode branch of the placeholder; Code mode keeps
+    // 'Prompt the agent' (and `Run /next` mode explains itself).
+    expect(composer).toContain("'Message the model…'");
+    expect(composer).toContain("'Prompt the agent'");
+    expect(composer).toContain("chatMode\n              ? 'Message the model…'");
     expect(composer).toContain('commands · attach files or images');
     expect(composer).toContain(
       'chatMode ? null : findFileMention(value, caret, completedMentions)',
@@ -95,7 +97,7 @@ describe('P3.4 Chat Mode — session + request contract', () => {
       "permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current",
     );
     // No diff refresh, no Changed files card, no turn snapshot cards in chat.
-    expect(ws).toContain('...(isChatMode ? [] : [refreshDiff()])');
+    expect(ws).toContain('...(isChatMode ? [] : [refreshDiff(), refreshPlan()])');
     expect(ws).toContain('{!isChatMode ? (');
     expect(ws).toContain('chatMode={isChatMode}');
     expect(ws).toContain('onSendToDocument={isChatMode ? onSendToDocument : undefined}');

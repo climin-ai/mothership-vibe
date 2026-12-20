@@ -523,11 +523,47 @@ export function toDiffPreview(raw: GoDiffResponse): DiffPreview {
   };
 }
 
+/** One PLAN.md task in GET /workspaces/{id}/plan (docs/API.md §5.12). */
+export interface PlanTaskDto {
+  line: number;
+  title: string;
+  checked: boolean;
+  phase?: string;
+  verify_command?: string;
+}
+
+/** Response of GET /workspaces/{id}/plan (docs/API.md §5.12, P4.3/P4.4). */
 export interface PlanSummaryDto {
   has_plan_md: boolean;
-  next_slice: { phase: string; title: string; verify_command?: string } | null;
-  completed_count: number;
-  total_count: number;
+  /** File name relative to the workspace root (usually `PLAN.md`). */
+  path?: string;
+  /** Every top-level task in file order. */
+  slices: PlanTaskDto[];
+  /** The first unchecked slice, or null when every task is checked. */
+  next: PlanTaskDto | null;
+}
+
+/** One slice returned by POST /automations/next (docs/API.md §8.1). */
+export interface AutomationSliceDto {
+  line: number;
+  title: string;
+  phase?: string;
+  verify_command?: string;
+}
+
+/** Response of POST /automations/next (docs/API.md §8.1, P4.3). */
+export interface AutomationNextResult {
+  has_plan_md: boolean;
+  slice: AutomationSliceDto | null;
+  prompt_context: string | null;
+}
+
+/** Response of POST /automations/next/complete (docs/API.md §8.2, P4.3). */
+export interface AutomationCompleteResult {
+  workspace_id: string;
+  line: number;
+  checked: boolean;
+  next: AutomationSliceDto | null;
 }
 
 export interface WorkspaceFileEntry {
@@ -890,6 +926,25 @@ export const api = {
     },
     /** Export is a browser download, so the SPA only needs the URL. */
     exportUrl: (id: string) => apiUrl(`/sessions/${encodeURIComponent(id)}/export`),
+  },
+
+  automations: {
+    /**
+     * P4.4: ask Go for the next unchecked PLAN.md slice and its prompt
+     * context (POST /automations/next, docs/API.md §8.1).
+     */
+    next: (workspaceId: string) =>
+      post<AutomationNextResult>('/automations/next', { workspace_id: workspaceId }),
+    /**
+     * P4.4: mark a slice checked after its agent turn succeeded
+     * (POST /automations/next/complete, docs/API.md §8.2).
+     */
+    complete: (workspaceId: string, line: number, runId?: string | null) =>
+      post<AutomationCompleteResult>('/automations/next/complete', {
+        workspace_id: workspaceId,
+        line,
+        ...(runId ? { run_id: runId } : {}),
+      }),
   },
 
   search: {

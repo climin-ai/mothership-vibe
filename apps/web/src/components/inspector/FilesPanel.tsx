@@ -3,6 +3,7 @@ import { Refresh, ChevronRight, Download, FileText, Folder, Edit, Play } from '@
 import { Spinner } from '@/components/ui/spinner';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { api, type WorkspaceFilePreview } from '@/lib/api';
+import { planCounts } from '@/lib/next-slice';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
 import { buildWorkspaceTree, type WorkspaceTreeNode } from '@/lib/file-tree';
@@ -55,6 +56,10 @@ function AttachmentRow({ attachment }: { attachment: AttachmentMetadata }) {
     </li>
   );
 }
+
+/**
+/** P4.4: how many upcoming slices the PLAN.md queue previews before "+N more". */
+const QUEUE_PREVIEW = 8;
 
 /**
  * Inspector Files tab (DESIGN.md §5.6 / §5.10 / §5.8): collapsible workspace
@@ -242,14 +247,16 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
 
   const hasPlanFile =
     filesLoaded && files.some((file) => file.path === 'PLAN.md' && file.type === 'file');
+  const counts = planCounts(plan);
   const changedFiles = diffLoaded && diff ? diff.files : [];
 
   /**
-   * The server owns the slice: sending `/next` is enough — the route reads
-   * PLAN.md and injects the task.
+   * P4.4: sending `/next` runs the next slice — the canvas asks Go for the
+   * slice prompt (POST /automations/next), sends it as the turn's prompt and
+   * checks the box after the turn succeeds. The queue then shows the next slice.
    */
   function execute(): void {
-    if (!plan?.next_slice) return;
+    if (!plan?.next) return;
     setQueuedPrompt('/next');
     closeInspector();
   }
@@ -536,7 +543,14 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
 
       <section aria-label="PLAN.md tasks" className="border-t border-border pt-3">
         <div className="rounded-lg border border-border bg-card p-3 shadow-highlight">
-          <p className="label-micro">PLAN.md · /next queue</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="label-micro">PLAN.md · /next queue</p>
+            {counts && plan?.has_plan_md ? (
+              <span className="font-mono text-micro tabular-nums text-muted-foreground">
+                {counts.completed}/{counts.total}
+              </span>
+            ) : null}
+          </div>
 
           {planError ? (
             <div
@@ -571,24 +585,59 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
                 ? 'PLAN.md exists, but has no - [ ] **Task** items for /next.'
                 : 'No PLAN.md found in the project root.'}
             </p>
-          ) : plan.next_slice === null ? (
+          ) : plan.next === null || !counts ? (
             <p className="mt-1.5 text-ui text-muted-foreground">
-              All PLAN.md tasks complete ✓ ({plan.completed_count}/{plan.total_count})
+              All PLAN.md tasks complete ✓ ({counts?.completed ?? 0}/{counts?.total ?? 0})
             </p>
           ) : (
             <>
               <p className="mt-1.5 font-mono text-code text-primary-text">
-                {plan.next_slice.phase}
+                {plan.next.phase ?? 'Unphased'}
               </p>
-              <p className="mt-1 text-ui font-medium text-foreground">{plan.next_slice.title}</p>
-              {plan.next_slice.verify_command ? (
+              <p className="mt-1 text-ui font-medium text-foreground">{plan.next.title}</p>
+              {plan.next.verify_command ? (
                 <p className="mt-1 break-all font-mono text-code text-muted-foreground">
-                  Check: {plan.next_slice.verify_command}
+                  Check: {plan.next.verify_command}
                 </p>
               ) : null}
               <p className="mt-1 font-mono text-code text-muted-foreground">
-                {plan.completed_count}/{plan.total_count} tasks complete
+                {counts.completed}/{counts.total} tasks complete
               </p>
+
+              {counts.upcoming.length > 0 ? (
+                <ol aria-label="PLAN.md queue" className="mt-2.5 flex flex-col gap-0.5">
+                  {counts.upcoming.slice(0, QUEUE_PREVIEW).map((slice, index) => (
+                    <li
+                      key={`${slice.line}-${slice.title}`}
+                      aria-current={index === 0 ? 'step' : undefined}
+                      className={cn(
+                        'flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-micro',
+                        index === 0 ? 'bg-muted text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      <span aria-hidden="true" className="shrink-0">
+                        {index === 0 ? '▸' : '·'}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        L{slice.line}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate" title={slice.title}>
+                        {slice.title}
+                      </span>
+                      {index === 0 ? (
+                        <span className="shrink-0 rounded border border-border bg-card px-1 text-micro text-muted-foreground">
+                          Next
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+              {counts.upcoming.length > QUEUE_PREVIEW ? (
+                <p className="mt-1 px-1.5 font-mono text-micro text-muted-foreground">
+                  +{counts.upcoming.length - QUEUE_PREVIEW} more task(s) in the queue
+                </p>
+              ) : null}
 
               <Button
                 type="button"

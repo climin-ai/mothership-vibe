@@ -238,7 +238,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
         activeWorkspace,
         hasProvider: true,
         hasActiveSession: Boolean(activeSession),
-        hasNextSlice: Boolean(plan?.next_slice),
+        hasNextSlice: Boolean(plan?.next),
         planLoaded,
         isGitRepo: Boolean(activeWorkspace?.is_git_repo),
       }),
@@ -262,7 +262,11 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
   const sections = useMemo(() => {
     const needle = query.trim();
     const showShortcutMap = needle === '?' && !fileMode;
-    if (showShortcutMap) return { shortcutMap: true, sections: [] as Array<{ group: CommandGroup; items: CommandItem[] }> };
+    if (showShortcutMap)
+      return {
+        shortcutMap: true,
+        sections: [] as Array<{ group: CommandGroup; items: CommandItem[] }>,
+      };
 
     const effectiveScope: PaletteScope = fileMode ? 'files' : scope;
     const items: CommandItem[] = [];
@@ -273,9 +277,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
     if (effectiveScope === 'all' || effectiveScope === 'sessions') {
       const sessionItems = sessions
         .filter((session) => matchesQuery(needle, session.title, session.kind))
-        .map((session) =>
-          sessionItem(session, () => closeAnd(() => selectSession(session.id))),
-        );
+        .map((session) => sessionItem(session, () => closeAnd(() => selectSession(session.id))));
       items.push(...sessionItems);
     }
     if (effectiveScope === 'all' || effectiveScope === 'sessions') {
@@ -333,9 +335,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
   useEffect(() => {
     const selected = flatItems[safeIndex];
     if (!selected) return;
-    document
-      .getElementById(`${listId}-${selected.id}`)
-      ?.scrollIntoView?.({ block: 'nearest' });
+    document.getElementById(`${listId}-${selected.id}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [safeIndex, flatItems, listId]);
 
   function runItem(item: CommandItem | undefined): void {
@@ -398,9 +398,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
 
   let emptyCopy = `No commands match "${trimmed}"`;
   if (fileMode || scope === 'files') {
-    emptyCopy = activeWorkspace
-      ? `No files match "${trimmed}"`
-      : 'Open a folder to search files';
+    emptyCopy = activeWorkspace ? `No files match "${trimmed}"` : 'Open a folder to search files';
   } else if (scope === 'sessions') {
     emptyCopy = `No sessions match "${trimmed}"`;
   }
@@ -436,11 +434,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={
-              fileMode
-                ? 'Search files in this workspace…'
-                : 'Search or run a command…'
-            }
+            placeholder={fileMode ? 'Search files in this workspace…' : 'Search or run a command…'}
             className="min-w-0 flex-1 border-0 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none"
           />
           <kbd className={KBD_CLASS}>Esc</kbd>

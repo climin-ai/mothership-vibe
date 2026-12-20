@@ -216,7 +216,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: loopback HTTP client with timeouts/token; `POST /api/v1/automations/next`, `POST /api/v1/automations/next/complete`, `GET /api/v1/workspaces/{id}/plan`.
   - Files: `internal/automation/client.go`, `internal/httpapi/workspaces.routes.go`.
   - Verify: routes proxy to Python; sidecar down → 503; plan queue matches file.
-- [ ] **P4.4 — UI: `Run /next` composer mode + PLAN queue** · Deps: P4.3
+- [x] **P4.4 — UI: `Run /next` composer mode + PLAN queue** · Deps: P4.3
   - Build: composer mode `Run /next` (visible in Code Mode when `has_plan_md`), inspector Files panel `PLAN.md` queue card, refresh after completion.
   - Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `inspector/FilesPanel.tsx`, `apps/web/src/store/session-store.tsx`.
   - Verify: clicking Run `/next` starts a turn with the slice prompt and checks the box on success; queue shows next slice.

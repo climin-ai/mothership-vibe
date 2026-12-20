@@ -8,7 +8,8 @@ import type {
   ReasoningEffort,
   SessionMode,
 } from '@mothership/shared';
-import { api, apiUrl, authHeaders, type RevertTurnResult } from '@/lib/api';
+import { ApiClientError, api, apiUrl, authHeaders, type RevertTurnResult } from '@/lib/api';
+import { nextRunPrompt, shouldRunNext } from '@/lib/next-slice';
 import { turnSnapshotMap, type TurnSnapshotInfo } from '@/lib/diff-review';
 import { cn } from '@/lib/utils';
 import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
@@ -225,7 +226,7 @@ function AgentCanvas({
     setLiveMode,
     setLivePermissionMode,
   } = useSessionStore();
-  const { refreshDiff, refreshTelemetry } = useInspectorStore();
+  const { refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
@@ -265,6 +266,16 @@ function AgentCanvas({
     },
     [setLiveMode, setLivePermissionMode],
   );
+
+  // P4.4: `Run /next` is offered only when the workspace has a runnable
+  // PLAN.md (the live plan read wins; the workspace flag is the pre-load
+  // fallback). If PLAN.md disappears, fall back to Build instead of leaving
+  // the composer on a mode the menu no longer offers.
+  const hasPlanMd = plan ? plan.has_plan_md : Boolean(activeWorkspace?.has_plan_md);
+  useEffect(() => {
+    if (isChatMode) return;
+    if (mode === 'next' && !hasPlanMd) setMode('build');
+  }, [isChatMode, mode, hasPlanMd]);
 
   const shell = useMemo(
     () => shellState(system, mode, permissionMode),
@@ -315,6 +326,19 @@ function AgentCanvas({
   const lastSubmittedRef = useRef('');
   /** Submission time for the live tok/s estimate in the activity strip. */
   const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
+  /**
+   * P4.4: the PLAN.md slice a live `/next` turn is executing. When that turn
+   * settles as `ready`, the slice's checkbox is checked and the queue
+   * refreshes; a failed turn leaves the box unchecked.
+   */
+  const pendingNextRef = useRef<{
+    sessionId: string;
+    workspaceId: string;
+    line: number;
+    title: string;
+  } | null>(null);
+  /** Guards against a double-click asking the sidecar for the slice twice. */
+  const nextRunBusyRef = useRef(false);
 
   /**
    * F5: draft attachments belong to the active session. A ref mirrors the state
@@ -766,13 +790,44 @@ function AgentCanvas({
         }
 
         // A finished run may have edited files, spent tokens, and named the
-        // session from its first prompt, so the sidebar, review card and
-        // telemetry drawer all need fresh data. Chat Mode has no repository diff.
+        // session from its first prompt, so the sidebar, review card, PLAN.md
+        // queue and telemetry drawer all need fresh data. Chat Mode has no
+        // repository diff.
         await Promise.all([
-          ...(isChatMode ? [] : [refreshDiff()]),
+          ...(isChatMode ? [] : [refreshDiff(), refreshPlan()]),
           refreshTelemetry(),
           refreshSessions(),
         ]);
+        if (cancelled) return;
+
+        // P4.4: a `/next` turn that finished successfully checks its slice's
+        // box (POST /automations/next/complete) and refreshes the queue so the
+        // inspector shows the following slice. A failed turn leaves it open.
+        const pending = pendingNextRef.current;
+        if (pending && pending.sessionId === activeSession.id) {
+          pendingNextRef.current = null;
+          if (status === 'ready') {
+            try {
+              await api.automations.complete(
+                pending.workspaceId,
+                pending.line,
+                detail.runs[0]?.id ?? null,
+              );
+              if (!cancelled) toast.success(`Checked off: ${pending.title}`);
+            } catch (caught) {
+              // A 409 means the box was already checked — the goal is met.
+              const alreadyChecked = caught instanceof ApiClientError && caught.status === 409;
+              if (!alreadyChecked && !cancelled) {
+                toast.error(
+                  caught instanceof Error && caught.message.trim().length > 0
+                    ? `The turn finished, but the PLAN.md box could not be checked: ${caught.message}`
+                    : 'The turn finished, but the PLAN.md box could not be checked.',
+                );
+              }
+            }
+            if (!cancelled) await refreshPlan();
+          }
+        }
       } catch {
         // Telemetry is advisory; a failed refresh must not disturb the thread.
       }
@@ -788,6 +843,7 @@ function AgentCanvas({
     setTokensPerSecond,
     refreshDiff,
     refreshTelemetry,
+    refreshPlan,
     refreshSessions,
   ]);
 
@@ -825,6 +881,77 @@ function AgentCanvas({
     }
   }, [activeSession, compacting, compactSession]);
 
+  /** Send one prompt through `useChat` (shared by normal turns and `/next`). */
+  const sendPrompt = useCallback(
+    (prompt: string, parts: UIMessage['parts']) => {
+      setError(null);
+      setRunFailed(false);
+      lastSubmittedRef.current = prompt;
+      setInput('');
+      setStreamStartedAt(Date.now());
+      // G8: sending a prompt always re-engages sticky follow immediately.
+      autoFollowRef.current = true;
+      setShowJumpToBottom(false);
+      scrollToBottom('auto');
+      scheduleScrollToBottom();
+      void sendMessage({ parts } as never);
+    },
+    [sendMessage, scrollToBottom, scheduleScrollToBottom],
+  );
+
+  /**
+   * P4.4 — `Run /next`: ask Go for the next unchecked PLAN.md slice
+   * (POST /automations/next), send its bounded prompt context as the turn's
+   * prompt, and remember the slice so the completion effect can check its box
+   * after the turn succeeds. Errors are shown inline and as a toast; nothing is
+   * sent when there is no runnable slice.
+   */
+  const runNextSlice = useCallback(async () => {
+    if (!activeSession || !activeWorkspace || nextRunBusyRef.current) return;
+    nextRunBusyRef.current = true;
+    try {
+      const result = await api.automations.next(activeWorkspace.id);
+      if (!result.has_plan_md) {
+        const message = 'No PLAN.md found in the project root, so there is no next task to run.';
+        setError(message);
+        toast.info(message);
+        void refreshPlan();
+        return;
+      }
+      if (!result.slice) {
+        const message = 'Every PLAN.md task is already complete — nothing to run.';
+        setError(message);
+        toast.info(message);
+        void refreshPlan();
+        return;
+      }
+      const prompt = nextRunPrompt(result);
+      if (!prompt) {
+        setError('Could not build the /next prompt from PLAN.md.');
+        return;
+      }
+      pendingNextRef.current = {
+        sessionId: activeSession.id,
+        workspaceId: activeWorkspace.id,
+        line: result.slice.line,
+        title: result.slice.title,
+      };
+      // The draft list is cleared once submitted; the server owns the ids.
+      setDrafts([]);
+      sendPrompt(prompt, [{ type: 'text', text: prompt }]);
+    } catch (caught) {
+      pendingNextRef.current = null;
+      const message =
+        caught instanceof Error && caught.message.trim().length > 0
+          ? caught.message
+          : 'Could not load the next PLAN.md slice.';
+      setError(message);
+      toast.error(message);
+    } finally {
+      nextRunBusyRef.current = false;
+    }
+  }, [activeSession, activeWorkspace, refreshPlan, sendPrompt]);
+
   const submit = useCallback(
     (text: string) => {
       /**
@@ -835,9 +962,11 @@ function AgentCanvas({
        */
       const attachmentPending = attachmentsBlockReason(draftsRef.current);
       const attachmentParts = readyAttachmentParts(draftsRef.current);
+      // P4.4: `Run /next` mode or the `/next` command starts the next slice.
+      const wantsNext = shouldRunNext(mode, text, isChatMode);
       const hasContent = text.trim().length > 0 || attachmentParts.length > 0;
 
-      if (!hasContent) return;
+      if (!wantsNext && !hasContent) return;
 
       const shellError = isChatMode ? null : shellSubmissionError(text, shell);
       if (shellError) {
@@ -854,23 +983,15 @@ function AgentCanvas({
           attachmentPending,
         },
         (prompt) => {
-          setError(null);
-          setRunFailed(false);
-          lastSubmittedRef.current = prompt;
-
+          if (wantsNext) {
+            void runNextSlice();
+            return;
+          }
           const textPart = prompt.length > 0 ? [{ type: 'text' as const, text: prompt }] : [];
           const parts = [...textPart, ...attachmentParts];
-
-          setInput('');
-          setStreamStartedAt(Date.now());
           // The draft list is cleared once submitted; the server owns the ids.
           setDrafts([]);
-          // G8: sending a prompt always re-engages sticky follow immediately.
-          autoFollowRef.current = true;
-          setShowJumpToBottom(false);
-          scrollToBottom('auto');
-          scheduleScrollToBottom();
-          void sendMessage({ parts } as never);
+          sendPrompt(prompt, parts);
         },
       );
 
@@ -885,9 +1006,9 @@ function AgentCanvas({
       selectedModelId,
       permissionPending,
       isChatMode,
-      sendMessage,
-      scrollToBottom,
-      scheduleScrollToBottom,
+      mode,
+      sendPrompt,
+      runNextSlice,
       shell,
     ],
   );
@@ -988,6 +1109,7 @@ function AgentCanvas({
         mode={mode}
         onModeChange={setMode}
         chatMode={isChatMode}
+        hasPlanMd={hasPlanMd}
         permissionMode={permissionMode}
         onPermissionChange={changePermissionMode}
         permissionDisabled={permissionPending}
