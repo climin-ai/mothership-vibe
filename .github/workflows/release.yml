@@ -42,7 +42,11 @@ jobs:
         cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features tauri/custom-protocol
       binary_path: apps/desktop/src-tauri/target/release/mothership-vibe
       nfpm_config: packaging/nfpm.yaml
-    # The reusable workflow references exactly the three signing secrets
-    # (SIGNING_KEY, SIGNING_KEY_ID, SIGNING_PASSPHRASE); `inherit` is the
-    # pattern the sibling Zvirox apps use and delivers them across repos.
-    secrets: inherit
+    # Named secrets work across repositories and organizations; `secrets:
+    # inherit` only passes secrets to reusable workflows in the same
+    # organization/enterprise, so it cannot be used from climin-ai to
+    # zvirox/release-workflows. Pass exactly the three signing secrets.
+    secrets:
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+      SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
