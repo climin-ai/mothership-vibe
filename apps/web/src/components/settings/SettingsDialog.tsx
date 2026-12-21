@@ -912,6 +912,11 @@ export function SettingsDialog({
                       onChange={(checked) => setPreferences({ expandDiffViewer: checked })}
                     />
                     <PreferenceToggle
+                      label="Open Cockpit on launch"
+                      checked={preferences.openCockpitOnLaunch}
+                      onChange={(checked) => setPreferences({ openCockpitOnLaunch: checked })}
+                    />
+                    <PreferenceToggle
                       label="Show welcome tour on startup"
                       checked={preferences.showWelcomeTour}
                       onChange={(checked) => setPreferences({ showWelcomeTour: checked })}

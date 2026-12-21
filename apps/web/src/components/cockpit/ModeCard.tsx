@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
 export interface ModeCardProps {
   id: 'chat' | 'code' | 'vibe';
   title: string;
@@ -13,6 +16,10 @@ export interface ModeCardProps {
   badge?: string;
   busy?: boolean;
   onStart: () => void;
+  /** C1: the mode's most recent session title, for the `Continue: <name>` link. */
+  continueLabel?: string | null;
+  /** Resumes that session. Absent (or continueLabel null) hides the link. */
+  onContinue?: () => void;
 }
 
 /**
@@ -33,6 +40,8 @@ export function ModeCard({
   badge,
   busy = false,
   onStart,
+  continueLabel = null,
+  onContinue,
 }: ModeCardProps) {
   return (
     <div
@@ -73,17 +82,32 @@ export function ModeCard({
         </div>
       </div>
 
-      <Button
-        type="button"
-        variant={disabled ? 'outline' : 'default'}
-        size="sm"
-        disabled={disabled || busy}
-        aria-label={`Start ${title} mode`}
-        onClick={onStart}
-        className="w-full justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        {busy ? 'Starting…' : disabled ? 'Coming soon' : 'Start'}
-      </Button>
+      <div className="flex flex-col gap-1.5">
+        <Button
+          type="button"
+          variant={disabled ? 'outline' : 'default'}
+          size="sm"
+          disabled={disabled || busy}
+          aria-label={`Start ${title} mode`}
+          onClick={onStart}
+          className="w-full justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {busy ? 'Starting…' : disabled ? 'Coming soon' : 'Start'}
+        </Button>
+        {!disabled && continueLabel && onContinue ? (
+          <button
+            type="button"
+            data-mode-card-continue={id}
+            onClick={onContinue}
+            className={cn(
+              'mx-auto rounded px-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              FOCUS_RING,
+            )}
+          >
+            Continue: {continueLabel}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

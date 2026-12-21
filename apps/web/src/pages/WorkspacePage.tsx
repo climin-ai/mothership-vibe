@@ -335,13 +335,18 @@ function VibeShell() {
 }
 
 export function WorkspacePage() {
+  // C1: "Open Cockpit on launch" (default on). Off reopens the last session —
+  // the providers auto-select the most recent workspace and the session store
+  // selects its newest session, so the workspace view is that session.
+  const preferences = usePreferences();
+  const initialView = preferences.openCockpitOnLaunch ? 'cockpit' : 'workspace';
   return (
     <WorkspaceProvider onUnauthorized={() => undefined}>
       <SessionProvider onUnauthorized={() => undefined}>
         <InspectorProvider onUnauthorized={() => undefined}>
           <ForceProvider>
             <CommandProvider>
-              <AppViewProvider>
+              <AppViewProvider initialView={initialView}>
                 <Toaster>
                   <VibeShell />
                 </Toaster>

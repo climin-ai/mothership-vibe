@@ -8,13 +8,20 @@ import {
   Palette,
   Sparkles,
 } from '@neaticons/react';
+import { FolderPicker } from '@/components/cockpit/FolderPicker';
 import { ModeCard } from '@/components/cockpit/ModeCard';
 import { ShortcutCard } from '@/components/cockpit/ShortcutCard';
 import { getThemePreference, resolveTheme, type ThemePreference } from '@/lib/theme';
+import { cn } from '@/lib/utils';
 import { useAppViewStore } from '@/store/app-view-store';
 import { useCommandStore } from '@/store/command-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
+import { useOpenFolder } from '@/hooks/use-open-folder';
+import type { SessionDto } from '@mothership/shared';
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
 function themeLabel(preference: ThemePreference): string {
   const prefersDark =
@@ -52,14 +59,24 @@ export function CockpitPage() {
   const {
     activeWorkspace,
     setAppMode,
-    openFolder,
     openSettings,
     settingsOpen,
+    workspaces,
   } = useWorkspaceStore();
-  const { providers, selectedProvider, createChatSession } = useSessionStore();
+  const {
+    providers,
+    selectedProvider,
+    createChatSession,
+    createSession,
+    sessions,
+    selectSession,
+  } = useSessionStore();
+  const { selectWorkspace } = useWorkspaceStore();
   const { open: paletteOpen } = useCommandStore();
+  const openFolderFlow = useOpenFolder();
 
   const [startingMode, setStartingMode] = useState<'chat' | 'code' | null>(null);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
 
   useEffect(() => {
@@ -75,6 +92,13 @@ export function CockpitPage() {
       window.removeEventListener('mothership:theme-change', sync);
     };
   }, []);
+
+  // C1: the most recent session across all modes drives the header Continue
+  // link; the per-card links filter by mode. Sessions arrive newest-first.
+  const latestSession = sessions[0] ?? null;
+  const latestChat = sessions.find((session) => session.kind === 'chat') ?? null;
+  const latestCode =
+    sessions.find((session) => session.kind === 'code' || session.kind === 'force') ?? null;
 
   const connectedProviders = providers.filter((p) => p.has_api_key);
   const hasProviderKey = connectedProviders.length > 0;
@@ -103,25 +127,61 @@ export function CockpitPage() {
     }
   }, [createChatSession, hasProviderKey, openSettings, setAppMode, setView, startingMode]);
 
-  const startCode = useCallback(async (): Promise<void> => {
+  const startCode = useCallback((): void => {
     if (startingMode) return;
     if (!hasProviderKey) {
       openSettings(null, 'providers');
       return;
     }
-    setStartingMode('code');
-    try {
-      setAppMode('code');
-      if (activeWorkspace) {
-        setView('workspace');
-        return;
-      }
-      const opened = await openFolder();
-      if (opened) setView('workspace');
-    } finally {
-      setStartingMode(null);
+    setAppMode('code');
+    if (activeWorkspace) {
+      // Already coding in a folder: straight back to it.
+      setView('workspace');
+      return;
     }
-  }, [activeWorkspace, hasProviderKey, openFolder, openSettings, setAppMode, setView, startingMode]);
+    // C1: the folder step — recent workspaces + the native Open folder flow.
+    setFolderPickerOpen(true);
+  }, [activeWorkspace, hasProviderKey, openSettings, setAppMode, setView, startingMode]);
+
+  /** C1: continue a session — select its workspace + tab and open the canvas. */
+  const continueSession = useCallback(
+    (session: SessionDto): void => {
+      if (session.workspace_id) {
+        selectWorkspace(session.workspace_id);
+      }
+      setAppMode(session.kind === 'chat' ? 'chat' : 'code');
+      selectSession(session.id);
+      setView('workspace');
+    },
+    [selectSession, selectWorkspace, setAppMode, setView],
+  );
+
+  /** C1: a recent workspace was picked — select it and make sure a code session exists. */
+  const pickExistingWorkspace = useCallback(
+    async (workspaceId: string): Promise<void> => {
+      selectWorkspace(workspaceId);
+      setAppMode('code');
+      const hasCodeSession = sessions.some(
+        (session) => session.kind === 'code' && session.workspace_id === workspaceId,
+      );
+      if (!hasCodeSession && selectedProvider) {
+        await createSession(workspaceId);
+      }
+      setFolderPickerOpen(false);
+      setView('workspace');
+    },
+    [createSession, selectWorkspace, selectedProvider, sessions, setAppMode, setView],
+  );
+
+  /** C1: the native Open folder flow from the picker; a cancelled picker keeps it open. */
+  const openFolderFromPicker = useCallback(async (): Promise<void> => {
+    const created = await openFolderFlow();
+    if (created) {
+      setAppMode('code');
+      setFolderPickerOpen(false);
+      setView('workspace');
+    }
+  }, [openFolderFlow, setAppMode, setView]);
 
   // Keys 1 / 2 / 3 start the matching mode while the Cockpit is visible and
   // no dialog, palette, or text field owns the keyboard.
@@ -135,7 +195,7 @@ export function CockpitPage() {
         void startChat();
       } else if (event.key === '2') {
         event.preventDefault();
-        void startCode();
+        startCode();
       }
       // Key '3' (Vibe) is intentionally a no-op until VB-0 ships.
     }
@@ -159,10 +219,34 @@ export function CockpitPage() {
               Choose how you want to work. Start in two clicks.
             </p>
           </div>
+          {latestSession ? (
+            <button
+              type="button"
+              data-cockpit-continue
+              onClick={() => continueSession(latestSession)}
+              className={cn(
+                'rounded-lg border border-border bg-card px-3 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+                FOCUS_RING,
+              )}
+            >
+              Continue: {latestSession.title}
+            </button>
+          ) : null}
         </div>
       </div>
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-6 sm:px-8">
+        {folderPickerOpen ? (
+          <section aria-label="Open a folder" className="flex flex-1 items-start justify-center py-6">
+            <FolderPicker
+              workspaces={workspaces}
+              activeWorkspaceId={activeWorkspace?.id ?? null}
+              onPickExisting={(id) => void pickExistingWorkspace(id)}
+              onOpenFolder={() => void openFolderFromPicker()}
+              onCancel={() => setFolderPickerOpen(false)}
+            />
+          </section>
+        ) : (
         <section aria-label="Modes" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <ModeCard
             id="chat"
@@ -173,6 +257,8 @@ export function CockpitPage() {
             icon={<Chat className="h-4 w-4" />}
             busy={startingMode === 'chat'}
             onStart={() => void startChat()}
+            continueLabel={latestChat?.title ?? null}
+            onContinue={latestChat ? () => continueSession(latestChat) : undefined}
           />
           <ModeCard
             id="code"
@@ -182,7 +268,9 @@ export function CockpitPage() {
             shortcutKey="2"
             icon={<Code className="h-4 w-4" />}
             busy={startingMode === 'code'}
-            onStart={() => void startCode()}
+            onStart={startCode}
+            continueLabel={latestCode?.title ?? null}
+            onContinue={latestCode ? () => continueSession(latestCode) : undefined}
           />
           <ModeCard
             id="vibe"
@@ -196,6 +284,7 @@ export function CockpitPage() {
             onStart={() => undefined}
           />
         </section>
+        )}
 
         <section aria-label="Settings shortcuts" className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <ShortcutCard

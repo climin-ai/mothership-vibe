@@ -104,4 +104,14 @@ describe('G8 sidebar width and timeline width', () => {
     expect(timelineWidthClass('comfortable')).toBe('max-w-[860px]');
     expect(timelineWidthClass('wide')).toBe('max-w-[1080px]');
   });
+
+  it('defaults openCockpitOnLaunch to on, parses and preserves it (C1)', () => {
+    expect(DEFAULT_PREFERENCES.openCockpitOnLaunch).toBe(true);
+    expect(parsePreferences({}).openCockpitOnLaunch).toBe(true);
+    expect(parsePreferences({ openCockpitOnLaunch: false }).openCockpitOnLaunch).toBe(false);
+    expect(parsePreferences({ openCockpitOnLaunch: 'yes' }).openCockpitOnLaunch).toBe(true);
+    const storage = memoryStorage();
+    writePreferences({ ...DEFAULT_PREFERENCES, openCockpitOnLaunch: false }, storage);
+    expect(readPreferences(storage).openCockpitOnLaunch).toBe(false);
+  });
 });

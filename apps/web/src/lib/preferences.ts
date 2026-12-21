@@ -25,6 +25,8 @@ export interface Preferences {
   collapseLongMessages: boolean;
   expandDiffViewer: boolean;
   showWelcomeTour: boolean;
+  /** C1: show the Cockpit landing dashboard at startup (off reopens the last session). */
+  openCockpitOnLaunch: boolean;
   /** P3.10: native desktop notifications on run completion / PR created. */
   notifications: boolean;
   defaultComposerMode: DefaultComposerMode;
@@ -38,6 +40,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   collapseLongMessages: true,
   expandDiffViewer: true,
   showWelcomeTour: true,
+  openCockpitOnLaunch: true,
   notifications: true,
   defaultComposerMode: 'build',
   defaultReasoningEffort: 'max',
@@ -102,6 +105,7 @@ export function parsePreferences(raw: unknown): Preferences {
     ),
     expandDiffViewer: booleanOr(record.expandDiffViewer, DEFAULT_PREFERENCES.expandDiffViewer),
     showWelcomeTour: booleanOr(record.showWelcomeTour, DEFAULT_PREFERENCES.showWelcomeTour),
+    openCockpitOnLaunch: booleanOr(record.openCockpitOnLaunch, DEFAULT_PREFERENCES.openCockpitOnLaunch),
     notifications: booleanOr(record.notifications, DEFAULT_PREFERENCES.notifications),
     defaultComposerMode,
     defaultReasoningEffort,
