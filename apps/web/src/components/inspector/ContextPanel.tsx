@@ -6,6 +6,7 @@ import { Heatmap } from '@/components/widgets/Heatmap';
 import { Sparkline } from '@/components/widgets/Sparkline';
 import { toast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
+import { subscribeSettingsChanged } from '@/lib/settings-sync';
 import {
   cn,
   formatCost,
@@ -37,25 +38,29 @@ export function ContextPanel() {
 
   useEffect(() => {
     let cancelled = false;
+    const applySettings = (settings: { auto_compact_enabled: boolean; auto_compact_ratio: number }) => {
+      setAutoCompactConfig({
+        enabled: Boolean(settings.auto_compact_enabled),
+        ratio:
+          typeof settings.auto_compact_ratio === 'number' &&
+          settings.auto_compact_ratio >= 0.5 &&
+          settings.auto_compact_ratio <= 0.95
+            ? settings.auto_compact_ratio
+            : 0.85,
+      });
+    };
     void api.settings
       .get()
       .then((settings) => {
-        if (cancelled) return;
-        setAutoCompactConfig({
-          enabled: Boolean(settings.auto_compact_enabled),
-          ratio:
-            typeof settings.auto_compact_ratio === 'number' &&
-            settings.auto_compact_ratio >= 0.5 &&
-            settings.auto_compact_ratio <= 0.95
-              ? settings.auto_compact_ratio
-              : 0.85,
-        });
+        if (!cancelled) applySettings(settings);
       })
       .catch(() => {
         // Advisory only; defaults to 85% manual.
       });
+    const unsubscribe = subscribeSettingsChanged(applySettings);
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
@@ -177,7 +182,14 @@ export function ContextPanel() {
               {usagePercent.toFixed(1)}%
             </p>
           </div>
-          <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            role="progressbar"
+            aria-label="Context window usage"
+            aria-valuenow={Math.round(clampedUsage)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-muted"
+          >
             <div
               className={cn('h-full rounded-full transition-all duration-150', meterFillClass)}
               style={{ width: `${clampedUsage}%` }}

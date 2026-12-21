@@ -73,6 +73,10 @@ interface AgentFeedProps {
   workspaceId?: string | null;
   /** P2.10: called after a turn is reverted so runs/diff state can refresh. */
   onTurnReverted?: (result: RevertTurnResult) => void;
+  /** Citations streamed live before the turn persists its final parts_json. */
+  liveCitations?: CitationItem[];
+  /** Auto-compaction marker emitted live during the current streaming turn. */
+  liveAutoCompact?: CompactEvent | null;
 }
 
 const QUICK_STARTS = [
@@ -337,6 +341,8 @@ export function AgentFeed({
   turnSnapshots,
   workspaceId = null,
   onTurnReverted,
+  liveCitations = [],
+  liveAutoCompact = null,
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
@@ -585,6 +591,10 @@ export function AgentFeed({
         );
       })}
 
+      {liveAutoCompact ? <CompactSummaryMarker info={liveAutoCompact} /> : null}
+      {liveCitations.length > 0 ? (
+        <CitationList citations={liveCitations} idPrefix="live-cite" />
+      ) : null}
       {activity ? <AgentActivityIndicator activity={activity} /> : null}
     </MessageGroup>
   );
@@ -611,7 +621,7 @@ function CompactSummaryMarker({ info }: { info: CompactEvent }) {
         ) : null}
       </div>
       {open && info.summary ? (
-        <div className="mt-2 border-t border-border pt-2">
+        <div className="mt-2 max-h-72 overflow-y-auto border-t border-border pt-2">
           <MarkdownText text={info.summary} className="text-code text-foreground" />
         </div>
       ) : null}

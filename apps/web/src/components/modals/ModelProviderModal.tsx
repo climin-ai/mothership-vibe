@@ -298,6 +298,24 @@ export function ModelProviderModal() {
     }
   }
 
+  async function handleProtocolChange(protocol: 'auto' | 'openai' | 'messages'): Promise<void> {
+    if (!draftProvider || savingKey) return;
+    setSavingKey(true);
+    setError(null);
+    try {
+      await api.providers.update(draftProvider.id, { protocol });
+      await refreshProviders();
+      loadedModelsRef.current.delete(draftProvider.id);
+      await fetchModels(draftProvider.id, true);
+    } catch (caught) {
+      setError(
+        caught instanceof ApiClientError ? caught.message : 'Could not update the provider protocol.',
+      );
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
   async function handleSaveKey(): Promise<void> {
     if (!draftProvider || apiKey.trim().length === 0 || savingKey) return;
 
@@ -758,19 +776,39 @@ export function ModelProviderModal() {
 
           {draftProvider ? (
             <div className="border-t border-border px-4 py-3">
-              <label htmlFor={keyId} className="mb-1.5 block text-ui text-muted-foreground">
-                {draftProvider.name} API key
-                <span
-                  className={cn(
-                    'ms-2 rounded border px-1 py-0.5 font-mono text-micro',
-                    draftProvider.has_api_key
-                      ? 'border-success-border bg-success-bg text-success-text'
-                      : 'border-border bg-background text-muted-foreground',
-                  )}
-                >
-                  {draftProvider.has_api_key ? 'key saved' : 'no key'}
-                </span>
-              </label>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={keyId} className="block text-ui text-muted-foreground">
+                  {draftProvider.name} API key
+                  <span
+                    className={cn(
+                      'ms-2 rounded border px-1 py-0.5 font-mono text-micro',
+                      draftProvider.has_api_key
+                        ? 'border-success-border bg-success-bg text-success-text'
+                        : 'border-border bg-background text-muted-foreground',
+                    )}
+                  >
+                    {draftProvider.has_api_key ? 'key saved' : 'no key'}
+                  </span>
+                </label>
+                <label className="flex items-center gap-1.5 text-micro text-muted-foreground">
+                  <span>Protocol</span>
+                  <select
+                    aria-label={`${draftProvider.name} protocol`}
+                    value={draftProvider.protocol ?? 'auto'}
+                    disabled={savingKey}
+                    onChange={(event) => {
+                      void handleProtocolChange(
+                        event.target.value as 'auto' | 'openai' | 'messages',
+                      );
+                    }}
+                    className="rounded-md border border-border-strong bg-background px-2 py-0.5 font-mono text-micro text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  >
+                    <option value="auto">auto</option>
+                    <option value="openai">openai</option>
+                    <option value="messages">messages</option>
+                  </select>
+                </label>
+              </div>
 
               <div className="flex gap-2">
                 <input

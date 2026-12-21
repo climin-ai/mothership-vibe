@@ -36,9 +36,11 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import {
   formatCompactNotice,
+  readCitationPart,
   readCompactEvent,
   type CompactEvent,
 } from '@/lib/compact-events';
+import type { CitationItem } from '@/components/agents/citations';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
@@ -361,6 +363,8 @@ function AgentCanvas({
   const [runFailed, setRunFailed] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [compactNotice, setCompactNotice] = useState<CompactEvent | null>(null);
+  const [liveAutoCompact, setLiveAutoCompact] = useState<CompactEvent | null>(null);
+  const [liveCitations, setLiveCitations] = useState<CitationItem[]>([]);
   const compactNotifiedRunRef = useRef(false);
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
@@ -402,6 +406,8 @@ function AgentCanvas({
   useEffect(() => {
     clearDrafts();
     setCompactNotice(null);
+    setLiveAutoCompact(null);
+    setLiveCitations([]);
     compactNotifiedRunRef.current = false;
   }, [activeSession?.id, clearDrafts]);
 
@@ -596,10 +602,36 @@ function AgentCanvas({
     transport,
     messages: initialMessages,
     onData: (part) => {
+      const citation = readCitationPart(
+        part as { type?: unknown; data?: unknown },
+        `live-cit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      );
+      if (citation) {
+        let domain: string | undefined;
+        try {
+          domain = new URL(citation.url).hostname;
+        } catch {
+          domain = undefined;
+        }
+        setLiveCitations((current) => {
+          if (current.some((item) => item.url === citation.url)) return current;
+          return [
+            ...current,
+            {
+              id: citation.id,
+              title: citation.title,
+              url: citation.url,
+              ...(domain ? { domain } : {}),
+            },
+          ];
+        });
+        return;
+      }
       const compact = readCompactEvent(part as { type?: unknown; data?: unknown });
       if (!compact) return;
       if (compact.event === 'auto_compacted') {
         setCompactNotice(null);
+        setLiveAutoCompact(compact);
         compactNotifiedRunRef.current = true;
         toast.info(formatCompactNotice(compact));
         return;
@@ -801,6 +833,8 @@ function AgentCanvas({
     (prompt: string, parts: UIMessage['parts']) => {
       setError(null);
       setRunFailed(false);
+      setLiveAutoCompact(null);
+      setLiveCitations([]);
       compactNotifiedRunRef.current = false;
       lastSubmittedRef.current = prompt;
       setInput('');
@@ -1030,6 +1064,8 @@ function AgentCanvas({
           workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
           turnSnapshots={turnSnapshots}
           onTurnReverted={handleTurnReverted}
+          liveCitations={streaming ? liveCitations : []}
+          liveAutoCompact={streaming ? liveAutoCompact : null}
         />
 
         {!isChatMode ? (

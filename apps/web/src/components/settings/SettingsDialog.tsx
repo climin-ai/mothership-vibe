@@ -11,6 +11,7 @@ import {
   type ReasoningEffort,
 } from '@mothership/shared';
 import { ApiClientError, api, type AppSettings, type SettingsPatch } from '@/lib/api';
+import { notifySettingsChanged } from '@/lib/settings-sync';
 import { cn, formatBytes } from '@/lib/utils';
 import {
   getThemePreference,
@@ -160,7 +161,9 @@ export function SettingsDialog({
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [confirmRemoveProviderId, setConfirmRemoveProviderId] = useState<string | null>(null);
   const [providerActionId, setProviderActionId] = useState<string | null>(null);
-  const [providerActionKind, setProviderActionKind] = useState<'default' | 'remove' | null>(null);
+  const [providerActionKind, setProviderActionKind] = useState<
+    'default' | 'remove' | 'protocol' | null
+  >(null);
   const [modelActionId, setModelActionId] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectName, setConnectName] = useState('');
@@ -529,6 +532,27 @@ export function SettingsDialog({
     }
   }
 
+  async function handleProviderProtocolChange(
+    providerId: string,
+    protocol: 'auto' | 'openai' | 'messages',
+  ): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('protocol');
+    setProviderError(null);
+    try {
+      await api.providers.update(providerId, { protocol });
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not update the provider protocol.',
+      );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
+    }
+  }
+
   async function handleSetDefaultProvider(providerId: string): Promise<void> {
     if (providerActionId) return;
     setProviderActionId(providerId);
@@ -633,6 +657,7 @@ export function SettingsDialog({
     try {
       const next = await api.settings.update(patch);
       setAppSettings(next);
+      notifySettingsChanged(next);
       setTimeoutDraft(String(next.shell_timeout_seconds));
       setShellNotice(kind === 'auto_compact' ? 'Settings saved.' : 'Shell settings saved.');
       // Refresh /system so the composer, status strip and sandbox status show
@@ -1120,6 +1145,30 @@ export function SettingsDialog({
                               </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {provider.effective_protocol === 'messages' ? (
+                                <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
+                                  messages
+                                </span>
+                              ) : null}
+                              <label htmlFor={`settings-provider-protocol-${provider.id}`} className="sr-only">
+                                {provider.name} protocol
+                              </label>
+                              <select
+                                id={`settings-provider-protocol-${provider.id}`}
+                                value={provider.protocol ?? 'auto'}
+                                disabled={providerActionId !== null}
+                                onChange={(event) => {
+                                  void handleProviderProtocolChange(
+                                    provider.id,
+                                    event.target.value as 'auto' | 'openai' | 'messages',
+                                  );
+                                }}
+                                className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                <option value="auto">auto</option>
+                                <option value="openai">openai</option>
+                                <option value="messages">messages</option>
+                              </select>
                               <span
                                 className={cn(
                                   'rounded border px-1.5 py-0.5 font-mono text-micro',
@@ -1804,6 +1853,9 @@ export function SettingsDialog({
 
                       <div className="mt-3 border-t border-border pt-3">
                         <p className="label-micro">Compaction threshold</p>
+                        <p className="mt-1 text-micro text-muted-foreground">
+                          Triggers auto-compaction when enabled, or the warning banner when off.
+                        </p>
                         <div
                           role="radiogroup"
                           aria-label="Compaction threshold"
