@@ -221,22 +221,26 @@ func buildModelAttachments(items []services.ChatAttachment, vision bool) ([]agen
 	return texts, images
 }
 
-// supportsVision reports whether the selected model accepts image input: the
-// provider's model list wins when it knows the model, otherwise the provider's
-// supports_vision flag.
-func (h *ChatHandler) supportsVision(ctx context.Context, provider *db.Provider, modelID string) bool {
+// Resolve both controls from the same catalog. An old session's effort
+// must not carry over to a model that no longer advertises that level.
+func (h *ChatHandler) modelControls(ctx context.Context, provider *db.Provider, modelID, effort string) (bool, string) {
 	if h.deps.Providers != nil && provider.ID != "" {
 		mctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		if res, err := h.deps.Providers.Models(mctx, provider.ID, false); err == nil {
 			for _, m := range res.Models {
 				if m.ID == modelID {
-					return m.SupportsVision
+					for _, level := range m.ReasoningLevels {
+						if effort == level {
+							return m.SupportsVision, effort
+						}
+					}
+					return m.SupportsVision, "default"
 				}
 			}
 		}
 	}
-	return provider.SupportsVision
+	return provider.SupportsVision, "default"
 }
 
 // historyFromDB rebuilds the conversation history from stored messages. User
@@ -524,7 +528,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// --- Vision gate: images need a vision-capable model ----------------------
-	vision := h.supportsVision(ctx, provider, modelID)
+	vision, effort := h.modelControls(ctx, provider, modelID, effort)
 	for _, item := range resolvedAttachments {
 		if item.Record.Kind == "image" && !vision {
 			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable,

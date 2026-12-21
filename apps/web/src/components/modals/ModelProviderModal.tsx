@@ -40,6 +40,7 @@ import {
   filterModels,
   type PricingFilter,
 } from '@/lib/model-filters';
+import { providerTier } from '@/lib/provider-presets';
 import { buildProviderCreateInput } from '@/lib/provider-form';
 import { cn } from '@/lib/utils';
 import { isVisibleElement } from '@/lib/focus';
@@ -123,10 +124,14 @@ export function ModelProviderModal() {
     setLoadingModels((current) => ({ ...current, [providerId]: true }));
 
     try {
-      const response = await api.providers.models(providerId);
+      const response = await api.providers.models(providerId, force);
       if (requestSeqRef.current.get(providerId) !== sequence) return;
       loadedModelsRef.current.add(providerId);
-      setProviderModels((current) => ({ ...current, [providerId]: response.data }));
+      const provider = providersRef.current.find((entry) => entry.id === providerId);
+      const models = response.source === 'fallback' && provider && !response.data.length
+        ? fallbackModelOptions(provider)
+        : response.data;
+      setProviderModels((current) => ({ ...current, [providerId]: models }));
       setModelMeta((current) => ({
         ...current,
         [providerId]: {
@@ -188,7 +193,7 @@ export function ModelProviderModal() {
     if (!providerModalOpen) return;
 
     loadedModelsRef.current.clear();
-    requestSeqRef.current.clear();
+    // Keep request generations monotonic across closes and reopens.
     setProviderModels({});
     setModelMeta({});
     setLoadingModels({});
@@ -201,7 +206,7 @@ export function ModelProviderModal() {
     setProviderModels(initial);
 
     for (const provider of providersRef.current) {
-      if (provider.has_api_key) void fetchModels(provider.id, true);
+      if (provider.has_api_key) void fetchModels(provider.id);
     }
   }, [providerModalOpen, fetchModels]);
 
@@ -212,7 +217,7 @@ export function ModelProviderModal() {
 
   const modelsForProvider = (provider: ProviderDto): ProviderModelOption[] => {
     if (!provider.has_api_key) return [];
-    return providerModels[provider.id] ?? fallbackModelOptions(provider);
+    return filterModels(providerModels[provider.id] ?? fallbackModelOptions(provider), { pricingFilter: providerTier(provider.id) });
   };
 
   const grouped = useMemo(() => {
@@ -221,7 +226,7 @@ export function ModelProviderModal() {
     return providers
       .map((provider) => {
         const allModels = provider.has_api_key
-          ? (providerModels[provider.id] ?? fallbackModelOptions(provider))
+          ? modelsForProvider(provider)
           : [];
         const models = filterModels(allModels, { query, pricingFilter });
         const providerNameMatch =
@@ -239,7 +244,7 @@ export function ModelProviderModal() {
       providers
         .filter((provider) => provider.has_api_key)
         .flatMap((provider) =>
-          filterModels(providerModels[provider.id] ?? fallbackModelOptions(provider), {
+          filterModels(modelsForProvider(provider), {
             query,
             pricingFilter: 'all',
           }),
@@ -249,7 +254,7 @@ export function ModelProviderModal() {
   const counts = useMemo(() => countModelsByPricing(queryFilteredModels), [queryFilteredModels]);
   const filteredModelCount = grouped.reduce((total, group) => total + group.models.length, 0);
   const showEmpty =
-    (pricingFilter !== 'all' || query.trim().length > 0) && filteredModelCount === 0;
+    (draftProvider?.has_api_key || pricingFilter !== 'all' || query.trim().length > 0) && filteredModelCount === 0;
   const emptyText =
     providers.length === 0 ? 'No providers added yet.' : emptyModelsMessage(pricingFilter, query);
 
@@ -291,6 +296,7 @@ export function ModelProviderModal() {
       setAddOpen(false);
       setDraftProviderId(created.id);
       setDraftModelId(created.default_model);
+      setDraftEffort('default');
       selectModel(created.id, created.default_model);
       setProviderModels((current) => ({
         ...current,
@@ -358,6 +364,7 @@ export function ModelProviderModal() {
     if (
       savingSelection ||
       !draftProvider ||
+      !draftModel ||
       !canUseModelSelection(draftProvider, draftModelId) ||
       !draftModelId
     ) {
@@ -368,9 +375,9 @@ export function ModelProviderModal() {
     setError(null);
 
     try {
-      await persistSelection(draftProvider.id, draftModelId, draftEffort);
+      await persistSelection(draftProvider.id, draftModelId, effectiveEffort);
       selectModel(draftProvider.id, draftModelId);
-      setReasoningEffort(draftEffort);
+      setReasoningEffort(effectiveEffort);
       setProviderModalOpen(false);
     } catch (caught) {
       setError(
@@ -393,6 +400,7 @@ export function ModelProviderModal() {
     ? draftModels.find((model) => model.id === draftModelId)
     : undefined;
   const advertisedLevels = draftModel?.reasoning_levels ?? [];
+  const effectiveEffort = advertisedLevels.includes(draftEffort) ? draftEffort : 'default';
 
   return (
     <Dialog open={providerModalOpen} onOpenChange={handleOpenChange}>
@@ -599,6 +607,7 @@ export function ModelProviderModal() {
                         type="button"
                         aria-pressed={draftProviderId === provider.id}
                         onClick={() => {
+                          if (draftProviderId !== provider.id) setDraftEffort('default');
                           setDraftProviderId(provider.id);
                           setDraftModelId((current) =>
                             draftProviderId === provider.id && current
@@ -673,6 +682,7 @@ export function ModelProviderModal() {
                           onClick={() => {
                             if (locked) return;
                             setDraftProviderId(provider.id);
+                            if (model.id !== draftModelId || draftProviderId !== provider.id) setDraftEffort('default');
                             setDraftModelId(model.id);
                           }}
                           className={cn(
@@ -686,7 +696,7 @@ export function ModelProviderModal() {
                         >
                           <span className="min-w-0">
                             <span className="flex items-center gap-1.5">
-                              <span className="truncate" title={model.label}>
+                              <span className="truncate" title={model.id}>
                                 {model.label}
                               </span>
                               {model.supports_vision === true ? (
@@ -699,6 +709,8 @@ export function ModelProviderModal() {
                                   Images
                                 </AnimatedBadge>
                               ) : null}
+                              {model.supported_inputs?.includes('audio') && <span className="text-micro">Audio</span>}
+                              {model.context_limit && <span className="text-micro">{model.context_limit.toLocaleString()} tokens</span>}
                               {model.pricing_tier === 'free' ? (
                                 <AnimatedBadge
                                   status="success"
@@ -720,12 +732,6 @@ export function ModelProviderModal() {
                                 </AnimatedBadge>
                               ) : null}
                             </span>
-                            <span
-                              className="block truncate font-mono text-code text-muted-foreground"
-                              title={model.id}
-                            >
-                              {model.id}
-                            </span>
                           </span>
                           {isSelected && !locked ? (
                             <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -745,8 +751,8 @@ export function ModelProviderModal() {
             <div className="w-full border-t border-border px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
               <p className="label-micro">Reasoning level</p>
               <div className="mt-1.5 flex flex-col gap-1">
-                {REASONING_EFFORTS.map((effort) => {
-                  const isSelected = draftEffort === effort;
+                {REASONING_EFFORTS.filter((level) => level === 'default' || advertisedLevels.includes(level)).map((effort) => {
+                  const isSelected = effectiveEffort === effort;
                   const isAdvertised = advertisedLevels.includes(effort);
 
                   return (
@@ -907,6 +913,7 @@ export function ModelProviderModal() {
             disabled={
               savingSelection ||
               !draftProvider ||
+              !draftModel ||
               !canUseModelSelection(draftProvider, draftModelId)
             }
           >
@@ -958,5 +965,5 @@ function formatReasoningSummary(model: ProviderModelOption | undefined): string 
 function formatSupportedInputs(model: ProviderModelOption | undefined): string[] {
   const inputs = model?.supported_inputs;
   if (!inputs || inputs.length === 0) return ['Text'];
-  return inputs.map((input) => (input === 'text' ? 'Text' : input === 'image' ? 'Image' : 'Tools'));
+  return inputs.map((input) => (input === 'text' ? 'Text' : input === 'image' ? 'Image' : input === 'audio' ? 'Audio' : 'Tools'));
 }

@@ -269,7 +269,7 @@ describe('settings correctness contracts', () => {
     expect(settings).toContain('if (removeOpen) return false;');
     expect(settings).toContain('connectOpen');
     expect(settings).toContain('clearSensitiveDrafts');
-    expect(settings).toContain('setProviderKeys({})');
+    expect(settings).toContain("setConnectApiKey('')");
     expect(settings).not.toContain('setProjectPats');
     expect(settings).toContain('providerActionId');
     expect(settings).toContain('providerActionKind');

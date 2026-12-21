@@ -246,7 +246,7 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 		mode = m
 	}
 
-	effort := "max"
+	effort := "default"
 	if in.ReasoningEffort != nil {
 		e := strings.TrimSpace(*in.ReasoningEffort)
 		if !reasoningEfforts[e] {

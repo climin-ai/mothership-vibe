@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,11 +93,15 @@ type ProviderDTO struct {
 
 // ModelOption is one entry of GET /providers/{id}/models.
 type ModelOption struct {
-	ID             string `json:"id"`
-	Name           string `json:"name,omitempty"`
-	ContextLength  int    `json:"context_length,omitempty"`
-	SupportsVision bool   `json:"supports_vision"`
-	Pricing        any    `json:"pricing"`
+	ID                string   `json:"id"`
+	Name              string   `json:"name,omitempty"`
+	ContextLength     int      `json:"context_length,omitempty"`
+	SupportsVision    bool     `json:"supports_vision"`
+	PricingTier       string   `json:"pricing_tier,omitempty"`
+	SupportedInputs   []string `json:"supported_inputs,omitempty"`
+	SupportsReasoning bool     `json:"supports_reasoning,omitempty"`
+	ReasoningLevels   []string `json:"reasoning_levels,omitempty"`
+	Pricing           any      `json:"pricing"`
 }
 
 // ProviderModels is the response of GET /providers/{id}/models.
@@ -171,9 +174,10 @@ type ProviderService struct {
 	secrets *secrets.Store
 	client  *http.Client
 
-	mu    sync.Mutex
-	cache map[string]modelsCacheEntry
-	now   func() time.Time
+	mu             sync.Mutex
+	cache          map[string]modelsCacheEntry
+	catalogVersion map[string]uint64
+	now            func() time.Time
 
 	// onDefaultChange is called with the new default provider ID whenever the
 	// default changes through Create/Update/Delete/SetDefault ("" when none is
@@ -247,11 +251,12 @@ func NewProviderService(q *db.Queries, secretStore *secrets.Store, client *http.
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
 	return &ProviderService{
-		q:       q,
-		secrets: secretStore,
-		client:  client,
-		cache:   make(map[string]modelsCacheEntry),
-		now:     time.Now,
+		q:              q,
+		secrets:        secretStore,
+		client:         client,
+		cache:          make(map[string]modelsCacheEntry),
+		catalogVersion: make(map[string]uint64),
+		now:            time.Now,
 	}
 }
 
@@ -575,6 +580,14 @@ func (s *ProviderService) Delete(ctx context.Context, id string) (string, error)
 // Models returns the provider's models: live fetch with a 5-minute cache and
 // the static catalog as fallback (docs/API.md §4.6).
 func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) (*ProviderModels, error) {
+	// A key change or newer refresh must win over any older HTTP response.
+	s.mu.Lock()
+	if refresh {
+		s.catalogVersion[id]++
+		delete(s.cache, id)
+	}
+	version := s.catalogVersion[id]
+	s.mu.Unlock()
 	p, err := s.q.GetProvider(ctx, id)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -608,7 +621,7 @@ func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) (
 		result.Source = "fallback"
 		result.Warning = "Add an API key to load models live."
 		result.Models = catalogFor(p.Slug)
-		s.storeCache(p.ID, result)
+		s.storeCache(p.ID, version, result)
 		return result, nil
 	}
 
@@ -617,7 +630,7 @@ func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) (
 		result.Source = "fallback"
 		result.Warning = "Stored API key could not be decrypted; using the built-in catalog."
 		result.Models = catalogFor(p.Slug)
-		s.storeCache(p.ID, result)
+		s.storeCache(p.ID, version, result)
 		return result, nil
 	}
 
@@ -626,19 +639,22 @@ func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) (
 		result.Source = "fallback"
 		result.Warning = fmt.Sprintf("Live model list unavailable (%s); using the built-in catalog.", liveErr.Error())
 		result.Models = catalogFor(p.Slug)
-		s.storeCache(p.ID, result)
+		s.storeCache(p.ID, version, result)
 		return result, nil
 	}
 
 	result.Source = "live"
 	result.Models = models
-	s.storeCache(p.ID, result)
+	s.storeCache(p.ID, version, result)
 	return result, nil
 }
 
-func (s *ProviderService) storeCache(providerID string, result *ProviderModels) {
+func (s *ProviderService) storeCache(providerID string, version uint64, result *ProviderModels) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.catalogVersion[providerID] != version {
+		return
+	}
 	s.cache[providerID] = modelsCacheEntry{
 		models:    result.Models,
 		source:    result.Source,
@@ -650,6 +666,7 @@ func (s *ProviderService) storeCache(providerID string, result *ProviderModels) 
 func (s *ProviderService) invalidateCache(providerID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.catalogVersion[providerID]++
 	delete(s.cache, providerID)
 }
 
@@ -660,16 +677,6 @@ func catalogFor(slug string) []ModelOption {
 		return out
 	}
 	return []ModelOption{}
-}
-
-type liveModelsResponse struct {
-	Data []struct {
-		ID             string `json:"id"`
-		Name           string `json:"name"`
-		DisplayName    string `json:"display_name"`
-		ContextLength  int    `json:"context_length"`
-		SupportsVision bool   `json:"supports_vision"`
-	} `json:"data"`
 }
 
 // fetchLiveModels calls GET {base_url}/models with auto-detected protocol.
@@ -693,6 +700,50 @@ func (s *ProviderService) fetchLiveModelsWithProtocol(ctx context.Context, baseU
 			modelsURL = trimmed + "/v1/models"
 		}
 	}
+	// Follow opaque cursors on the original endpoint only. Never forward credentials to a supplied next URL.
+	endpoint, err := url.Parse(modelsURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid model endpoint")
+	}
+	client := *s.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	seen := map[string]bool{}
+	out := make([]ModelOption, 0)
+	for page := 0; page < 100; page++ {
+		parsed, err := fetchCatalogPage(ctx, &client, endpoint.String(), nativeMessages, apiKey)
+		if err != nil {
+			return nil, err
+		}
+		if parsed.Data == nil {
+			return nil, fmt.Errorf("missing model list")
+		}
+		for _, entry := range parsed.Data {
+			model := normalizeModel(entry)
+			if model.ID != "" && !seen[model.ID] {
+				seen[model.ID] = true
+				out = append(out, model)
+			}
+		}
+		query := endpoint.Query()
+		switch {
+		case parsed.HasMore && parsed.LastID != "":
+			query.Set("after_id", parsed.LastID)
+		case parsed.NextPageToken != "":
+			query.Set("pageToken", parsed.NextPageToken)
+		case parsed.HasMore:
+			return nil, fmt.Errorf("missing model cursor")
+		default:
+			return out, nil
+		}
+		if endpoint.RawQuery == query.Encode() {
+			return nil, fmt.Errorf("repeated model cursor")
+		}
+		endpoint.RawQuery = query.Encode()
+	}
+	return nil, fmt.Errorf("too many model pages")
+}
+
+func fetchCatalogPage(ctx context.Context, client *http.Client, modelsURL string, nativeMessages bool, apiKey string) (*liveModelsResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
 	if err != nil {
 		return nil, err
@@ -705,7 +756,7 @@ func (s *ProviderService) fetchLiveModelsWithProtocol(ctx context.Context, baseU
 	}
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -714,31 +765,15 @@ func (s *ProviderService) fetchLiveModelsWithProtocol(ctx context.Context, baseU
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 		return nil, fmt.Errorf("provider returned HTTP %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
 	if err != nil {
 		return nil, err
 	}
-	var parsed liveModelsResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
+	parsed, err := decodeModels(body)
+	if err != nil {
 		return nil, fmt.Errorf("invalid model list JSON")
 	}
-	out := make([]ModelOption, 0, len(parsed.Data))
-	for _, m := range parsed.Data {
-		if strings.TrimSpace(m.ID) == "" {
-			continue
-		}
-		name := m.Name
-		if name == "" {
-			name = m.DisplayName
-		}
-		out = append(out, ModelOption{
-			ID:             m.ID,
-			Name:           name,
-			ContextLength:  m.ContextLength,
-			SupportsVision: m.SupportsVision,
-		})
-	}
-	return out, nil
+	return &parsed, nil
 }
 
 // mapConstraintErr converts SQLite UNIQUE/CHECK errors into a conflict.

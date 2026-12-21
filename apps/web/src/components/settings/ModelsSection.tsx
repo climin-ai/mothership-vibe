@@ -1,4 +1,5 @@
 import { Refresh, Search } from '@neaticons/react';
+import { providerTier } from '@/lib/provider-presets';
 import type { ProviderDto, ProviderModelOption } from '@mothership/shared';
 import { Button } from '@/components/ui/button';
 import { StatefulButton } from '@/components/motion/button';
@@ -32,16 +33,6 @@ export interface ModelsSectionProps {
   modelError: string | null;
   onRefreshAll: () => void;
   onSetDefaultModel: (providerId: string, modelId: string) => void;
-}
-
-/** Avoid printing the exact same slug twice when label === id. */
-function modelTitles(model: ProviderModelOption): { primary: string; secondary: string | null } {
-  const label = model.label.trim();
-  const id = model.id.trim();
-  if (!label || label.toLowerCase() === id.toLowerCase()) {
-    return { primary: id, secondary: null };
-  }
-  return { primary: label, secondary: id };
 }
 
 export function ModelsSection({
@@ -152,6 +143,9 @@ export function ModelsSection({
                 <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
                   <CollapsibleTrigger className="flex-1 px-0 py-0 text-start">
                     <span className="label-micro">{displayName}</span>
+                    {providerTier(provider.id) !== 'all' && (
+                      <span className="ms-2 text-micro text-muted-foreground">{providerTier(provider.id)} only</span>
+                    )}
                     <span className="ms-2 font-mono text-micro text-muted-foreground tabular-nums">
                       {filtered.length}
                     </span>
@@ -163,10 +157,11 @@ export function ModelsSection({
                   ) : null}
                 </div>
                 <CollapsibleContent>
+                  {models.length === 0 && <p className="p-4 text-ui text-muted-foreground">No matching models. Check the key or change the filter in Providers.</p>}
                   <div className="divide-y divide-border">
                     {filtered.map((model) => {
                       const tier = effectivePricingTier(model);
-                      const { primary, secondary } = modelTitles(model);
+                      const primary = model.label.trim() || model.id;
                       const isDefault = provider.default_model === model.id && provider.is_default;
                       const contextLabel = model.context_limit
                         ? `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k`
@@ -181,7 +176,7 @@ export function ModelsSection({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className="truncate font-mono text-code font-medium text-foreground"
-                                title={primary}
+                                title={model.id}
                               >
                                 {primary}
                               </span>
@@ -190,6 +185,12 @@ export function ModelsSection({
                                   Images
                                 </AnimatedBadge>
                               ) : null}
+                              {model.supported_inputs?.includes('audio') && (
+                                <AnimatedBadge status="neutral" size="sm" showIcon={false}>Audio</AnimatedBadge>
+                              )}
+                              {model.supports_reasoning && (
+                                <AnimatedBadge status="neutral" size="sm" showIcon={false}>Reasoning</AnimatedBadge>
+                              )}
                               {tier === 'free' ? (
                                 <AnimatedBadge status="success" size="sm" showIcon={false}>
                                   Free
@@ -206,14 +207,6 @@ export function ModelsSection({
                                 </span>
                               ) : null}
                             </div>
-                            {secondary ? (
-                              <p
-                                className="mt-0.5 truncate font-mono text-micro text-muted-foreground"
-                                title={secondary}
-                              >
-                                {secondary}
-                              </p>
-                            ) : null}
                           </div>
 
                           {isDefault ? (

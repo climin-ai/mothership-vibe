@@ -57,7 +57,7 @@ func TestCreateCodeAndChatSessions(t *testing.T) {
 	if code.ModelID != "climin/code-fast" {
 		t.Fatalf("model_id = %q, want provider default climin/code-fast", code.ModelID)
 	}
-	if code.Mode != "build" || code.ReasoningEffort != "max" || code.PermissionMode != "folder_jail" {
+	if code.Mode != "build" || code.ReasoningEffort != "default" || code.PermissionMode != "folder_jail" {
 		t.Fatalf("defaults wrong: %+v", code)
 	}
 	if code.Title != "Fix retry logic" || code.TotalTokens != 0 || code.TotalCostUSD != 0 {

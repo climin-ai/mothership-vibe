@@ -38,9 +38,12 @@ export function hasRenderableParts(parts: UIMessage['parts']): boolean {
 }
 
 /** Drop assistant placeholders that have nothing to render; keep user turns. */
-export function visibleFeedMessages(messages: UIMessage[]): UIMessage[] {
+export function visibleFeedMessages(messages: UIMessage[], liveMessageId?: string): UIMessage[] {
   return messages.filter(
-    (message) => message.role !== 'assistant' || hasRenderableParts(message.parts),
+    (message) =>
+      message.role !== 'assistant' ||
+      hasRenderableParts(message.parts) ||
+      (message.id === liveMessageId && message.parts.some((part) => part.type === 'reasoning')),
   );
 }
 

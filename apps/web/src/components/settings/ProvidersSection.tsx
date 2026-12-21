@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Lock, Plus, Trash } from '@neaticons/react';
+import { Plus, Trash } from '@neaticons/react';
 import type { ProviderDto } from '@mothership/shared';
 import type { AppSettings } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,10 @@ import { StatefulButton } from '@/components/motion/button';
 import { Alert, AlertDescription } from '@/components/motion/alert';
 import { AnimatedBadge } from '@/components/motion/animated-badge';
 import { Checkbox } from '@/components/motion/checkbox';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/motion/collapsible';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { POPULAR_PROVIDERS, type PopularProviderPreset } from '@/lib/provider-presets';
+import type { PricingFilter } from '@/lib/model-filters';
+import type { ProviderProtocol } from '@mothership/shared';
 import { Input } from '@/components/motion/input';
 import {
   Select,
@@ -24,52 +27,9 @@ import {
   SettingGroupLabel,
 } from '@/components/settings/SettingsPrimitives';
 
-export interface PopularProviderPreset {
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-}
-
-export const POPULAR_PROVIDERS: PopularProviderPreset[] = [
-  {
-    name: 'Climin AI Gateway',
-    baseUrl: 'https://api.climin.ai/v1',
-    defaultModel: 'climin/code-fast',
-  },
-  {
-    name: 'Fireworks Nexus',
-    baseUrl: 'https://api.fireworks.ai/inference/v1',
-    defaultModel: 'auto',
-  },
-  {
-    name: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'openai/gpt-4o-mini',
-  },
-  { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
-  {
-    name: 'Groq',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'llama-3.3-70b-versatile',
-  },
-  {
-    name: 'Together AI',
-    baseUrl: 'https://api.together.xyz/v1',
-    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-  },
-  {
-    name: 'Custom OpenAI API',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o',
-  },
-];
-
 export interface ProvidersSectionProps {
   providers: ProviderDto[];
   appSettings: AppSettings | null;
-  providerKeys: Record<string, string>;
-  onProviderKeyChange: (providerId: string, value: string) => void;
-  savingProviderId: string | null;
   providerError: string | null;
   providerNotice: string | null;
   confirmRemoveProviderId: string | null;
@@ -79,8 +39,13 @@ export interface ProvidersSectionProps {
   onDefaultProviderChange: (providerId: string) => void;
   onSetDefaultProvider: (providerId: string) => void;
   onProviderProtocolChange: (providerId: string, protocol: 'auto' | 'openai' | 'messages') => void;
-  onSaveProviderKey: (providerId: string) => void;
   onRemoveProvider: (providerId: string) => void;
+  preset: PopularProviderPreset | null;
+  protocol: ProviderProtocol;
+  onProtocolChange: (value: ProviderProtocol) => void;
+  tier: PricingFilter;
+  onTierChange: (value: PricingFilter) => void;
+  onClearKey: (id: string) => void;
   connectOpen: boolean;
   onConnectOpenChange: (open: boolean) => void;
   connectName: string;
@@ -102,9 +67,6 @@ export interface ProvidersSectionProps {
 export function ProvidersSection({
   providers,
   appSettings,
-  providerKeys,
-  onProviderKeyChange,
-  savingProviderId,
   providerError,
   providerNotice,
   confirmRemoveProviderId,
@@ -114,8 +76,13 @@ export function ProvidersSection({
   onDefaultProviderChange,
   onSetDefaultProvider,
   onProviderProtocolChange,
-  onSaveProviderKey,
   onRemoveProvider,
+  preset,
+  protocol,
+  onProtocolChange,
+  tier,
+  onTierChange,
+  onClearKey,
   connectOpen,
   onConnectOpenChange,
   connectName,
@@ -133,32 +100,34 @@ export function ProvidersSection({
   onStartConnect,
   onConnectSubmit,
 }: ProvidersSectionProps) {
-  const [openKeyEditorId, setOpenKeyEditorId] = useState<string | null>(null);
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
 
   const defaultProviderId = providers.some((p) => p.id === appSettings?.default_provider_id)
     ? (appSettings?.default_provider_id ?? '')
     : (providers.find((p) => p.is_default)?.id ?? providers[0]?.id ?? '');
 
-  const connectedNames = new Set(providers.map((p) => p.name.trim().toLowerCase()));
-  const connectedHosts = new Set(providers.map((p) => displayEndpoint(p.base_url).toLowerCase()));
+  const custom = !preset?.id && preset?.name === 'Custom provider';
+  const editing = !!preset?.id;
+  const [query, setQuery] = useState('');
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
   return (
     <div className="flex flex-col gap-5">
       <SectionHeading
         title="AI providers"
-        description="Connected AI services, encrypted API keys, protocol overrides, and popular presets."
+        description="Choose a service and enter your API key. Keys are encrypted on this device."
       />
 
-      <SettingCard className={`overflow-visible p-4 ${openSelectId === 'default' ? 'relative z-30' : 'relative z-10'}`}>
+      <SettingCard
+        className={`overflow-visible p-4 ${openSelectId === 'default' ? 'relative z-30' : 'relative z-10'}`}
+      >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="min-w-0">
             <label htmlFor="settings-default-provider" className="label-micro">
               Default provider
             </label>
             <p className="mt-1 text-micro text-muted-foreground">
-              Used for new sessions, /next runs and Force runs unless a session picks another
-              provider. Saved in app settings and mirrored to the active provider.
+              Used for new sessions, /next and Force runs.
             </p>
           </div>
           <div className="w-full shrink-0 sm:w-64">
@@ -201,15 +170,12 @@ export function ProvidersSection({
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <SettingGroupLabel>Connected services ({providers.length})</SettingGroupLabel>
+        <SettingGroupLabel>Saved providers ({providers.length})</SettingGroupLabel>
         <div className="flex flex-col gap-2.5">
           {providers.map((provider) => {
-            const isBuiltIn =
-              provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
+            const isBuiltIn = provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
             const displayName = formatProviderName(provider.name);
             const isConfirmingRemove = confirmRemoveProviderId === provider.id;
-            const draftKey = providerKeys[provider.id] ?? '';
-            const keyOpen = openKeyEditorId === provider.id || !provider.has_api_key;
             const isSelectOpen = openSelectId === `proto-${provider.id}`;
 
             return (
@@ -258,7 +224,9 @@ export function ProvidersSection({
                           value={provider.protocol ?? 'auto'}
                           disabled={providerActionId !== null}
                           open={isSelectOpen}
-                          onOpenChange={(open) => setOpenSelectId(open ? `proto-${provider.id}` : null)}
+                          onOpenChange={(open) =>
+                            setOpenSelectId(open ? `proto-${provider.id}` : null)
+                          }
                           onValueChange={(value) =>
                             onProviderProtocolChange(
                               provider.id,
@@ -327,54 +295,57 @@ export function ProvidersSection({
                             className="border-error-border text-error-text hover:bg-error-bg"
                           >
                             <Trash aria-hidden="true" className="h-3.5 w-3.5" />
-                            <span>Remove</span>
+                            <span>Remove provider</span>
                           </Button>
                         )
                       ) : null}
                     </div>
                   </div>
 
-                  <Collapsible
-                    open={keyOpen}
-                    onOpenChange={(next) => setOpenKeyEditorId(next ? provider.id : null)}
-                  >
-                    {provider.has_api_key ? (
-                      <CollapsibleTrigger className="px-0 py-0 text-micro text-muted-foreground hover:text-foreground">
-                        {keyOpen ? 'Hide API key input' : 'Update API key'}
-                      </CollapsibleTrigger>
-                    ) : null}
-                    <CollapsibleContent>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                          <Input
-                            id={`settings-provider-key-${provider.id}`}
-                            type="password"
-                            autoComplete="off"
-                            aria-label={`${displayName} API key`}
-                            value={draftKey}
-                            onChange={(value) => onProviderKeyChange(provider.id, value)}
-                            placeholder={
-                              provider.has_api_key
-                                ? 'Paste a new API key to replace the saved one'
-                                : 'Paste your API key to connect'
-                            }
-                            leftIcon={<Lock aria-hidden="true" className="h-3.5 w-3.5" />}
-                          />
-                        </div>
-                        <StatefulButton
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          state={savingProviderId === provider.id ? 'loading' : 'idle'}
-                          disabled={savingProviderId === provider.id || draftKey.trim().length === 0}
-                          loadingText="Saving…"
-                          onClick={() => onSaveProviderKey(provider.id)}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        onStartConnect({
+                          id: provider.id,
+                          name: provider.name,
+                          baseUrl: provider.base_url,
+                          protocol: provider.protocol ?? 'auto',
+                          defaultModel: provider.default_model,
+                        })
+                      }
+                    >
+                      {provider.has_api_key ? 'Update' : 'Connect'}
+                    </Button>
+                    {provider.has_api_key &&
+                      (confirmKey === provider.id ? (
+                        <>
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            disabled={!!providerActionId}
+                            onClick={() => {
+                              setConfirmKey(null);
+                              onClearKey(provider.id);
+                            }}
+                          >
+                            Confirm remove key
+                          </Button>
+                          <Button size="xs" variant="ghost" onClick={() => setConfirmKey(null)}>
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => setConfirmKey(provider.id)}
                         >
-                          Save key
-                        </StatefulButton>
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
+                          Remove key
+                        </Button>
+                      ))}
+                  </div>
                 </div>
               </SettingCard>
             );
@@ -383,13 +354,21 @@ export function ProvidersSection({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-border pt-4">
-        <SettingGroupLabel>Popular providers</SettingGroupLabel>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {POPULAR_PROVIDERS.map((preset) => {
-            const isConnected =
-              preset.name !== 'Custom OpenAI API' &&
-              (connectedNames.has(preset.name.toLowerCase()) ||
-                connectedHosts.has(displayEndpoint(preset.baseUrl).toLowerCase()));
+        <SettingGroupLabel>Add a provider</SettingGroupLabel>
+        <Input type="search" aria-label="Find a provider" placeholder="Find a provider…" value={query} onChange={setQuery} />
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {POPULAR_PROVIDERS.filter((preset) =>
+            preset.name === 'Custom provider' || preset.name.toLowerCase().includes(query.trim().toLowerCase())
+          ).map((preset) => {
+            const existing =
+              preset.name === 'Custom provider'
+                ? undefined
+                : providers.find(
+                    (p) =>
+                      p.name.toLowerCase() === preset.name.toLowerCase() ||
+                      (!!preset.baseUrl && p.base_url.replace(/\/$/, '') === preset.baseUrl),
+                  );
+            const isConnected = existing?.has_api_key;
             return (
               <SettingCard
                 key={preset.name}
@@ -401,7 +380,11 @@ export function ProvidersSection({
                     className="truncate font-mono text-code text-muted-foreground"
                     title={preset.baseUrl}
                   >
-                    {displayEndpoint(preset.baseUrl)}
+                    {preset.baseUrl
+                      ? displayEndpoint(preset.baseUrl)
+                      : preset.note
+                        ? 'Gateway required'
+                        : 'Your own endpoint'}
                   </p>
                 </div>
                 {isConnected ? (
@@ -413,7 +396,21 @@ export function ProvidersSection({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => onStartConnect(preset)}
+                    onClick={() =>
+                      onStartConnect(
+                        existing
+                          ? {
+                              ...preset,
+                              id: existing.id,
+                              name: existing.name,
+                              baseUrl: existing.base_url,
+                              protocol:
+                                existing.protocol === 'messages' ? 'messages' : preset.protocol,
+                              defaultModel: existing.default_model,
+                            }
+                          : preset,
+                      )
+                    }
                     aria-label={`Connect ${preset.name}`}
                   >
                     <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -426,73 +423,135 @@ export function ProvidersSection({
         </div>
       </div>
 
-      {connectOpen ? (
-        <SettingCard className="p-4">
-          <form onSubmit={onConnectSubmit} className="flex flex-col gap-3">
-            <p className="text-ui font-semibold text-foreground">Add provider</p>
-            <div className="grid gap-3 sm:grid-cols-2">
+      {connectOpen && preset ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!connecting && !open) {
+              onConnectApiKeyChange('');
+              onConnectOpenChange(false);
+            }
+          }}
+        >
+          <DialogContent className="z-[60] max-h-[90dvh] overflow-y-auto">
+            <DialogTitle>{custom ? 'Custom provider' : preset.name}</DialogTitle>
+            <form onSubmit={onConnectSubmit} className="flex flex-col gap-4">
+              {preset.note && <p className="text-ui text-muted-foreground">{preset.note}</p>}
+              {custom && <Input label="Name" value={connectName} onChange={onConnectNameChange} />}
+              {!editing && preset.vertexUrl && (
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onConnectBaseUrlChange(preset.baseUrl);
+                      onConnectDefaultModelChange(preset.defaultModel);
+                      onConnectApiKeyChange('');
+                    }}
+                  >
+                    AI Studio
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onConnectBaseUrlChange(preset.vertexUrl ?? '');
+                      onConnectDefaultModelChange('');
+                      onConnectApiKeyChange('');
+                    }}
+                  >
+                    Vertex AI
+                  </Button>
+                </div>
+              )}
               <Input
-                label="Name"
-                value={connectName}
-                disabled={connecting}
-                onChange={onConnectNameChange}
-              />
-              <Input
-                label="API URL"
+                label="Base URL"
                 value={connectBaseUrl}
-                disabled={connecting}
+                disabled={editing || connecting}
                 onChange={onConnectBaseUrlChange}
               />
+              <label className="flex flex-col gap-1 text-ui">
+                Protocol
+                <select
+                  value={protocol}
+                  disabled={connecting}
+                  className="rounded-md border border-border bg-card p-2"
+                  onChange={(e) => onProtocolChange(e.target.value as ProviderProtocol)}
+                >
+                  <option value="openai">OpenAI · Chat Completions</option>
+                  <option value="messages">Anthropic · Messages</option>
+                  <option value="auto">Auto</option>
+                </select>
+              </label>
               <Input
-                label="Default model"
-                value={connectDefaultModel}
-                disabled={connecting}
-                onChange={onConnectDefaultModelChange}
-              />
-              <Input
-                label="API key (optional)"
+                label={editing && providers.find((p) => p.id === preset.id)?.has_api_key ? 'New API key (leave blank to keep)' : 'API key'}
                 type="password"
                 autoComplete="off"
                 value={connectApiKey}
                 disabled={connecting}
                 onChange={onConnectApiKeyChange}
               />
-            </div>
-            <Checkbox
-              checked={connectIsDefault}
-              disabled={connecting}
-              onCheckedChange={onConnectIsDefaultChange}
-              label="Set as default"
-            />
-            {connectError ? (
-              <Alert variant="destructive">
-                <AlertDescription>{connectError}</AlertDescription>
-              </Alert>
-            ) : null}
-            <div className="flex items-center gap-2">
-              <StatefulButton
-                type="submit"
-                size="sm"
-                state={connecting ? 'loading' : 'idle'}
+              <fieldset className="flex flex-wrap items-center gap-2">
+                <legend className="mb-2 text-ui">Models to show</legend>
+                {(['all', 'free', 'paid'] as const).map((value) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    aria-pressed={tier === value}
+                    variant={tier === value ? 'default' : 'outline'}
+                    onClick={() => onTierChange(value)}
+                  >
+                    {value === 'all' ? 'Both' : value === 'free' ? 'Free' : 'Paid'}
+                  </Button>
+                ))}
+              </fieldset>
+              <p className="text-micro text-muted-foreground">
+                Both includes unpriced models. Free selects the first free model if your default isn’t free.
+              </p>
+              <Input
+                label="Default model"
+                value={connectDefaultModel}
                 disabled={connecting}
-                loadingText="Adding…"
-              >
-                Add provider
-              </StatefulButton>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  onConnectOpenChange(false);
-                  onConnectApiKeyChange('');
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </SettingCard>
+                onChange={onConnectDefaultModelChange}
+              />
+              <Checkbox
+                checked={connectIsDefault}
+                disabled={connecting}
+                onCheckedChange={onConnectIsDefaultChange}
+                label="Set as default"
+              />
+              {connectError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{connectError}</AlertDescription>
+                </Alert>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={connecting}
+                  onClick={() => {
+                    onConnectOpenChange(false);
+                    onConnectApiKeyChange('');
+                  }}
+                >
+                  Cancel
+                </Button>
+                <StatefulButton
+                  type="submit"
+                  state={connecting ? 'loading' : 'idle'}
+                  disabled={connecting}
+                  loadingText="Saving…"
+                >
+                  {editing ? 'Save changes' : 'Add provider'}
+                </StatefulButton>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </div>
   );

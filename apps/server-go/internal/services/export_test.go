@@ -66,7 +66,7 @@ func TestSessionExportMarkdown(t *testing.T) {
 	for _, want := range []string{
 		"# Fix the retry helper",
 		"Mode: Code Mode",
-		"Provider / Model / Reasoning level: Climin AI Gateway / " + sess.ModelID + " / Max",
+		"Provider / Model / Reasoning level: Climin AI Gateway / " + sess.ModelID + " / Default",
 		"Workspace: demo-app",
 		"Exported: ",
 		"---",

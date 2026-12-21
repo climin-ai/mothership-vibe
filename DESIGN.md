@@ -546,12 +546,14 @@ Viewport-covering workspace (`fixed inset-0 h-dvh bg-background overflow-hidden`
 * Below `sm`: search + section picker instead of the rail; the section picker mirrors the current search filter; when the filter excludes the active section the content pane shows a matching-section fallback; search clears on close.
 * Inline confirmations (provider removal, workspace removal) close first on Escape and return focus to their trigger.
 
+The Models page and composer picker share each provider’s saved pricing filter. Refresh replaces the previous list. Show one model name per row and the model ID on hover. Switching models resets reasoning to Default. The composer uses the selected model’s capacity and only reuses token counts from matching runs.
+
 ### 6.6 Modals & dialogs inventory
 | Modal | Width | Contents / actions |
 | :--- | :--- | :--- |
 | Welcome overlay | `max-w-xl` | 3 steps, `1 / 3`, Skip, Get started, mesh header band |
-| Set up Provider / Add provider | `max-w-2xl` | preset cards + form, `Test & Save`, collapsible `+ Add provider` |
-| Provider & Model Selector | `max-w-2xl` | search + grouped providers, `All` / `Free` / `Paid` counts, Refresh, `208px` right column for Reasoning Effort + capabilities (`Supported` / `Model-managed` / `Unverified`, context capacity, `Text` / `Image` / `Tools` pills), collapsible `+ Add provider` |
+| Add or update provider | `max-w-md` | Choose a preset or Custom provider. The dialog shows the endpoint, protocol, masked key, Both / Free / Paid filter and default model. Remove key keeps the configuration. |
+| Provider & Model Selector | `max-w-2xl` | search + grouped providers, `All` / `Free` / `Paid` counts, Refresh, `208px` right column for Reasoning Effort + capabilities (`Supported` / `Model-managed` / `Unverified`, live context capacity, `Text` / `Image` / `Audio` / `Tools` pills), collapsible `+ Add provider` |
 | Remove Workspace | `max-w-md` | names the workspace, explains sessions/history are soft-deleted, checkbox `Also delete workspace files` (default off), `Cancel`, destructive `Remove workspace` |
 | Delete Session | `max-w-md` | names the session, soft-delete + attachment purge, `Cancel`, destructive `Delete session` |
 | Revert Turn | `max-w-md` | names the turn, explains working tree + index return to the pre-turn snapshot, `Cancel`, destructive `Revert turn` |

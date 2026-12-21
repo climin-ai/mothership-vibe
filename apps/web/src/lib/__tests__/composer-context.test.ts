@@ -18,7 +18,7 @@ describe('ContextMeter lives in the composer', () => {
   it('stays visible before the first run via the model catalog fallback', () => {
     const composer = source('components/composer/FloatingComposer.tsx');
     expect(composer).toContain("getContextLimit,");
-    expect(composer).toContain('const context = latestContext ?? catalogContext;');
+    expect(composer).toContain('liveModel?.context_limit ?? latestContext?.limit');
     expect(composer).toContain(
       'getContextLimit(selectedProvider.slug, selectedModelId)',
     );

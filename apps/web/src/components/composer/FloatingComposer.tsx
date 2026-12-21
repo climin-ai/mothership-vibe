@@ -51,7 +51,8 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { ContextMeter } from '@/components/agents/context-meter';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
-import { latestRunContext } from '@/lib/utils';
+import type { ProviderModelOption } from '@mothership/shared';
+import { latestCompletedRun, latestRunContext } from '@/lib/utils';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -265,18 +266,29 @@ export function FloatingComposer({
   useEffect(() => {
     if (!telemetryLoaded && !telemetryLoading) void refreshTelemetry();
   }, [telemetryLoaded, telemetryLoading, refreshTelemetry]);
-  const latestContext = latestRunContext(telemetry);
-  // The meter stays visible before the first run reports telemetry: it falls
-  // back to the model catalog's verified capacity for the selected model.
-  const catalogContext = useMemo(() => {
-    if (latestContext) return null;
-    const limit =
-      selectedProvider && selectedModelId
-        ? getContextLimit(selectedProvider.slug, selectedModelId)
-        : undefined;
-    return limit && limit > 0 ? { tokens: 0, limit } : null;
-  }, [latestContext, selectedProvider, selectedModelId]);
-  const context = latestContext ?? catalogContext;
+  const providerId = selectedProvider?.has_api_key ? selectedProvider.id : null;
+  const [catalog, setCatalog] = useState<{ id: string; data: ProviderModelOption[] } | null>(null);
+  useEffect(() => {
+    setCatalog(null);
+    if (!providerId) return;
+    function receive(event: Event) {
+      const { detail } = event as CustomEvent<{ id: string; data: ProviderModelOption[] }>;
+      if (detail.id === providerId) setCatalog(detail);
+    }
+    window.addEventListener('vibe:catalog', receive);
+    void api.providers.models(providerId).catch(() => undefined);
+    return () => window.removeEventListener('vibe:catalog', receive);
+  }, [providerId]);
+  const liveModel = catalog?.id === providerId
+    ? catalog.data.find((item) => item.id === selectedModelId)
+    : undefined;
+  const lastRun = latestCompletedRun(telemetry?.runs);
+  const sameModel = lastRun?.model_id === selectedModelId &&
+    (!lastRun?.provider_id || lastRun.provider_id === providerId);
+  const latestContext = sameModel ? latestRunContext(telemetry) : null;
+  const limit = liveModel?.context_limit ?? latestContext?.limit ??
+    (selectedProvider && selectedModelId ? getContextLimit(selectedProvider.slug, selectedModelId) : undefined);
+  const context = limit ? { tokens: sameModel ? lastRun?.context_tokens ?? 0 : 0, limit } : null;
 
   // The meter's warning color follows the auto-compact threshold so it turns
   // amber exactly when compaction is due. Settings-synced like ContextPanel.
@@ -921,7 +933,7 @@ export function FloatingComposer({
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 max-w-[140px] truncate font-mono text-code text-foreground">
-                {modelLabel}
+                {liveModel?.label ?? modelLabel}
               </span>
               <span className="hidden shrink-0 text-code text-muted-foreground @2xl/composer:inline">
                 {REASONING_EFFORT_LABELS[reasoningEffort]}

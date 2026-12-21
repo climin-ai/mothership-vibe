@@ -188,3 +188,12 @@ func TestMessagesClientCountTokens(t *testing.T) {
 		t.Fatalf("CountTokens = %d, err=%v; want 321, nil", n, err)
 	}
 }
+
+func TestMessagesReasoningEffort(t *testing.T) {
+	for _, level := range []string{"default", "low", "medium", "high", "max"} {
+		req := buildNativeMessagesRequest(ChatRequest{ReasoningEffort: level}, 1024, true)
+		if level == "default" && req.OutputConfig != nil || level != "default" && req.OutputConfig["effort"] != level {
+			t.Errorf("effort %s: %v", level, req.OutputConfig)
+		}
+	}
+}

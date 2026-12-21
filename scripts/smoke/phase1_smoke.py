@@ -14,7 +14,7 @@ What this script does, from a brand-new profile directory:
      VIBE_DATA_DIR / VIBE_CONFIG_DIR pointing at the fresh profile and
      NO_AT_BRIDGE=0 so the WebKitGTK webview is on the AT-SPI bus;
   4. drives the UI like a user:
-       Settings -> AI providers -> Connect Custom OpenAI API -> name "Smoke Local",
+       Settings -> AI providers -> Connect Custom provider -> name "Smoke Local",
        API URL = the fake LLM, model "smoke-model", API key "smoke-key",
        "Set as default" -> Add provider;
        Open folder -> native "Select Folder" dialog -> <workdir>/repo;
@@ -743,8 +743,8 @@ class Phase1Smoke:
         self.log("step 1/5: add a custom provider with an encrypted key")
         self.click(self.wait_find(role="button", name="Settings"))
         self.click(self.wait_find(role="button", name="AI providers"))
-        self.click(self.wait_find(role="button", name="Connect Custom OpenAI API"))
-        self.wait_find(role="entry", name="API URL")
+        self.click(self.wait_find(role="button", name="Connect Custom provider"))
+        self.wait_find(role="entry", name="Base URL")
 
         window = self.window_bounds(APP_WINDOW_TITLE)
         if window is None:
@@ -762,9 +762,9 @@ class Phase1Smoke:
             self.fail("could not scroll the Add provider form into view")
 
         self.fill(self.find(role="entry", name="Name")[0], PROVIDER_NAME)
-        self.fill(self.find(role="entry", name="API URL")[0], self.base_url)
+        self.fill(self.find(role="entry", name="Base URL")[0], self.base_url)
         self.fill(self.find(role="entry", name="Default model")[0], MODEL_ID)
-        self.fill(self.find(role="password text", name="API key (optional)")[0], self.key)
+        self.fill(self.find(role="password text", name="API key")[0], self.key)
 
         checkbox = self.find(role="check box", name="Set as default")[0]
         if not checkbox.get_state_set().contains(self.Atspi.StateType.CHECKED):

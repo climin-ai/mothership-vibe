@@ -153,14 +153,11 @@ func NewOpenAIClient() *OpenAIClient {
 }
 
 // mapReasoningEffort translates the UI effort level to the wire value.
-// "max" is sent as "high" (the widest level providers accept); "default" and
-// unknown values are omitted.
+// Preserve advertised values. The model chooses its own default when omitted.
 func mapReasoningEffort(effort string) string {
 	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "minimal", "low", "medium", "high":
+	case "minimal", "low", "medium", "high", "max":
 		return strings.ToLower(strings.TrimSpace(effort))
-	case "max":
-		return "high"
 	default:
 		return ""
 	}

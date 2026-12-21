@@ -689,7 +689,7 @@ describe('G4 live model discovery and filter appearance contract', () => {
     expect(modal).toContain('counts[filter]');
     expect(modal).toContain('Refresh');
     expect(modal).toContain('Refresh');
-    expect(modal).toContain('api.providers.models(providerId)');
+    expect(modal).toContain('api.providers.models(providerId, force)');
     expect(modal).toContain('PROVIDER_KEY_LOCK_NOTE');
     expect(modal).toContain('meta?.warning');
     expect(modal).toContain('context_limit');

@@ -44,10 +44,8 @@ import { SectionHeading } from '@/components/settings/SectionHeading';
 import { GeneralSection } from '@/components/settings/GeneralSection';
 import { AppearanceSection } from '@/components/settings/AppearanceSection';
 import { ShortcutsSection } from '@/components/settings/ShortcutsSection';
-import {
-  ProvidersSection,
-  type PopularProviderPreset,
-} from '@/components/settings/ProvidersSection';
+import { ProvidersSection } from '@/components/settings/ProvidersSection';
+import { providerTier, saveProviderTier, type PopularProviderPreset } from '@/lib/provider-presets';
 import { ModelsSection } from '@/components/settings/ModelsSection';
 import { ProjectsSection } from '@/components/settings/ProjectsSection';
 import { CommandsSection } from '@/components/settings/CommandsSection';
@@ -120,8 +118,6 @@ export function SettingsDialog({
   const [preference, setPreference] = useState<ThemePreference>(() => getThemePreference());
   const searchId = useId();
 
-  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
-  const [savingProviderId, setSavingProviderId] = useState<string | null>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [confirmRemoveProviderId, setConfirmRemoveProviderId] = useState<string | null>(null);
@@ -130,6 +126,9 @@ export function SettingsDialog({
     'default' | 'remove' | 'protocol' | null
   >(null);
   const [modelActionId, setModelActionId] = useState<string | null>(null);
+  const [preset, setPreset] = useState<PopularProviderPreset | null>(null);
+  const [tier, setTier] = useState<PricingFilter>('all');
+  const [protocol, setProtocol] = useState<PopularProviderPreset['protocol']>('openai');
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectName, setConnectName] = useState('');
   const [connectBaseUrl, setConnectBaseUrl] = useState('');
@@ -175,8 +174,8 @@ export function SettingsDialog({
   const showSearchFallback = sectionQuery.trim().length > 0 && !activeSectionVisible;
 
   const loadProviderModels = useCallback(
-    async (providerId: string, force = false): Promise<void> => {
-      if (modelInFlightRef.current.has(providerId)) return;
+    async (providerId: string, force = false) => {
+      if (!force && modelInFlightRef.current.has(providerId)) return;
       if (!force && settingsModelsLoadedRef.current.has(providerId)) return;
 
       modelInFlightRef.current.add(providerId);
@@ -184,10 +183,13 @@ export function SettingsDialog({
       modelSeqRef.current.set(providerId, sequence);
       setSettingsModelLoading((current) => ({ ...current, [providerId]: true }));
       try {
-        const response = await api.providers.models(providerId);
+        const response = await api.providers.models(providerId, force);
         if (modelSeqRef.current.get(providerId) !== sequence) return;
         settingsModelsLoadedRef.current.add(providerId);
-        setSettingsModels((current) => ({ ...current, [providerId]: response.data }));
+        setSettingsModels((current) => ({
+          ...current,
+          [providerId]: response.source === 'live' ? response.data : current[providerId] ?? response.data,
+        }));
         setSettingsModelMeta((current) => ({
           ...current,
           [providerId]: {
@@ -195,6 +197,7 @@ export function SettingsDialog({
             ...(response.warning ? { warning: response.warning } : {}),
           },
         }));
+        return response;
       } catch (caught) {
         if (modelSeqRef.current.get(providerId) !== sequence) return;
         settingsModelsLoadedRef.current.delete(providerId);
@@ -209,8 +212,8 @@ export function SettingsDialog({
           },
         }));
       } finally {
-        modelInFlightRef.current.delete(providerId);
         if (modelSeqRef.current.get(providerId) === sequence) {
+          modelInFlightRef.current.delete(providerId);
           setSettingsModelLoading((current) => ({ ...current, [providerId]: false }));
         }
       }
@@ -280,6 +283,7 @@ export function SettingsDialog({
         return true;
       }
       if (connectOpen) {
+        if (connecting) return true;
         setConnectOpen(false);
         setConnectApiKey('');
         setConnectError(null);
@@ -294,7 +298,7 @@ export function SettingsDialog({
   useEffect(() => {
     if (!settingsOpen) return;
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key !== 'Tab' || !panelRef.current || removeOpen) return;
+      if (event.key !== 'Tab' || !panelRef.current || removeOpen || connectOpen) return;
       const focusable = getTabbableElements(panelRef.current);
       if (focusable.length === 0) return;
       const first = focusable[0] as HTMLElement;
@@ -310,7 +314,7 @@ export function SettingsDialog({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, removeOpen]);
+  }, [settingsOpen, removeOpen, connectOpen]);
 
   const connectedProviderKey = providers
     .filter((provider) => provider.has_api_key)
@@ -318,7 +322,10 @@ export function SettingsDialog({
     .join(',');
 
   useEffect(() => {
-    if (!settingsOpen || activeSection !== 'models') return;
+    if (!settingsOpen || activeSection !== 'models') {
+      settingsModelsLoadedRef.current.clear();
+      return;
+    }
     const connected = providers.filter((provider) => provider.has_api_key);
     setSettingsModels((current) => {
       const next = { ...current };
@@ -331,7 +338,6 @@ export function SettingsDialog({
   }, [settingsOpen, activeSection, connectedProviderKey, loadProviderModels]);
 
   function clearSensitiveDrafts(): void {
-    setProviderKeys({});
     setConnectApiKey('');
     setConnectError(null);
     setConfirmRemoveProviderId(null);
@@ -392,7 +398,6 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (settingsOpen) return;
-    setProviderKeys({});
     setConnectApiKey('');
     setConnectError(null);
     setConfirmRemoveProviderId(null);
@@ -408,7 +413,11 @@ export function SettingsDialog({
 
   function startConnect(preset: PopularProviderPreset): void {
     setConnectOpen(true);
-    setConnectName(preset.name);
+    setProviderNotice(null);
+    setPreset(preset);
+    setProtocol(preset.protocol);
+    setTier(preset.id ? providerTier(preset.id) : 'all');
+    setConnectName(!preset.id && preset.name === 'Custom provider' ? '' : preset.name);
     setConnectBaseUrl(preset.baseUrl);
     setConnectDefaultModel(preset.defaultModel);
     setConnectApiKey('');
@@ -420,7 +429,16 @@ export function SettingsDialog({
   async function handleConnectSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (connecting) return;
+    if (/[{}]/.test(connectBaseUrl) || /%7[bd]/i.test(connectBaseUrl)) {
+      setConnectError('Replace the placeholders in the base URL.');
+      return;
+    }
+    if (!connectApiKey.trim() && !providers.some((p) => p.id === preset?.id && p.has_api_key)) {
+      setConnectError('Enter your API key.');
+      return;
+    }
     const built = buildProviderCreateInput({
+      protocol,
       name: connectName,
       baseUrl: connectBaseUrl,
       defaultModel: connectDefaultModel,
@@ -434,12 +452,33 @@ export function SettingsDialog({
     setConnecting(true);
     setConnectError(null);
     try {
-      const created = await api.providers.create(built.input);
+      const created = preset?.id
+        ? await api.providers.update(preset.id, {
+            protocol,
+            default_model: built.input.default_model,
+            ...(built.input.api_key ? { api_key: built.input.api_key } : {}),
+            ...(built.input.is_default ? { is_default: true } : {}),
+          })
+        : await api.providers.create(built.input);
+      setConnectApiKey('');
+      forgetModels(created.id);
+      saveProviderTier(created.id, tier);
+      setModelPricingFilter('all');
+      const catalog = await loadProviderModels(created.id, true);
+      const matches = filterModels(catalog?.data ?? [], { pricingFilter: tier });
+      if (catalog?.source === 'live' && tier === 'free' && matches[0] &&
+          !matches.some((model) => model.id === created.default_model)) {
+        await api.providers.update(created.id, { default_model: matches[0].id });
+      }
+      const notice = catalog?.source !== 'live'
+        ? 'Model discovery failed. Check the key and URL, then refresh Models.'
+        : !matches.length ? 'No models match this filter. Try Both.'
+        : `${matches.length} models available.`;
       await refreshProviders();
       if (built.input.is_default) selectProvider(created.id);
       setConnectOpen(false);
       setConnectApiKey('');
-      setProviderNotice(`${connectName.trim()} connected.`);
+      setProviderNotice(`${created.name} saved. ${notice}`);
     } catch (caught) {
       setConnectError(
         caught instanceof ApiClientError ? caught.message : 'Could not add the provider.',
@@ -449,23 +488,33 @@ export function SettingsDialog({
     }
   }
 
-  async function handleSaveProviderKey(providerId: string): Promise<void> {
-    const value = (providerKeys[providerId] ?? '').trim();
-    if (value.length === 0 || savingProviderId) return;
-    setSavingProviderId(providerId);
+  async function clearProviderKey(id: string): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(id);
     setProviderError(null);
+    setProviderNotice(null);
     try {
-      await api.providers.update(providerId, { api_key: value });
-      setProviderKeys((current) => ({ ...current, [providerId]: '' }));
+      await api.providers.update(id, { api_key: '' });
+      forgetModels(id);
       await refreshProviders();
-      setProviderNotice('API key saved.');
-    } catch (caught) {
-      setProviderError(
-        caught instanceof ApiClientError ? caught.message : 'Could not save the API key.',
-      );
+      setProviderNotice('API key removed.');
+    } catch {
+      setProviderError('Could not remove the API key.');
     } finally {
-      setSavingProviderId(null);
+      setProviderActionId(null);
     }
+  }
+
+  function forgetModels(id: string): void {
+    modelSeqRef.current.set(id, (modelSeqRef.current.get(id) ?? 0) + 1);
+    modelInFlightRef.current.delete(id);
+    settingsModelsLoadedRef.current.delete(id);
+    setSettingsModelLoading((current) => ({ ...current, [id]: false }));
+    setSettingsModels((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
   }
 
   async function handleProviderProtocolChange(
@@ -478,6 +527,8 @@ export function SettingsDialog({
     setProviderError(null);
     try {
       await api.providers.update(providerId, { protocol });
+      forgetModels(providerId);
+      await loadProviderModels(providerId, true);
       await refreshProviders();
     } catch (caught) {
       setProviderError(
@@ -547,12 +598,8 @@ export function SettingsDialog({
     try {
       await api.providers.remove(providerId);
       setConfirmRemoveProviderId(null);
-      settingsModelsLoadedRef.current.delete(providerId);
-      setProviderKeys((current) => {
-        const next = { ...current };
-        delete next[providerId];
-        return next;
-      });
+      forgetModels(providerId);
+      saveProviderTier(providerId, 'all');
       await refreshProviders();
     } catch (caught) {
       setProviderError(
@@ -617,7 +664,12 @@ export function SettingsDialog({
   const connectedProviders = providers.filter((provider) => provider.has_api_key);
   const modelRowsByProvider = connectedProviders.map((provider) => ({
     provider,
-    models: settingsModels[provider.id] ?? fallbackModelOptions(provider),
+    models: filterModels(
+      settingsModelMeta[provider.id]?.source === 'fallback' && !settingsModels[provider.id]?.length
+        ? fallbackModelOptions(provider)
+        : settingsModels[provider.id] ?? fallbackModelOptions(provider), {
+      pricingFilter: providerTier(provider.id),
+    }),
   }));
   const queryFilteredModels = modelRowsByProvider.flatMap((entry) =>
     filterModels(entry.models, { query: modelQuery, pricingFilter: 'all' }),
@@ -794,11 +846,12 @@ export function SettingsDialog({
                   <ProvidersSection
                     providers={providers}
                     appSettings={appSettings}
-                    providerKeys={providerKeys}
-                    onProviderKeyChange={(providerId, value) =>
-                      setProviderKeys((current) => ({ ...current, [providerId]: value }))
-                    }
-                    savingProviderId={savingProviderId}
+                    preset={preset}
+                    protocol={protocol}
+                    onProtocolChange={setProtocol}
+                    tier={tier}
+                    onTierChange={setTier}
+                    onClearKey={(id) => void clearProviderKey(id)}
                     providerError={providerError}
                     providerNotice={providerNotice}
                     confirmRemoveProviderId={confirmRemoveProviderId}
@@ -810,7 +863,6 @@ export function SettingsDialog({
                     onProviderProtocolChange={(id, protocol) =>
                       void handleProviderProtocolChange(id, protocol)
                     }
-                    onSaveProviderKey={(id) => void handleSaveProviderKey(id)}
                     onRemoveProvider={(id) => void handleRemoveProvider(id)}
                     connectOpen={connectOpen}
                     onConnectOpenChange={(open) => {

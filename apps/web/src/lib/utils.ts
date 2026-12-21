@@ -110,6 +110,7 @@ export function formatLogTime(iso: string): string {
 
 /** A run row as the telemetry surfaces need it. */
 export interface RunTelemetry {
+  provider_id?: string;
   status?: string;
   model_id?: string;
   context_tokens?: number | null;

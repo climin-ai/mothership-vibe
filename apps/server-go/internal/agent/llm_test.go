@@ -208,14 +208,14 @@ func TestStreamWithoutDoneIsError(t *testing.T) {
 }
 
 func TestReasoningEffortMapping(t *testing.T) {
-	cases := map[string]string{"max": "high", "high": "high", "low": "low", "minimal": "minimal", "default": "", "": "", "bogus": ""}
+	cases := map[string]string{"max": "max", "high": "high", "low": "low", "minimal": "minimal", "default": "", "": "", "bogus": ""}
 	for in, want := range cases {
 		if got := mapReasoningEffort(in); got != want {
 			t.Errorf("mapReasoningEffort(%q) = %q, want %q", in, got, want)
 		}
 	}
-	// Wire check: "max" is sent as "high"; "default" is omitted.
-	for in, wantWire := range map[string]string{"max": "high", "default": ""} {
+	// Wire check: "max" is preserved; "default" is omitted.
+	for in, wantWire := range map[string]string{"max": "max", "default": ""} {
 		var got map[string]any
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewDecoder(r.Body).Decode(&got)

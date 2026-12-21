@@ -40,7 +40,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   openCockpitOnLaunch: true,
   notifications: true,
   defaultComposerMode: 'build',
-  defaultReasoningEffort: 'max',
+  defaultReasoningEffort: 'default',
 };
 
 /** G8: clamp any persisted or dragged sidebar width to the documented bounds. */

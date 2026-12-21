@@ -1033,27 +1033,33 @@ export const api = {
       if (query.cursor) params.set('cursor', query.cursor);
       return get<ListResponse<ProviderDto>>(`/providers?${params.toString()}`);
     },
-    models: async (id: string): Promise<ProviderModelsResponse> => {
+    models: async (id: string, refresh = false): Promise<ProviderModelsResponse> => {
       const raw = await get<{
         provider_id: string;
         source: string;
         fetched_at: string;
         warning?: string;
-        models?: Array<{
+        models?: Array<Partial<ProviderModelOption> & {
           id: string;
           name?: string;
           context_length?: number;
-          supports_vision?: boolean;
         }>;
-      }>(`/providers/${encodeURIComponent(id)}/models`);
+      }>(`/providers/${encodeURIComponent(id)}/models${refresh ? '?refresh=true' : ''}`);
+      const data = (raw.models ?? []).map((m): ProviderModelOption => ({
+        id: m.id,
+        label: m.name?.trim() || m.id,
+        ...(m.context_length ? { context_limit: m.context_length } : {}),
+        pricing_tier: m.pricing_tier ?? 'unknown',
+        supports_vision: m.supports_vision ?? false,
+        ...(m.supported_inputs ? { supported_inputs: m.supported_inputs } : {}),
+        ...(m.reasoning_levels ? { reasoning_levels: m.reasoning_levels } : {}),
+        ...(m.supports_reasoning !== undefined ? { supports_reasoning: m.supports_reasoning } : {}),
+      }));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent?.(new CustomEvent('vibe:catalog', { detail: { id, data } }));
+      }
       return {
-        data: (raw.models ?? []).map((m) => ({
-          id: m.id,
-          label: m.name && m.name.length > 0 ? m.name : m.id,
-          ...(m.context_length && m.context_length > 0 ? { context_limit: m.context_length } : {}),
-          pricing_tier: 'unknown' as const,
-          supports_vision: m.supports_vision ?? false,
-        })),
+        data,
         source: raw.source === 'live' ? 'live' : 'fallback',
         warning: raw.warning,
       };

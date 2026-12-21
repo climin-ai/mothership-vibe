@@ -53,13 +53,14 @@ func NewMessagesClient() *MessagesClient {
 }
 
 type nativeMessagesRequest struct {
-	Model     string              `json:"model"`
-	MaxTokens int                 `json:"max_tokens,omitempty"`
-	System    string              `json:"system,omitempty"`
-	Messages  []nativeMessage     `json:"messages"`
-	Tools     []nativeToolSpec    `json:"tools,omitempty"`
-	Stream    bool                `json:"stream,omitempty"`
-	Thinking  *nativeThinkingConf `json:"thinking,omitempty"`
+	OutputConfig map[string]string   `json:"output_config,omitempty"`
+	Model        string              `json:"model"`
+	MaxTokens    int                 `json:"max_tokens,omitempty"`
+	System       string              `json:"system,omitempty"`
+	Messages     []nativeMessage     `json:"messages"`
+	Tools        []nativeToolSpec    `json:"tools,omitempty"`
+	Stream       bool                `json:"stream,omitempty"`
+	Thinking     *nativeThinkingConf `json:"thinking,omitempty"`
 }
 
 type nativeThinkingConf struct {
@@ -217,6 +218,10 @@ func buildNativeMessagesRequest(req ChatRequest, maxTokens int, stream bool) nat
 		Messages: outMsgs,
 		Tools:    tools,
 		Stream:   stream,
+	}
+	switch req.ReasoningEffort {
+	case "low", "medium", "high", "max":
+		out.OutputConfig = map[string]string{"effort": req.ReasoningEffort}
 	}
 	if maxTokens > 0 {
 		out.MaxTokens = maxTokens

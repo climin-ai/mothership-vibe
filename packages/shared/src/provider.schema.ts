@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const PROVIDER_MODEL_INPUTS = ['text', 'image', 'tools'] as const;
+export const PROVIDER_MODEL_INPUTS = ['text', 'image', 'audio', 'tools'] as const;
 export const providerModelInputSchema = z.enum(PROVIDER_MODEL_INPUTS);
 export type ProviderModelInput = z.infer<typeof providerModelInputSchema>;
 

@@ -182,7 +182,7 @@ Response envelope for every list:
 * **Errors:** `404 NOT_FOUND`, `401`.
 
 ### 4.4 `PATCH /api/v1/providers/{id}`
-* **Purpose:** Update name/base_url/default_model/supports_vision/api_key/is_default.
+* **Purpose:** Update name/base_url/default_model/supports_vision/api_key/is_default/protocol. Omit `api_key` to keep the saved key or send an empty string to clear it. A nonempty replacement is encrypted before storage.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 F1 · `providers`.
 * **Request body (partial):**
 ```json
@@ -201,7 +201,9 @@ Response envelope for every list:
 ### 4.6 `GET /api/v1/providers/{id}/models`
 * **Purpose:** Live-fetch the provider's model list from `{base_url}/models`, with safe fallback to the static catalog.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 F1 · `providers` (uses encrypted key; no table write).
-* **Query:** `refresh=true` bypasses the 5-minute in-memory cache.
+* **Query:** `refresh=true` bypasses the 5-minute in-memory cache. A successful response replaces the catalog, including an empty result. Discovery follows same-endpoint model cursors and deduplicates exact IDs.
+* **Metadata:** Live models can include `pricing_tier` (free, paid or unknown), `supported_inputs` (text, image, audio, tools), `supports_reasoning` and `reasoning_levels`. The model picker only offers levels shared by the provider and the app. With Default, inference omits the effort override. `context_length` is the published token capacity. Audio is a capability label only.
+* **Pricing:** Both includes unknown prices. Free and Paid exclude unknowns. This local display preference does not enforce billing limits or change the model of an existing session.
 * **200 response:**
 ```json
 {

@@ -52,7 +52,7 @@ func TestSessionExportEndpoint(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"Mode: Chat Mode",
-		"Provider / Model / Reasoning level: Fake LLM / fake-model / Max",
+		"Provider / Model / Reasoning level: Fake LLM / fake-model / Default",
 		"## You\n\nHello export",
 		"## Mothership",
 		"Hi — exported reply.",

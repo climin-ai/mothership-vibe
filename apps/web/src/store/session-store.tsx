@@ -146,7 +146,7 @@ export function SessionProvider({
    * stale value behind.
    */
   const [explicitModelId, setExplicitModelId] = useState<string | null>(null);
-  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('max');
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('default');
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [providerModalTrigger, setProviderModalTrigger] = useState<HTMLElement | null>(null);
 
@@ -411,11 +411,13 @@ export function SessionProvider({
   const selectedModelId = explicitModelId ?? selectedProvider?.default_model ?? null;
 
   const selectModel = useCallback((providerId: string, modelId: string) => {
+    setReasoningEffort('default');
     setSelectedProviderId(providerId);
     setExplicitModelId(modelId);
   }, []);
 
   const selectProvider = useCallback((providerId: string) => {
+    setReasoningEffort('default');
     setSelectedProviderId(providerId);
     setExplicitModelId(null);
   }, []);

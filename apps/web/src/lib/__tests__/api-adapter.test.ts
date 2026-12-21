@@ -726,3 +726,30 @@ describe('api adapter (P1.9)', () => {
     });
   });
 });
+
+it('bypasses model cache on refresh and preserves provider metadata', async () => {
+  await useTauriBootstrap();
+  const metadata = {
+    pricing_tier: 'free',
+    supported_inputs: ['text', 'image', 'audio'],
+    reasoning_levels: ['low', 'high'],
+    supports_reasoning: true,
+    supports_vision: true,
+  };
+  const calls = stubFetch([
+    {
+      body: {
+        source: 'live',
+        models: [{ id: 'm', name: 'Example', context_length: 64000, ...metadata }],
+      },
+    },
+  ]);
+  const response = await api.providers.models('provider', true);
+  expect(calls[0]?.url).toMatch(/providers\/provider\/models\?refresh=true$/);
+  expect(response.data[0]).toEqual({
+    id: 'm',
+    label: 'Example',
+    context_limit: 64000,
+    ...metadata,
+  });
+});

@@ -127,6 +127,7 @@ describe('G5 full-pane Settings contract', () => {
       .filter((name) => name.endsWith('.tsx'))
       .map((name) => source(`components/settings/${name}`)),
     source('lib/settings-sections.ts'),
+    source('lib/provider-presets.ts'),
     source('lib/escape-stack.ts'),
   ].join('\n');
 
@@ -177,16 +178,16 @@ describe('G5 full-pane Settings contract', () => {
   });
 
   it('includes providers connect/delete, models browser, projects and server/about content', () => {
-    expect(settings).toContain('Popular providers');
+    expect(settings).toContain('Add a provider');
     expect(settings).toContain('OpenRouter');
     expect(settings).toContain('https://openrouter.ai/api/v1');
     expect(settings).toContain('<span>Connect</span>');
     expect(settings).toContain('api.providers.create(built.input)');
     expect(settings).toContain('api.providers.remove(providerId)');
-    expect(settings).toContain('api.providers.update(providerId, { api_key: value })');
+    expect(settings).toContain("api.providers.update(id, { api_key: '' })");
     expect(settings).toContain('Set default');
     expect(settings).toContain('Refresh');
-    expect(settings).toContain('api.providers.models(providerId)');
+    expect(settings).toContain('api.providers.models(providerId, force)');
     // Per-project GitHub PAT inputs were removed in the UI cleanup.
     expect(settings).not.toContain('Add or replace GitHub access token');
     expect(settings).not.toContain('github_token');

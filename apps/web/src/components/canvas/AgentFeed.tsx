@@ -482,7 +482,8 @@ export function AgentFeed({
   liveAutoCompact = null,
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
-  const visibleMessages = visibleFeedMessages(messages);
+  const liveMessageId = status === 'streaming' ? messages.at(-1)?.id : undefined;
+  const visibleMessages = visibleFeedMessages(messages, liveMessageId);
   // P3.3: a turn can span several assistant messages (tool steps + final
   // reply) that all share one run_id. The turn diff card belongs to the last
   // message of the run so it appears once, after the whole turn.
@@ -493,10 +494,6 @@ export function AgentFeed({
     if (runId) lastMessageIndexByRun.set(runId, index);
   });
   const activity = deriveAgentActivity(status, messages);
-  const liveMessageId =
-    status === 'submitted' || status === 'streaming'
-      ? visibleMessages[visibleMessages.length - 1]?.id
-      : undefined;
   // While the live reply streams reasoning with no visible text yet, the
   // beUI ReasoningText row inside the message already carries the
   // role="status" live announcement; the activity indicator below would

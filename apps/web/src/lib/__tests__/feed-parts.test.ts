@@ -21,6 +21,19 @@ function message(id: string, role: UIMessage['role'], parts: unknown[]): UIMessa
 }
 
 describe('feed part renderability', () => {
+  it('shows one live reasoning status without exposing reasoning or leaving a blank row', () => {
+    const messages = [message('a', 'assistant', [{ type: 'reasoning', text: 'private trace' }])];
+    const render = () => renderToStaticMarkup(createElement(AgentFeed, { messages, status: 'streaming' }));
+    const html = render();
+    expect(html).toContain('data-from="assistant"');
+    expect(html.match(/role="status" aria-live="polite"/g)).toHaveLength(1);
+    expect(html).not.toContain('private trace');
+    expect(visibleFeedMessages(messages)).toEqual([]);
+    messages[0].parts.push({ type: 'text', text: 'Final reply' });
+    expect(render()).toContain('Final reply');
+    expect(render()).not.toContain('private trace');
+  });
+
   it('skips empty and whitespace-only text parts', () => {
     expect(isRenderableFeedPart(part({ type: 'text', text: '' }))).toBe(false);
     expect(isRenderableFeedPart(part({ type: 'text', text: '   \n ' }))).toBe(false);
