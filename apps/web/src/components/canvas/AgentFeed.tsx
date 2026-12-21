@@ -389,15 +389,11 @@ function forkCutFor(
   target: UIMessage,
   all: UIMessage[],
 ): { message_id?: string; message_index?: number } | null {
-  const isPersisted = (message: UIMessage) => message.id.startsWith('msg_');
-  let persistedBefore = 0;
-  for (const message of all) {
-    if (message === target) break;
-    if (isPersisted(message)) persistedBefore += 1;
-  }
-  if (isPersisted(target)) return { message_id: target.id };
-  if (persistedBefore === 0) return null;
-  return { message_index: persistedBefore - 1 };
+  // The client's messages array mirrors the server's created_at order (history
+  // seed + live appends), so the array index is the cut point even when the
+  // reply has not been persisted yet (fresh replies carry client-side ids).
+  const index = all.indexOf(target);
+  return index >= 0 ? { message_index: index } : null;
 }
 
 function AssistantMessageText({

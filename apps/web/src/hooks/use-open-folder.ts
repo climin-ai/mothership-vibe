@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { WorkspaceDto } from '@mothership/shared';
 import { toast } from '@/components/ui/toast';
+import { useAppViewStore } from '@/store/app-view-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -12,11 +13,14 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 export function useOpenFolder(): () => Promise<WorkspaceDto | null> {
   const { openFolder, openFolderBusy } = useWorkspaceStore();
   const { selectedProvider, createSession } = useSessionStore();
+  const { goToWorkspace } = useAppViewStore();
 
   return useCallback(async (): Promise<WorkspaceDto | null> => {
     if (openFolderBusy) return null;
     const created = await openFolder();
     if (!created) return null;
+    // Opening a folder starts work: the Cockpit must not keep the canvas.
+    goToWorkspace();
 
     if (!created.is_git_repo) {
       toast.info(
@@ -31,5 +35,5 @@ export function useOpenFolder(): () => Promise<WorkspaceDto | null> {
     }
 
     return created;
-  }, [openFolder, openFolderBusy, selectedProvider, createSession]);
+  }, [goToWorkspace, openFolder, openFolderBusy, selectedProvider, createSession]);
 }

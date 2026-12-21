@@ -211,6 +211,10 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
                 )
             else:
                 action = ("text", "VERDICT: PASS — all private branches verified.")
+        elif "isolated git worktree" not in system:
+            # Not a Force role prompt at all: a plain Chat/Build turn from the
+            # regular composer. Reply with a normal streamed answer (no tools).
+            action = ("text", "The plan is updated with the glassmorphism phases.")
         else:
             match = WORKER_RE.search(system)
             worker = match.group(1) if match else "private-1"

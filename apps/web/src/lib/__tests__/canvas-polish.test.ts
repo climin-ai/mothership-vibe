@@ -51,10 +51,9 @@ describe('canvas polish — one width, aligned composer, per-turn changes', () =
     expect(feed).toContain('!isUser && message.id !== liveMessageId');
   });
 
-  it('forks by persisted id, else by the index of the last persisted message', () => {
+  it('forks by the message index in the full list (works right after a turn)', () => {
     expect(feed).toContain('function forkCutFor(');
-    expect(feed).toContain("message.id.startsWith('msg_')");
-    expect(feed).toContain('return { message_index: persistedBefore - 1 };');
+    expect(feed).toContain('return index >= 0 ? { message_index: index } : null;');
     expect(workspace).toContain('api.sessions.fork(sourceId, cut)');
     expect(workspace).toContain('selectSession(forked.id)');
     // The reply's creation time rides in metadata for the timestamp.
