@@ -400,6 +400,39 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		workspace = ws
+	case "vibe":
+		// VB-0: the Vibe profile — workspace required (like Code), the guided
+		// flow picks plan/build/ask itself, and Go refuses everything the UI
+		// merely hides (Force, permission widening, build before approval).
+		if session.WorkspaceID == nil {
+			writeError(w, http.StatusUnprocessableEntity, CodeUnprocessable, "Session has no workspace", nil)
+			return
+		}
+		if body.WorkspaceID != nil && strings.TrimSpace(*body.WorkspaceID) != "" && strings.TrimSpace(*body.WorkspaceID) != *session.WorkspaceID {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "workspace_id does not match the session", nil)
+			return
+		}
+		vibeProfile, vibeErr := agent.ForKind("vibe")
+		if vibeErr != nil || !vibeProfile.AllowsMode(mode) {
+			writeError(w, http.StatusBadRequest, CodeValidationError,
+				"Vibe sessions use mode plan, build or ask", nil)
+			return
+		}
+		if mode == "build" && session.PlanApprovedAt == nil {
+			writeError(w, http.StatusConflict, CodeConflict,
+				"Approve a plan before building (Vibe mode)", nil)
+			return
+		}
+		ws, werr := h.deps.Queries.GetWorkspace(ctx, *session.WorkspaceID)
+		if werr != nil {
+			if errors.Is(werr, db.ErrNotFound) {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Workspace not found", nil)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error", nil)
+			return
+		}
+		workspace = ws
 	case "force":
 		writeError(w, http.StatusConflict, CodeConflict, "Force sessions run through the Force runtime", nil)
 		return
@@ -421,6 +454,10 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// tool (web_fetch) is read-only, so no permission mode ever widens or
 		// prompts a chat turn.
 		permission = string(policy.ModeReadOnly)
+	}
+	if session.Kind == "vibe" {
+		// Vibe rule 1: folder jail only, whatever the request says.
+		permission = "folder_jail"
 	}
 	effort := session.ReasoningEffort
 	if body.ReasoningEffort != nil && strings.TrimSpace(*body.ReasoningEffort) != "" {
@@ -556,8 +593,10 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		isGit = workspace.IsGitRepo
 		agentsMD = agent.LoadAgentsMD(workspaceRoot, 0)
 	}
-	if session.Kind == "chat" {
-		toolNames = []string{"web_fetch"}
+	// The kind's profile picks the prompt's tool list and the loop bound
+	// (vibe.md VB-0: one engine, three profiles — no mode-name branching).
+	if profile, profileErr := agent.ForKind(session.Kind); profileErr == nil && len(profile.ToolNames) > 0 {
+		toolNames = profile.ToolNames
 	}
 	staticPrompt, dynamicPrompt := agent.BuildSystemPrompt(agent.PromptOptions{
 		WorkspacePath:  workspaceRoot,
@@ -574,14 +613,15 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var toolSpecs []agent.ToolSpec
 	maxSteps := 0
-	switch session.Kind {
-	case "code":
-		toolSpecs = agent.DefaultToolSpecs(h.deps.Registry.Names())
-	case "chat":
-		// Chat Mode: only web_fetch is advertised and the loop is bounded to
-		// ChatMaxSteps (5) model calls.
-		toolSpecs = agent.DefaultToolSpecs([]string{"web_fetch"})
-		maxSteps = agent.ChatMaxSteps
+	// One engine, three profiles (vibe.md VB-0): the tool set and step limit
+	// come from the kind's profile, not a mode-name switch.
+	if profile, profileErr := agent.ForKind(session.Kind); profileErr == nil {
+		names := profile.ToolNames
+		if len(names) == 0 {
+			names = h.deps.Registry.Names()
+		}
+		toolSpecs = agent.DefaultToolSpecs(names)
+		maxSteps = profile.MaxSteps
 	}
 
 	// --- Persist the user message + create the run ----------------------------
@@ -648,6 +688,18 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	policyConfig := h.deps.Policy
 	if h.deps.Settings != nil {
 		policyConfig.ShellEnabled = h.deps.Settings.Snapshot().ShellEnabled
+	}
+	if session.Kind == "vibe" {
+		// Vibe rule 6 (vibe.md): commands run only when a sandbox layer is
+		// active — without one, Vibe mode refuses shell execution entirely.
+		sandboxed := false
+		if h.deps.Registry != nil {
+			plan, _ := h.deps.Registry.ShellStatus()
+			sandboxed = len(plan.Layers) > 0
+		}
+		if !sandboxed {
+			policyConfig.ShellEnabled = false
+		}
 	}
 
 	// Lifecycle hooks come from the workspace's hooks.json and are re-read on

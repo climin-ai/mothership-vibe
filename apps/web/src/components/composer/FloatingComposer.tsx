@@ -95,6 +95,8 @@ interface FloatingComposerProps {
   onModeChange: (mode: SessionMode) => void;
   /** G9: repo-free Chat Mode hides coding modes, permission selector and repo triggers. */
   chatMode?: boolean;
+  /** VB-0: Vibe mode — the guided flow picks the mode; pickers and Force hidden. */
+  vibeMode?: boolean;
   /** P4.4: `Run /next` is offered in Code Mode only when the workspace has a runnable PLAN.md. */
   hasPlanMd?: boolean;
   permissionMode: PermissionMode;
@@ -231,6 +233,7 @@ export function FloatingComposer({
   mode,
   onModeChange,
   chatMode = false,
+  vibeMode = false,
   hasPlanMd = true,
   permissionMode,
   onPermissionChange,
@@ -456,7 +459,7 @@ export function FloatingComposer({
   );
   const attachmentBlock = attachmentsBlockReason(drafts);
   // P5.7: Force mode launches a run with the composer text as the goal.
-  const forceMode = !chatMode && mode === 'force';
+  const forceMode = !chatMode && !vibeMode && mode === 'force';
   const forceBlocked = forceMode && Boolean(force?.launching || force?.disabledReason);
   const canSendAttachments =
     hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming && !forceMode;
@@ -861,7 +864,15 @@ export function FloatingComposer({
               <Plus aria-hidden="true" className="h-4 w-4" />
             </button>
 
-            {!chatMode ? (
+            {!chatMode && vibeMode ? (
+              <span
+                aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-3 text-ui text-foreground"
+              >
+                <span>{SESSION_MODE_LABELS[mode]}</span>
+              </span>
+            ) : null}
+            {!chatMode && !vibeMode ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
@@ -892,7 +903,7 @@ export function FloatingComposer({
           </div>
 
           <div className="order-last flex w-full min-w-0 items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-1">
-            {!chatMode ? (
+            {!chatMode && !vibeMode ? (
               <PermissionSelector
                 value={permissionMode}
                 onChange={onPermissionChange}

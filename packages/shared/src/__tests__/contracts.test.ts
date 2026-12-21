@@ -58,6 +58,7 @@ import {
   PERMISSION_MODE_LABELS,
   SESSION_KINDS,
   SESSION_MODES,
+  VIBE_SESSION_MODES,
   sessionCreateSchema,
 } from '../workspace.schema';
 import { z } from 'zod';
@@ -331,10 +332,12 @@ describe('Vibe workspace/session enums (PRD §5.1 E1/G3)', () => {
     expect(PERMISSION_MODE_LABELS.full_disk).toBe('Full disk access');
   });
 
-  it('includes the force kind and mode', () => {
-    expect(SESSION_KINDS).toEqual(['code', 'chat', 'force']);
+  it('includes the force and vibe kinds and their modes (VB-0)', () => {
+    expect(SESSION_KINDS).toEqual(['code', 'chat', 'force', 'vibe']);
     expect(SESSION_MODES).toContain('force');
     expect(CODE_SESSION_MODES).toContain('force');
+    // The vibe flow picks plan/build/ask itself.
+    expect(VIBE_SESSION_MODES).toEqual(['plan', 'build', 'ask']);
   });
 
   it('validates sessionCreateSchema per kind', () => {

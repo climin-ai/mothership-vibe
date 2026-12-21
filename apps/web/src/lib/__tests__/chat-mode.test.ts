@@ -41,13 +41,14 @@ describe('P3.4 Chat Mode — composer contract', () => {
   const composer = source('components/composer/FloatingComposer.tsx');
 
   it('hides the mode dropdown and the permission selector in chatMode', () => {
-    // Mode dropdown is guarded by !chatMode.
-    expect(composer).toContain('{!chatMode ? (');
+    // Mode dropdown is guarded by !chatMode (VB-0: also !vibeMode — the vibe
+    // flow picks the mode itself and shows a static chip instead).
+    expect(composer).toContain('{!chatMode && !vibeMode ? (');
     expect(composer).toContain('aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}');
-    // Permission selector is only rendered outside Chat Mode.
+    // Permission selector is only rendered outside Chat (and Vibe) Mode.
     const permissionIndex = composer.indexOf('<PermissionSelector');
     expect(permissionIndex).toBeGreaterThan(0);
-    const guardIndex = composer.lastIndexOf('{!chatMode ? (', permissionIndex);
+    const guardIndex = composer.lastIndexOf('{!chatMode && !vibeMode ? (', permissionIndex);
     expect(guardIndex).toBeGreaterThan(permissionIndex - 400);
     expect(composer.slice(guardIndex, permissionIndex)).not.toContain(') : null}');
   });

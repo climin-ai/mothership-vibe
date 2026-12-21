@@ -87,6 +87,9 @@ interface AgentFeedProps {
   liveAutoCompact?: CompactEvent | null;
   /** Fork the session from a message (docs/API.md §6.17). */
   onForkMessage?: (cut: { message_id?: string; message_index?: number }) => void;
+  /** VB-0: Vibe shell hides raw tool cards unless Show details is on. */
+  vibeMode?: boolean;
+  showToolDetails?: boolean;
 }
 
 const QUICK_STARTS = [
@@ -468,6 +471,8 @@ export function AgentFeed({
   shellAvailable = true,
   shellLabel,
   chatMode = false,
+  vibeMode = false,
+  showToolDetails = false,
   onSendToDocument,
   turnSnapshots,
   workspaceId = null,
@@ -582,6 +587,13 @@ export function AgentFeed({
               <MessageBubbleContent className={isUser ? 'whitespace-pre-wrap text-body' : 'w-full'}>
                 <div className="flex flex-col gap-2">
                   {groupMessageParts(message.parts).map((entry) => {
+                    // VB-0: Vibe mode hides raw tool cards behind "Show
+                    // details" — the summaries stay in the plain-language
+                    // layer, the cards are for the curious.
+                    if (vibeMode && !showToolDetails) {
+                      if (entry.kind === 'tool-group') return null;
+                      if (isToolPart(entry.part)) return null;
+                    }
                     if (entry.kind === 'tool-group') {
                       return (
                         <ReadOnlyToolGroup

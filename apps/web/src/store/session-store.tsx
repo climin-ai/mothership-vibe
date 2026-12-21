@@ -82,6 +82,8 @@ interface SessionStoreValue {
   openTabIds: string[];
   closeSessionTab: (sessionId: string) => void;
   createSession: (workspaceIdOverride?: string) => Promise<SessionDto | null>;
+  createVibeSession: (workspaceIdOverride?: string) => Promise<SessionDto | null>;
+  convertVibeToCode: (sessionId: string) => Promise<SessionDto | null>;
   createChatSession: (initialPrompt?: string) => Promise<SessionDto | null>;
   compactSession: (sessionId?: string | null) => Promise<SessionDto>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
@@ -550,6 +552,63 @@ export function SessionProvider({
     ],
   );
 
+  /** VB-0: a Vibe session — like Code (workspace required) but plan-first. */
+  const createVibeSession = useCallback(
+    async (workspaceIdOverride?: string): Promise<SessionDto | null> => {
+      const targetWorkspaceId = workspaceIdOverride ?? workspaceId;
+      if (!targetWorkspaceId || !selectedProviderId) return null;
+
+      try {
+        const created = await api.sessions.create({
+          workspace_id: targetWorkspaceId,
+          kind: 'vibe',
+          provider_id: selectedProviderId,
+          ...(selectedModelId ? { model_id: selectedModelId } : {}),
+          mode: 'plan',
+          reasoning_effort: reasoningEffort,
+          // The server forces folder_jail regardless; send nothing.
+        });
+
+        setSessions((current) => [created, ...current]);
+        overviewModeRef.current = false;
+        setAppMode('code');
+        setActiveSessionId(created.id);
+        addOpenTab(created.id);
+        return created;
+      } catch (caught) {
+        handleFailure(caught);
+        return null;
+      }
+    },
+    [
+      workspaceId,
+      selectedProviderId,
+      selectedModelId,
+      reasoningEffort,
+      handleFailure,
+      setAppMode,
+      addOpenTab,
+    ],
+  );
+
+  /** VB-0: "Open in Code mode" — vibe → code in place, history kept. */
+  const convertVibeToCode = useCallback(
+    async (sessionId: string): Promise<SessionDto | null> => {
+      try {
+        const converted = await api.sessions.convert(sessionId);
+        setSessions((current) =>
+          current.map((session) => (session.id === converted.id ? converted : session)),
+        );
+        setAppMode('code');
+        return converted;
+      } catch (caught) {
+        handleFailure(caught);
+        return null;
+      }
+    },
+    [handleFailure, setAppMode],
+  );
+
   const createChatSession = useCallback(
     async (initialPrompt?: string): Promise<SessionDto | null> => {
       if (!selectedProviderId) return null;
@@ -686,6 +745,8 @@ export function SessionProvider({
       openTabIds,
       closeSessionTab,
       createSession,
+      createVibeSession,
+      convertVibeToCode,
       createChatSession,
       compactSession,
       renameSession,
@@ -728,6 +789,8 @@ export function SessionProvider({
       openTabIds,
       closeSessionTab,
       createSession,
+      createVibeSession,
+      convertVibeToCode,
       createChatSession,
       compactSession,
       renameSession,

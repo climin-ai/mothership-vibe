@@ -408,7 +408,7 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 { "workspace_id": "ws_...", "kind": "code", "provider_id": "prov_climin", "model_id": "climin/code-fast",
   "title": "Fix retry logic", "mode": "build", "reasoning_effort": "max", "permission_mode": "folder_jail" }
 ```
-Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the provider's `default_model`; `mode` defaults to `build` (`chat` for Chat Mode). **Vibe Mode** (planned — vibe.md VB-0): `"kind": "vibe"` with a `workspace_id` (same workspace rule as `code`); the guided flow sets `plan`/`build` itself, folder jail only, Force hidden — enforced in Go; see §15.
+Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the provider's `default_model`; `mode` defaults to `build` (`chat` for Chat Mode). **Vibe Mode** (vibe.md VB-0, shipped): `"kind": "vibe"` with a `workspace_id` (required, same rule as `code`); the session starts in mode `plan` and the guided flow moves it (`plan`/`build`/`ask` only — `next`/`chat`/`force` are refused); `permission_mode` is forced to `folder_jail` whatever the body says; the agent profile (`internal/agent/profiles.go`) carries the tool set, ask level (`ask_a_lot`) and summary style. See §6.19 for the plan gate and conversion.
 * **201 response:** session object (as §6.1).
 * **Errors:** `400` (e.g., `kind: "force"` via this route → `VALIDATION_ERROR`), `404` (workspace/provider), `401`.
 
@@ -574,6 +574,12 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Behavior:** creates a new session in one transaction with the same `workspace_id`, `kind`, `provider_id`, `model_id`, `mode`, `reasoning_effort`, `permission_mode`, `branch_name` and `worktree_path` as the source, `parent_session_id` = the source session id and title `<title> (fork)` (truncated to 120 chars). Messages up to and including the cut-off are copied with new ids and regenerated `created_at`/`updated_at` (relative order preserved) so the fork's history orders correctly; `run_id` is carried over. Nothing else is copied (no runs, tool calls, snapshots, attachments or grants), and neither the source session nor the working tree/git state is touched.
 * **201 response:** the new `SessionDTO` (§6.1), e.g. `{ "id": "sess_...", "parent_session_id": "sess_...", "title": "Fix retry logic (fork)", "...": "SessionDTO §6.1" }`.
 * **Errors:** `400 VALIDATION_ERROR` (both or neither of `message_id`/`message_index`, malformed body, unknown field), `404` (unknown session, `message_id` not in this session, `message_index` out of range), `401`.
+
+### 6.19 Vibe Mode: `POST /api/v1/sessions/{id}/plan/approve` and `POST /api/v1/sessions/{id}/convert` (VB-0)
+* **Purpose:** The Vibe plan gate and the "Open in Code mode" escape hatch (vibe.md VB-0). The `vibe` session kind (migration `021`) is folder-jailed and plan-gated: §7.1 refuses `mode: "build"` turns with `409 CONFLICT` ("Approve a plan before building (Vibe mode)") until the plan is approved, and every vibe turn is forced to `permission_mode: folder_jail` whatever the request says. Commands run only when a sandbox layer is active — without one the vibe profile turns shell execution off for the run. The agent profile (`internal/agent/profiles.go`) carries the tool set, allowed modes/permissions, ask level (`ask_a_lot`) and summary style (`plain`); nothing else in the loop branches on kind names.
+* **`POST /sessions/{id}/plan/approve`** — stamps `sessions.plan_approved_at` (migration `021`) and returns the updated `SessionDTO`. Idempotent (a second call returns the session unchanged). VB-2 extends this route with plan storage and versions. **Errors:** `400` (not a vibe session), `404`, `401`.
+* **`POST /sessions/{id}/convert`** — "Open in Code mode": turns the `vibe` session into a `code` session in the same workspace, `mode: build`, keeping every message, checkpoint (`turn_snapshots`) and run row. The reverse is not allowed. **200 response:** the updated `SessionDTO`. **Errors:** `400` (not a vibe session), `404`, `401`.
+* **`PATCH /sessions/{id}` on a vibe session** — modes are restricted to `plan`/`build`/`ask` and `permission_mode` to `folder_jail` (`400 VALIDATION_ERROR` otherwise); create-time rules are the same (§6.2).
 
 ---
 

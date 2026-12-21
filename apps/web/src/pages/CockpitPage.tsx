@@ -70,6 +70,7 @@ export function CockpitPage() {
     selectedProvider,
     createChatSession,
     createSession,
+    createVibeSession,
     sessions,
     selectSession,
   } = useSessionStore();
@@ -77,8 +78,11 @@ export function CockpitPage() {
   const { open: paletteOpen } = useCommandStore();
   const openFolderFlow = useOpenFolder();
 
-  const [startingMode, setStartingMode] = useState<'chat' | 'code' | null>(null);
+  const [startingMode, setStartingMode] = useState<'chat' | 'code' | 'vibe' | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  // VB-0: whether the folder picker was opened for a Vibe start (the session
+  // created after the pick is a vibe session, not a code one).
+  const [vibePickerIntent, setVibePickerIntent] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
   // C2: 7-day usage for the Usage shortcut card. A failure (sidecar still
   // waking) leaves the card on its "No usage yet" fallback — not an error.
@@ -114,6 +118,7 @@ export function CockpitPage() {
   const latestChat = sessions.find((session) => session.kind === 'chat') ?? null;
   const latestCode =
     sessions.find((session) => session.kind === 'code' || session.kind === 'force') ?? null;
+  const latestVibe = sessions.find((session) => session.kind === 'vibe') ?? null;
 
   const connectedProviders = providers.filter((p) => p.has_api_key);
   const hasProviderKey = connectedProviders.length > 0;
@@ -204,6 +209,19 @@ export function CockpitPage() {
     async (workspaceId: string): Promise<void> => {
       selectWorkspace(workspaceId);
       setAppMode('code');
+      if (vibePickerIntent) {
+        // VB-0: the Vibe card's folder step — start the guided flow.
+        setStartingMode('vibe');
+        try {
+          await createVibeSession(workspaceId);
+        } finally {
+          setStartingMode(null);
+        }
+        setFolderPickerOpen(false);
+        setVibePickerIntent(false);
+        setView('workspace');
+        return;
+      }
       const hasCodeSession = sessions.some(
         (session) => session.kind === 'code' && session.workspace_id === workspaceId,
       );
@@ -213,18 +231,55 @@ export function CockpitPage() {
       setFolderPickerOpen(false);
       setView('workspace');
     },
-    [createSession, selectWorkspace, selectedProvider, sessions, setAppMode, setView],
+    [createSession, createVibeSession, selectWorkspace, selectedProvider, sessions, setAppMode, setView, vibePickerIntent],
   );
+
+  /** VB-0: start a Vibe session — same folder step as Code, vibe kind. */
+  const startVibe = useCallback((): void => {
+    if (startingMode) return;
+    if (!hasProviderKey) {
+      openSettings(null, 'providers');
+      return;
+    }
+    setAppMode('code');
+    if (activeWorkspace) {
+      // Already working in a folder: the guided session starts in it.
+      setStartingMode('vibe');
+      void (async () => {
+        try {
+          await createVibeSession();
+        } finally {
+          setStartingMode(null);
+        }
+        setView('workspace');
+      })();
+      return;
+    }
+    // No folder yet: the folder step (the intent makes the picked/opened
+    // folder start a vibe session, not a code one).
+    setVibePickerIntent(true);
+    setFolderPickerOpen(true);
+  }, [activeWorkspace, createVibeSession, hasProviderKey, openSettings, setAppMode, setView, startingMode]);
 
   /** C1: the native Open folder flow from the picker; a cancelled picker keeps it open. */
   const openFolderFromPicker = useCallback(async (): Promise<void> => {
     const created = await openFolderFlow();
     if (created) {
       setAppMode('code');
+      if (vibePickerIntent) {
+        // VB-0: a folder opened for Vibe starts the guided session in it.
+        setStartingMode('vibe');
+        try {
+          await createVibeSession(created.id);
+        } finally {
+          setStartingMode(null);
+        }
+        setVibePickerIntent(false);
+      }
       setFolderPickerOpen(false);
       setView('workspace');
     }
-  }, [openFolderFlow, setAppMode, setView]);
+  }, [createVibeSession, openFolderFlow, setAppMode, setView, vibePickerIntent]);
 
   // Keys 1 / 2 / 3 start the matching mode while the Cockpit is visible and
   // no dialog, palette, or text field owns the keyboard.
@@ -239,12 +294,15 @@ export function CockpitPage() {
       } else if (event.key === '2') {
         event.preventDefault();
         startCode();
+      } else if (event.key === '3') {
+        // VB-0: Vibe is live — key 3 starts it like the card.
+        event.preventDefault();
+        startVibe();
       }
-      // Key '3' (Vibe) is intentionally a no-op until VB-0 ships.
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen, settingsOpen, startChat, startCode]);
+  }, [paletteOpen, settingsOpen, startChat, startCode, startVibe]);
 
   return (
     <div
@@ -322,9 +380,10 @@ export function CockpitPage() {
             bestFor="Vibe coders"
             shortcutKey="3"
             icon={<Sparkles className="h-4 w-4" />}
-            disabled
-            badge="Coming soon"
-            onStart={() => undefined}
+            busy={startingMode === 'vibe'}
+            onStart={startVibe}
+            continueLabel={latestVibe?.title ?? null}
+            onContinue={latestVibe ? () => continueSession(latestVibe) : undefined}
           />
         </section>
         )}

@@ -1066,6 +1066,12 @@ export const api = {
   },
 
   sessions: {
+    /** VB-0: stamp a Vibe session's plan approved (build turns need it). */
+    planApprove: (id: string) =>
+      post<SessionDto>(`/sessions/${encodeURIComponent(id)}/plan/approve`, {}),
+    /** VB-0: "Open in Code mode" — vibe → code, history and checkpoints kept. */
+    convert: (id: string) =>
+      post<SessionDto>(`/sessions/${encodeURIComponent(id)}/convert`, {}),
     list: (
       query: {
         workspace_id?: string;

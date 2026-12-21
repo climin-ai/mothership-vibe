@@ -75,13 +75,13 @@ Local folders opened as workspaces (Code Mode). No clone-into-app flow; `local_p
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp (removes from the app; never deletes files). |
 
 ### 2.3 `sessions`
-Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_id = NULL`), and Force sessions (major, captain, privates).
+Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_id = NULL`), guided Vibe Mode sessions (`vibe`, migration `021`), and Force sessions (major, captain, privates).
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique session ID. |
 | `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE CASCADE` (nullable) | Parent workspace for Code Mode / Force sessions; `NULL` for Chat Mode. |
-| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code','chat','force'))` | Workspace mode: local folder + tools (`code`), repo-free chat with only `web_fetch` (`chat`), or a Force session (`force`). |
+| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code','chat','force','vibe'))` (migration `021` widens with `vibe`) | Workspace mode: local folder + tools (`code`), repo-free chat with only `web_fetch` (`chat`), a Force session (`force`), or a guided Vibe session (`vibe` — workspace required, folder jail only, plan approval gated). |
 | `force_run_id` | `TEXT` | `REFERENCES force_runs(id) ON DELETE SET NULL` (nullable) | Force run this session belongs to (major, captain or private); `NULL` for ordinary sessions. |
 | `force_role` | `TEXT` | `CHECK (force_role IN ('major','captain','private'))` (nullable) | Rank inside a Force run. |
 | `branch_name` | `TEXT` | `DEFAULT NULL` | Branch for a Force private (`vibe/force-<run>/<private>`); `NULL` otherwise. |
@@ -100,6 +100,7 @@ Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_i
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp. |
 | `parent_session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE SET NULL` (nullable, migration `014`) | Source session of a `/compact` continuation; `NULL` for ordinary sessions. |
 | `compacted_at` | `TEXT` | `DEFAULT NULL` (migration `014`) | When this session was compacted into a continuation session. |
+| `plan_approved_at` | `TEXT` | `DEFAULT NULL` (migration `021`) | Vibe plan-approval stamp (`POST /sessions/{id}/plan/approve`); build turns are refused while `NULL`. Always `NULL` for code/chat/force sessions. |
 
 Constraint: `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))` — a Force session must belong to a workspace and a Force run.
 
@@ -806,11 +807,11 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 015 | `create_messages_fts` | §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
 | 016 | `create_force_tables` (P5.1) | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes (`idx_force_*`); then table rebuilds (`Rebuild: true`): `sessions` gains `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))`; `runs` gains `force_run_id` + `idx_runs_force_run`. The Force tool names, `approval_status` and `sandbox_layer` already shipped in 007, so `tool_calls` is not rebuilt |
 | 017 | `force_ranks_and_verifier` (P5.10) | Force ranks + captain verifier: `force_runs.verdict` (`pass`/`fail`, `NULL` until reported); table rebuilds (`Rebuild: true`) of `force_members` (roles `major`/`captain`/`private`, `CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`, rows migrated `coordinator`→`major`, `worker-N`→`private-N`), `sessions` (`force_role` CHECK widened to the new ranks; titles `Coordinator`→`Major`, `worker-N`→`private-N`; session indexes recreated) and `tool_calls` (accepts the captain's `branch_diff` and `verify_report` tools); `force_board` agent/mentions rewritten to the new handles for existing runs |
-| 018 *(planned)* | `add_vibe_session_kind` | vibe.md VB-0 — table rebuild of `sessions` widening `kind IN ('code','chat','force','vibe')` |
-| 019 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
-| 020 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
-| 021 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
-| 022 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
+| 021 | `vibe_session_kind` (VB-0) | Table rebuild (`Rebuild: true`) of `sessions` widening `kind IN ('code','chat','force','vibe')` and adding `plan_approved_at` (the Vibe plan gate); straight pass-through copy, session indexes recreated |
+| 022 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
+| 023 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
+| 024 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 025 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 

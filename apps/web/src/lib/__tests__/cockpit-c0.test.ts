@@ -62,11 +62,13 @@ describe('Cockpit C0', () => {
     expect(called).toBe(true);
   });
 
-  it('keeps Vibe disabled with Coming soon and Usage carding on real data (C2)', () => {
+  it('keeps the three mode cards live and the Usage card on real data (C2, VB-0)', () => {
     const page = source('pages/CockpitPage.tsx');
     expect(page).toContain('id="vibe"');
-    expect(page).toContain('disabled');
-    expect(page).toContain('badge="Coming soon"');
+    // VB-0: the Vibe card is live now — its Coming soon badge is gone and
+    // the folder step starts a vibe session.
+    expect(page).not.toContain('badge="Coming soon"');
+    expect(page).toContain('onStart={startVibe}');
     // C2: the Usage card still defaults to the em dash when the 7-day summary
     // has no runs, but now renders live tokens + meter on top of real data.
     expect(page).toContain('const usageValue = usageHasData ? formatCount(usageTotals) : ');

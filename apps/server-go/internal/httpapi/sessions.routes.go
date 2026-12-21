@@ -280,3 +280,43 @@ func exportSessionHandler(deps Deps) http.HandlerFunc {
 		_, _ = w.Write(exp.Body)
 	}
 }
+
+// POST /api/v1/sessions/{id}/plan/approve (docs/API.md §6.19)
+//
+// VB-0: stamps a Vibe session's plan as approved. Build turns are refused
+// (409) until this is called, so skipping plan approval is a Go decision,
+// not a UI affordance.
+func approveSessionPlanHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		dto, err := svc.ApprovePlan(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	}
+}
+
+// POST /api/v1/sessions/{id}/convert (docs/API.md §6.19)
+//
+// VB-0: "Open in Code mode" — converts a Vibe session to a Code session in
+// the same workspace, keeping its messages and checkpoints. The reverse is
+// not allowed.
+func convertSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		dto, err := svc.ConvertToCode(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	}
+}

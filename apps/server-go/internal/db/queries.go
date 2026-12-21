@@ -465,20 +465,24 @@ type Session struct {
 	// CompactedAt is set on a session once it has been compacted into a
 	// continuation session.
 	CompactedAt *string
+	// PlanApprovedAt is set when a Vibe session's plan is approved (VB-2's
+	// approval route writes it; the turn route refuses build turns while it
+	// is NULL). Always NULL for code/chat/force sessions.
+	PlanApprovedAt *string
 }
 
 const sessionCols = `id, workspace_id, kind, force_run_id, force_role, branch_name, worktree_path,
 	provider_id, title, model_id, mode, reasoning_effort, permission_mode, total_tokens,
 	total_cost_usd, last_activity_at, created_at, updated_at, deleted_at, parent_session_id,
-	compacted_at`
+	compacted_at, plan_approved_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var s Session
-	var ws, forceRun, forceRole, branch, worktree, prov, deleted, parent, compacted sql.NullString
+	var ws, forceRun, forceRole, branch, worktree, prov, deleted, parent, compacted, planApproved sql.NullString
 	if err := row.Scan(&s.ID, &ws, &s.Kind, &forceRun, &forceRole, &branch, &worktree, &prov,
 		&s.Title, &s.ModelID, &s.Mode, &s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens,
 		&s.TotalCostUSD, &s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted, &parent,
-		&compacted); err != nil {
+		&compacted, &planApproved); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -493,6 +497,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	s.DeletedAt = fromNullString(deleted)
 	s.ParentSessionID = fromNullString(parent)
 	s.CompactedAt = fromNullString(compacted)
+	s.PlanApprovedAt = fromNullString(planApproved)
 	return &s, nil
 }
 
@@ -526,13 +531,13 @@ func (q *Queries) CreateSession(ctx context.Context, s *Session) error {
 		INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, branch_name,
 			worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
 			total_tokens, total_cost_usd, last_activity_at, created_at, updated_at,
-			parent_session_id, compacted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			parent_session_id, compacted_at, plan_approved_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
 		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
 		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
 		s.LastActivityAt, s.CreatedAt, s.UpdatedAt, nullString(s.ParentSessionID),
-		nullString(s.CompactedAt))
+		nullString(s.CompactedAt), nullString(s.PlanApprovedAt))
 	return err
 }
 
@@ -597,12 +602,14 @@ func (q *Queries) UpdateSession(ctx context.Context, s *Session) error {
 		UPDATE sessions SET workspace_id = ?, kind = ?, force_run_id = ?, force_role = ?,
 			branch_name = ?, worktree_path = ?, provider_id = ?, title = ?, model_id = ?,
 			mode = ?, reasoning_effort = ?, permission_mode = ?, total_tokens = ?, total_cost_usd = ?,
-			last_activity_at = ?, updated_at = ?, parent_session_id = ?, compacted_at = ?
+			last_activity_at = ?, updated_at = ?, parent_session_id = ?, compacted_at = ?,
+			plan_approved_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
 		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
 		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
-		s.LastActivityAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt), s.ID)
+		s.LastActivityAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt),
+		nullString(s.PlanApprovedAt), s.ID)
 	if err != nil {
 		return err
 	}

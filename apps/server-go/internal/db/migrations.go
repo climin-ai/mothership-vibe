@@ -687,6 +687,66 @@ ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'auto'
 ALTER TABLE runs ADD COLUMN cache_creation_tokens INTEGER NOT NULL DEFAULT 0
   CHECK (cache_creation_tokens >= 0);`,
 	},
+	{
+		// VB-0: Vibe mode — the third session kind. SQLite cannot ALTER a CHECK
+		// constraint, so sessions is rebuilt once more (like 017): kind widens
+		// to include 'vibe' and the Vibe plan gate lands as plan_approved_at
+		// (NULL until a plan is approved; VB-2's approval route fills it, the
+		// chat route refuses build turns while it is NULL). A straight
+		// pass-through copy; applyRebuild wraps it in a transaction and runs
+		// PRAGMA foreign_key_check, and Run() skips applied IDs so re-running
+		// is a no-op.
+		ID:      "021_vibe_session_kind",
+		Rebuild: true,
+		SQL: `
+DROP TABLE IF EXISTS sessions_new;
+CREATE TABLE sessions_new (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat', 'force', 'vibe')),
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  force_role TEXT CHECK (force_role IN ('major', 'captain', 'private')),
+  branch_name TEXT DEFAULT NULL,
+  worktree_path TEXT DEFAULT NULL,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'New session',
+  model_id TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat', 'force')),
+  reasoning_effort TEXT NOT NULL DEFAULT 'max'
+    CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+  permission_mode TEXT NOT NULL DEFAULT 'folder_jail'
+    CHECK (permission_mode IN ('folder_jail', 'read_only', 'extended_path', 'full_disk')),
+  total_tokens INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+  total_cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+  last_activity_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL,
+  parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  compacted_at TEXT DEFAULT NULL,
+  plan_approved_at TEXT DEFAULT NULL,
+  CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))
+);
+INSERT INTO sessions_new (id, workspace_id, kind, force_run_id, force_role, branch_name,
+  worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
+  total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at,
+  parent_session_id, compacted_at)
+SELECT id, workspace_id, kind, force_run_id, force_role, branch_name,
+  worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
+  total_tokens, total_cost_usd, last_activity_at, created_at, updated_at, deleted_at,
+  parent_session_id, compacted_at
+FROM sessions;
+DROP TABLE sessions;
+ALTER TABLE sessions_new RENAME TO sessions;
+CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+  ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_parent
+  ON sessions(parent_session_id) WHERE parent_session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_force_run
+  ON sessions(force_run_id) WHERE force_run_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

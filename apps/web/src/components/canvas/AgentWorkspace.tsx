@@ -44,6 +44,8 @@ import type { CitationItem } from '@/components/agents/citations';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
+import { VibeShell, currentVibeStep } from '@/components/canvas/VibeShell';
+import { hasSeenVibeWelcome, VibeWelcomeDialog } from '@/components/modals/VibeWelcomeDialog';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
 import {
@@ -236,6 +238,7 @@ function AgentCanvas({
     setActiveMessages,
     refreshSessions,
     createSession,
+    convertVibeToCode,
     createChatSession,
     selectSession,
     compactSession,
@@ -264,6 +267,15 @@ function AgentCanvas({
 
   const [input, setInput] = useState('');
   const isChatMode = activeSession?.kind === 'chat';
+  // VB-0: Vibe mode — guided stepper, folder jail, plan approval gate.
+  const isVibeMode = activeSession?.kind === 'vibe';
+  const [showToolDetails, setShowToolDetails] = useState(false);
+  const [vibeWelcomeOpen, setVibeWelcomeOpen] = useState(false);
+  useEffect(() => {
+    // One-time Vibe welcome: the first time a Vibe session opens.
+    if (!isVibeMode) return;
+    if (!hasSeenVibeWelcome()) setVibeWelcomeOpen(true);
+  }, [isVibeMode]);
   // "Launch Force" (command palette) asks the composer to switch to Force mode.
   const forceModeRequestRef = useRef(force.forceModeRequest);
   useEffect(() => {
@@ -1060,8 +1072,46 @@ function AgentCanvas({
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
 
+  /** VB-0: approve the plan and move the guided flow to Build. */
+  const approveVibePlan = useCallback(async (): Promise<void> => {
+    if (!activeSession || activeSession.kind !== 'vibe') return;
+    try {
+      const approved = await api.sessions.planApprove(activeSession.id);
+      await refreshSessions();
+      setMode('build');
+      toast.success('Plan approved — building now.');
+      void approved;
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
+    }
+  }, [activeSession, refreshSessions]);
+
+  /** VB-0: "Open in Code mode" — vibe → code in place, history kept. */
+  const openInCodeMode = useCallback(async (): Promise<void> => {
+    if (!activeSession || activeSession.kind !== 'vibe') return;
+    const converted = await convertVibeToCode(activeSession.id);
+    if (converted) toast.success('Opened in Code mode — history and checkpoints kept.');
+  }, [activeSession, convertVibeToCode]);
+
   return (
     <>
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      {isVibeMode ? (
+        <VibeShell
+          step={currentVibeStep({
+            hasMessages: messages.length > 0,
+            mode: activeSession?.mode ?? 'plan',
+            planApproved: Boolean(activeSession?.plan_approved_at),
+          })}
+          planApproved={Boolean(activeSession?.plan_approved_at)}
+          streaming={streaming}
+          onApprovePlan={() => void approveVibePlan()}
+          onOpenInCode={() => void openInCodeMode()}
+          showDetails={showToolDetails}
+          onShowDetailsChange={setShowToolDetails}
+          className="w-60 shrink-0 border-e border-border p-3"
+        />
+      ) : null}
       <MessageScroller
         viewportRef={scrollContainerRef}
         followOutput
@@ -1070,7 +1120,7 @@ function AgentCanvas({
         jumpButton
         navigation="rail"
         navigationLabel="Message navigation"
-        className="min-h-0 min-w-0 w-full flex-1"
+        className="min-h-0 min-w-0 flex-1"
         viewportClassName="min-h-0 min-w-0 w-full flex-1"
       >
         <AgentFeed
@@ -1089,6 +1139,8 @@ function AgentCanvas({
           liveCitations={streaming ? liveCitations : []}
           liveAutoCompact={streaming ? liveAutoCompact : null}
           onForkMessage={(cut) => void forkFromMessage(cut)}
+          vibeMode={isVibeMode}
+          showToolDetails={showToolDetails}
         />
 
         {!isChatMode ? (
@@ -1102,6 +1154,7 @@ function AgentCanvas({
           </div>
         ) : null}
       </MessageScroller>
+      </div>
 
       {compactNotice?.event === 'compact_recommended' ? (
         <div
@@ -1154,6 +1207,7 @@ function AgentCanvas({
         mode={mode}
         onModeChange={setMode}
         chatMode={isChatMode}
+        vibeMode={isVibeMode}
         hasPlanMd={hasPlanMd}
         permissionMode={permissionMode}
         onPermissionChange={changePermissionMode}
@@ -1196,6 +1250,8 @@ function AgentCanvas({
           launching: force.launching,
         }}
       />
+
+      <VibeWelcomeDialog open={vibeWelcomeOpen} onOpenChange={setVibeWelcomeOpen} />
     </>
   );
 }

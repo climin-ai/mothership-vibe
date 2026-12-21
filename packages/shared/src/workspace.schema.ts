@@ -34,11 +34,14 @@ export const DEFAULT_AVAILABLE_PERMISSION_MODES: readonly PermissionMode[] = [
   'read_only',
 ];
 
-export const SESSION_KINDS = ['code', 'chat', 'force'] as const;
+export const SESSION_KINDS = ['code', 'chat', 'force', 'vibe'] as const;
 export const sessionKindSchema = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof sessionKindSchema>;
 
 export const CODE_SESSION_MODES = ['build', 'plan', 'next', 'ask', 'force'] as const;
+
+/** Vibe sessions: the guided flow picks plan/build/ask itself (vibe.md VB-0). */
+export const VIBE_SESSION_MODES = ['plan', 'build', 'ask'] as const;
 
 export const SESSION_MODES = ['build', 'plan', 'next', 'ask', 'chat', 'force'] as const;
 export const sessionModeSchema = z.enum(SESSION_MODES);
@@ -153,6 +156,13 @@ export const sessionCreateSchema = z
         message: 'Force sessions require a workspace_id',
       });
     }
+    if (value.kind === 'vibe' && !value.workspace_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Vibe sessions require a workspace_id',
+      });
+    }
   });
 
 export const sessionUpdateSchema = z
@@ -186,6 +196,8 @@ export interface SessionDto {
   parent_session_id?: string | null;
   /** P3.8: when this session was compacted into a continuation (null until then). */
   compacted_at?: string | null;
+  /** Vibe plan approval stamp (docs/API.md §6.19); null until approved. */
+  plan_approved_at?: string | null;
   /** Force membership (present on Force sessions; null/undefined otherwise). */
   force_run_id?: string | null;
   force_role?: 'coordinator' | 'worker' | null;
