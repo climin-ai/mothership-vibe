@@ -51,6 +51,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -649,19 +650,80 @@ class ForceSmoke(p1.Phase1Smoke):
         self.step_reopen_readonly()
         self.log("ALL PHASE 5 FORCE SMOKE CHECKS PASSED")
 
+    # ---- cleanup ------------------------------------------------------------
+
+    def _descendant_pids(self) -> set[int]:
+        """Every descendant of our own spawned Tauri process (it is the
+        supervisor that spawned the vibe-server / vibe-automation sidecars).
+        A blanket `pkill -f vibe-server` would also murder the user's running
+        installed app's sidecars — it did exactly that once."""
+        pids: set[int] = set()
+        if self.tauri_proc is None or self.tauri_proc.poll() is not None:
+            return pids
+        frontier = [self.tauri_proc.pid]
+        while frontier:
+            current = frontier.pop()
+            out = subprocess.run(
+                ["pgrep", "-P", str(current)], capture_output=True, text=True
+            ).stdout
+            for token in out.split():
+                try:
+                    pid = int(token)
+                except ValueError:
+                    continue
+                if pid not in pids:
+                    pids.add(pid)
+                    frontier.append(pid)
+        return pids
+
+    def _log_pids(self) -> set[int]:
+        """Sidecar pids the supervisor recorded in our own tauri log
+        ("automation spawned ... (pid N)") — covers a sidecar that detached
+        from the process group."""
+        import re
+
+        pids: set[int] = set()
+        try:
+            log = self.tauri_log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return pids
+        for match in re.finditer(r"\(pid (\d+)\)", log):
+            pid = int(match.group(1))
+            if pid != self.tauri_proc.pid:
+                pids.add(pid)
+        return pids
+
+    def _kill_pids(self, pids: set[int]) -> None:
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                continue
+        if not pids:
+            return
+        time.sleep(0.5)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                continue
+
     def cleanup(self) -> None:
+        # Collect OUR sidecar pids while our supervisor is still alive, then
+        # stop the process groups; anything escaped is killed by exact pid.
+        # Never pkill by name: the user's installed app runs the same binaries.
+        sidecar_pids = self._descendant_pids() | self._log_pids()
         self._stop(self.tauri_proc)
         self._stop(self.vite_proc)
         self._stop(self.llm_proc)
         self._stop(self.gh_proc)
+        self._kill_pids(sidecar_pids)
         for handle in self._log_files:
             try:
                 handle.close()  # type: ignore[attr-defined]
             except Exception:  # noqa: BLE001
                 pass
         time.sleep(0.5)
-        for pattern in ("vibe-server", "vibe-automation", "_MEI"):
-            subprocess.run(["pkill", "-f", pattern], capture_output=True)
         self.restore_webview_storage()
         if not self.args.keep_workdir:
             shutil.rmtree(self.workdir, ignore_errors=True)
