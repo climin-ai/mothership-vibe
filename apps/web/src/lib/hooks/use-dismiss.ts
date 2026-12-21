@@ -127,6 +127,7 @@ export function useDismiss(
     const onKey = (event: KeyboardEvent) => {
       if (!dismissOnEscape || event.key !== "Escape" || !ownsEscape(layer, event)) return;
       event.preventDefault();
+      event.stopPropagation();
       dismissRef.current("escape");
     };
     const onPointer = (event: PointerEvent) => {

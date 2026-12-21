@@ -94,19 +94,21 @@ export function ModeCard({
         >
           {busy ? 'Starting…' : disabled ? 'Coming soon' : 'Start'}
         </Button>
-        {!disabled && continueLabel && onContinue ? (
-          <button
-            type="button"
-            data-mode-card-continue={id}
-            onClick={onContinue}
-            className={cn(
-              'mx-auto rounded px-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
-              FOCUS_RING,
-            )}
-          >
-            Continue: {continueLabel}
-          </button>
-        ) : null}
+        <div className="flex min-h-5 items-center justify-center">
+          {!disabled && continueLabel && onContinue ? (
+            <button
+              type="button"
+              data-mode-card-continue={id}
+              onClick={onContinue}
+              className={cn(
+                'mx-auto rounded px-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+                FOCUS_RING,
+              )}
+            >
+              Continue: {continueLabel}
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

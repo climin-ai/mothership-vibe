@@ -256,10 +256,13 @@ describe('inspector and diff integrity contracts', () => {
 
 describe('settings correctness contracts', () => {
   it('filters the mobile section picker and hides nested confirm from Escape', () => {
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = [
+      source('components/settings/SettingsDialog.tsx'),
+      source('components/settings/CommandsSection.tsx'),
+    ].join('\n');
     const mobile = settings.slice(
-      settings.indexOf('id="settings-mobile-section"'),
-      settings.indexOf('</select>', settings.indexOf('id="settings-mobile-section"')),
+      settings.indexOf('aria-label="Settings section"'),
+      settings.indexOf('</SelectContent>', settings.indexOf('aria-label="Settings section"')),
     );
     expect(mobile).toContain('filteredSections.map');
     expect(mobile).not.toContain('SECTIONS.map');
@@ -275,13 +278,13 @@ describe('settings correctness contracts', () => {
   });
 
   it('shows checking/unknown server states instead of claiming healthy', () => {
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = source('components/settings/CommandsSection.tsx');
     expect(settings).toContain("healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'");
     expect(settings).toContain('shellPolicyLabel(system)');
   });
 
   it('renders deployment shell policy helper copy without unconditional refusal or availability claims', () => {
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = source('components/settings/CommandsSection.tsx');
     const tour = source('components/modals/WelcomeTourDialog.tsx');
     expect(settings).toContain('shellPolicyHelper(system)');
     expect(settings).not.toContain('refused before process spawn in production');

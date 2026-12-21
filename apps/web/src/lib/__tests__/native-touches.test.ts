@@ -87,7 +87,12 @@ describe('P3.10 preferences', () => {
 });
 
 describe('P3.10 Settings sections + native wiring contracts', () => {
-  const settings = source('components/settings/SettingsDialog.tsx');
+  const settings = [
+    source('components/settings/SettingsDialog.tsx'),
+    source('components/settings/SecuritySection.tsx'),
+    source('components/settings/CommandsSection.tsx'),
+    source('components/settings/GeneralSection.tsx'),
+  ].join('\n');
 
   it('has a dedicated Security section separate from Commands', () => {
     const sections = source('lib/settings-sections.ts');

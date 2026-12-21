@@ -22,6 +22,7 @@ import { VibeGlyph } from '@/components/brand/VibeGlyph';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
 import { useAppViewStore } from '@/store/app-view-store';
 import { useForceStore } from '@/store/force-store';
 import { useCommandStore } from '@/store/command-store';
@@ -282,9 +283,12 @@ export function RailPanel() {
         </p>
 
         {deleteError ? (
-          <p role="alert" className="text-micro text-error-text">
-            {deleteError}
-          </p>
+          <Alert variant="destructive" role="alert" className="rounded-lg px-2.5 py-2 text-micro">
+            <AlertIcon />
+            <AlertContent>
+              <AlertDescription className="text-current">{deleteError}</AlertDescription>
+            </AlertContent>
+          </Alert>
         ) : null}
 
         <div className="flex justify-end gap-2">
@@ -499,19 +503,26 @@ export function RailPanel() {
           </div>
 
           {openFolderError ? (
-            <div
+            <Alert
+              variant="destructive"
               role="alert"
-              className="mx-1 mb-1 flex items-start justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1.5 text-micro text-error-text"
+              className="mx-1 mb-1 rounded-lg px-2 py-1.5 text-micro"
+              contentClassName="items-start gap-2"
             >
-              <span className="min-w-0 break-words">{openFolderError}</span>
-              <button
-                type="button"
-                onClick={clearOpenFolderError}
-                className={cn('shrink-0 rounded px-1 hover:bg-card', FOCUS_RING)}
-              >
-                Dismiss
-              </button>
-            </div>
+              <AlertIcon />
+              <AlertContent className="flex items-start justify-between gap-2 space-y-0">
+                <AlertDescription className="min-w-0 break-words text-current">
+                  {openFolderError}
+                </AlertDescription>
+                <button
+                  type="button"
+                  onClick={clearOpenFolderError}
+                  className={cn('shrink-0 rounded px-1 text-current hover:bg-card', FOCUS_RING)}
+                >
+                  Dismiss
+                </button>
+              </AlertContent>
+            </Alert>
           ) : null}
 
           {sessionsLoading && workspaces.length === 0 ? (

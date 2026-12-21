@@ -153,7 +153,11 @@ describe('G1 Welcome Tour wiring contract', () => {
     // WorkspaceDetails no longer hosts a tour opener after the UI cleanup.
     expect(page).not.toContain('openTourFromDetails');
 
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = [
+      source('components/settings/SettingsDialog.tsx'),
+      source('components/settings/AppearanceSection.tsx'),
+      source('components/settings/AboutSection.tsx'),
+    ].join('\n');
     expect(settings).toContain('Welcome tour');
     expect(settings).toContain('onOpenTour');
     expect(settings).toContain('closeSettings();');
@@ -223,7 +227,8 @@ describe('D5 Welcome Tour focus restoration wiring', () => {
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain('onOpenTour?: (trigger?: HTMLElement | null) => void');
     expect(settings).toContain('closeSettings({ restoreFocus: false })');
-    expect(settings.match(/onOpenTour\?\.\(settingsTrigger\)/g)?.length).toBe(2);
+    expect(settings.match(/closeSettings\(\{ restoreFocus: false \}\);/g)?.length).toBe(2);
+    expect(settings.match(/onOpenTour\(settingsTrigger\)/g)?.length).toBe(2);
     expect(settings).toContain('isTabbableElement(settingsTrigger)');
     expect(settings).toContain('isTabbableElement(fallback)');
     expect(settings).toContain('settingsTrigger?.focus()');

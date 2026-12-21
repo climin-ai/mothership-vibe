@@ -38,15 +38,17 @@ describe('C2: usage summary endpoint + Usage card + Settings → Usage', () => {
     const section = source('components/settings/UsageSection.tsx');
     expect(section).toContain('USAGE_RANGES.map');
     expect(section).toContain('aria-pressed={range === value}');
-    expect(section).toContain("label: 'Cost'");
-    expect(section).toContain('value: formatUsd(summary.totals.cost)');
+    expect(section).toContain("label: 'Input tokens'");
+    expect(section).toContain('value={stat.numeric}');
+    expect(section).toContain('Cost');
+    expect(section).toContain('formatUsd(summary.totals.cost)');
     // Chart and its table alternative share the by_day data.
     expect(section).toContain('aria-hidden="true"');
     expect(section).toContain('<table');
     expect(section).toContain('<caption className="sr-only">Tokens by day</caption>');
     // Exact empty state copy and the clear action.
     expect(section).toContain('No usage yet. Start a session to see it here.');
-    expect(section).toContain("'Clear usage history'");
+    expect(section).toContain('Clear usage history');
     expect(section).toContain('api.usage.clear()');
     // Usage aggregates never carry prompt or response text — assert the
     // component never renders raw message content fields.

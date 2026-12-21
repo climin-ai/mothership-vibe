@@ -4,6 +4,9 @@ import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
+import { AnimatedBadge } from '@/components/motion/animated-badge';
+import { Checkbox } from '@/components/motion/checkbox';
 import {
   approvalDecisionInput,
   approvalToolLabel,
@@ -94,9 +97,14 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
       <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <Shield aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warning-text" />
         <span className="text-ui font-medium text-foreground">{label}</span>
-        <span className="rounded-full border border-warning-border bg-warning-bg px-2 py-0.5 text-micro font-medium text-warning-text">
+        <AnimatedBadge
+          status="warning"
+          size="sm"
+          showIcon={false}
+          className="h-5 px-2 text-micro font-medium"
+        >
           NEEDS APPROVAL
-        </span>
+        </AnimatedBadge>
       </header>
 
       <div className="space-y-1.5 px-3 py-2.5">
@@ -142,25 +150,26 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
           )}
           <span>Approve</span>
         </Button>
-        <label className="ms-auto flex items-center gap-1.5 text-ui text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(event) => setRemember(event.target.checked)}
-            disabled={submitting}
-            className="h-3.5 w-3.5 accent-[var(--primary)]"
-          />
-          <span>Remember for session</span>
-        </label>
+        <Checkbox
+          checked={remember}
+          onCheckedChange={setRemember}
+          disabled={submitting}
+          label="Remember for session"
+          className="ms-auto gap-2 text-ui text-muted-foreground"
+        />
       </footer>
 
       {error ? (
-        <p
+        <Alert
+          variant="destructive"
           role="alert"
-          className="border-t border-error-border bg-error-bg px-3 py-2 text-ui text-error-text"
+          className="rounded-none border-t border-destructive/20 px-3 py-2 text-ui"
         >
-          {error}
-        </p>
+          <AlertIcon />
+          <AlertContent>
+            <AlertDescription className="text-current">{error}</AlertDescription>
+          </AlertContent>
+        </Alert>
       ) : null}
     </section>
   );

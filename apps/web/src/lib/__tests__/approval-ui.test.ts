@@ -107,7 +107,7 @@ describe('P2.7 ApprovalCard', () => {
     expect(html).toContain('<span>Approve</span>');
     expect(html).toContain('<span>Deny</span>');
     expect(html).toContain('Remember for session');
-    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('role="checkbox"');
     expect(html).toContain('aria-label="Approval needed: Run command"');
     expect(html).not.toContain('role="alert"');
   });
@@ -191,19 +191,26 @@ describe('P2.7 PermissionSelector + Settings wiring', () => {
   });
 
   it('Settings → Shell & Sandbox loads and persists shell_enabled, timeout and sandbox_mode', () => {
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settingsDir = path.join(srcRoot, 'components/settings');
+    const settings = [
+      ...fs
+        .readdirSync(settingsDir)
+        .filter((name) => name.endsWith('.tsx'))
+        .map((name) => source(`components/settings/${name}`)),
+      source('components/motion/switch.tsx'),
+    ].join('\n');
     expect(settings).toContain('api.settings.get()');
     expect(settings).toContain('api.settings.update(patch)');
     expect(settings).toContain('shell_enabled: !appSettings.shell_enabled');
     expect(settings).toContain('shell_timeout_seconds: parsed');
-    expect(settings).toContain("void applyShellPatch({ sandbox_mode: mode }, 'mode')");
+    expect(settings).toContain("onApplyPatch({ sandbox_mode: mode }, 'mode')");
     expect(settings).toContain('role="switch"');
-    expect(settings).toContain('aria-label="Allow shell commands"');
+    expect(settings).toContain('ariaLabel="Allow shell commands"');
     expect(settings).toContain('Shell timeout (seconds)');
     expect(settings).toContain("(['auto', 'off', 'bwrap'] as const)");
-    expect(settings).toContain('Sandbox status');
-    expect(settings).toContain('system.shell.layers');
-    expect(settings).toContain('system.shell.available');
+    expect(settings).toContain('Engaged layers:');
+    expect(settings).toContain('system?.shell?.layers');
+    expect(settings).toContain('system?.shell?.available');
     expect(settings).toContain('void refreshSystem()');
   });
 

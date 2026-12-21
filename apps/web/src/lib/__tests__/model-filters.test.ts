@@ -71,6 +71,19 @@ describe('G4 model filters', () => {
     expect(emptyModelsMessage('all', 'zzz')).toBe('No models match that search.');
   });
 
+  it('infers free tier for :free model IDs when API tier is unknown', () => {
+    const unknownFree: ProviderModelOption[] = [
+      {
+        id: 'z-ai/glm-5.3:free',
+        label: 'z-ai/glm-5.3:free',
+        pricing_tier: 'unknown',
+        supports_vision: false,
+      },
+    ];
+    expect(countModelsByPricing(unknownFree)).toEqual({ all: 1, free: 1, paid: 0 });
+    expect(filterModels(unknownFree, { pricingFilter: 'free' })).toHaveLength(1);
+  });
+
   it('builds local fallback options from verified catalog + default model', () => {
     const options = fallbackModelOptions({
       slug: 'fireworks',

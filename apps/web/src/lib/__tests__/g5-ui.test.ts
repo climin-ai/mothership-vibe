@@ -64,7 +64,10 @@ describe('G5 repo removal contract', () => {
     const details = source('components/canvas/WorkspaceDetails.tsx');
     expect(details).not.toContain('Remove workspace');
     expect(details).not.toContain('RemoveWorkspaceDialog');
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = [
+      source('components/settings/SettingsDialog.tsx'),
+      source('components/settings/ProjectsSection.tsx'),
+    ].join('\n');
     expect(settings).toContain('RemoveWorkspaceDialog');
     expect(settings).toContain('<span>Remove</span>');
   });
@@ -117,7 +120,15 @@ describe('G5 IDE code block and preferences wiring', () => {
 });
 
 describe('G5 full-pane Settings contract', () => {
-  const settings = source('components/settings/SettingsDialog.tsx');
+  const settingsDir = path.join(srcRoot, 'components/settings');
+  const settings = [
+    ...fs
+      .readdirSync(settingsDir)
+      .filter((name) => name.endsWith('.tsx'))
+      .map((name) => source(`components/settings/${name}`)),
+    source('lib/settings-sections.ts'),
+    source('lib/escape-stack.ts'),
+  ].join('\n');
 
   it('is a full-pane workspace with back button, search, mobile picker and Escape', () => {
     expect(settings).toContain('fixed inset-0');
@@ -129,7 +140,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Search settings…');
     expect(settings).toContain('Search settings');
     expect(settings).toContain('Settings section');
-    expect(settings).toContain("event.key === 'Escape'");
+    expect(settings).toContain("event.key !== 'Escape'");
     expect(settings).toContain('settingsTrigger?.focus()');
   });
 
@@ -169,7 +180,7 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Popular providers');
     expect(settings).toContain('OpenRouter');
     expect(settings).toContain('https://openrouter.ai/api/v1');
-    expect(settings).toContain('+ Connect');
+    expect(settings).toContain('<span>Connect</span>');
     expect(settings).toContain('api.providers.create(built.input)');
     expect(settings).toContain('api.providers.remove(providerId)');
     expect(settings).toContain('api.providers.update(providerId, { api_key: value })');
@@ -179,7 +190,7 @@ describe('G5 full-pane Settings contract', () => {
     // Per-project GitHub PAT inputs were removed in the UI cleanup.
     expect(settings).not.toContain('Add or replace GitHub access token');
     expect(settings).not.toContain('github_token');
-    expect(settings).toContain('+ Open Folder');
+    expect(settings).toContain('<span>Open Folder</span>');
     expect(settings).toContain('RemoveWorkspaceDialog');
     expect(settings).toContain('shellPolicyLabel(system)');
     expect(settings).toContain('Keyring');
@@ -212,7 +223,7 @@ describe('G5 full-pane Settings contract', () => {
 });
 
 describe('R3.3 visual UI, model metadata and attribution polish', () => {
-  const settings = source('components/settings/SettingsDialog.tsx');
+  const settings = source('components/settings/AboutSection.tsx');
 
   it('places close controls inside bordered dialog headers', () => {
     for (const relative of [

@@ -10,6 +10,16 @@ import { Refresh, Check, Lock, Search, Close } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { StatefulButton } from '@/components/motion/button';
+import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
+import { AnimatedBadge } from '@/components/motion/animated-badge';
+import { Checkbox } from '@/components/motion/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/motion/select';
 import {
   REASONING_EFFORTS,
   REASONING_EFFORT_LABELS,
@@ -484,21 +494,28 @@ export function ModelProviderModal() {
                       className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
-                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
-                    Protocol
-                    <select
+                  <div className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
+                    <span>Protocol</span>
+                    <Select
                       value={addProtocol}
                       disabled={addingProvider}
-                      onChange={(event) =>
-                        setAddProtocol(event.target.value as 'auto' | 'openai' | 'messages')
+                      onValueChange={(next) =>
+                        setAddProtocol(next as 'auto' | 'openai' | 'messages')
                       }
-                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     >
-                      <option value="auto">auto (detect from URL)</option>
-                      <option value="openai">openai (/chat/completions)</option>
-                      <option value="messages">messages (/v1/messages)</option>
-                    </select>
-                  </label>
+                      <SelectTrigger
+                        aria-label="Provider protocol"
+                        className="h-8 px-3 font-mono text-code"
+                      >
+                        <SelectValue placeholder="Protocol" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">auto (detect from URL)</SelectItem>
+                        <SelectItem value="openai">openai (/chat/completions)</SelectItem>
+                        <SelectItem value="messages">messages (/v1/messages)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     Default model
                     <input
@@ -523,21 +540,21 @@ export function ModelProviderModal() {
                   </label>
                 </div>
 
-                <label className="flex items-center gap-2 text-ui text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={addIsDefault}
-                    disabled={addingProvider}
-                    onChange={(event) => setAddIsDefault(event.target.checked)}
-                    className="h-3.5 w-3.5 rounded border border-border-strong bg-background accent-primary"
-                  />
-                  <span>Set as default</span>
-                </label>
+                <Checkbox
+                  checked={addIsDefault}
+                  disabled={addingProvider}
+                  onCheckedChange={setAddIsDefault}
+                  label="Set as default"
+                  className="gap-2 text-ui text-muted-foreground"
+                />
 
                 {addError ? (
-                  <p role="alert" className="text-micro text-error-text">
-                    {addError}
-                  </p>
+                  <Alert variant="destructive" role="alert" className="rounded-lg px-3 py-2 text-micro">
+                    <AlertIcon />
+                    <AlertContent>
+                      <AlertDescription className="text-current">{addError}</AlertDescription>
+                    </AlertContent>
+                  </Alert>
                 ) : null}
 
                 <div className="flex items-center gap-2">
@@ -673,19 +690,34 @@ export function ModelProviderModal() {
                                 {model.label}
                               </span>
                               {model.supports_vision === true ? (
-                                <span className="shrink-0 rounded border border-border bg-muted px-1 py-0.5 font-mono text-micro text-muted-foreground">
+                                <AnimatedBadge
+                                  status="neutral"
+                                  size="sm"
+                                  showIcon={false}
+                                  className="h-5 shrink-0 px-1.5 font-mono text-micro"
+                                >
                                   Images
-                                </span>
+                                </AnimatedBadge>
                               ) : null}
                               {model.pricing_tier === 'free' ? (
-                                <span className="shrink-0 rounded border border-success-border bg-success-bg px-1 py-0.5 font-mono text-micro text-success-text">
+                                <AnimatedBadge
+                                  status="success"
+                                  size="sm"
+                                  showIcon={false}
+                                  className="h-5 shrink-0 px-1.5 font-mono text-micro"
+                                >
                                   Free
-                                </span>
+                                </AnimatedBadge>
                               ) : null}
                               {model.pricing_tier === 'paid' ? (
-                                <span className="shrink-0 rounded border border-warning-border bg-warning-bg px-1 py-0.5 font-mono text-micro text-warning-text">
+                                <AnimatedBadge
+                                  status="warning"
+                                  size="sm"
+                                  showIcon={false}
+                                  className="h-5 shrink-0 px-1.5 font-mono text-micro"
+                                >
                                   Paid
-                                </span>
+                                </AnimatedBadge>
                               ) : null}
                             </span>
                             <span
@@ -781,37 +813,39 @@ export function ModelProviderModal() {
           {draftProvider ? (
             <div className="border-t border-border px-4 py-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={keyId} className="block text-ui text-muted-foreground">
-                  {draftProvider.name} API key
-                  <span
-                    className={cn(
-                      'ms-2 rounded border px-1 py-0.5 font-mono text-micro',
-                      draftProvider.has_api_key
-                        ? 'border-success-border bg-success-bg text-success-text'
-                        : 'border-border bg-background text-muted-foreground',
-                    )}
+                <label htmlFor={keyId} className="flex items-center gap-2 text-ui text-muted-foreground">
+                  <span>{draftProvider.name} API key</span>
+                  <AnimatedBadge
+                    status={draftProvider.has_api_key ? 'success' : 'neutral'}
+                    size="sm"
+                    showIcon={false}
+                    className="h-5 px-1.5 font-mono text-micro"
                   >
                     {draftProvider.has_api_key ? 'key saved' : 'no key'}
-                  </span>
+                  </AnimatedBadge>
                 </label>
-                <label className="flex items-center gap-1.5 text-micro text-muted-foreground">
+                <div className="flex items-center gap-1.5 text-micro text-muted-foreground">
                   <span>Protocol</span>
-                  <select
-                    aria-label={`${draftProvider.name} protocol`}
+                  <Select
                     value={draftProvider.protocol ?? 'auto'}
                     disabled={savingKey}
-                    onChange={(event) => {
-                      void handleProtocolChange(
-                        event.target.value as 'auto' | 'openai' | 'messages',
-                      );
+                    onValueChange={(next) => {
+                      void handleProtocolChange(next as 'auto' | 'openai' | 'messages');
                     }}
-                    className="rounded-md border border-border-strong bg-background px-2 py-0.5 font-mono text-micro text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                   >
-                    <option value="auto">auto</option>
-                    <option value="openai">openai</option>
-                    <option value="messages">messages</option>
-                  </select>
-                </label>
+                    <SelectTrigger
+                      aria-label={`${draftProvider.name} protocol`}
+                      className="h-7 min-w-[112px] px-2.5 font-mono text-micro"
+                    >
+                      <SelectValue placeholder="Protocol" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">auto</SelectItem>
+                      <SelectItem value="openai">openai</SelectItem>
+                      <SelectItem value="messages">messages</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               <div className="flex gap-2">
@@ -849,9 +883,17 @@ export function ModelProviderModal() {
         </div>
 
         {error ? (
-          <p id={errorId} role="alert" className="shrink-0 px-4 py-2 text-micro text-error-text">
-            {error}
-          </p>
+          <Alert
+            id={errorId}
+            variant="destructive"
+            role="alert"
+            className="shrink-0 rounded-none border-t border-destructive/20 px-4 py-2 text-micro"
+          >
+            <AlertIcon />
+            <AlertContent>
+              <AlertDescription className="text-current">{error}</AlertDescription>
+            </AlertContent>
+          </Alert>
         ) : null}
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-sidebar px-4 py-3">

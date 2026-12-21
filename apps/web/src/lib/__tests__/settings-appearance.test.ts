@@ -14,10 +14,14 @@ import { getThemePreference, setThemePreference, THEME_PREFERENCES } from '../th
  */
 
 const webRoot = path.resolve(import.meta.dirname, '../../..');
-const settings = fs.readFileSync(
-  path.join(webRoot, 'src/components/settings/SettingsDialog.tsx'),
-  'utf8',
-);
+  const settingsDir = path.join(webRoot, 'src/components/settings');
+  const settings = [
+    ...fs
+      .readdirSync(settingsDir)
+      .filter((name) => name.endsWith('.tsx'))
+      .map((name) => fs.readFileSync(path.join(settingsDir, name), 'utf8')),
+    fs.readFileSync(path.join(webRoot, 'src/lib/escape-stack.ts'), 'utf8'),
+  ].join('\n');
 const sidebar = fs.readFileSync(path.join(webRoot, 'src/components/layout/RailPanel.tsx'), 'utf8');
 const viteConfig = fs.readFileSync(path.join(webRoot, 'vite.config.ts'), 'utf8');
 
@@ -47,6 +51,7 @@ describe('E4 Settings → Appearance contract', () => {
   it('switches immediately through the theme runtime and re-reads it', () => {
     // The dialog calls the runtime and mirrors the value it returns — it never
     // owns the preference, so it cannot go stale.
+    expect(settings).toContain('onChoose(next, focus)');
     expect(settings).toContain('setThemePreference(next)');
     expect(settings).toContain('getThemePreference()');
     expect(settings).toContain('setPreference(getThemePreference())');
@@ -62,7 +67,7 @@ describe('E4 Settings → Appearance contract', () => {
     expect(settings).toContain('aria-label="Close settings"');
     expect(settings).toContain('bg-backdrop');
     expect(settings).toContain('settingsTrigger?.focus()');
-    expect(settings).toContain("event.key === 'Escape'");
+    expect(settings).toContain("event.key !== 'Escape'");
     expect(settings).toContain("window.addEventListener('keydown', onKeyDown)");
     // The trigger stores the element so focus can return to it.
     expect(sidebar).toContain('openSettings(event.currentTarget)');
@@ -77,8 +82,8 @@ describe('E4 Settings → Appearance contract', () => {
   it('keeps chrome neutral: no royal accent and no decorative text token', () => {
     expect(settings).not.toContain('royal');
     expect(settings).not.toContain('text-text-muted');
-    // Selected and unselected states both use approved neutral tokens.
-    expect(settings).toContain('border-border bg-muted text-foreground');
+    // Selected and unselected states both use approved tokens.
+    expect(settings).toContain('border-primary-border bg-muted text-foreground');
     expect(settings).toContain('border-border bg-card text-muted-foreground');
     expect(settings).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',

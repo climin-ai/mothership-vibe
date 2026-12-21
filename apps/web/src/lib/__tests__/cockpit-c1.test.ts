@@ -55,7 +55,7 @@ describe('Cockpit C1 — folder step, Continue link, launch preference', () => {
     expect(preferences).toContain('openCockpitOnLaunch: true');
     expect(shell).toContain("preferences.openCockpitOnLaunch ? 'cockpit' : 'workspace'");
 
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = source('components/settings/GeneralSection.tsx');
     expect(settings).toContain('label="Open Cockpit on launch"');
   });
 });

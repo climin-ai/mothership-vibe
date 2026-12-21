@@ -5,15 +5,18 @@ import {
   type UsageSummary,
 } from '@mothership/shared';
 import { api } from '@/lib/api';
+import { AnimatedNumber } from '@/components/motion/animated-number';
+import { StatefulButton } from '@/components/motion/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { SectionHeading } from '@/components/settings/SectionHeading';
+import { SettingCard, SettingGroupLabel } from '@/components/settings/SettingsPrimitives';
 import { toast } from '@/components/ui/toast';
-import { Button } from '@/components/ui/button';
-import { cn, formatCount, formatUsd } from '@/lib/utils';
+import { formatCount, formatUsd } from '@/lib/utils';
 
 const RANGE_LABELS: Record<UsageRange, string> = {
-  '24h': 'Last 24 hours',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
+  '24h': '24h',
+  '7d': '7 days',
+  '30d': '30 days',
   all: 'All time',
 };
 
@@ -29,9 +32,8 @@ function dayTokens(day: UsageSummary['by_day'][number]): number {
 
 /**
  * Settings → Usage (C2): aggregated local token usage from the runs table
- * (docs/API.md §6.18). A range selector drives GET /usage/summary; the
- * per-day chart has the day list right below it as its text alternative, and
- * "Clear usage history" resets the aggregates without touching run history.
+ * (docs/API.md §6.18). Range selector drives GET /usage/summary; the per-day
+ * chart has the table right below it as its text alternative.
  * No prompt or response text is ever stored or shown — only counts.
  */
 export function UsageSection() {
@@ -73,160 +75,197 @@ export function UsageSection() {
   const maxDay = summary ? Math.max(...summary.by_day.map(dayTokens), 1) : 1;
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <SectionHeading
           title="Usage"
           description="Local token usage across sessions and providers. No prompt or response text is stored."
         />
-        <div
-          role="group"
-          aria-label="Usage range"
-          className="flex shrink-0 gap-0.5 rounded-full border border-border bg-card p-0.5"
-        >
-          {USAGE_RANGES.map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={range === value}
-              onClick={() => setRange(value)}
-              className={cn(
-                'rounded-full px-2.5 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                range === value
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {RANGE_LABELS[value]}
-            </button>
-          ))}
-        </div>
+        <Tabs value={range} onValueChange={(value) => setRange(value as UsageRange)}>
+          <TabsList aria-label="Usage range">
+            {USAGE_RANGES.map((value) => (
+              <TabsTrigger key={value} value={value} aria-pressed={range === value}>
+                {RANGE_LABELS[value]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
 
       {loading ? (
-        <div className="rounded-lg border border-border bg-card p-4">
+        <SettingCard className="p-5">
           <p className="font-mono text-title tabular-nums text-foreground">—</p>
           <p className="mt-1 text-ui text-muted-foreground">Counting…</p>
-        </div>
+        </SettingCard>
       ) : !hasData || !summary ? (
-        <div className="rounded-lg border border-border bg-card p-4">
+        <SettingCard className="p-5">
           <p className="font-mono text-title tabular-nums text-foreground">—</p>
           <p className="mt-1 text-ui text-muted-foreground">
             No usage yet. Start a session to see it here.
           </p>
-        </div>
+        </SettingCard>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {[
-              { label: 'Runs', value: formatCount(summary.totals.runs) },
-              { label: 'Input tokens', value: formatCount(summary.totals.input_tokens) },
-              { label: 'Output tokens', value: formatCount(summary.totals.output_tokens) },
-              { label: 'Cache reads', value: formatCount(summary.totals.cache_read_tokens) },
-              { label: 'Cost', value: formatUsd(summary.totals.cost) },
+              { label: 'Runs', numeric: summary.totals.runs, format: formatCount },
+              { label: 'Input tokens', numeric: summary.totals.input_tokens, format: formatCount },
+              { label: 'Output tokens', numeric: summary.totals.output_tokens, format: formatCount },
+              { label: 'Cache reads', numeric: summary.totals.cache_read_tokens, format: formatCount },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-md border border-border bg-card p-3">
+              <SettingCard key={stat.label} className="p-3.5">
                 <p className="label-micro">{stat.label}</p>
-                <p className="mt-1 font-mono text-body tabular-nums text-foreground">{stat.value}</p>
-              </div>
+                <p className="mt-1.5 font-mono text-body font-semibold tabular-nums text-foreground">
+                  <AnimatedNumber value={stat.numeric} format={stat.format} />
+                </p>
+              </SettingCard>
             ))}
+            <SettingCard className="p-3.5">
+              <p className="label-micro">Cost</p>
+              <p
+                className="mt-1.5 font-mono text-body font-semibold tabular-nums text-foreground"
+                title={
+                  summary.totals.cost === null
+                    ? 'Pricing is unavailable for these runs; token counts are still tracked.'
+                    : undefined
+                }
+              >
+                {formatUsd(summary.totals.cost)}
+              </p>
+              {summary.totals.cost === null ? (
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Pricing unavailable</p>
+              ) : null}
+            </SettingCard>
           </div>
 
-          {/* Per-day chart; the list under it is its text alternative. */}
-          <div className="rounded-lg border border-border bg-card p-4">
-            <p className="label-micro">Tokens by day</p>
-            <div aria-hidden="true" className="mt-3 flex h-20 items-end gap-2">
+          {/* Per-day chart with gridlines + scale ticks; table below is its text alternative. */}
+          <SettingCard className="p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="label-micro">Tokens by day</p>
+              <span className="font-mono text-micro text-muted-foreground tabular-nums">
+                Peak: {formatCount(maxDay)}
+              </span>
+            </div>
+            <div aria-hidden="true" className="relative mt-4 flex h-28 items-end gap-3 px-1">
+              <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-border" />
+              <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-5 border-t border-border" />
               {summary.by_day.length === 0 ? (
                 <p className="text-ui text-muted-foreground">No runs in this range.</p>
               ) : (
-                summary.by_day.map((day) => (
-                  <div key={day.day} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                summary.by_day.map((day) => {
+                  const total = dayTokens(day);
+                  const heightPx = Math.max(4, Math.round((total / maxDay) * 80));
+                  return (
                     <div
-                      className="w-full max-w-10 rounded-t-[3px] bg-primary"
-                      style={{ height: `${Math.max(4, Math.round((dayTokens(day) / maxDay) * 68))}px` }}
-                    />
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      {day.day.slice(5)}
-                    </span>
-                  </div>
-                ))
+                      key={day.day}
+                      className="relative z-10 flex min-w-0 flex-1 flex-col items-center gap-1"
+                      title={`${day.day}: ${formatCount(total)} tokens (${formatCount(day.runs)} runs)`}
+                    >
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {formatCount(total)}
+                      </span>
+                      <div
+                        className="w-full max-w-12 rounded-t-sm bg-primary transition-colors hover:bg-primary-hover"
+                        style={{ height: `${heightPx}px` }}
+                      />
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {day.day.slice(5)}
+                      </span>
+                    </div>
+                  );
+                })
               )}
             </div>
-            <table className="mt-3 w-full text-xs">
-              <caption className="sr-only">Tokens by day</caption>
-              <thead>
-                <tr className="text-muted-foreground">
-                  <th scope="col" className="py-1 text-start font-medium">Day</th>
-                  <th scope="col" className="py-1 text-end font-medium">Runs</th>
-                  <th scope="col" className="py-1 text-end font-medium">Input</th>
-                  <th scope="col" className="py-1 text-end font-medium">Output</th>
-                  <th scope="col" className="py-1 text-end font-medium">Cost</th>
-                </tr>
-              </thead>
-              <tbody className="tabular-nums">
-                {summary.by_day.map((day) => (
-                  <tr key={day.day} className="border-t border-border">
-                    <th scope="row" className="py-1 text-start font-normal">{day.day}</th>
-                    <td className="py-1 text-end">{formatCount(day.runs)}</td>
-                    <td className="py-1 text-end">{formatCount(day.input_tokens)}</td>
-                    <td className="py-1 text-end">{formatCount(day.output_tokens)}</td>
-                    <td className="py-1 text-end">{formatUsd(day.cost)}</td>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-xs">
+                <caption className="sr-only">Tokens by day</caption>
+                <thead>
+                  <tr className="text-muted-foreground">
+                    <th scope="col" className="py-1.5 text-start font-medium">Day</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">Runs</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">Input</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">Output</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">Cost</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="tabular-nums">
+                  {summary.by_day.map((day) => (
+                    <tr key={day.day} className="border-t border-border hover:bg-muted/30">
+                      <th scope="row" className="py-1.5 text-start font-mono font-normal">
+                        {day.day}
+                      </th>
+                      <td className="py-1.5 text-end">{formatCount(day.runs)}</td>
+                      <td className="py-1.5 text-end">{formatCount(day.input_tokens)}</td>
+                      <td className="py-1.5 text-end">{formatCount(day.output_tokens)}</td>
+                      <td className="py-1.5 text-end text-muted-foreground">
+                        {formatUsd(day.cost)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SettingCard>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              { title: 'By provider', rows: summary.by_provider },
-              { title: 'By model', rows: summary.by_model },
-              {
-                title: 'By mode',
-                rows: summary.by_mode.map((slice) => ({
-                  ...slice,
-                  label: MODE_LABELS[slice.key] ?? slice.label,
-                })),
-              },
-            ].map((group) => (
-              <div key={group.title} className="rounded-lg border border-border bg-card p-4">
-                <p className="label-micro">{group.title}</p>
-                <ul className="mt-2 space-y-1.5 text-xs">
-                  {group.rows.length === 0 ? (
-                    <li className="text-muted-foreground">—</li>
-                  ) : (
-                    group.rows.map((row) => (
-                      <li key={`${row.key}-${row.label}`} className="flex items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                        <span className="shrink-0 text-muted-foreground tabular-nums">
-                          {formatCount(row.input_tokens + row.output_tokens)} tokens
-                        </span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </div>
-            ))}
+          <div className="flex flex-col gap-2">
+            <SettingGroupLabel>Breakdowns</SettingGroupLabel>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                { title: 'By provider', rows: summary.by_provider },
+                { title: 'By model', rows: summary.by_model },
+                {
+                  title: 'By mode',
+                  rows: summary.by_mode.map((slice) => ({
+                    ...slice,
+                    label: MODE_LABELS[slice.key] ?? slice.label,
+                  })),
+                },
+              ].map((group) => (
+                <SettingCard key={group.title} className="p-4">
+                  <p className="label-micro">{group.title}</p>
+                  <ul className="mt-2.5 space-y-1.5 text-xs">
+                    {group.rows.length === 0 ? (
+                      <li className="text-muted-foreground">—</li>
+                    ) : (
+                      group.rows.map((row) => (
+                        <li key={`${row.key}-${row.label}`} className="flex items-baseline gap-2">
+                          <span className="min-w-0 flex-1 truncate text-foreground">
+                            {row.label}
+                          </span>
+                          <span className="shrink-0 font-mono text-micro text-muted-foreground tabular-nums">
+                            {formatCount(row.input_tokens + row.output_tokens)}
+                          </span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </SettingCard>
+              ))}
+            </div>
           </div>
         </>
       )}
 
-      <div className="rounded-lg border border-border bg-card p-4">
-        <p className="label-micro">Retention</p>
-        <p className="mt-1 text-ui text-muted-foreground">
-          Clearing usage history resets every total, chart and breakdown to empty. Sessions,
-          messages and run history are untouched.
-        </p>
-        <Button
+      <SettingCard className="flex flex-wrap items-center justify-between gap-4 p-4">
+        <div className="min-w-0 flex-1">
+          <p className="label-micro">Retention</p>
+          <p className="mt-1 text-ui text-muted-foreground">
+            Clearing usage history resets every total, chart and breakdown to empty. Sessions,
+            messages and run history are untouched.
+          </p>
+        </div>
+        <StatefulButton
           variant="destructive"
+          size="sm"
+          state={clearing ? 'loading' : 'idle'}
           disabled={clearing || loading}
+          loadingText="Clearing…"
           onClick={() => void clear()}
-          className="mt-3"
         >
-          {clearing ? 'Clearing…' : 'Clear usage history'}
-        </Button>
-      </div>
-    </>
+          Clear usage history
+        </StatefulButton>
+      </SettingCard>
+    </div>
   );
 }
-

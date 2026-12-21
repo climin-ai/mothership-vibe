@@ -31,6 +31,16 @@ function hasOpenUiSdkLayer(): boolean {
   );
 }
 
+function hasOpenListboxLayer(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]')).some(
+    (element) =>
+      element.getAttribute('aria-hidden') !== 'true' &&
+      !element.hasAttribute('inert') &&
+      isVisibleElement(element),
+  );
+}
+
 function topEntry(): Entry | null {
   let top: Entry | null = null;
   for (const entry of stack) {
@@ -42,8 +52,9 @@ function topEntry(): Entry | null {
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || stack.length === 0) return;
   // Preserve native / UI-SDK dialog and menu behavior (including their own
-  // keyboard navigation and focus restoration).
-  if (hasOpenUiSdkLayer()) return;
+  // keyboard navigation and focus restoration), and let open listboxes
+  // (e.g. beUI Select) handle Escape before closing an outer dialog.
+  if (hasOpenUiSdkLayer() || hasOpenListboxLayer()) return;
 
   const top = topEntry();
   if (!top) return;

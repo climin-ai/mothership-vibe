@@ -577,7 +577,11 @@ describe('Vibe Shell component contracts', () => {
     expect(fs.existsSync(path.join(srcRoot, 'components/drawers'))).toBe(false);
     expect(fs.existsSync(path.join(srcRoot, 'components/ui/globe.tsx'))).toBe(false);
 
-    const settings = source('components/settings/SettingsDialog.tsx');
+    const settings = [
+      source('components/settings/SettingsDialog.tsx'),
+      source('components/settings/ProjectsSection.tsx'),
+      source('components/settings/AboutSection.tsx'),
+    ].join('\n');
     expect(settings).not.toContain('Sign out');
     expect(settings).not.toContain('Protected session cookie');
     expect(settings).not.toContain('Mothership Code');

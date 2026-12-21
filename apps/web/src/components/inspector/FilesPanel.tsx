@@ -17,6 +17,7 @@ import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
 
 /** One session attachment row: authenticated blob preview + download (P3.7). */
 function AttachmentRow({ attachment }: { attachment: AttachmentMetadata }) {
@@ -272,19 +273,26 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
           </span>
         </div>
         {filesError ? (
-          <div
+          <Alert
+            variant="destructive"
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
+            className="rounded-lg px-2.5 py-2 text-ui"
+            contentClassName="items-center gap-2"
           >
-            <span className="min-w-0 break-words">{filesError}</span>
-            <button
-              type="button"
-              onClick={() => void refreshFiles()}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Retry
-            </button>
-          </div>
+            <AlertIcon className="mt-0" />
+            <AlertContent className="flex flex-wrap items-center justify-between gap-2 space-y-0">
+              <AlertDescription className="min-w-0 break-words text-current">
+                {filesError}
+              </AlertDescription>
+              <button
+                type="button"
+                onClick={() => void refreshFiles()}
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-current hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Retry
+              </button>
+            </AlertContent>
+          </Alert>
         ) : filesLoading && !filesLoaded ? (
           <div className="flex flex-col gap-1.5" aria-hidden="true">
             <Skeleton className="h-3 w-3/4" />
@@ -365,9 +373,16 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
                 Loading file…
               </p>
             ) : previewError ? (
-              <p role="alert" className="px-2 py-2 text-ui text-error-text">
-                {previewError}
-              </p>
+              <Alert
+                variant="destructive"
+                role="alert"
+                className="rounded-none border-t border-destructive/20 px-2.5 py-2 text-ui"
+              >
+                <AlertIcon />
+                <AlertContent>
+                  <AlertDescription className="text-current">{previewError}</AlertDescription>
+                </AlertContent>
+              </Alert>
             ) : previewReady && preview ? (
               <>
                 <div className="max-h-64 overflow-auto p-2 font-mono text-code text-foreground">
@@ -508,19 +523,26 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
         <p className="label-micro">Attachments</p>
 
         {attachmentsError ? (
-          <div
+          <Alert
+            variant="destructive"
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
+            className="rounded-lg px-2.5 py-2 text-ui"
+            contentClassName="items-center gap-2"
           >
-            <span className="min-w-0 break-words">{attachmentsError}</span>
-            <button
-              type="button"
-              onClick={() => setAttachmentsReload((current) => current + 1)}
-              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Retry
-            </button>
-          </div>
+            <AlertIcon className="mt-0" />
+            <AlertContent className="flex flex-wrap items-center justify-between gap-2 space-y-0">
+              <AlertDescription className="min-w-0 break-words text-current">
+                {attachmentsError}
+              </AlertDescription>
+              <button
+                type="button"
+                onClick={() => setAttachmentsReload((current) => current + 1)}
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-current hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Retry
+              </button>
+            </AlertContent>
+          </Alert>
         ) : attachmentsLoading && !attachmentsLoaded ? (
           <p className="text-ui text-muted-foreground">Loading attachments…</p>
         ) : !attachmentsLoaded ? (
@@ -557,19 +579,26 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
           </div>
 
           {planError ? (
-            <div
+            <Alert
+              variant="destructive"
               role="alert"
-              className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-error-text"
+              className="mt-1.5 rounded-lg px-2.5 py-2 text-ui"
+              contentClassName="items-center gap-2"
             >
-              <span className="min-w-0 break-words">{planError}</span>
-              <button
-                type="button"
-                onClick={() => void refreshPlan()}
-                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Retry
-              </button>
-            </div>
+              <AlertIcon className="mt-0" />
+              <AlertContent className="flex flex-wrap items-center justify-between gap-2 space-y-0">
+                <AlertDescription className="min-w-0 break-words text-current">
+                  {planError}
+                </AlertDescription>
+                <button
+                  type="button"
+                  onClick={() => void refreshPlan()}
+                  className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-error-border px-2.5 py-1 text-micro text-current hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Retry
+                </button>
+              </AlertContent>
+            </Alert>
           ) : planLoading && !planLoaded ? (
             <p className="mt-1.5 text-ui text-muted-foreground">Reading PLAN.md…</p>
           ) : !planLoaded || !plan ? (

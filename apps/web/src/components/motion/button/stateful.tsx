@@ -225,7 +225,13 @@ export const StatefulButton = forwardRef<HTMLButtonElement, StatefulButtonProps>
     typeof stateText === "string" ? `${state}-${stateText}` : state;
 
   return (
-    <Button ref={ref} disabled={disabled || isBusy} aria-busy={isBusy} {...rest}>
+    <Button
+      ref={ref}
+      disabled={disabled || isBusy}
+      aria-busy={isBusy}
+      aria-label={rest["aria-label"] ?? (typeof stateText === "string" ? stateText : undefined)}
+      {...rest}
+    >
       <span
         aria-live="polite"
         className="relative inline-flex items-center justify-center overflow-hidden"

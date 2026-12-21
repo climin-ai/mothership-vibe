@@ -16,6 +16,13 @@ export interface ModelFilterOptions {
   pricingFilter?: PricingFilter;
 }
 
+/** Effective pricing tier: trusts explicit API values and infers `:free` suffixes. */
+export function effectivePricingTier(model: Pick<ProviderModelOption, 'id' | 'pricing_tier'>): 'free' | 'paid' | 'unknown' {
+  if (model.pricing_tier === 'free' || model.pricing_tier === 'paid') return model.pricing_tier;
+  if (/:free$/i.test(model.id.trim())) return 'free';
+  return 'unknown';
+}
+
 export function filterModels(
   models: ProviderModelOption[],
   options: ModelFilterOptions = {},
@@ -24,8 +31,9 @@ export function filterModels(
   const filter = options.pricingFilter ?? 'all';
 
   return models.filter((model) => {
-    if (filter === 'free' && model.pricing_tier !== 'free') return false;
-    if (filter === 'paid' && model.pricing_tier !== 'paid') return false;
+    const tier = effectivePricingTier(model);
+    if (filter === 'free' && tier !== 'free') return false;
+    if (filter === 'paid' && tier !== 'paid') return false;
     if (needle.length === 0) return true;
     return model.id.toLowerCase().includes(needle) || model.label.toLowerCase().includes(needle);
   });
@@ -34,8 +42,8 @@ export function filterModels(
 export function countModelsByPricing(models: ProviderModelOption[]): Record<PricingFilter, number> {
   return {
     all: models.length,
-    free: models.filter((model) => model.pricing_tier === 'free').length,
-    paid: models.filter((model) => model.pricing_tier === 'paid').length,
+    free: models.filter((model) => effectivePricingTier(model) === 'free').length,
+    paid: models.filter((model) => effectivePricingTier(model) === 'paid').length,
   };
 }
 

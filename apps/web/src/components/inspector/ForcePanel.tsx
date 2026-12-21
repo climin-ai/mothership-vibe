@@ -7,6 +7,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
+import {
+  Alert,
+  AlertAction,
+  AlertContent,
+  AlertDescription,
+  AlertIcon,
+} from '@/components/motion/alert';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import type { ForceBoardEntryDto, ForceChannel, ForceMemberDto } from '@/lib/api';
 import {
@@ -194,22 +201,27 @@ export function ForcePanel() {
   if (error && !run) {
     return (
       <div data-force-panel className="flex flex-col gap-2 px-1 py-6">
-        <div
-          role="alert"
-          className="rounded-md border border-error-border bg-error-bg px-2.5 py-2 text-ui text-error-text"
-        >
-          <p className="break-words">{error}</p>
-          <button
-            type="button"
-            onClick={() => {
-              if (selectedRunId) void selectRun(selectedRunId);
-              else void refreshRuns();
-            }}
-            className="mt-2 rounded-md border border-error-border px-2 py-0.5 text-micro text-error-text hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Retry
-          </button>
-        </div>
+        <Alert variant="destructive" role="alert" className="rounded-lg px-2.5 py-2 text-ui">
+          <AlertIcon />
+          <AlertContent>
+            <AlertDescription className="break-words text-current">{error}</AlertDescription>
+            <AlertAction className="pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedRunId) void selectRun(selectedRunId);
+                  else void refreshRuns();
+                }}
+                className={cn(
+                  'rounded-md border border-error-border px-2 py-0.5 text-micro text-current hover:bg-card',
+                  FOCUS_RING,
+                )}
+              >
+                Retry
+              </button>
+            </AlertAction>
+          </AlertContent>
+        </Alert>
       </div>
     );
   }
@@ -284,9 +296,12 @@ export function ForcePanel() {
         </Button>
       </div>
       {messageError ? (
-        <p role="alert" className="text-micro text-error-text">
-          {messageError}
-        </p>
+        <Alert variant="destructive" role="alert" className="rounded-lg px-2.5 py-1.5 text-micro">
+          <AlertIcon />
+          <AlertContent>
+            <AlertDescription className="text-current">{messageError}</AlertDescription>
+          </AlertContent>
+        </Alert>
       ) : null}
     </div>
   );
@@ -400,19 +415,29 @@ export function ForcePanel() {
       </div>
 
       {streamState === 'error' ? (
-        <div
+        <Alert
+          variant="destructive"
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2.5 py-1.5 text-micro text-error-text"
+          className="rounded-lg px-2.5 py-1.5 text-micro"
+          contentClassName="items-center gap-2"
         >
-          <span className="break-words">{error ?? 'The live stream was interrupted.'}</span>
-          <button
-            type="button"
-            onClick={() => void selectRun(run.id)}
-            className={cn('shrink-0 rounded-md border border-error-border px-2 py-0.5', FOCUS_RING)}
-          >
-            Retry
-          </button>
-        </div>
+          <AlertIcon className="mt-0" />
+          <AlertContent className="flex items-center justify-between gap-2 space-y-0">
+            <AlertDescription className="min-w-0 break-words text-current">
+              {error ?? 'The live stream was interrupted.'}
+            </AlertDescription>
+            <button
+              type="button"
+              onClick={() => void selectRun(run.id)}
+              className={cn(
+                'shrink-0 rounded-md border border-error-border px-2 py-0.5 text-current hover:bg-card',
+                FOCUS_RING,
+              )}
+            >
+              Retry
+            </button>
+          </AlertContent>
+        </Alert>
       ) : null}
 
       {/* Roster */}
@@ -673,19 +698,29 @@ export function ForcePanel() {
               diff loading…
             </p>
           ) : diffsError && !diffs ? (
-            <p
+            <Alert
+              variant="destructive"
               role="alert"
-              className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-error-bg px-2.5 py-1.5 text-micro text-error-text"
+              className="rounded-lg px-2.5 py-1.5 text-micro"
+              contentClassName="items-center gap-2"
             >
-              <span className="break-words">{diffsError}</span>
-              <button
-                type="button"
-                onClick={() => void loadDiffs(run.id)}
-                className={cn('rounded-md border border-error-border px-2 py-0.5', FOCUS_RING)}
-              >
-                Retry
-              </button>
-            </p>
+              <AlertIcon className="mt-0" />
+              <AlertContent className="flex items-center justify-between gap-2 space-y-0">
+                <AlertDescription className="min-w-0 break-words text-current">
+                  {diffsError}
+                </AlertDescription>
+                <button
+                  type="button"
+                  onClick={() => void loadDiffs(run.id)}
+                  className={cn(
+                    'shrink-0 rounded-md border border-error-border px-2 py-0.5 text-current hover:bg-card',
+                    FOCUS_RING,
+                  )}
+                >
+                  Retry
+                </button>
+              </AlertContent>
+            </Alert>
           ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
               {workerRows.map((row) => (
@@ -745,12 +780,18 @@ export function ForcePanel() {
               and transcripts stay in the database.
             </p>
             {deleteError ? (
-              <p
+              <Alert
+                variant="destructive"
                 role="alert"
-                className="mt-3 break-words rounded-md border border-error-border bg-error-bg px-2.5 py-2 text-ui text-error-text"
+                className="mt-3 rounded-lg px-2.5 py-2 text-ui"
               >
-                {deleteError}
-              </p>
+                <AlertIcon />
+                <AlertContent>
+                  <AlertDescription className="break-words text-current">
+                    {deleteError}
+                  </AlertDescription>
+                </AlertContent>
+              </Alert>
             ) : null}
           </div>
           <div className="flex justify-end gap-2 border-t border-border bg-sidebar px-4 py-3">
