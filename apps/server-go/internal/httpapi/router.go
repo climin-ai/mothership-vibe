@@ -112,6 +112,8 @@ func NewRouter(deps Deps) http.Handler {
 		api.Post("/workspaces/{id}/pr", createPRHandler(deps))
 		api.Get("/workspaces/{id}/prs", listPRsHandler(deps))
 		api.Get("/workspaces/{id}/plan", workspacePlanHandler(deps))
+		api.Get("/workspaces/{id}/files", workspaceFilesHandler(deps))
+		api.Get("/workspaces/{id}/file", workspaceFileHandler(deps))
 
 		api.Post("/automations/next", automationNextHandler(deps))
 		api.Post("/automations/next/complete", automationNextCompleteHandler(deps))

@@ -276,14 +276,15 @@ Response envelope for every list:
 * **Errors:** `404`, `409 CONFLICT` (an active Force run exists for this workspace), `401`.
 
 ### 5.6 `GET /api/v1/workspaces/{id}/files`
-* **Purpose:** Collapsible workspace file tree for the inspector Files panel (depth-limited, ignores `.git/`, `node_modules/`).
+* **Purpose:** Flat, depth-limited file listing the inspector Files panel collapses into a tree (C1-era P6.8: implemented — it answered 404 "Route not found" before). In a git repo the listing comes from `git ls-files` (tracked + untracked-but-not-ignored, so `.gitignore` rules hold); a non-git folder falls back to a raw walk. `.git/`, `node_modules/` and protected paths (`.env*`, `hooks.json`, `.gitconfig`) are never listed. Every entry carries its git status (`modified` / `added` / `deleted` / `renamed` / `untracked`, `""` when clean).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (inspector Files panel), tool `list_files` · `workspaces`.
-* **Query:** `path` (relative, default root), `depth` (default 5, max 5).
+* **Query:** `path` (relative subdirectory, default root; traversal → `403 SANDBOX_VIOLATION`), `max_depth`/`depth` (default 5, capped at 5).
 * **200 response:**
 ```json
-{ "path": "", "entries": [ { "name": "apps", "type": "dir", "children": [ { "name": "web", "type": "dir" } ] }, { "name": "README.md", "type": "file", "size_bytes": 2310 } ] }
+{ "workspace_id": "ws_...", "files": [ { "path": "apps", "type": "dir", "git_status": "" },
+                                        { "path": "apps/web/main.tsx", "type": "file", "git_status": "modified" } ] }
 ```
-* **Errors:** `400`, `403 SANDBOX_VIOLATION`, `404`, `401`.
+* **Errors:** `400` (bad max_depth), `403 SANDBOX_VIOLATION`, `404` (workspace/folder), `401`.
 
 ### 5.7 `GET /api/v1/workspaces/{id}/file`
 * **Purpose:** Read-only, line-numbered file preview for the inspector Files panel.
@@ -291,10 +292,10 @@ Response envelope for every list:
 * **Query:** `path` (required, relative), `start_line` (optional), `end_line` (optional).
 * **200 response:**
 ```json
-{ "path": "README.md", "content": "# Mothership Vibe\n...", "start_line": 1, "end_line": 120, "truncated": false, "total_lines": 120 }
+{ "workspace_id": "ws_...", "path": "README.md", "content": "# Mothership Vibe\n...", "start_line": 1, "end_line": 120, "truncated": false, "total_lines": 120 }
 ```
-Caps at 500 lines / 50 KB (`truncated: true`).
-* **Errors:** `400` (missing path), `403 SANDBOX_VIOLATION`, `404`, `401`.
+Caps at 500 lines / 50 KB (`truncated: true`); protected paths answer `404` (same jail as the agent's `read_file`); binary files → `422 UNPROCESSABLE`; traversal → `403 SANDBOX_VIOLATION`.
+* **Errors:** `400` (missing path / bad range), `403 SANDBOX_VIOLATION`, `404` (missing/protected), `422` (binary), `401`.
 
 ### 5.8 `GET /api/v1/workspaces/{id}/diff`
 * **Purpose:** Snapshot-bound diff review for the `DiffViewerCard` (250 KB preview cap; lockfiles collapsed).
