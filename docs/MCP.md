@@ -2,7 +2,7 @@
 
 * **Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent Force
 * **Status:** **Planned — V2.2** ([PRD.md](../PRD.md) §5.2 V2.2, [PLAN.md](../PLAN.md) post-v1 backlog, [docs/ADOPTION.md](ADOPTION.md) §2). The v1 agent has exactly the **7 locked tools** (`list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch`) and **no MCP client yet**. This document is the contract to build against; it does not describe running v1 code.
-* **Sources of truth:** `PRD.md`, `ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/SECURITY.md` (when written). Adding MCP requires updating `DATABASE.md` (migration) and `API.md` (endpoints) in the same change — see §8.
+* **Sources of truth:** `PRD.md`, `ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/SECURITY.md`. Adding MCP requires updating `DATABASE.md` (migration) and `API.md` (endpoints) in the same change — see §8.
 
 ---
 

@@ -62,9 +62,9 @@
 <br />
 
 <p align="center">
-  <img src=".github/assets/screenshots/hero-placeholder.svg" alt="Mothership Vibe main workspace preview placeholder" width="100%" />
+  <img src=".github/assets/screenshots/hero-workspace.png" alt="Mothership Vibe main workspace" width="100%" />
   <br />
-  <sub><b>Screenshot placeholder.</b> Main Agent Workspace — the Vibe Shell: floating rail panel with the Ctrl+K command palette, floating main panel with session tabs, live agent canvas, right inspector and composer dock.</sub>
+  <sub><b>Main Agent Workspace</b> — the Vibe Shell: rail panel with projects and sessions, live agent canvas with a streamed reply and tool card, turn diff with Revert, and the composer dock with the context ring.</sub>
 </p>
 
 ---
@@ -82,24 +82,24 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-1-placeholder.svg" alt="Agent execution canvas placeholder" width="100%" /><br />
+      <img src=".github/assets/screenshots/feature-agent-canvas.png" alt="Agent execution canvas with an approval card and diff" width="100%" /><br />
       <strong>Live Agent Canvas</strong><br />
       Streaming text, reasoning, collapsible tool cards (<code>read_file</code>, <code>search_code</code>, <code>run_command</code>, …), diff cards and a <code>tok/s</code> + context-ring readout.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-2-placeholder.svg" alt="Force panel placeholder" width="100%" /><br />
+      <img src=".github/assets/screenshots/feature-force-panel.png" alt="Force panel with live roster and board" width="100%" /><br />
       <strong>Multi-Agent Force</strong><br />
       Major + Captain (verifier) + Privates (1–8) in isolated git worktrees sharing an append-only board, with live roster, budgets, a pass/fail captain verdict and per-private diffs.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-3-placeholder.svg" alt="Diff and PR placeholder" width="100%" /><br />
+      <img src=".github/assets/screenshots/feature-diff-pr.png" alt="Diff review card" width="100%" /><br />
       <strong>Diff Review &amp; PR Shipping</strong><br />
       Snapshot-bound unified diff with lockfile collapse, per-turn <strong>Revert this turn</strong>, and one-click branch → commit → push → GitHub PR.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/screenshots/feature-4-placeholder.svg" alt="Chat mode and Document Canvas placeholder" width="100%" /><br />
+      <img src=".github/assets/screenshots/feature-chat-mode.png" alt="Chat mode with a streamed reply and notification" width="100%" /><br />
       <strong>Chat Mode &amp; Document Canvas</strong><br />
       Repo-free chat with <code>web_fetch</code> only, a docked Markdown Document Canvas (<code>PLAN.md</code>, <code>AGENTS.md</code>, …) and <code>.md</code> transcript export.
     </td>

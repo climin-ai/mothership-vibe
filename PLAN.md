@@ -308,10 +308,10 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Build: drive the installed app (the `.deb` or `.pkg.tar.zst` from P6.3/P6.4) over AT-SPI: open folder, chat turn, approval, diff→PR, `/next`, Force run, revert, restart persistence; screenshots.
   - Files: `docs/TESTING.md`.
   - Verify: full checklist green; screenshots captured for README. Done: `scripts/smoke/packaged_smoke.py` (packaged launch via `--app-bin` in both smokes) — chat, approval (Approve/Deny), turn revert, `/next`, Force + diff→PR + read-only restart all green on the installed package; SSE keep-alive fix for the stalled WebKitGTK approval stream; README screenshots in `.github/assets/screenshots/`. See docs/TESTING.md row 85.
-- [ ] **P6.6 — Final docs** · Deps: P6.5
+- [x] **P6.6 — Final docs** · Deps: P6.5
   - Build: `docs/TESTING.md`, `docs/SECURITY.md`, `docs/ENVIRONMENT.md`; README screenshots replace placeholders; update PLAN checkboxes.
   - Files: `docs/*.md`, `README.md`, `PLAN.md`.
-  - Verify: links valid; every checkbox reflects reality.
+  - Verify: links valid; every checkbox reflects reality. Done: `docs/SECURITY.md` (threat model, secrets + transport, sandbox/approval contract, SSRF, test-coverage map) and `docs/ENVIRONMENT.md` (per-component variable reference) written; README hero + 4 feature screenshots wired from the packaged smoke captures; TESTING.md §1/§7 updated for the packaged smokes; all relative doc links resolve; only P6.7 and the post-v1 backlog remain unchecked.
 - [ ] **P6.7 — v0.1.0 release** · Deps: P6.4–P6.6
   - Build: bump the version in every manifest, tag `v0.1.0`, let the reusable release workflow publish the GitHub Release with `mothership-vibe_0.1.0_amd64.deb`, `mothership-vibe-0.1.0-1.x86_64.rpm`, `mothership-vibe-0.1.0-1-x86_64.pkg.tar.zst` and `SHA256SUMS` (+ `SHA256SUMS.sig`).
   - Files: release assets.

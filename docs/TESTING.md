@@ -15,7 +15,7 @@
 | Go backend (agent, tools, policy, Force, db, httpapi) | **Go `testing`** + `net/http/httptest` + temp SQLite (`modernc.org/sqlite`) + temp git repos (`git init --bare`) | `apps/server-go/internal/**/__tests__/*_test.go` | Standard library, table-driven, no external services |
 | Rust shell | **`cargo test`** | `apps/desktop/src-tauri/src/**` `#[cfg(test)]` | Sidecar supervisor logic, token generation, keyring wrapper (with mock) |
 | Python automation | **pytest** | `apps/automation-py/tests/` | PLAN.md parser + workflow primitives |
-| End-to-end (real window) | **`agent-desktop` CLI** (AT-SPI) + screenshots | manual + scripted checklist (§7) | Drives the packaged Tauri/WebKitGTK app: open folder, chat, approvals, Force, PR |
+| End-to-end (real window) | **`agent-desktop` CLI** (AT-SPI) + screenshots | `scripts/smoke/packaged_smoke.py`, `scripts/smoke/phase1_smoke.py`, `phase5_force_smoke.py --app-bin`, manual checklist (§7) | Drives the **installed packaged** Tauri/WebKitGTK app: open folder, chat, approvals, revert, `/next`, Force, diff→PR, restart persistence |
 | Security spot-checks | Go tests + `curl` scripts | `apps/server-go/internal/__tests__/` (+ `internal/securitytest/`) | Path traversal, denylist, SSRF, loopback/Host/token checks |
 | Language boundaries & docs governance (binding) | Node script `scripts/check-languages.mjs` + Vitest contract test | `pnpm check:languages` (also inside `pnpm lint`), `apps/web/src/lib/__tests__/languages-contract.test.ts` | Enforces the `languages.md` §6 hard boundary rules (SQLite, secrets, TS disk, Python direct access, Rust business logic, Zod in shared) and pins the binding docs: `languages.md`, `future-requirements.md`, `cockpit.md`, `vibe.md` must exist, be wired into `AGENTS.md`, referenced from `PRD.md`/`README.md`, and `cockpit.md` C0–C3 + `vibe.md` VB-0…VB-11 must be carried as `PLAN.md` slices |
 
@@ -670,7 +670,19 @@ cd apps/desktop/src-tauri && cargo test
 
 ## 7. Manual QA checklist (pre-release)
 
-Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/`.pkg.tar.zst` from `packaging/nfpm.yaml`):
+Run on a **clean user profile** with the packaged build (`.deb`/`.rpm`/`.pkg.tar.zst` from `packaging/nfpm.yaml`).
+
+**Scripted coverage (P6.5):** most of this checklist is now verified by the packaged E2E smokes — `scripts/smoke/packaged_smoke.py` (launch from the extracted package, both sidecars start and are health-checked, provider key stored encrypted with the plaintext absent from the DB bytes, open folder + git detection, streamed chat turn with tool cards, shell enable + approval Approve/Deny, turn revert, `/next` slice check-off, restart persistence with unchanged row counts) and `phase5_force_smoke.py --app-bin` (Force launch, roster/board streaming, message + stop, budgets, apply-selected as one snapshot, PR #42 via the fake GitHub, read-only relaunch). The remaining boxes below are the genuinely manual observations: desktop-menu install, welcome tour, fonts/theme on your display, caps/`.env` blocks in the UI, `/compact` and exports, Chat Mode + attachments, notifications/tray, keyboard/panel polish.
+
+**Smoke run commands:**
+
+```bash
+./packaging/build.sh    # build the three packages from source (or use the release artifacts)
+python3 scripts/smoke/packaged_smoke.py --package dist/packages/mothership-vibe-0.1.0-1-x86_64.pkg.tar.zst --keep-workdir
+python3 scripts/smoke/phase5_force_smoke.py --app-bin /tmp/mv-force-prefix/usr/bin/mothership-vibe
+```
+
+(`--app-bin` launches the extracted package binary directly: `tar --zstd -xf <package> -C <prefix>`; the supervisor wires its own packaged sidecars. Prerequisites: X11/XWayland desktop, `agent-desktop`, `xdotool`, unlocked keyring, no other `mothership-vibe` instance running — the smoke drives the real desktop for a few minutes.)
 
 **Install & first run**
 - [ ] App installs and launches from the desktop menu (single instance; second launch focuses the window)
