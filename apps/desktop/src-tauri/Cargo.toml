@@ -1,6 +1,6 @@
 [package]
 name = "mothership-vibe"
-version = "0.1.0"
+version = "0.2.0"
 description = "Mothership Vibe — Linux desktop AI coding agent"
 edition = "2021"
 license = "MIT"
