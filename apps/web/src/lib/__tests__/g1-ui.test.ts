@@ -101,18 +101,21 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
 
 describe('G1 MarkdownText copy UI contract', () => {
   it('renders a Copy/Copied button with cleanup and solid tokens', () => {
+    // C2 cleanup: the copy control is the beUI CodeBlock's (vendored
+    // components/agents/code-block.tsx) — icon-only, clipboard failure
+    // surfaced, useCopy owns the copied-state timer cleanup.
     const markdown = source('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('aria-label="Copy code"');
-    expect(markdown).toContain("copied ? 'Copied' : 'Copy'");
-    expect(markdown).toContain('copyTextToClipboard(code)');
-    expect(markdown).toContain('clearTimeout(timerRef.current)');
-    expect(markdown).toContain('timerRef.current = setTimeout');
-    expect(markdown).toContain(
-      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    expect(markdown).toContain('<BeuiCodeBlock');
+    const codeBlock = source('components/agents/code-block.tsx');
+    expect(codeBlock).toContain('aria-label={copyFailed ? t("copyFailed") : copied ? t("copied") : t("copy")}');
+    const useCopyHook = source('lib/hooks/use-copy.ts');
+    expect(useCopyHook).toContain('clearTimeout(timer.current)');
+    expect(useCopyHook).toContain('timer.current = setTimeout');
+    expect(codeBlock).toContain(
+      'focus-visible:ring-2 focus-visible:ring-ring',
     );
-    expect(markdown).toContain('bg-background');
-    expect(markdown).toContain('border-border');
-    expect(markdown).toContain('font-mono');
+    expect(codeBlock).toContain('bg-muted/80');
+    expect(codeBlock).toContain('font-mono');
   });
 });
 

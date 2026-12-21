@@ -174,12 +174,22 @@ describe('E3 component token migration', () => {
   });
 
   it('scrolls wide content inside its own container', () => {
-    const diff = allFiles.find((entry) => entry.file.endsWith('DiffViewerCard.tsx'))!.code;
-    const tool = allFiles.find((entry) => entry.file.endsWith('ToolCallCard.tsx'))!.code;
+    // C2 wiring: DiffViewerCard and TurnDiffCard render the beUI FileDiff,
+    // whose viewport scrolls (vendored file, read directly).
+    const diffCard = allFiles.find((entry) => entry.file.endsWith('DiffViewerCard.tsx'))!.code;
+    const fileDiff = fs.readFileSync(
+      path.join(srcRoot, 'components/agents/file-diff.tsx'),
+      'utf8',
+    );
+    const tool = fs.readFileSync(
+      path.join(srcRoot, 'components/agents/tool-result.tsx'),
+      'utf8',
+    );
 
-    // Diff and shell output scroll horizontally without widening the page.
-    expect(diff).toContain('overflow-auto');
-    expect(tool).toContain('overflow-auto');
+    expect(diffCard).toContain('<FileDiff');
+    // Diff and shell output scroll without widening the page.
+    expect(fileDiff).toContain('overflow-auto');
+    expect(tool).toContain('overflow-y-auto');
   });
 });
 
@@ -517,9 +527,15 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
   it('renders safe markdown without raw HTML and scrolls wide blocks internally', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
+    // The fenced-code chrome moved to the vendored beUI CodeBlock; its
+    // viewport and code surface keep the scrolling + solid tokens.
+    const codeBlock = fs.readFileSync(
+      path.join(srcRoot, 'components/agents/code-block.tsx'),
+      'utf8',
+    );
+    expect(codeBlock).toContain('overflow-auto');
+    expect(codeBlock).toContain('font-mono');
     expect(markdown).toContain('overflow-x-auto');
-    expect(markdown).toContain('bg-background');
-    expect(markdown).toContain('border-border');
     expect(markdown).toContain('font-mono');
     expect(markdown).toContain('text-start');
     expect(file('components/canvas/AgentFeed.tsx')).toContain('MarkdownText');
@@ -595,11 +611,16 @@ describe('G1 welcome tour and navigation appearance contract', () => {
 
   it('keeps the new helpers and copy control within the solid token contract', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('aria-label="Copy code"');
-    expect(markdown).toContain("copied ? 'Copied' : 'Copy'");
+    // The copy control is the beUI CodeBlock's (icon + label, ring focus).
+    const codeBlock = fs.readFileSync(
+      path.join(srcRoot, 'components/agents/code-block.tsx'),
+      'utf8',
+    );
+    expect(codeBlock).toContain('aria-label={copyFailed ? t("copyFailed") : copied ? t("copied") : t("copy")}');
     expect(markdown).toContain('bg-card');
     expect(markdown).toContain('text-muted-foreground');
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
+    expect(codeBlock).not.toContain('backdrop-blur');
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('Open a folder to start working with the agent.');

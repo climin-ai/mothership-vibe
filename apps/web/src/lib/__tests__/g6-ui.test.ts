@@ -57,28 +57,24 @@ describe('G6 visual hierarchy contracts', () => {
     expect(rail).not.toContain('Delete session?');
   });
 
-  it('uses quiet inline rows for compact read-only tool calls', () => {
-    const tool = source('components/canvas/ToolCallCard.tsx');
-    const compactStart = tool.indexOf('if (isPill && !failed && !blocked)');
-    const expandedStart = tool.indexOf('return (\n    <details', compactStart);
-    expect(compactStart).toBeGreaterThan(-1);
-    expect(expandedStart).toBeGreaterThan(compactStart);
-
-    const compact = tool.slice(compactStart, expandedStart);
-    expect(compact).not.toMatch(/bg-primary-surface(?!-)/);
-    expect(compact).not.toContain('border-primary-border');
-    expect(compact).toContain('text-primary-text');
-    expect(compact).toContain('font-mono text-code text-muted-foreground');
-    expect(compact).toContain('font-mono text-code text-foreground');
-    expect(compact).toContain('truncate');
-    expect(tool).toContain('overflow-auto');
-    // Sentence-case labels and plain statuses replaced the boxed uppercase badges.
-    expect(tool).toContain('Edit file');
-    expect(tool).toContain('Running');
-    expect(tool).toContain('Blocked');
-    expect(tool).toContain('Failed (exit ${exitCode})');
-    expect(tool).toContain('Truncated');
-    expect(tool).toContain('Done');
+  it('uses quiet disclosure rows for tool calls (beUI ToolResult, C2 cleanup)', () => {
+    // ToolCallCard.tsx was removed: standalone calls render through the beUI
+    // ToolResult in AgentFeed, read-only batches through AgentActivity.
+    const tool = source('components/agents/tool-result.tsx');
+    const feed = source('components/canvas/AgentFeed.tsx');
+    // Quiet header row: no boxed primary tint, muted foreground text only.
+    expect(tool).not.toContain('bg-primary-surface');
+    expect(tool).not.toContain('border-primary-border');
+    expect(tool).toContain('font-medium text-foreground/90');
+    expect(tool).toContain('truncate');
+    // The output viewport scrolls inside its own container.
+    expect(tool).toContain('overflow-y-auto');
+    // Sentence-case labels and plain statuses live in the feed.
+    expect(feed).toContain("text: 'Running'");
+    expect(feed).toContain("text: 'Blocked'");
+    expect(feed).toContain('`Failed (exit ${exitCode})`');
+    expect(feed).toContain("'Done · Truncated'");
+    expect(tool).toContain('Completed');
     expect(tool).not.toContain("label: 'Edit File'");
     expect(tool).not.toContain('>RUNNING');
   });

@@ -6,7 +6,13 @@ import {
   useEffect,
   useState,
 } from "react";
-import { createHighlighter, type Highlighter } from "shiki";
+import {
+  createHighlighterCore,
+  type HighlighterCore,
+} from "shiki/core";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { bundledLanguages } from "shiki/langs";
+import { bundledThemes } from "shiki/themes";
 import { cn } from "@/lib/utils";
 
 export type AgentCodeLanguage =
@@ -40,7 +46,7 @@ export interface AgentCodeLineProps {
 
 const LIGHT_THEME = "github-light-high-contrast";
 const DARK_THEME = "github-dark-high-contrast";
-let agentCodeHighlighter: Promise<Highlighter> | null = null;
+let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
 
 // Streamed code changes on every chunk, and each version is a new key, so the
 // cache keeps only the most recently used entries.
@@ -68,10 +74,26 @@ function storeTokens(key: string, lines: AgentCodeTokenLines) {
 
 function getAgentCodeHighlighter() {
   if (!agentCodeHighlighter) {
-    agentCodeHighlighter = createHighlighter({
-      themes: [LIGHT_THEME, DARK_THEME],
-      langs: ["bash", "diff", "json", "tsx", "typescript"],
-    });
+    // shiki/core + the JS regex engine, not the full `shiki` bundle: Tauri's
+    // production CSP enforces `script-src 'self'` with no `wasm-unsafe-eval`,
+    // so the default onig.wasm engine silently fails (plain-text fallback) in
+    // packaged builds — and bundling it wastes ~1 MB of dead WASM runtime.
+    // Lang/theme grammars load lazily from shiki's own bundled maps; only the
+    // five languages below are ever fetched.
+    agentCodeHighlighter = createHighlighterCore({
+      themes: [
+        bundledThemes[LIGHT_THEME],
+        bundledThemes[DARK_THEME],
+      ],
+      langs: [
+        bundledLanguages.bash,
+        bundledLanguages.diff,
+        bundledLanguages.json,
+        bundledLanguages.tsx,
+        bundledLanguages.typescript,
+      ],
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+    }).then((highlighter) => highlighter as HighlighterCore);
     // A failed load is not kept, so the next block tries again.
     agentCodeHighlighter.catch(() => {
       agentCodeHighlighter = null;

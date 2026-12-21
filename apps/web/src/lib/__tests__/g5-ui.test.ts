@@ -88,13 +88,18 @@ describe('G5 VPS Files tree and preview contract', () => {
 
 describe('G5 IDE code block and preferences wiring', () => {
   it('renders line-numbered syntax-tinted code blocks with wrap preference', () => {
+    // C2 cleanup: the hand-rolled fence renderer was replaced by the beUI
+    // CodeBlock (Shiki tokens, line gutter); MarkdownText keeps the wrap
+    // preference and defers highlighting for large streaming blocks.
     const markdown = source('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('tokenizeCode');
-    expect(markdown).toContain('tokenClass');
-    expect(markdown).toContain('line.number');
-    expect(markdown).toContain('preferences.wrapCodeBlocks');
-    expect(markdown).toContain('whitespace-pre-wrap break-words');
+    expect(markdown).toContain('<BeuiCodeBlock');
+    expect(markdown).toContain('wrap={preferences.wrapCodeBlocks}');
+    expect(markdown).toContain('STREAM_HIGHLIGHT_LINE_LIMIT');
+    expect(markdown).toContain('deferHighlight');
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
+    const codeBlock = source('components/agents/code-block.tsx');
+    expect(codeBlock).toContain('showLineNumbers');
+    expect(codeBlock).toContain('whitespace-pre-wrap break-words');
   });
 
   it('wires long-message collapse, the one canvas width and diff preferences', () => {

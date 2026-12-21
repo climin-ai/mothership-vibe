@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { UIMessage } from 'ai';
 import type { SessionDto } from '@mothership/shared';
 import { describe, expect, it } from 'vitest';
-import { ToolCallCard } from '@/components/canvas/ToolCallCard';
+import { AgentToolResult } from '@/components/canvas/AgentFeed';
 import { groupMessageParts, isGroupableReadOnlyToolPart } from '@/lib/feed-parts';
 import { pickNextActiveSessionAfterDelete } from '@/store/session-store';
 
@@ -93,9 +93,10 @@ describe('G10 RailPanel per-row session delete', () => {
 });
 
 describe('G10 web_fetch UI support', () => {
-  it('renders a quiet Web Fetch row for clean calls and an expandable BLOCKED row for failures', () => {
+  it('renders web_fetch through the beUI ToolResult: quiet header when clean, collapsible Blocked output on failure', () => {
     const clean = renderToStaticMarkup(
-      createElement(ToolCallCard, {
+      createElement(AgentToolResult, {
+        type: 'tool-web_fetch',
         name: 'web_fetch',
         state: 'output-available',
         input: { url: 'https://example.com/docs' },
@@ -104,27 +105,28 @@ describe('G10 web_fetch UI support', () => {
     );
     expect(clean).toContain('Web fetch');
     expect(clean).toContain('https://example.com/docs');
+    // beUI ToolResult is a disclosure (button + region), never a raw <details>.
     expect(clean).not.toContain('<details');
 
     const blocked = renderToStaticMarkup(
-      createElement(ToolCallCard, {
+      createElement(AgentToolResult, {
+        type: 'tool-web_fetch',
         name: 'web_fetch',
         state: 'output-available',
         input: { url: 'http://169.254.169.254/latest/meta-data' },
         output: { ok: false, output: 'Blocked', blocked: 'sandbox_violation' },
       }),
     );
-    expect(blocked).toContain('<details');
+    expect(blocked).toContain('aria-expanded');
     expect(blocked).toContain('Blocked');
     expect(blocked).toContain('http://169.254.169.254/latest/meta-data');
   });
 
   it('registers web_fetch metadata and groups clean tool-web_fetch parts as read-only', () => {
-    const card = source('components/canvas/ToolCallCard.tsx');
-    expect(card).toContain('Globe');
-    expect(card).toContain("web_fetch: { label: 'Web fetch', icon: Globe, tone: 'royal' }");
-    expect(card).toContain("name === 'web_fetch' && typeof record.url === 'string'");
-    expect(card).toContain("name === 'web_fetch'");
+    const feedSource = source('components/canvas/AgentFeed.tsx');
+    expect(feedSource).toContain('Globe');
+    expect(feedSource).toContain("web_fetch: { label: 'Web fetch', icon: Globe }");
+    expect(feedSource).toContain("if (name === 'web_fetch' && typeof record.url === 'string') return record.url;");
 
     const feed = source('lib/feed-parts.ts');
     expect(feed).toContain("'tool-web_fetch'");

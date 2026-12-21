@@ -244,9 +244,13 @@ describe('inspector and diff integrity contracts', () => {
   });
 
   it('surfaces clipboard failures in Markdown code blocks', () => {
-    const markdown = source('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('setCopyFailed(!ok)');
-    expect(markdown).toContain("'Copy failed'");
+    // C2 cleanup: the copy control lives in the beUI CodeBlock now; it flips
+    // to "Copy failed" (tooltip, aria-label and a polite live region) when
+    // the clipboard write does not land.
+    const codeBlock = source('components/agents/code-block.tsx');
+    expect(codeBlock).toContain('copyFailed');
+    expect(codeBlock).toContain('copyFailed: "Copy failed"');
+    expect(codeBlock).toContain('aria-live="polite"');
   });
 });
 

@@ -3,6 +3,9 @@ import { ChevronRight } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { RevertTurnDialog } from '@/components/modals/RevertTurnDialog';
+import { FileDiff, type FileDiffLine } from '@/components/agents/file-diff';
+import { languageForPath } from '@/lib/code-language';
+import { hunkLinesToDiffLines } from '@/lib/parse-unified-diff';
 import {
   ApiClientError,
   api,
@@ -16,6 +19,7 @@ import {
   turnDiffStatusBadge,
   type TurnSnapshotInfo,
 } from '@/lib/diff-review';
+import { usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 
 /**
@@ -34,15 +38,16 @@ export interface TurnDiffCardProps {
   onReverted?: (result: RevertTurnResult) => void;
 }
 
-const LINE_CLASS: Record<string, string> = {
-  add: 'bg-diff-add-bg text-diff-add-text',
-  del: 'bg-diff-del-bg text-diff-del-text',
-  context: 'text-muted-foreground',
-};
-
 function turnDiffErrorMessage(caught: unknown): string {
   if (caught instanceof ApiClientError) return caught.message;
   return 'Could not load the changes.';
+}
+
+/** Map one structured turn-diff file onto beUI FileDiff lines. */
+function turnDiffLines(file: TurnDiffFile): FileDiffLine[] {
+  return (file.hunks ?? []).flatMap((hunk) =>
+    hunkLinesToDiffLines(hunk.header, hunk.lines),
+  );
 }
 
 function TurnDiffFileRow({ file }: { file: TurnDiffFile }) {
@@ -88,6 +93,7 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
   const [expanded, setExpanded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const preferences = usePreferences();
 
   useEffect(() => {
     let cancelled = false;
@@ -220,27 +226,23 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
                 </p>
               ) : null}
               {filesWithHunks.map((file) => (
-                <div key={file.path} className="border-t border-border">
-                  <p className="bg-sidebar px-3 py-1 font-mono text-code text-muted-foreground">
-                    {file.path}
-                  </p>
-                  <pre className="max-h-72 overflow-auto bg-background py-1 font-mono text-code">
-                    {(file.hunks ?? []).map((hunk, hunkIndex) => (
-                      <div key={hunkIndex}>
-                        <div className="bg-primary-surface px-3 text-primary-text">
-                          {hunk.header}
-                        </div>
-                        {hunk.lines.map((line, lineIndex) => (
-                          <div
-                            key={lineIndex}
-                            className={cn('px-3', LINE_CLASS[line.kind] ?? 'text-muted-foreground')}
-                          >
-                            {line.text.length > 0 ? line.text : '\u00A0'}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </pre>
+                <div key={file.path} className="px-3 pb-3 pt-2">
+                  <FileDiff
+                    file={file.path}
+                    lines={turnDiffLines(file)}
+                    language={languageForPath(file.path)}
+                    status="complete"
+                    wrap={preferences.wrapCodeBlocks}
+                    maxHeight={288}
+                    copyText={(file.hunks ?? [])
+                      .map(
+                        (hunk) =>
+                          `${hunk.header}\n${hunk.lines
+                            .map((line) => line.text)
+                            .join('\n')}`,
+                      )
+                      .join('\n')}
+                  />
                 </div>
               ))}
             </>

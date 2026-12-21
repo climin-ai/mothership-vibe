@@ -11,7 +11,8 @@ const COPIED_MS = 1600;
  * `copy` runs `onCopy` when given, else writes `text` to the clipboard. The
  * flag turns on only once that succeeded: no clipboard (an insecure origin),
  * a refused write or a throwing `onCopy` leave it off rather than claiming a
- * copy that never happened.
+ * copy that never happened. `copy` resolves `true` when the write landed and
+ * `false` when it did not, so callers can surface the failure too.
  */
 export function useCopy({
   text,
@@ -24,18 +25,19 @@ export function useCopy({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const copy = useCallback(async () => {
+  const copy = useCallback(async (): Promise<boolean> => {
     try {
       if (onCopy) await onCopy();
       else if (text !== undefined && navigator.clipboard) {
         await navigator.clipboard.writeText(text);
-      } else return;
+      } else return false;
     } catch {
-      return;
+      return false;
     }
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
+    return true;
   }, [onCopy, text]);
 
   return { copied, copy };

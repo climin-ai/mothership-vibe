@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Refresh } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
+import { FileDiff } from '@/components/agents/file-diff';
+import { languageForPath } from '@/lib/code-language';
+import { parseUnifiedDiff } from '@/lib/parse-unified-diff';
 import { ApiClientError, api } from '@/lib/api';
 import {
   canStartDiscard,
@@ -22,24 +25,6 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * changed files, the unified diff preview and a guarded Discard changes action.
  * Committing, pushing and opening pull requests belong to the agent's shell.
  */
-type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta';
-
-function classify(line: string): DiffLineKind {
-  if (line.startsWith('@@')) return 'hunk';
-  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git'))
-    return 'meta';
-  if (line.startsWith('+')) return 'add';
-  if (line.startsWith('-')) return 'del';
-  return 'meta';
-}
-
-const LINE_CLASS: Record<DiffLineKind, string> = {
-  add: 'bg-diff-add-bg text-diff-add-text',
-  del: 'bg-diff-del-bg text-diff-del-text',
-  hunk: 'bg-diff-hunk-bg text-diff-hunk-text',
-  meta: 'text-muted-foreground',
-};
-
 export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { diff, diffLoading, diffLoaded, diffError, refreshDiff, refreshFiles, refreshPlan } =
@@ -63,7 +48,11 @@ export function DiffViewerCard() {
     [activeWorkspace?.id, diff, diffLoading, diffError],
   );
 
-  const lines = useMemo(() => (diff?.diff ? diff.diff.split('\n') : []), [diff?.diff]);
+  // The unified diff string parses into per-file beUI FileDiff components.
+  const parsedFiles = useMemo(
+    () => (diff?.diff ? parseUnifiedDiff(diff.diff) : []),
+    [diff?.diff],
+  );
   const filesChanged = diff?.files_changed ?? 0;
   const summaryCounts = useMemo(() => {
     let added = 0;
@@ -257,26 +246,21 @@ export function DiffViewerCard() {
             </p>
           ) : null}
 
-          {lines.length > 0 && diff.diff ? (
-            <pre
-              className={cn(
-                'max-h-72 overflow-auto border-t border-border bg-background py-1 font-mono text-code',
-                preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-all',
-              )}
-            >
-              {lines.map((line, index) => (
-                <div
-                  key={index}
-                  className={cn(
-                    'px-3',
-                    LINE_CLASS[classify(line)],
-                    preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-all',
-                  )}
-                >
-                  {line.length > 0 ? line : '\u00A0'}
-                </div>
+          {parsedFiles.length > 0 && diff.diff ? (
+            <div className="space-y-3 px-3 py-3">
+              {parsedFiles.map((file) => (
+                <FileDiff
+                  key={file.path}
+                  file={file.path}
+                  lines={file.lines}
+                  language={languageForPath(file.path)}
+                  status="complete"
+                  wrap={preferences.wrapCodeBlocks}
+                  maxHeight={288}
+                  copyText={file.lines.map((line) => `${line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '}${line.content}`).join('\n')}
+                />
               ))}
-            </pre>
+            </div>
           ) : null}
 
           <div className="flex items-center justify-end gap-2 border-t border-border bg-sidebar px-3 py-2">

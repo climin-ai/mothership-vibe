@@ -31,6 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { api } from '@/lib/api';
+import { subscribeSettingsChanged } from '@/lib/settings-sync';
 import { visibleCodeModes } from '@/lib/next-slice';
 import {
   filterFileMentions,
@@ -253,8 +254,14 @@ export function FloatingComposer({
   onRetryAttachment,
   force,
 }: FloatingComposerProps) {
-  const { telemetry } = useInspectorStore();
+  const { telemetry, telemetryLoaded, telemetryLoading, refreshTelemetry } = useInspectorStore();
   const { selectedProvider, selectedModelId } = useSessionStore();
+
+  // The meter is always visible, so the composer needs the run telemetry even
+  // when the inspector has never been opened: fetch it once (the store caches).
+  useEffect(() => {
+    if (!telemetryLoaded && !telemetryLoading) void refreshTelemetry();
+  }, [telemetryLoaded, telemetryLoading, refreshTelemetry]);
   const latestContext = latestRunContext(telemetry);
   // The meter stays visible before the first run reports telemetry: it falls
   // back to the model catalog's verified capacity for the selected model.
@@ -267,6 +274,23 @@ export function FloatingComposer({
     return limit && limit > 0 ? { tokens: 0, limit } : null;
   }, [latestContext, selectedProvider, selectedModelId]);
   const context = latestContext ?? catalogContext;
+
+  // The meter's warning color follows the auto-compact threshold so it turns
+  // amber exactly when compaction is due. Settings-synced like ContextPanel.
+  const [autoCompactRatio, setAutoCompactRatio] = useState(0.8);
+  useEffect(() => {
+    const applySettings = (settings: { auto_compact_ratio?: number }): void => {
+      if (
+        typeof settings.auto_compact_ratio === 'number' &&
+        settings.auto_compact_ratio >= 0.5 &&
+        settings.auto_compact_ratio <= 0.95
+      ) {
+        setAutoCompactRatio(settings.auto_compact_ratio);
+      }
+    };
+    void api.settings.get().then(applySettings).catch(() => {});
+    return subscribeSettingsChanged(applySettings);
+  }, []);
   const beamTheme = useResolvedTheme();
   const reducedMotion = usePrefersReducedMotion();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -901,6 +925,10 @@ export function FloatingComposer({
               <ContextMeter
                 segments={[{ key: 'conversation', label: 'Conversation', tokens: context.tokens }]}
                 limit={context.limit}
+                align="end"
+                warnAt={autoCompactRatio}
+                onCompact={onCompact ?? undefined}
+                compacting={compacting}
               />
             ) : null}
             {forceMode ? (

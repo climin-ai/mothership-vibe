@@ -34,6 +34,7 @@ import { deriveAgentActivity } from '@/lib/agent-activity';
 import { CANVAS_MAX_WIDTH, usePreferences } from '@/lib/preferences';
 import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicator';
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
+import { ReasoningText } from '@/components/agents/loading-states/reasoning-text';
 import { Message, MessageGroup } from '@/components/agents/message';
 import { MessageBubble, MessageBubbleContent } from '@/components/agents/message-bubble';
 import {
@@ -41,6 +42,8 @@ import {
   ToolResultOutput,
   type ToolResultStatus,
 } from '@/components/agents/tool-result';
+import type { AgentCodeLanguage } from '@/components/agents/agent-code';
+import { languageForPath } from '@/lib/code-language';
 import { useCopy } from '@/lib/hooks/use-copy';
 import { setMessageFeedback, useMessageFeedback } from '@/lib/message-feedback';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -200,8 +203,30 @@ function toolStatus(
   return { status: 'success', text: truncated ? 'Done · Truncated' : 'Done', tone: 'ok' };
 }
 
+/** Highlighter language for a tool's output: command, patch, or file-shaped. */
+function toolOutputLanguage(name: string, input: unknown): AgentCodeLanguage {
+  const path =
+    typeof input === 'object' && input !== null && typeof (input as Record<string, unknown>).path === 'string'
+      ? (input as Record<string, unknown>).path as string
+      : '';
+  switch (name) {
+    case 'run_command':
+      return 'bash';
+    case 'git_diff':
+      return 'diff';
+    case 'list_files':
+    case 'search_code':
+      return 'json';
+    case 'read_file':
+    case 'write_file':
+      return languageForPath(path);
+    default:
+      return 'text';
+  }
+}
+
 /** beUI ToolResult card for one standalone tool call. */
-function AgentToolResult({ name, state, input, output }: ToolPartView) {
+export function AgentToolResult({ name, state, input, output }: ToolPartView) {
   const meta = TOOL_META[name] ?? { label: name, icon: Terminal };
   const Icon = meta.icon;
   const result = isToolResult(output) ? output : null;
@@ -229,7 +254,7 @@ function AgentToolResult({ name, state, input, output }: ToolPartView) {
       defaultOpen={false}
       className="text-body"
     >
-      <ToolResultOutput language="bash">{outputText}</ToolResultOutput>
+      <ToolResultOutput language={toolOutputLanguage(name, input)}>{outputText}</ToolResultOutput>
     </ToolResult>
   );
 }
@@ -467,6 +492,22 @@ export function AgentFeed({
     status === 'submitted' || status === 'streaming'
       ? visibleMessages[visibleMessages.length - 1]?.id
       : undefined;
+  // While the live reply streams reasoning with no visible text yet, the
+  // beUI ReasoningText row inside the message already carries the
+  // role="status" live announcement; the activity indicator below would
+  // double-announce the same state, so it stays suppressed there. It still
+  // renders for every other phase (prompt sent, tools running).
+  const liveThinking = (() => {
+    if (activity?.phase !== 'thinking' || liveMessageId === undefined) return false;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== 'assistant' || last.id !== liveMessageId) return false;
+    const types = last.parts.map((part) => part.type);
+    const reasoningIndex = types.lastIndexOf('reasoning');
+    if (reasoningIndex === -1) return false;
+    return !last.parts
+      .slice(reasoningIndex + 1)
+      .some((later) => isTextPart(later) && later.text.trim().length > 0);
+  })();
   const quickStarts = chatMode
     ? CHAT_QUICK_STARTS
     : shellAvailable
@@ -552,6 +593,28 @@ export function AgentFeed({
 
                     const part = entry.part;
                     const index = entry.index;
+
+                    if (part.type === 'reasoning') {
+                      // Live thinking: the reply is streaming and no visible
+                      // text has followed this reasoning yet — beUI
+                      // ReasoningText marks the state. Settled reasoning
+                      // stays folded into the activity summaries.
+                      if (message.id !== liveMessageId) return null;
+                      const remaining = message.parts.slice(index + 1);
+                      // Later reasoning or text means this is not the live
+                      // thinking edge; only the trailing reasoning renders,
+                      // and just one ReasoningText mounts at a time.
+                      if (remaining.some((later) => later.type === 'reasoning')) return null;
+                      if (remaining.some((later) => isTextPart(later) && later.text.trim().length > 0)) {
+                        return null;
+                      }
+                      return (
+                        <ReasoningText
+                          key={`${message.id}-reasoning-${index}`}
+                          className="text-body"
+                        />
+                      );
+                    }
 
                     if (isTextPart(part)) {
                       if (part.text.trim().length === 0) return null;
@@ -719,7 +782,7 @@ export function AgentFeed({
       {liveCitations.length > 0 ? (
         <CitationList citations={liveCitations} idPrefix="live-cite" />
       ) : null}
-      {activity ? <AgentActivityIndicator activity={activity} /> : null}
+      {activity && !liveThinking ? <AgentActivityIndicator activity={activity} /> : null}
     </MessageGroup>
   );
 }

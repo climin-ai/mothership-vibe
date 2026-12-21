@@ -3,7 +3,7 @@
 
 import { Check, Copy, Code, Refresh } from "@neaticons/react";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AgentCodeLanguage,
   AgentCodeLine,
@@ -22,6 +22,7 @@ export const codeBlockMessages = {
   ready: "Ready",
   copy: "Copy code",
   copied: "Copied",
+  copyFailed: "Copy failed",
 };
 
 export type CodeBlockMessages = typeof codeBlockMessages;
@@ -52,6 +53,8 @@ export interface CodeBlockProps {
   copyable?: boolean;
   /** Runs in place of the clipboard write when copy is pressed. Shows the copy button. */
   onCopy?: () => void | Promise<void>;
+  /** Extra header actions (e.g. Send to document), before the copy button. */
+  actions?: ReactNode;
   /** Classes merged onto the root element. */
   className?: string;
   /** Override any built-in string. */
@@ -69,13 +72,19 @@ export function CodeBlock({
   wrap = false,
   copyable = true,
   onCopy,
+  actions,
   className,
   labels,
 }: CodeBlockProps) {
   const t = useMessages("codeBlock", codeBlockMessages, labels);
   const reduce = useReducedMotion() ?? false;
   const viewportRef = useRef<HTMLDivElement>(null);
-  const { copied, copy: handleCopy } = useCopy({ text: code, onCopy });
+  const [copyFailed, setCopyFailed] = useState(false);
+  const { copied, copy: runCopy } = useCopy({ text: code, onCopy });
+  const handleCopy = () =>
+    void runCopy().then((ok) => {
+      setCopyFailed(ok ? false : true);
+    });
   const streaming = status === "streaming";
   const tokens = useAgentCodeTokens(code, language);
   const highlighted = useMemo(
@@ -148,15 +157,19 @@ export function CodeBlock({
             {streaming ? t("writing") : t("ready")}
           </ActionSwapRollText>
         </span>
+        {actions}
         {copyable || onCopy ? (
-          <Tooltip content={copied ? t("copied") : t("copy")} side="top">
+          <Tooltip content={copyFailed ? t("copyFailed") : copied ? t("copied") : t("copy")} side="top">
             <motion.button
               type="button"
-              aria-label={copied ? t("copied") : t("copy")}
+              aria-label={copyFailed ? t("copyFailed") : copied ? t("copied") : t("copy")}
               onClick={handleCopy}
               whileTap={reduce ? undefined : { scale: 0.95 }}
               transition={SPRING_PRESS}
-              className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className={cn(
+                "grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                copyFailed && "text-destructive",
+              )}
             >
               <IconSwap id={copied ? "copied" : "copy"}>
                 {copied ? (
@@ -168,6 +181,10 @@ export function CodeBlock({
             </motion.button>
           </Tooltip>
         ) : null}
+        {/* A refused clipboard write is announced, not just colored. */}
+        <span className="sr-only" aria-live="polite">
+          {copyFailed ? t("copyFailed") : ""}
+        </span>
       </div>
 
       <div

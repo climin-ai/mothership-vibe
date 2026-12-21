@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { copyTextToClipboard } from '@/lib/clipboard';
-import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
+import { Fragment, useMemo, type ReactNode } from 'react';
+import { CodeBlock as BeuiCodeBlock, type CodeBlockStatus } from '@/components/agents/code-block';
+import { fenceLanguage } from '@/lib/code-language';
 import { usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import {
@@ -194,6 +194,8 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
 
 const STREAM_HIGHLIGHT_LINE_LIMIT = 100;
 
+/** beUI CodeBlock carrying the app's copy, wrap, deferred-highlight and
+ * send-to-document behavior for fenced code in assistant Markdown. */
 function CodeBlock({
   language,
   code,
@@ -206,103 +208,31 @@ function CodeBlock({
   onSendToDocument?: (markdown: string) => void;
 }) {
   const preferences = usePreferences();
-  // Defer expensive syntax tokenization for large live-streaming code blocks
-  // so active token bursts never block the UI thread; full highlighting runs
-  // immediately once the block settles.
+  // Defer syntax highlighting for large live-streaming code blocks so active
+  // token bursts never block the UI thread; the block renders as plain text
+  // and full highlighting runs once it settles (streaming flips off).
   const deferHighlight = streaming && code.split('\n').length > STREAM_HIGHLIGHT_LINE_LIMIT;
-  const lines = useMemo(
-    () =>
-      deferHighlight
-        ? code.split('\n').map((text, idx) => ({
-            number: idx + 1,
-            tokens: text ? [{ kind: 'plain' as const, text }] : [],
-          }))
-        : tokenizeCode(code, language),
-    [code, language, deferHighlight],
-  );
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const copyLabel = copied ? 'Copied' : 'Copy';
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  async function handleCopy(): Promise<void> {
-    const ok = await copyTextToClipboard(code);
-
-    setCopied(ok);
-    setCopyFailed(!ok);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setCopied(false);
-      setCopyFailed(false);
-      timerRef.current = null;
-    }, 1500);
-  }
+  const status: CodeBlockStatus = streaming ? 'streaming' : 'complete';
 
   return (
-    <div className="max-w-full overflow-hidden rounded-md border border-border bg-background">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
-          {language ?? 'code'}
-        </span>
-        <div className="flex items-center gap-1.5">
-          {onSendToDocument ? (
-            <button
-              type="button"
-              onClick={() => onSendToDocument(code)}
-              className="rounded-md border border-border bg-card px-2 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Send to Document
-            </button>
-          ) : null}
+    <BeuiCodeBlock
+      code={code}
+      language={deferHighlight ? 'text' : fenceLanguage(language)}
+      filename={language ?? undefined}
+      status={status}
+      wrap={preferences.wrapCodeBlocks}
+      maxHeight={560}
+      actions={
+        onSendToDocument ? (
           <button
             type="button"
-            aria-label="Copy code"
-            onClick={() => void handleCopy()}
+            onClick={() => onSendToDocument(code)}
             className="rounded-md border border-border bg-card px-2 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <span aria-live="polite">{copyFailed ? 'Copy failed' : copyLabel}</span>
+            Send to Document
           </button>
-        </div>
-      </div>
-      <pre
-        className={cn(
-          'max-w-full overflow-x-auto bg-background p-3 font-mono text-code text-foreground',
-          preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-words',
-        )}
-      >
-        <code className="block">
-          {lines.map((line) => (
-            <span key={line.number} className="flex min-w-0">
-              <span
-                aria-hidden="true"
-                className="me-3 inline-block w-8 shrink-0 select-none text-end text-muted-foreground"
-              >
-                {line.number}
-              </span>
-              <span
-                className={cn(
-                  'min-w-0 flex-1',
-                  preferences.wrapCodeBlocks ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                )}
-              >
-                {line.tokens.length === 0
-                  ? '\u00A0'
-                  : line.tokens.map((token, tokenIndex) => (
-                      <span key={tokenIndex} className={tokenClass(token.kind)}>
-                        {token.text}
-                      </span>
-                    ))}
-              </span>
-            </span>
-          ))}
-        </code>
-      </pre>
-    </div>
+        ) : undefined
+      }
+    />
   );
 }

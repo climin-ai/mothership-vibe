@@ -70,6 +70,8 @@ export interface FileDiffProps {
   maxHeight?: number;
   /** Language used for syntax highlighting. Default: "typescript" */
   language?: AgentCodeLanguage;
+  /** Wraps long lines instead of scrolling sideways. Default: false (app extension) */
+  wrap?: boolean;
   /** Text the copy button writes to the clipboard. Shows the button when set. */
   copyText?: string;
   /** Runs instead of the clipboard write when the copy button is pressed. */
@@ -132,6 +134,7 @@ export function FileDiff({
   collapseOnComplete = true,
   maxHeight = 220,
   language = "typescript",
+  wrap = false,
   copyText,
   onCopy,
   labels,
@@ -297,7 +300,10 @@ export function FileDiff({
                       <AgentCodeLine
                         code={line.content}
                         tokens={tokens?.[index]}
-                        className="min-w-0 whitespace-pre px-1.5"
+                        className={cn(
+                          "min-w-0 px-1.5",
+                          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+                        )}
                       />
                     </motion.div>
                   );

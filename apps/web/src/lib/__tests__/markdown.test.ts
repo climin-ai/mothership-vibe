@@ -204,12 +204,11 @@ describe('MarkdownText rendering', () => {
   it('renders a Copy control on fenced code blocks', () => {
     const html = render('```ts\nconst x = 1;\n```');
 
+    // beUI CodeBlock: icon-only copy with an accessible label and a visible
+    // focus ring.
     expect(html).toContain('aria-label="Copy code"');
-    expect(html).toContain('>Copy<');
     expect(html).toContain('type="button"');
-    expect(html).toContain(
-      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-    );
+    expect(html).toContain('focus-visible:ring-2 focus-visible:ring-ring');
     expect(html).not.toContain('Copied ✓');
   });
 
