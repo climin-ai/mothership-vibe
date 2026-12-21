@@ -909,7 +909,8 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 		t.Fatalf("provider without key err = %v", err)
 	}
 
-	// A non-git workspace and a dirty tree are both 422.
+	// A non-git workspace is still 422 — but a DIRTY tree is not: it is
+	// checkpoint-committed (continuous work) and the run starts.
 	plain := t.TempDir()
 	if err := env.q.CreateWorkspace(ctx, &db.Workspace{ID: "ws_plain", Name: "plain", Slug: "plain", LocalPath: plain, DefaultBranch: "main"}); err != nil {
 		t.Fatalf("workspace: %v", err)
@@ -918,12 +919,23 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 		t.Fatalf("non-git workspace err = %v", err)
 	}
 	writeRepoFile(t, env.repo, "dirty.txt", "uncommitted\n")
-	if _, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "g"}); serviceKind(t, err) != services.ErrUnprocessable {
-		t.Fatalf("dirty workspace err = %v", err)
+	dirtyRun, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "checkpoint goal", WorkerCount: 1})
+	if err != nil {
+		t.Fatalf("Start on a dirty workspace: %v", err)
 	}
-	if err := os.Remove(filepath.Join(env.repo, "dirty.txt")); err != nil {
-		t.Fatalf("clean: %v", err)
+	if _, statErr := os.Stat(filepath.Join(env.repo, "dirty.txt")); statErr != nil {
+		t.Fatalf("dirty.txt vanished: %v", statErr)
 	}
+	if out := runGit(t, env.repo, "status", "--porcelain"); out != "" {
+		t.Fatalf("workspace still dirty after launch: %q", out)
+	}
+	if out := runGit(t, env.repo, "log", "-1", "--format=%s"); !strings.Contains(out, "checkpoint") {
+		t.Fatalf("no checkpoint commit: %q", out)
+	}
+	if stopped := env.rt.Stop(dirtyRun.ID); !stopped {
+		t.Fatal("Stop reported the checkpoint run was not stopped")
+	}
+	waitRun(t, env, dirtyRun.ID)
 
 	// One active run per workspace: a second launch is 409 CONFLICT.
 	llm.entered = make(chan struct{})

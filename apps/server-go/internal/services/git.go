@@ -167,6 +167,33 @@ func IsWorkTreeDirty(ctx context.Context, binary, dir string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
+// CheckpointCommit stages every staged, unstaged and untracked change in dir
+// and commits it to the local HEAD with the app identity (continuous work:
+// nothing is pushed, and the checkpoint is a normal commit the user can
+// reset). Returns false when the tree was already clean or there was nothing
+// to commit.
+func CheckpointCommit(ctx context.Context, binary, dir, message string) (bool, error) {
+	dirty, err := IsWorkTreeDirty(ctx, binary, dir)
+	if err != nil || !dirty {
+		return false, err
+	}
+	if _, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "add", "-A"); err != nil {
+		return false, fmt.Errorf("git add -A: %w", err)
+	}
+	out, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,
+		"-c", "user.name="+snapshotIdentityName,
+		"-c", "user.email="+snapshotIdentityEmail,
+		"commit", "-m", message)
+	if err != nil {
+		// A concurrent commit that emptied the work tree is not a failure.
+		if strings.Contains(out, "nothing to commit") {
+			return false, nil
+		}
+		return false, fmt.Errorf("git commit: %w", err)
+	}
+	return true, nil
+}
+
 // BranchExists reports whether the local branch refs/heads/<branch> exists.
 func BranchExists(ctx context.Context, binary, dir, branch string) (bool, error) {
 	_, stderr, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,

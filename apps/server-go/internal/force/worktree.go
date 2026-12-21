@@ -109,11 +109,12 @@ func validateWorkerName(name string) error {
 	return nil
 }
 
-// GuardWorkspace verifies that workspacePath is a clean git repository with at
-// least one commit and returns the repository root. Failures are
-// *services.ServiceError: 400 for a non-absolute path, 422 for a missing
-// folder, a non-git folder, a dirty working tree (staged, unstaged or
-// untracked changes) or an unborn HEAD (docs/API.md §9.1).
+// GuardWorkspace verifies that workspacePath is a git repository with at
+// least one commit and returns the repository root. A dirty working tree is
+// NOT refused — CreateRun checkpoints it into a local commit first
+// (continuous work). Failures are *services.ServiceError: 400 for a
+// non-absolute path, 422 for a missing folder, a non-git folder or an unborn
+// HEAD (docs/API.md §9.1).
 func (m *WorktreeManager) GuardWorkspace(ctx context.Context, workspacePath string) (string, error) {
 	dir := strings.TrimSpace(workspacePath)
 	if dir == "" || !filepath.IsAbs(dir) {
@@ -136,13 +137,6 @@ func (m *WorktreeManager) GuardWorkspace(ctx context.Context, workspacePath stri
 	}
 	if head == "" {
 		return "", services.UnprocessableErr("Workspace has no commits yet; make an initial commit before starting a Force run")
-	}
-	dirty, err := services.IsWorkTreeDirty(ctx, m.gitBinary, repoRoot)
-	if err != nil {
-		return "", services.UnprocessableErr("git repository could not be inspected: %v", err)
-	}
-	if dirty {
-		return "", services.UnprocessableErr("Workspace has uncommitted changes; commit or stash them before starting a Force run")
 	}
 	return repoRoot, nil
 }
@@ -174,6 +168,15 @@ func (m *WorktreeManager) CreateRun(ctx context.Context, workspacePath, runID st
 	if err != nil {
 		return nil, err
 	}
+	// Continuous work: commit staged, unstaged and untracked changes to the
+	// local HEAD as one checkpoint (never pushed) so every worktree starts
+	// from ALL of the user's current work.
+	checkpointed, err := services.CheckpointCommit(ctx, m.gitBinary, repoRoot,
+		"Force checkpoint: local work before the run\n\nAuto-committed by Mothership Vibe when the Force run started so the worktrees start from every local change. Nothing is pushed; reset to undo.")
+	if err != nil {
+		return nil, services.UnprocessableErr("Force checkpoint commit failed: %v", err)
+	}
+	_ = checkpointed
 	base, err := services.HeadCommit(ctx, m.gitBinary, repoRoot)
 	if err != nil || base == "" {
 		return nil, services.UnprocessableErr("Workspace HEAD could not be resolved")

@@ -714,7 +714,8 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
   "created_at": "2026-12-19T12:00:00.000Z"
 }
 ```
-* **Errors:** `400` (bad worker_count/budgets), `404` (workspace/provider), `409 CONFLICT` (an active Force run exists for this workspace), `422 UNPROCESSABLE` (workspace is not a git repo or has a dirty working tree), `429` (§6), `401`.
+* **Errors:** `400` (bad worker_count/budgets), `404` (workspace/provider), `409 CONFLICT` (an active Force run exists for this workspace), `422 UNPROCESSABLE` (workspace is not a git repo, or the checkpoint commit of the dirty working tree failed), `429` (§6), `401`.
+* **Implementation note (continuous work):** a dirty working tree is NOT refused — the launch first commits staged, unstaged and untracked changes to the local HEAD as one checkpoint commit (author "Mothership Vibe <vibe@localhost>", message starting `Force checkpoint:`), never pushed, so every worktree starts from all of the user's current work. `git reset --soft HEAD^` (or the app's revert) undoes it.
 
 ### 9.2 `GET /api/v1/force`
 * **Purpose:** Force run history for a workspace (Force panel history / sidebar).

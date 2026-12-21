@@ -557,14 +557,22 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 	if rec := env.do(t, http.MethodPost, "/api/v1/force", jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "g", "unknown_field": 1})); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d", rec.Code)
 	}
+	// A dirty tree is no longer a refusal: the launch checkpoints it into a
+	// local commit (continuous work) and the run starts. Stop it and clean
+	// up for the rest of the test.
 	if err := os.WriteFile(filepath.Join(env.repo, "dirty.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("dirty: %v", err)
 	}
-	if rec := env.do(t, http.MethodPost, "/api/v1/force", jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "g"})); rec.Code != http.StatusUnprocessableEntity || errorCode(t, rec) != CodeUnprocessable {
-		t.Fatalf("dirty tree = %d (%s)", rec.Code, rec.Body.String())
+	dirtyRun := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "checkpoint goal", "worker_count": 1}))
+	env.rt.Stop(dirtyRun.ID)
+	env.waitRun(t, dirtyRun.ID)
+	statusOut, err := exec.Command("git", "-C", env.repo, "status", "--porcelain").CombinedOutput()
+	if err != nil || len(statusOut) != 0 {
+		t.Fatalf("workspace still dirty after the checkpoint launch: %q (%v)", statusOut, err)
 	}
-	if err := os.Remove(filepath.Join(env.repo, "dirty.txt")); err != nil {
-		t.Fatalf("clean: %v", err)
+	subjectOut, err := exec.Command("git", "-C", env.repo, "log", "-1", "--format=%s").CombinedOutput()
+	if err != nil || !strings.Contains(string(subjectOut), "checkpoint") {
+		t.Fatalf("no checkpoint commit: %q (%v)", subjectOut, err)
 	}
 
 	// One active run per workspace → 409.

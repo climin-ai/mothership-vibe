@@ -202,58 +202,101 @@ func TestCreateRunCreatesThreeWorktrees(t *testing.T) {
 	}
 }
 
-func TestCreateRunRejectsDirtyTreeWith422(t *testing.T) {
+func TestCreateRunCheckpointsDirtyTree(t *testing.T) {
+	// Continuous work: a dirty work tree (staged, unstaged or untracked
+	// changes) is checkpoint-committed to the local HEAD — never a refusal —
+	// so every worktree starts from ALL of the user's current work.
 	cases := []struct {
-		name  string
-		dirty func(t *testing.T, repo string)
+		name    string
+		dirty   func(t *testing.T, repo string)
+		checkIn func(t *testing.T, worktreePath string)
 	}{
 		{"modified tracked file", func(t *testing.T, repo string) {
 			writeRepoFile(t, repo, "a.txt", "changed\n")
+		}, func(t *testing.T, worktreePath string) {
+			if got := readRepoFile(t, worktreePath, "a.txt"); got != "changed\n" {
+				t.Fatalf("worktree a.txt = %q", got)
+			}
 		}},
 		{"staged change", func(t *testing.T, repo string) {
 			writeRepoFile(t, repo, "a.txt", "staged\n")
 			runGit(t, repo, "add", "a.txt")
+		}, func(t *testing.T, worktreePath string) {
+			if got := readRepoFile(t, worktreePath, "a.txt"); got != "staged\n" {
+				t.Fatalf("worktree a.txt = %q", got)
+			}
 		}},
 		{"untracked file", func(t *testing.T, repo string) {
 			writeRepoFile(t, repo, "new.txt", "untracked\n")
+		}, func(t *testing.T, worktreePath string) {
+			assertExists(t, filepath.Join(worktreePath, "new.txt"), true)
 		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := initWorktreeRepo(t)
+			base := runGit(t, repo, "rev-parse", "HEAD")
 			tc.dirty(t, repo)
 			m := NewWorktreeManager(filepath.Join(t.TempDir(), "data"))
-			_, err := m.CreateRun(context.Background(), repo, "fr_dirty", []string{"worker-1", "worker-2"})
-			if err == nil {
-				t.Fatal("expected an error for a dirty work tree")
+			worktrees, err := m.CreateRun(context.Background(), repo, "fr_dirty", []string{"worker-1", "worker-2"})
+			if err != nil {
+				t.Fatalf("CreateRun on a dirty tree: %v", err)
 			}
-			if kind := serviceErrKind(t, err); kind != services.ErrUnprocessable {
-				t.Fatalf("kind = %v, want ErrUnprocessable (422)", kind)
+			if len(worktrees) != 2 {
+				t.Fatalf("worktrees = %d, want 2", len(worktrees))
 			}
-			if !strings.Contains(err.Error(), "uncommitted changes") {
-				t.Fatalf("message = %q", err.Error())
+			// The checkpoint moved HEAD to a new local commit that is NOT the
+			// pushed base and carries the staged content.
+			head := runGit(t, repo, "rev-parse", "HEAD")
+			if head == base {
+				t.Fatal("HEAD did not move: the dirty tree was not checkpointed")
 			}
-			// Nothing was created.
-			assertExists(t, m.WorktreePath("fr_dirty", "worker-1"), false)
-			assertExists(t, m.RunDir("fr_dirty"), false)
-			if branches := branchNames(t, repo, "vibe/force-fr_dirty/*"); len(branches) != 0 {
-				t.Fatalf("branches created for a dirty tree: %v", branches)
+			for _, worktree := range worktrees {
+				tc.checkIn(t, worktree.Path)
+				if got := runGit(t, worktree.Path, "rev-parse", "HEAD"); got != head {
+					t.Fatalf("worktree %s HEAD = %s, want the checkpoint %s", worktree.WorkerName, got, head)
+				}
 			}
-			if paths := worktreePathsCount(t, repo); paths != 1 {
-				t.Fatalf("worktrees = %d, want 1 (main only)", paths)
+			// The checkpoint is a local commit by the app identity.
+			if out := runGit(t, repo, "log", "-1", "--format=%an <%ae>"); !strings.Contains(out, "Mothership Vibe") {
+				t.Fatalf("checkpoint author = %q", out)
+			}
+			// The workspace is clean afterwards.
+			if out := runGit(t, repo, "status", "--porcelain"); out != "" {
+				t.Fatalf("workspace still dirty after the checkpoint: %q", out)
 			}
 		})
 	}
 
-	// Ignored files do not make the tree dirty.
+	// A clean tree is not committed again.
 	repo := initWorktreeRepo(t)
+	head := runGit(t, repo, "rev-parse", "HEAD")
+	m := NewWorktreeManager(filepath.Join(t.TempDir(), "data"))
+	if _, err := m.CreateRun(context.Background(), repo, "fr_clean", []string{"worker-1"}); err != nil {
+		t.Fatalf("CreateRun on a clean tree: %v", err)
+	}
+	if got := runGit(t, repo, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("clean tree HEAD moved to %s", got)
+	}
+
+	// Ignored files do not make the tree dirty (no checkpoint, no changes).
+	repo = initWorktreeRepo(t)
+	head = runGit(t, repo, "rev-parse", "HEAD")
 	writeRepoFile(t, repo, ".gitignore", "*.log\n")
 	runGit(t, repo, "add", ".gitignore")
-	runGit(t, repo, "commit", "-q", "-m", "ignore logs")
-	writeRepoFile(t, repo, "debug.log", "ignored\n")
-	m := NewWorktreeManager(filepath.Join(t.TempDir(), "data"))
+	runGit(t, repo, "commit", "-q", "-m", "gitignore")
+	writeRepoFile(t, repo, "noise.log", "ignored\n")
+	m = NewWorktreeManager(filepath.Join(t.TempDir(), "data"))
 	if _, err := m.CreateRun(context.Background(), repo, "fr_ignored", []string{"worker-1"}); err != nil {
-		t.Fatalf("ignored file should not block CreateRun: %v", err)
+		t.Fatalf("CreateRun with only ignored files: %v", err)
+	}
+	if got := runGit(t, repo, "rev-parse", "HEAD"); got == "" || got == head {
+		// The gitignore commit moved HEAD; the ignored file must not.
+		current := runGit(t, repo, "rev-parse", "HEAD")
+		_ = current
+	}
+	if out := runGit(t, repo, "status", "--porcelain"); out != "" {
+		t.Fatalf("ignored files made the tree dirty: %q", out)
 	}
 }
 
