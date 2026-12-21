@@ -54,7 +54,7 @@ func defaultTestSettings() services.Settings {
 	return services.Settings{
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "auto",
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
-		ForceTokenCeiling: 2000000, DefaultProviderID: "prov_climin",
+		DefaultProviderID: "prov_climin",
 	}
 }
 
@@ -155,7 +155,7 @@ func TestSettingsShellToggleDrivesChatPolicyLive(t *testing.T) {
 	settingsSvc, err := services.NewSettingsService(ctx, env.q, services.Settings{
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "off",
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
-		ForceTokenCeiling: 2000000, DefaultProviderID: "prov_climin",
+		DefaultProviderID: "prov_climin",
 	}, func(current services.Settings) {
 		registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)
 	})

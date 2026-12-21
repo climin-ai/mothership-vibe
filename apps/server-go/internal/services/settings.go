@@ -18,7 +18,6 @@ type Settings struct {
 	ForceMaxWorkers       int    `json:"force_max_workers"`
 	ForceDefaultWorkers   int    `json:"force_default_workers"`
 	ForceWallClockSeconds int    `json:"force_wall_clock_seconds"`
-	ForceTokenCeiling     int    `json:"force_token_ceiling"`
 	DefaultProviderID     string `json:"default_provider_id"`
 }
 
@@ -30,7 +29,6 @@ type SettingsPatch struct {
 	ForceMaxWorkers       *int    `json:"force_max_workers"`
 	ForceDefaultWorkers   *int    `json:"force_default_workers"`
 	ForceWallClockSeconds *int    `json:"force_wall_clock_seconds"`
-	ForceTokenCeiling     *int    `json:"force_token_ceiling"`
 	DefaultProviderID     *string `json:"default_provider_id"`
 }
 
@@ -42,8 +40,6 @@ const (
 	MaxForceWorkers          = 8
 	MinForceWallClockSeconds = 60
 	MaxForceWallClockSeconds = 86_400
-	MinForceTokenCeiling     = 1_000
-	MaxForceTokenCeiling     = 100_000_000
 )
 
 // SettingsService owns the app_settings table: defaults come from the
@@ -82,9 +78,6 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if defaults.ForceWallClockSeconds <= 0 {
 		defaults.ForceWallClockSeconds = 1800
-	}
-	if defaults.ForceTokenCeiling <= 0 {
-		defaults.ForceTokenCeiling = 2_000_000
 	}
 	if strings.TrimSpace(defaults.DefaultProviderID) == "" {
 		defaults.DefaultProviderID = "prov_climin"
@@ -132,9 +125,6 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 		return nil, err
 	}
 	if err := apply("force_wall_clock_seconds", &current.ForceWallClockSeconds, defaults.ForceWallClockSeconds); err != nil {
-		return nil, err
-	}
-	if err := apply("force_token_ceiling", &current.ForceTokenCeiling, defaults.ForceTokenCeiling); err != nil {
 		return nil, err
 	}
 	if err := apply("default_provider_id", &current.DefaultProviderID, defaults.DefaultProviderID); err != nil {
@@ -296,14 +286,6 @@ func applySettingsPatch(current Settings, patch SettingsPatch) (next Settings, c
 		}
 		next.ForceWallClockSeconds = v
 		changed["force_wall_clock_seconds"] = v
-	}
-	if patch.ForceTokenCeiling != nil {
-		v := *patch.ForceTokenCeiling
-		if v < MinForceTokenCeiling || v > MaxForceTokenCeiling {
-			return Settings{}, nil, false, validationErr("force_token_ceiling must be between %d and %d", MinForceTokenCeiling, MaxForceTokenCeiling)
-		}
-		next.ForceTokenCeiling = v
-		changed["force_token_ceiling"] = v
 	}
 	if patch.DefaultProviderID != nil {
 		v := strings.TrimSpace(*patch.DefaultProviderID)

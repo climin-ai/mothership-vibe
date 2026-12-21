@@ -1735,9 +1735,8 @@ func (q *Queries) CreateForceRun(ctx context.Context, r *ForceRun) error {
 	if r.WallClockSeconds == 0 {
 		r.WallClockSeconds = 1800
 	}
-	if r.TokenCeiling == 0 {
-		r.TokenCeiling = 2000000
-	}
+	// TokenCeiling 0 is stored as-is: 0 = unlimited (Force runs are not
+	// token-limited by the app).
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO force_runs (id, workspace_id, coordinator_session_id, title, goal, status,
 			worker_count, max_turns_per_worker, wall_clock_seconds, token_ceiling, tokens_used,

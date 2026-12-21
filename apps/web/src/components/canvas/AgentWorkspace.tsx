@@ -864,7 +864,6 @@ function AgentCanvas({
           worker_count: clampWorkerCount(forceWorkerCount),
           max_turns_per_worker: clampMaxTurns(forceMaxTurns),
           wall_clock_seconds: force.defaults.wallClockSeconds,
-          token_ceiling: force.defaults.tokenCeiling,
           provider_id: selectedProvider.id,
           model_id: selectedModelId,
         });
@@ -983,6 +982,8 @@ function AgentCanvas({
         busy={streaming}
         label="Agent conversation"
         jumpButton
+        navigation="rail"
+        navigationLabel="Message navigation"
         className="min-h-0 min-w-0 w-full flex-1"
         viewportClassName="min-h-0 min-w-0 w-full flex-1"
       >
@@ -1058,7 +1059,6 @@ function AgentCanvas({
           maxTurns: forceMaxTurns,
           onMaxTurnsChange: (value) => setForceMaxTurns(clampMaxTurns(value)),
           wallClockSeconds: force.defaults.wallClockSeconds,
-          tokenCeiling: force.defaults.tokenCeiling,
           maxWorkers: force.defaults.maxWorkers,
           disabledReason: isChatMode
             ? null

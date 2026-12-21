@@ -632,6 +632,51 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_grants_unique
   ON approval_grants(session_id, tool_name, resource_pattern);
 CREATE INDEX IF NOT EXISTS idx_approval_grants_session ON approval_grants(session_id, created_at ASC);`,
 	},
+	{
+		// Continuous work (P6.8): Force runs are no longer token-limited by the
+		// app — the provider's own account limits stop a run (PROVIDER_LIMIT)
+		// and it can be continued afterwards. token_ceiling becomes 0 = NULL-like
+		// unlimited, so the CHECK is relaxed and every existing row resets to 0.
+		// SQLite cannot ALTER a CHECK constraint, so force_runs is rebuilt
+		// (Rebuild: true).
+		ID:      "019_force_runs_unlimited_tokens",
+		Rebuild: true,
+		SQL: `
+DROP TABLE IF EXISTS force_runs_new;
+CREATE TABLE force_runs_new (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  coordinator_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planning'
+    CHECK (status IN ('planning','running','completed','stopped','failed')),
+  worker_count INTEGER NOT NULL DEFAULT 3 CHECK (worker_count BETWEEN 1 AND 8),
+  max_turns_per_worker INTEGER NOT NULL DEFAULT 20 CHECK (max_turns_per_worker > 0),
+  wall_clock_seconds INTEGER NOT NULL DEFAULT 1800 CHECK (wall_clock_seconds > 0),
+  token_ceiling INTEGER NOT NULL DEFAULT 0 CHECK (token_ceiling >= 0),
+  tokens_used INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  error_code TEXT DEFAULT NULL,
+  started_at TEXT DEFAULT NULL,
+  finished_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  deleted_at TEXT DEFAULT NULL,
+  verdict TEXT DEFAULT NULL CHECK (verdict IS NULL OR verdict IN ('pass','fail'))
+);
+INSERT INTO force_runs_new (id, workspace_id, coordinator_session_id, title, goal, status,
+  worker_count, max_turns_per_worker, wall_clock_seconds, token_ceiling, tokens_used, cost_usd,
+  error_code, started_at, finished_at, created_at, updated_at, deleted_at, verdict)
+SELECT id, workspace_id, coordinator_session_id, title, goal, status,
+  worker_count, max_turns_per_worker, wall_clock_seconds, 0, tokens_used, cost_usd,
+  error_code, started_at, finished_at, created_at, updated_at, deleted_at, verdict
+FROM force_runs;
+DROP TABLE force_runs;
+ALTER TABLE force_runs_new RENAME TO force_runs;
+CREATE INDEX IF NOT EXISTS idx_force_runs_workspace_created
+  ON force_runs(workspace_id, created_at DESC) WHERE deleted_at IS NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

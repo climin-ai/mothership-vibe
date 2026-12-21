@@ -141,38 +141,41 @@ type (
 	}
 	// RunDTO is the public Force run shape.
 	RunDTO struct {
-		ID                   string      `json:"id"`
-		WorkspaceID          string      `json:"workspace_id"`
-		CoordinatorSessionID *string     `json:"coordinator_session_id"`
-		Title                string      `json:"title"`
-		Goal                 string      `json:"goal"`
-		Status               string      `json:"status"`
-		WorkerCount          int         `json:"worker_count"`
-		MaxTurnsPerWorker    int         `json:"max_turns_per_worker"`
-		WallClockSeconds     int         `json:"wall_clock_seconds"`
-		TokenCeiling         int         `json:"token_ceiling"`
-		TokensUsed           int         `json:"tokens_used"`
-		CostUSD              float64     `json:"cost_usd"`
-		ErrorCode            *string     `json:"error_code"`
-		Verdict              *string     `json:"verdict"`
-		StartedAt            *string     `json:"started_at"`
-		FinishedAt           *string     `json:"finished_at"`
-		CreatedAt            string      `json:"created_at"`
-		UpdatedAt            string      `json:"updated_at"`
-		Members              []MemberDTO `json:"members,omitempty"`
-		Tasks                []TaskDTO   `json:"tasks,omitempty"`
+		ID                   string  `json:"id"`
+		WorkspaceID          string  `json:"workspace_id"`
+		CoordinatorSessionID *string `json:"coordinator_session_id"`
+		Title                string  `json:"title"`
+		Goal                 string  `json:"goal"`
+		Status               string  `json:"status"`
+		WorkerCount          int     `json:"worker_count"`
+		MaxTurnsPerWorker    int     `json:"max_turns_per_worker"`
+		WallClockSeconds     int     `json:"wall_clock_seconds"`
+		// TokenCeiling is always 0 (unlimited): Force runs are not token-limited
+		// by the app; the provider's own account limits stop a run
+		// (PROVIDER_LIMIT) and it can be resumed with POST /force/{id}/continue.
+		TokenCeiling int         `json:"token_ceiling"`
+		TokensUsed   int         `json:"tokens_used"`
+		CostUSD      float64     `json:"cost_usd"`
+		ErrorCode    *string     `json:"error_code"`
+		Verdict      *string     `json:"verdict"`
+		StartedAt    *string     `json:"started_at"`
+		FinishedAt   *string     `json:"finished_at"`
+		CreatedAt    string      `json:"created_at"`
+		UpdatedAt    string      `json:"updated_at"`
+		Members      []MemberDTO `json:"members,omitempty"`
+		Tasks        []TaskDTO   `json:"tasks,omitempty"`
 	}
 )
 
 // LaunchInput is the body of POST /api/v1/force (docs/API.md §9.1). Zero
-// budgets and worker_count fall back to app settings / defaults.
+// budgets and worker_count fall back to app settings / defaults. There is no
+// token ceiling: the provider's own account limits govern.
 type LaunchInput struct {
 	WorkspaceID       string `json:"workspace_id"`
 	Goal              string `json:"goal"`
 	WorkerCount       int    `json:"worker_count"`
 	MaxTurnsPerWorker int    `json:"max_turns_per_worker"`
 	WallClockSeconds  int    `json:"wall_clock_seconds"`
-	TokenCeiling      int    `json:"token_ceiling"`
 	ProviderID        string `json:"provider_id"`
 	ModelID           string `json:"model_id"`
 }
@@ -296,10 +299,14 @@ type runPlan struct {
 	workerCount      int
 	maxTurns         int
 	wallClockSeconds int
-	tokenCeiling     int
-	coordinator      memberSeed
-	captain          memberSeed
-	workers          []memberSeed
+	// resume is true when this execution continues a previously stopped/failed
+	// run (POST /force/{id}/continue): members keep their sessions, branches and
+	// worktrees, and the major plans only the remaining work.
+	resume       bool
+	tokenCeiling int
+	coordinator  memberSeed
+	captain      memberSeed
+	workers      []memberSeed
 }
 
 // NewRuntime wires the Force runtime.
@@ -386,7 +393,7 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		return nil, err
 	}
 
-	settings := services.Settings{ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800, ForceTokenCeiling: 2_000_000}
+	settings := services.Settings{ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800}
 	if r.deps.Settings != nil {
 		settings = r.deps.Settings.Snapshot()
 	}
@@ -421,16 +428,8 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 	if wallClock < 1 || wallClock > MaxWallClockSeconds {
 		return nil, services.ValidationErr("wall_clock_seconds must be between 1 and %d", MaxWallClockSeconds)
 	}
-	ceiling := in.TokenCeiling
-	if ceiling == 0 {
-		ceiling = settings.ForceTokenCeiling
-		if ceiling < 1 {
-			ceiling = 2_000_000
-		}
-	}
-	if ceiling < 1 {
-		return nil, services.ValidationErr("token_ceiling must be positive")
-	}
+	// No token ceiling: runs are unlimited; the provider's own account limits
+	// stop a run (PROVIDER_LIMIT) and it can be continued afterwards.
 
 	provider, err := r.resolveProvider(ctx, in.ProviderID)
 	if err != nil {
@@ -481,7 +480,7 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		WorkerCount:       workerCount,
 		MaxTurnsPerWorker: maxTurns,
 		WallClockSeconds:  wallClock,
-		TokenCeiling:      ceiling,
+		TokenCeiling:      0,
 	}
 	providerID := provider.ID
 	coordSession := db.Session{
@@ -541,7 +540,7 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		workerCount:      workerCount,
 		maxTurns:         maxTurns,
 		wallClockSeconds: wallClock,
-		tokenCeiling:     ceiling,
+		tokenCeiling:     0,
 		coordinator:      memberSeed{row: coordMember, session: coordSession},
 		captain:          memberSeed{row: captainMember, session: captainSession},
 		workers:          workerSeeds,
@@ -562,6 +561,194 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		r.mu.Unlock()
 	}()
 	return r.Get(ctx, runID)
+}
+
+// Continue resumes a stopped or failed Force run (for example one stopped with
+// PROVIDER_LIMIT after the provider's account limit hit): members keep their
+// sessions, branches and worktrees with all committed work, tasks keep their
+// status, budgets restart, and a fresh execution re-plans only the remaining
+// work. POST /force/{id}/continue (docs/API.md §9.13).
+func (r *Runtime) Continue(ctx context.Context, runID string) (*RunDTO, error) {
+	if r.deps.Queries == nil || r.deps.Board == nil || r.deps.Worktrees == nil || r.deps.Orchestrator == nil {
+		return nil, services.UnprocessableErr("Force runtime is not configured")
+	}
+	runRow, err := r.deps.Queries.GetForceRun(ctx, strings.TrimSpace(runID))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, services.NotFoundErr("Force run not found")
+		}
+		return nil, err
+	}
+	if runRow.Status != "stopped" && runRow.Status != "failed" {
+		return nil, services.ConflictErr("Only a stopped or failed Force run can be continued")
+	}
+	ws, err := r.deps.Queries.GetWorkspace(ctx, runRow.WorkspaceID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, services.NotFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+	if _, err := r.deps.Worktrees.GuardWorkspace(ctx, ws.LocalPath); err != nil {
+		return nil, err
+	}
+	// One active run per workspace (docs/API.md §9.1: 409 CONFLICT).
+	existing, _, err := r.deps.Queries.ListForceRuns(ctx, db.ListParams{Limit: 200}, db.ForceRunFilter{WorkspaceID: ws.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range existing {
+		if run.Status == "planning" || run.Status == "running" {
+			return nil, services.ConflictErr("A Force run is already active for this workspace")
+		}
+	}
+
+	members, err := r.deps.Queries.ListForceMembers(ctx, runRow.ID)
+	if err != nil {
+		return nil, err
+	}
+	var majorRow, captainRow *db.ForceMember
+	workerRows := make([]db.ForceMember, 0, runRow.WorkerCount)
+	for i := range members {
+		switch members[i].Role {
+		case majorName:
+			majorRow = &members[i]
+		case captainName:
+			captainRow = &members[i]
+		case "private":
+			workerRows = append(workerRows, members[i])
+		}
+	}
+	if majorRow == nil || captainRow == nil || len(workerRows) == 0 {
+		return nil, services.UnprocessableErr("Force run has no roster to continue")
+	}
+	seedFor := func(row *db.ForceMember) (memberSeed, error) {
+		session, err := r.deps.Queries.GetSession(ctx, row.SessionID)
+		if err != nil {
+			return memberSeed{}, err
+		}
+		return memberSeed{row: *row, session: *session}, nil
+	}
+	coordSeed, err := seedFor(majorRow)
+	if err != nil {
+		return nil, err
+	}
+	captainSeed, err := seedFor(captainRow)
+	if err != nil {
+		return nil, err
+	}
+	workerSeeds := make([]memberSeed, 0, len(workerRows))
+	specs := make([]WorkerSpec, 0, len(workerRows))
+	for i := range workerRows {
+		seed, serr := seedFor(&workerRows[i])
+		if serr != nil {
+			return nil, serr
+		}
+		workerSeeds = append(workerSeeds, seed)
+		specs = append(specs, WorkerSpec{
+			Name:   workerRows[i].Name,
+			Branch: derefOr(workerRows[i].BranchName, ""),
+			Path:   derefOr(workerRows[i].WorktreePath, ""),
+		})
+	}
+	if err := r.deps.Worktrees.EnsureRun(ctx, ws.LocalPath, runRow.ID, specs); err != nil {
+		return nil, err
+	}
+
+	// The provider/model come from the major's session (falling back to the
+	// default provider), so the run continues with the same configuration.
+	providerID := derefOr(coordSeed.session.ProviderID, "")
+	provider, err := r.resolveProvider(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	apiKey, err := r.providerKey(provider)
+	if err != nil {
+		return nil, err
+	}
+	modelID := coordSeed.session.ModelID
+	if strings.TrimSpace(modelID) == "" {
+		modelID = provider.DefaultModel
+	}
+
+	if err := r.resetRunRows(ctx, runRow, members); err != nil {
+		return nil, err
+	}
+	_ = r.deps.Board.SyncMembers(ctx, runRow.ID)
+
+	plan := &runPlan{
+		runID:            runRow.ID,
+		workspaceID:      ws.ID,
+		workspaceName:    ws.Name,
+		workspacePath:    ws.LocalPath,
+		defaultBranch:    ws.DefaultBranch,
+		goal:             runRow.Goal,
+		title:            runRow.Title,
+		providerID:       provider.ID,
+		providerBaseURL:  provider.BaseURL,
+		apiKey:           apiKey,
+		modelID:          modelID,
+		workerCount:      runRow.WorkerCount,
+		maxTurns:         runRow.MaxTurnsPerWorker,
+		wallClockSeconds: runRow.WallClockSeconds,
+		tokenCeiling:     0,
+		resume:           true,
+		coordinator:      coordSeed,
+		captain:          captainSeed,
+		workers:          workerSeeds,
+	}
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	ctrl := &runControl{cancel: cancel}
+	ar := &activeRun{cancel: cancel, done: make(chan struct{}), ctrl: ctrl}
+	r.mu.Lock()
+	r.active[runRow.ID] = ar
+	r.mu.Unlock()
+	go func() {
+		defer close(ar.done)
+		defer cancel()
+		r.execute(runCtx, plan, ctrl)
+		r.mu.Lock()
+		delete(r.active, runRow.ID)
+		r.mu.Unlock()
+	}()
+	return r.Get(ctx, runID)
+}
+
+// resetRunRows puts a stopped/failed run and its members back into the idle
+// planning state for a continue: statuses reset, error codes and timestamps
+// clear, usage totals and tasks stay.
+func (r *Runtime) resetRunRows(ctx context.Context, run *db.ForceRun, members []db.ForceMember) error {
+	tx, err := r.deps.Queries.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.deps.Queries.WithTx(tx)
+	run.Status = "planning"
+	run.ErrorCode = nil
+	run.StartedAt = nil
+	run.FinishedAt = nil
+	if err := qtx.UpdateForceRun(ctx, run); err != nil {
+		return err
+	}
+	for i := range members {
+		m := members[i]
+		m.Status = "idle"
+		m.ErrorCode = nil
+		m.FinishedAt = nil
+		if err := qtx.UpdateForceMember(ctx, &m); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func derefOr(s *string, fallback string) string {
+	if s == nil || *s == "" {
+		return fallback
+	}
+	return *s
 }
 
 // createRunRows inserts the run, the major session/member, the captain
@@ -950,6 +1137,13 @@ func (run *runtimeRun) runCoordinator(ctx context.Context, coord, captain *membe
 	// --- Planning phase (run status: planning) ------------------------------
 	run.setMemberStatus(coord, "working")
 	planPrompt := buildCoordinatorPlanPrompt(run.plan)
+	if run.plan.resume {
+		tasks, terr := r.deps.Queries.ListForceTasks(ctx, run.plan.runID)
+		if terr != nil {
+			slog.Warn("force: resumed task list could not be read", "run", run.plan.runID, "error", terr)
+		}
+		planPrompt = buildCoordinatorResumePrompt(run.plan, tasks)
+	}
 	history := []agent.Message{{Role: "user", Content: planPrompt}}
 	if err := run.budgets.AllowCoordinatorTurn(); err != nil {
 		run.finishMember(coord, "stopped", turnCapCode(err))
@@ -1016,8 +1210,17 @@ func (run *runtimeRun) runCoordinator(ctx context.Context, coord, captain *membe
 }
 
 func (run *runtimeRun) coordinatorTurnFailed(coord *memberCtx, err error) {
+	var limit *agent.ProviderLimitError
 	if run.stopped(coord) || errors.Is(err, ErrTokenCeiling) {
 		run.finishMember(coord, "stopped", "")
+		return
+	}
+	if errors.As(err, &limit) {
+		// The provider's account limit is exhausted: stop the whole run with
+		// PROVIDER_LIMIT so the user can continue it once the window resets.
+		slog.Warn("force: provider limit hit in major turn", "run", run.plan.runID, "error", err)
+		run.ctrl.stop(StopProviderLimit)
+		run.finishMember(coord, "stopped", StopProviderLimit)
 		return
 	}
 	run.mu.Lock()
@@ -1034,6 +1237,13 @@ func turnCapCode(err error) string {
 	return ""
 }
 
+// isProviderLimit reports whether err is the agent client's account-limit
+// error (provider 429/402/quota bodies after the retry budget).
+func isProviderLimit(err error) bool {
+	var limit *agent.ProviderLimitError
+	return errors.As(err, &limit)
+}
+
 func (run *runtimeRun) runWorker(m *memberCtx) {
 	// Whatever the private changed in its worktree is committed to its branch
 	// when the private ends, so the per-private diff and apply (P5.6) read the
@@ -1043,6 +1253,9 @@ func (run *runtimeRun) runWorker(m *memberCtx) {
 	registry := run.memberRegistry(m.row.Name)
 	m.systemPrompt = buildMemberSystemPrompt(run.plan, m, registry)
 	prompt := buildWorkerPrompt(run.plan, m)
+	if run.plan.resume {
+		prompt = buildWorkerResumePrompt(run.plan, m)
+	}
 	history := []agent.Message{{Role: "user", Content: prompt}}
 	first := true
 	for {
@@ -1072,6 +1285,13 @@ func (run *runtimeRun) runWorker(m *memberCtx) {
 				run.finishMember(m, "failed", StopDoomLoop)
 			case run.stopped(m) || errors.Is(out.err, ErrTokenCeiling):
 				run.finishMember(m, "stopped", "")
+			case isProviderLimit(out.err):
+				// The provider's account limit is exhausted: stop the whole run
+				// with PROVIDER_LIMIT; the user continues it after the window
+				// resets. Work already committed to the private branches stays.
+				slog.Warn("force: provider limit hit by private", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
+				run.ctrl.stop(StopProviderLimit)
+				run.finishMember(m, "stopped", StopProviderLimit)
 			default:
 				slog.Warn("force: private turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
 				run.finishMember(m, "failed", "LLM_ERROR")
@@ -1128,6 +1348,12 @@ func (run *runtimeRun) runCaptain(m *memberCtx) {
 				run.finishMember(m, "failed", StopDoomLoop)
 			case run.stopped(m) || errors.Is(out.err, ErrTokenCeiling):
 				run.finishMember(m, "stopped", "")
+			case isProviderLimit(out.err):
+				// A captain verification hitting the account limit stops the run
+				// too — verification can be re-run on continue.
+				slog.Warn("force: provider limit hit by captain", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
+				run.ctrl.stop(StopProviderLimit)
+				run.finishMember(m, "stopped", StopProviderLimit)
 			default:
 				slog.Warn("force: captain turn failed", "run", run.plan.runID, "member", m.row.Name, "error", out.err)
 				run.finishMember(m, "failed", "LLM_ERROR")
@@ -1362,7 +1588,7 @@ func (run *runtimeRun) runTurn(ctx context.Context, m *memberCtx, registry *tool
 		if delta == 0 {
 			return nil
 		}
-		_, exceeded := run.budgets.AddUsage(m.row.Name, delta, 0)
+		run.budgets.AddUsage(m.row.Name, delta, 0)
 		if err := q.AddForceMemberUsage(pctx, m.row.ID, delta, 0, 0); err != nil {
 			slog.Warn("force: member usage update failed", "run", plan.runID, "error", err)
 		}
@@ -1371,10 +1597,6 @@ func (run *runtimeRun) runTurn(ctx context.Context, m *memberCtx, registry *tool
 		}
 		if row, err := q.GetForceMember(pctx, m.row.ID); err == nil {
 			run.emitMember(row)
-		}
-		if exceeded {
-			run.ctrl.stop(StopTokenCeiling)
-			return ErrTokenCeiling
 		}
 		return nil
 	}
@@ -1588,6 +1810,8 @@ func (run *runtimeRun) finalize() {
 	switch {
 	case reason == StopTokenCeiling:
 		status, errCode = "stopped", strPtr(StopTokenCeiling)
+	case reason == StopProviderLimit:
+		status, errCode = "stopped", strPtr(StopProviderLimit)
 	case reason == StopWallClockTimeout:
 		status, errCode = "stopped", strPtr(StopWallClockTimeout)
 	case reason == StopStopped:
@@ -1709,6 +1933,29 @@ func buildCoordinatorPlanPrompt(plan *runPlan) string {
 	)
 }
 
+// buildCoordinatorResumePrompt asks the major to plan only the remaining work
+// of a resumed run: the task list survived the interruption and the privates
+// keep their branches.
+func buildCoordinatorResumePrompt(plan *runPlan, tasks []db.ForceTask) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Goal: %s\n\nWorkspace: %s (%s).\n", plan.goal, plan.workspaceName, plan.workspacePath)
+	b.WriteString("This run was interrupted (for example by the provider's usage limit) and is now resumed. The privates keep their worktrees and branches with all committed work, and the task list below survived the interruption.\n\nExisting tasks:\n")
+	if len(tasks) == 0 {
+		b.WriteString("- (none)\n")
+	}
+	for _, t := range tasks {
+		fmt.Fprintf(&b, "- [%s] %s", t.Status, t.Title)
+		if t.ResultSummary != nil && strings.TrimSpace(*t.ResultSummary) != "" {
+			fmt.Fprintf(&b, " — %s", strings.TrimSpace(*t.ResultSummary))
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "\nBreak only the REMAINING work into concrete, independent tasks for %d private(s) working in parallel in isolated git worktrees. Do not re-create tasks that are already done or that are still open and accurate — the privates claim open tasks with task_claim and their branches already hold prior progress. Use as few tasks as needed to cover the remaining work (at most %d).\nReply with ONLY a JSON array of objects: [{\"title\": \"...\", \"description\": \"...\"}]. Do not include any other text.",
+		plan.workerCount, MaxCoordinatorTasks,
+	)
+	return b.String()
+}
+
 func buildCoordinatorSummaryPrompt() string {
 	return "All privates have finished and the captain has verified their branches. Read the board with board_read (including the captain's pass/fail report) and the task list if useful, then reply with a concise summary: what was accomplished, the captain's verdict, which tasks are done or incomplete, and anything the user should review before applying private branches."
 }
@@ -1722,6 +1969,13 @@ func buildWorkerPrompt(plan *runPlan, m *memberCtx) string {
 		"You are %s in Force run %q.\nGoal: %s\nYour worktree: %s (branch %s).\n\nCall task_claim now to claim an open task, do the work in your worktree, post progress to the board (board_post; @major to report), and call task_complete when the task is done. When no tasks remain, reply with a short final summary.",
 		m.row.Name, plan.title, plan.goal, m.root, branch,
 	)
+}
+
+// buildWorkerResumePrompt is the first prompt of a resumed private: it points
+// the private at the work its branch already holds so nothing is redone.
+func buildWorkerResumePrompt(plan *runPlan, m *memberCtx) string {
+	return buildWorkerPrompt(plan, m) +
+		"\n\nThis run was resumed after an interruption (for example the provider's usage limit was hit). Your worktree and branch still contain everything you committed before the interruption — inspect your worktree first and do not redo work that is already done. Then claim the next open task and continue as usual."
 }
 
 func buildCaptainPrompt(plan *runPlan) string {

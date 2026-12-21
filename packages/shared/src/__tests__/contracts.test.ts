@@ -472,7 +472,9 @@ describe('Force contracts (PRD §5.1 D)', () => {
     expect(forceRunRowSchema.safeParse({ ...run, worker_count: 9 }).success).toBe(false);
     expect(forceRunRowSchema.safeParse({ ...run, status: 'paused' }).success).toBe(false);
     expect(forceRunRowSchema.safeParse({ ...run, tokens_used: -1 }).success).toBe(false);
-    expect(forceRunRowSchema.safeParse({ ...run, token_ceiling: 0 }).success).toBe(false);
+    // 0 = unlimited is the only shape a run carries now.
+    expect(forceRunRowSchema.safeParse({ ...run, token_ceiling: 0 }).success).toBe(true);
+    expect(forceRunRowSchema.safeParse({ ...run, token_ceiling: -1 }).success).toBe(false);
     expect(forceRunRowSchema.safeParse({ ...run, verdict: 'pass' }).success).toBe(true);
     expect(forceRunRowSchema.safeParse({ ...run, verdict: 'maybe' }).success).toBe(false);
 

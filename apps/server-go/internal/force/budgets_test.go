@@ -103,10 +103,35 @@ func TestBudgetsJumpStraightPastCeiling(t *testing.T) {
 	}
 }
 
+func TestBudgetsUnlimitedTokens(t *testing.T) {
+	var events []BudgetEvent
+	// Ceiling 0 = unlimited: usage is tracked but never warns or stops.
+	b := NewBudgets(20, 60, 0, func(ev BudgetEvent) { events = append(events, ev) })
+	if warn, exceeded := b.AddUsage("worker-1", 5_000_000, 1); warn || exceeded {
+		t.Fatalf("5M tokens: warn=%v exceeded=%v", warn, exceeded)
+	}
+	if b.Exceeded() || b.Check() != nil {
+		t.Fatalf("unlimited run blocked: Exceeded=%v Check=%v", b.Exceeded(), b.Check())
+	}
+	if err := b.AllowWorkerTurn("worker-1"); err != nil {
+		t.Fatalf("AllowWorkerTurn with unlimited tokens = %v", err)
+	}
+	if err := b.AllowCoordinatorTurn(); err != nil {
+		t.Fatalf("AllowCoordinatorTurn with unlimited tokens = %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("events = %+v, want none", events)
+	}
+	snap := b.Snapshot()
+	if snap.TokensUsed != 5_000_000 || snap.TokenCeiling != 0 || snap.Exceeded || snap.Warning {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+}
+
 func TestBudgetsWallClockAndDefaults(t *testing.T) {
 	b := NewBudgets(0, 0, 0, nil)
-	// Defaults: 20 turns per worker, 1800 s wall clock, 2,000,000 tokens.
-	if b.maxTurnsPerWorker != DefaultMaxTurnsPerWorker || b.tokenCeiling != 2_000_000 {
+	// Defaults: 20 turns per worker, 1800 s wall clock, no token ceiling.
+	if b.maxTurnsPerWorker != DefaultMaxTurnsPerWorker || b.tokenCeiling != 0 {
 		t.Fatalf("defaults = %d turns, %d ceiling", b.maxTurnsPerWorker, b.tokenCeiling)
 	}
 	if d := time.Until(b.Deadline()); d < 1790*time.Second || d > 1800*time.Second {

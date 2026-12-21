@@ -73,7 +73,9 @@ export function ForceSummaryCard() {
             {counts.working} working · {counts.waiting} waiting · {counts.done} done
           </span>
           <span>
-            {formatTokens(run.tokens_used)} / {formatTokens(run.token_ceiling)} tokens
+            {run.token_ceiling > 0
+              ? `${formatTokens(run.tokens_used)} / ${formatTokens(run.token_ceiling)} tokens`
+              : `${formatTokens(run.tokens_used)} tokens · unlimited`}
           </span>
           <span>{formatDuration(run.wall_clock_seconds)} wall clock</span>
           {warning ? (

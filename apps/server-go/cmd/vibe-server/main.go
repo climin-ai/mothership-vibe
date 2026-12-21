@@ -164,7 +164,6 @@ func run() error {
 		ForceMaxWorkers:       8,
 		ForceDefaultWorkers:   3,
 		ForceWallClockSeconds: 1800,
-		ForceTokenCeiling:     2000000,
 		DefaultProviderID:     "prov_climin",
 	}, func(current services.Settings) {
 		plan := registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)

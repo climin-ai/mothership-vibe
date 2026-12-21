@@ -311,7 +311,6 @@ func TestForceCheckConstraints(t *testing.T) {
 		{"run worker_count 9", `INSERT INTO force_runs (id, workspace_id, title, goal, worker_count) VALUES ('fr_x', 'ws_1', 't', 'g', 9)`, "CHECK constraint failed"},
 		{"run max_turns 0", `INSERT INTO force_runs (id, workspace_id, title, goal, max_turns_per_worker) VALUES ('fr_x', 'ws_1', 't', 'g', 0)`, "CHECK constraint failed"},
 		{"run wall_clock 0", `INSERT INTO force_runs (id, workspace_id, title, goal, wall_clock_seconds) VALUES ('fr_x', 'ws_1', 't', 'g', 0)`, "CHECK constraint failed"},
-		{"run token_ceiling 0", `INSERT INTO force_runs (id, workspace_id, title, goal, token_ceiling) VALUES ('fr_x', 'ws_1', 't', 'g', 0)`, "CHECK constraint failed"},
 		{"run tokens_used negative", `INSERT INTO force_runs (id, workspace_id, title, goal, tokens_used) VALUES ('fr_x', 'ws_1', 't', 'g', -1)`, "CHECK constraint failed"},
 		{"run missing workspace", `INSERT INTO force_runs (id, workspace_id, title, goal) VALUES ('fr_x', 'ws_missing', 't', 'g')`, "FOREIGN KEY constraint failed"},
 		{"board channel", `INSERT INTO force_board (id, force_run_id, seq, agent, channel, text) VALUES ('fb_x', 'fr_1', 1, 'user', 'SIDEBAR', 'hi')`, "CHECK constraint failed"},
@@ -319,6 +318,7 @@ func TestForceCheckConstraints(t *testing.T) {
 		{"task status", `INSERT INTO force_tasks (id, force_run_id, title, status) VALUES ('ft_x', 'fr_1', 't', 'blocked')`, "CHECK constraint failed"},
 		{"task missing run", `INSERT INTO force_tasks (id, force_run_id, title) VALUES ('ft_x', 'fr_missing', 't')`, "FOREIGN KEY constraint failed"},
 		{"task missing claimer", `INSERT INTO force_tasks (id, force_run_id, title, status, claimed_by_member_id) VALUES ('ft_x', 'fr_1', 't', 'claimed', 'fm_missing')`, "FOREIGN KEY constraint failed"},
+		{"run token_ceiling negative", `INSERT INTO force_runs (id, workspace_id, title, goal, token_ceiling) VALUES ('fr_y', 'ws_1', 't', 'g', -1)`, "CHECK constraint failed"},
 		{"session force_role", `INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, model_id, mode) VALUES ('sess_x', 'ws_1', 'force', 'fr_1', 'admin', 'm', 'force')`, "CHECK constraint failed"},
 		{"session kind force without force_run_id", `INSERT INTO sessions (id, workspace_id, kind, model_id, mode) VALUES ('sess_x', 'ws_1', 'force', 'm', 'force')`, "CHECK constraint failed"},
 		{"session force_run_id missing run", `INSERT INTO sessions (id, workspace_id, kind, force_run_id, model_id, mode) VALUES ('sess_x', 'ws_1', 'code', 'fr_missing', 'm', 'build')`, "FOREIGN KEY constraint failed"},
@@ -345,6 +345,7 @@ func TestForceCheckConstraints(t *testing.T) {
 		{"board entry defaults", `INSERT INTO force_board (id, force_run_id, seq, agent, text) VALUES ('fb_ok', 'fr_1', 1, 'user', 'hi')`},
 		{"task open", `INSERT INTO force_tasks (id, force_run_id, title) VALUES ('ft_ok', 'fr_1', 'Do it')`},
 		{"force tool call", `INSERT INTO runs (id, session_id, model_id) VALUES ('run_ok', 'sess_p1', 'm')`},
+		{"run token_ceiling 0 = unlimited", `INSERT INTO force_runs (id, workspace_id, title, goal, token_ceiling) VALUES ('fr_z', 'ws_1', 't', 'g', 0)`},
 	}
 	for _, tc := range good {
 		if _, err := conn.ExecContext(ctx, tc.sql); err != nil {
@@ -413,7 +414,7 @@ func TestForceRunQueries(t *testing.T) {
 		t.Fatalf("GetForceRun: %v", err)
 	}
 	if got.Status != "planning" || got.WorkerCount != 3 || got.MaxTurnsPerWorker != 20 ||
-		got.WallClockSeconds != 1800 || got.TokenCeiling != 2000000 || got.DeletedAt != nil ||
+		got.WallClockSeconds != 1800 || got.TokenCeiling != 0 || got.DeletedAt != nil ||
 		got.StartedAt != nil || got.FinishedAt != nil || got.Verdict != nil {
 		t.Fatalf("defaults = %+v", got)
 	}

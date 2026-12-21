@@ -24,7 +24,6 @@ import {
 import { toast } from '@/components/ui/toast';
 import {
   FORCE_DEFAULT_MAX_TURNS,
-  FORCE_DEFAULT_TOKEN_CEILING,
   FORCE_DEFAULT_WALL_CLOCK_SECONDS,
   FORCE_DEFAULT_WORKERS,
   FORCE_MAX_WORKERS,
@@ -54,14 +53,12 @@ export interface ForceDefaults {
   defaultWorkers: number;
   maxWorkers: number;
   wallClockSeconds: number;
-  tokenCeiling: number;
 }
 
 const FALLBACK_DEFAULTS: ForceDefaults = {
   defaultWorkers: FORCE_DEFAULT_WORKERS,
   maxWorkers: FORCE_MAX_WORKERS,
   wallClockSeconds: FORCE_DEFAULT_WALL_CLOCK_SECONDS,
-  tokenCeiling: FORCE_DEFAULT_TOKEN_CEILING,
 };
 
 export type ForceStreamState = 'idle' | 'live' | 'closed' | 'error';
@@ -92,6 +89,8 @@ export interface ForceStoreValue {
   refreshRuns: () => Promise<void>;
   selectRun: (runId: string | null) => Promise<void>;
   launch: (input: ForceLaunchInput) => Promise<ForceRunDto>;
+  /** Resume a stopped/failed run (e.g. PROVIDER_LIMIT) with the same roster, branches and tasks. */
+  continueRun: (runId: string) => Promise<ForceRunDto>;
   clearLaunchError: () => void;
   sendMessage: (runId: string, to: string | null, text: string) => Promise<ForceMessageResult>;
   stopRun: (runId: string) => Promise<ForceStopResult>;
@@ -142,7 +141,8 @@ export function ForceProvider({ children }: { children: ReactNode }) {
   workspaceIdRef.current = workspaceId;
   selectedRunIdRef.current = selectedRunId;
 
-  // Force defaults (private count, wall clock, token ceiling) come from Settings.
+  // Force defaults (private count, wall clock) come from Settings. There is no
+  // token ceiling: the provider's own account limits govern.
   useEffect(() => {
     let cancelled = false;
     void api.settings
@@ -156,7 +156,6 @@ export function ForceProvider({ children }: { children: ReactNode }) {
             Math.max(1, settings.force_max_workers ?? FORCE_MAX_WORKERS),
           ),
           wallClockSeconds: settings.force_wall_clock_seconds ?? FORCE_DEFAULT_WALL_CLOCK_SECONDS,
-          tokenCeiling: settings.force_token_ceiling ?? FORCE_DEFAULT_TOKEN_CEILING,
         });
       })
       .catch(() => undefined);
@@ -486,6 +485,25 @@ export function ForceProvider({ children }: { children: ReactNode }) {
 
   const clearLaunchError = useCallback(() => setLaunchError(null), []);
 
+  const continueRun = useCallback(
+    async (runId: string): Promise<ForceRunDto> => {
+      try {
+        const dto = await api.force.continue(runId);
+        toast.info(`Force run resumed: ${dto.title}`);
+        void refreshSessions().catch(() => undefined);
+        setRuns((current) => [dto, ...current.filter((item) => item.id !== dto.id)]);
+        await selectRun(dto.id);
+        openInspector('force');
+        return dto;
+      } catch (caught) {
+        const message = forceErrorMessage(caught, 'Could not continue the Force run.');
+        toast.error(message);
+        throw caught instanceof Error ? caught : new Error(message);
+      }
+    },
+    [openInspector, refreshSessions, selectRun],
+  );
+
   const sendMessage = useCallback(
     async (runId: string, to: string | null, text: string): Promise<ForceMessageResult> => {
       const result = await api.force.message(runId, { ...(to ? { to } : {}), text });
@@ -589,6 +607,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       refreshRuns,
       selectRun,
       launch,
+      continueRun,
       clearLaunchError,
       sendMessage,
       stopRun,
@@ -624,6 +643,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       refreshRuns,
       selectRun,
       launch,
+      continueRun,
       clearLaunchError,
       sendMessage,
       stopRun,

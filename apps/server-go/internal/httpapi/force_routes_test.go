@@ -300,7 +300,7 @@ func newForceRouteEnv(t *testing.T, llm *forceRouteLLM) *forceRouteEnv {
 	}
 	settings, err := services.NewSettingsService(ctx, q, services.Settings{
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "off",
-		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800, ForceTokenCeiling: 2_000_000,
+		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_fake",
 	}, nil)
 	if err != nil {

@@ -42,6 +42,11 @@ type forceFakeLLM struct {
 	// blockAfter: when >= 0, requests with index >= blockAfter hang until the
 	// client cancels (Stop / wall-clock tests). 0 blocks every call.
 	blockAfter int
+	// failFrom/failStatus: when failStatus > 0, requests with index >= failFrom
+	// answer that HTTP status with a quota-shaped error body instead of
+	// streaming (provider-limit tests).
+	failFrom   int
+	failStatus int
 	// workerFn overrides the private response frames (doom-loop / turn-cap tests).
 	workerFn func(worker string, msgs []agent.Message) []string
 	// captainFn overrides the captain response frames.
@@ -77,6 +82,13 @@ func (f *forceFakeLLM) setBlockAfter(n int) {
 	f.mu.Unlock()
 }
 
+func (f *forceFakeLLM) setFailFrom(from, status int) {
+	f.mu.Lock()
+	f.failFrom = from
+	f.failStatus = status
+	f.mu.Unlock()
+}
+
 func (f *forceFakeLLM) serve(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Messages []agent.Message `json:"messages"`
@@ -86,7 +98,14 @@ func (f *forceFakeLLM) serve(w http.ResponseWriter, r *http.Request) {
 	idx := f.callSeq
 	f.callSeq++
 	blockAfter := f.blockAfter
+	failFrom, failStatus := f.failFrom, f.failStatus
 	f.mu.Unlock()
+	if failStatus > 0 && idx >= failFrom {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(failStatus)
+		fmt.Fprint(w, `{"error":{"message":"usage limit reached: your plan includes 2,000,000 tokens per 5-hour window"}}`)
+		return
+	}
 	if blockAfter >= 0 && idx >= blockAfter {
 		f.enteredOnce.Do(func() {
 			if f.entered != nil {
@@ -327,7 +346,7 @@ func newRuntimeTestEnv(t *testing.T, llmBaseURL string) *runtimeTestEnv {
 	}
 	settings, err := services.NewSettingsService(ctx, q, services.Settings{
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "off",
-		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800, ForceTokenCeiling: 2_000_000,
+		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_fake",
 	}, nil)
 	if err != nil {
@@ -658,14 +677,14 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 	}
 }
 
-func TestRuntimeCeilingStopsTheRun(t *testing.T) {
+func TestRuntimeProviderLimitStopsTheRun(t *testing.T) {
 	llm := newForceFakeLLM(t)
-	llm.coordinatorUsage = 50
-	llm.workerUsage = 400
+	// Planning succeeds, then every member call hits the provider's limit.
+	llm.setFailFrom(1, http.StatusTooManyRequests)
 	env := newRuntimeTestEnv(t, llm.baseURL())
 	ctx := context.Background()
 
-	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 2, TokenCeiling: 500})
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 2})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -675,11 +694,8 @@ func TestRuntimeCeilingStopsTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if final.Status != "stopped" || final.ErrorCode == nil || *final.ErrorCode != StopTokenCeiling {
+	if final.Status != "stopped" || final.ErrorCode == nil || *final.ErrorCode != StopProviderLimit {
 		t.Fatalf("run = %+v (error_code %v)", final, final.ErrorCode)
-	}
-	if final.TokensUsed < 500 {
-		t.Fatalf("tokens_used = %d, want >= 500", final.TokensUsed)
 	}
 	if final.FinishedAt == nil {
 		t.Fatalf("finished_at missing: %+v", final)
@@ -689,37 +705,81 @@ func TestRuntimeCeilingStopsTheRun(t *testing.T) {
 			t.Fatalf("member %s status = %q, want stopped", m.Name, m.Status)
 		}
 	}
-	// The warning (80%) and the exceeded (100%) budget events were both emitted.
-	var warnings, exceeded int
-	for _, ev := range env.events.snapshot() {
-		if ev.Type != "budget" {
-			continue
-		}
-		be := ev.Data.(BudgetEvent)
-		if be.Warning {
-			warnings++
-			if be.TokensUsed < 400 || be.TokenCeiling != 500 {
-				t.Fatalf("warning event = %+v", be)
-			}
-		}
-		if be.Exceeded {
-			exceeded++
-			if be.TokensUsed < 500 {
-				t.Fatalf("exceeded event = %+v", be)
-			}
-		}
-	}
-	if warnings != 1 || exceeded != 1 {
-		t.Fatalf("budget events: warnings=%d exceeded=%d", warnings, exceeded)
-	}
-	// The tasks from the planning phase still exist for review.
+	// The tasks from the planning phase still exist for review/continue.
 	if len(final.Tasks) != 2 {
 		t.Fatalf("tasks = %+v", final.Tasks)
 	}
-	// The run row recorded the partial usage.
+	// The run row recorded the stopped state.
 	row, err := env.q.GetForceRun(ctx, dto.ID)
-	if err != nil || row.TokensUsed < 500 || row.ErrorCode == nil || *row.ErrorCode != StopTokenCeiling {
+	if err != nil || row.ErrorCode == nil || *row.ErrorCode != StopProviderLimit {
 		t.Fatalf("run row = %+v, %v", row, err)
+	}
+}
+
+func TestRuntimeContinueResumesStoppedRun(t *testing.T) {
+	llm := newForceFakeLLM(t)
+	// First execution: planning succeeds, then the provider's limit stops the run.
+	llm.setFailFrom(1, http.StatusTooManyRequests)
+	env := newRuntimeTestEnv(t, llm.baseURL())
+	ctx := context.Background()
+
+	dto, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "Add retry logic", WorkerCount: 2})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitRun(t, env, dto.ID)
+	stopped, err := env.q.GetForceRun(ctx, dto.ID)
+	if err != nil || stopped.Status != "stopped" {
+		t.Fatalf("stopped run row = %+v, %v", stopped, err)
+	}
+	stoppedTokens := stopped.TokensUsed
+
+	// The provider recovers (the limit window reset) and the run continues.
+	llm.setFailFrom(0, 0)
+	resumed, err := env.rt.Continue(ctx, dto.ID)
+	if err != nil {
+		t.Fatalf("Continue: %v", err)
+	}
+	// Same run row, members back to working/idle.
+	if resumed.ID != dto.ID || resumed.Status != "planning" && resumed.Status != "running" {
+		t.Fatalf("resumed = %+v", resumed)
+	}
+	waitRun(t, env, dto.ID)
+
+	final, err := env.rt.Get(ctx, dto.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if final.Status != "completed" || final.Verdict == nil || *final.Verdict != "pass" {
+		t.Fatalf("final run = %+v (verdict %v)", final, final.Verdict)
+	}
+	if final.ErrorCode != nil {
+		t.Fatalf("error_code = %v, want cleared", *final.ErrorCode)
+	}
+	if final.TokensUsed < stoppedTokens {
+		t.Fatalf("tokens_used = %d, want >= %d (usage accumulates)", final.TokensUsed, stoppedTokens)
+	}
+	for _, m := range final.Members {
+		if m.Status != "done" {
+			t.Fatalf("member %s status = %q, want done", m.Name, m.Status)
+		}
+	}
+	if len(final.Tasks) != 2 {
+		// The resume plan turn may re-create tasks (a real major is told not
+		// to); the surviving originals must be done either way.
+		doneTitles := map[string]bool{}
+		for _, task := range final.Tasks {
+			if task.Status == "done" {
+				doneTitles[task.Title] = true
+			}
+		}
+		if !doneTitles["Add retry helper"] || !doneTitles["Add retry tests"] {
+			t.Fatalf("tasks after continue = %+v", final.Tasks)
+		}
+	}
+	// Continuing a finished run conflicts.
+	if _, err := env.rt.Continue(ctx, dto.ID); serviceKind(t, err) != services.ErrConflict {
+		t.Fatalf("Continue on a completed run = %v, want ErrConflict", err)
 	}
 }
 
@@ -884,7 +944,6 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 		{"worker count negative", LaunchInput{WorkspaceID: "ws_1", Goal: "g", WorkerCount: -1}, services.ErrValidation},
 		{"turn cap too high", LaunchInput{WorkspaceID: "ws_1", Goal: "g", MaxTurnsPerWorker: MaxMaxTurnsPerWorker + 1}, services.ErrValidation},
 		{"wall clock too high", LaunchInput{WorkspaceID: "ws_1", Goal: "g", WallClockSeconds: MaxWallClockSeconds + 1}, services.ErrValidation},
-		{"negative ceiling", LaunchInput{WorkspaceID: "ws_1", Goal: "g", TokenCeiling: -1}, services.ErrValidation},
 		{"unknown provider", LaunchInput{WorkspaceID: "ws_1", Goal: "g", ProviderID: "prov_missing"}, services.ErrNotFound},
 	}
 	for _, tc := range bad {

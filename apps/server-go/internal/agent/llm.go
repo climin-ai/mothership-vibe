@@ -181,9 +181,46 @@ type chatCompletionChunk struct {
 	} `json:"error"`
 }
 
+// ProviderLimitError reports that the provider itself refused the request
+// because an account-level limit is exhausted — HTTP 429 after the retry
+// budget, 402, or a quota/credits/usage-limit body (provider rate limits,
+// subscription windows such as 5-hour/weekly caps, exhausted credits). It is
+// distinct from a transient failure: backing off further cannot clear it, so
+// callers stop and let the user resume later.
+type ProviderLimitError struct {
+	Message string
+}
+
+func (e *ProviderLimitError) Error() string { return e.Message }
+
+// providerLimitStatuses are the HTTP statuses that always mean an account
+// limit: 429 Too Many Requests (after retries) and 402 Payment Required.
+func isProviderLimitStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code == http.StatusPaymentRequired
+}
+
+// providerLimitPatterns are body substrings (matched case-insensitively) that
+// mark an account-level limit even on statuses outside the list above.
+var providerLimitPatterns = []string{
+	"quota", "insufficient_credit", "insufficient credit", "credit balance",
+	"usage limit", "billing", "exceeded your",
+}
+
+func isProviderLimitBody(body string) bool {
+	lower := strings.ToLower(body)
+	for _, p := range providerLimitPatterns {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // StreamChat performs one streaming chat-completions call. 429/5xx and
 // pre-response network errors are retried with backoff (max MaxRetries) —
 // only before any byte has streamed, so a tool is never executed twice.
+// When the retries are exhausted on an account-level limit the returned error
+// is a *ProviderLimitError.
 func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResult, error) {
 	if strings.TrimSpace(req.BaseURL) == "" {
 		return ChatResult{}, errors.New("provider base URL is empty")
@@ -216,6 +253,8 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 	}
 
 	var lastErr error
+	lastStatus := 0
+	lastBody := ""
 	for attempt := 0; attempt <= retries; attempt++ {
 		httpReq, rerr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if rerr != nil {
@@ -248,14 +287,24 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
+		lastStatus, lastBody = resp.StatusCode, msg
 		lastErr = fmt.Errorf("provider returned HTTP %d%s", resp.StatusCode, formatProviderMessage(msg))
 		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if !retryable || attempt == retries || ctx.Err() != nil {
-			return ChatResult{}, lastErr
+			return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
 		}
 		sleepFn(backoff(c.RetryBase, attempt, resp.Header.Get("Retry-After")))
 	}
-	return ChatResult{}, lastErr
+	return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
+}
+
+// providerLimitOrLast wraps the terminal error in a *ProviderLimitError when
+// the final response showed an account-level limit.
+func providerLimitOrLast(status int, body string, lastErr error) error {
+	if isProviderLimitStatus(status) || isProviderLimitBody(body) {
+		return &ProviderLimitError{Message: lastErr.Error()}
+	}
+	return lastErr
 }
 
 func formatProviderMessage(msg string) string {

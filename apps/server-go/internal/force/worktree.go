@@ -228,6 +228,92 @@ func (m *WorktreeManager) CreateRun(ctx context.Context, workspacePath, runID st
 	return created, nil
 }
 
+// WorkerSpec describes one existing member's worktree for EnsureRun.
+type WorkerSpec struct {
+	Name   string
+	Branch string
+	Path   string
+}
+
+// EnsureRun makes sure every worker's worktree exists for a resumed run
+// (POST /force/{id}/continue): a registered worktree is kept as it is; a
+// missing worktree whose branch survives is re-checked out FROM that branch,
+// keeping the committed work; a worktree whose branch is gone is recreated
+// from the workspace's current HEAD. The workspace must still be a git repo
+// with at least one commit (GuardWorkspace). A dirty main tree is fine and is
+// NOT checkpointed here — the resumed members work in their existing
+// worktrees/branches, not off the main HEAD.
+func (m *WorktreeManager) EnsureRun(ctx context.Context, workspacePath, runID string, workers []WorkerSpec) error {
+	if err := validateRunID(runID); err != nil {
+		return err
+	}
+	if len(workers) == 0 {
+		return services.ValidationErr("at least one worker is required")
+	}
+	seen := make(map[string]bool, len(workers))
+	for _, w := range workers {
+		if err := validateWorkerName(w.Name); err != nil {
+			return err
+		}
+		if seen[w.Name] {
+			return services.ValidationErr("duplicate worker name %q", w.Name)
+		}
+		seen[w.Name] = true
+	}
+	repoRoot, err := m.GuardWorkspace(ctx, workspacePath)
+	if err != nil {
+		return err
+	}
+	// Drop stale registrations (a worktree dir deleted behind our back) so
+	// `worktree list` and `worktree add` agree.
+	_ = services.PruneWorktrees(ctx, m.gitBinary, repoRoot)
+	registered := map[string]bool{}
+	if list, lerr := services.ListWorktrees(ctx, m.gitBinary, repoRoot); lerr == nil {
+		for _, wt := range list {
+			registered[wt] = true
+		}
+	}
+	worktreesDir := m.WorktreesDir(runID)
+	if err := os.MkdirAll(worktreesDir, 0o700); err != nil {
+		return fmt.Errorf("create worktrees directory: %w", err)
+	}
+	for _, w := range workers {
+		registeredHere := registered[w.Path]
+		if _, err := os.Lstat(w.Path); err == nil && !registeredHere {
+			// A directory survives but git no longer knows it: clear it so the
+			// checkout below can recreate the worktree.
+			_ = os.RemoveAll(w.Path)
+		}
+		branchExists, berr := services.BranchExists(ctx, m.gitBinary, repoRoot, w.Branch)
+		if berr != nil {
+			return fmt.Errorf("inspect branch %s: %w", w.Branch, berr)
+		}
+		if registeredHere || (branchExists && w.Path != "") {
+			// (Re-)checkout from the surviving branch keeps prior work.
+			if _, err := os.Lstat(w.Path); err != nil {
+				if !branchExists {
+					return services.UnprocessableErr("Worktree for %s is missing and its branch no longer exists", w.Name)
+				}
+				if _, _, err := services.RunGit(ctx, m.gitBinary, repoRoot, m.timeout, nil,
+					"worktree", "add", w.Path, w.Branch); err != nil {
+					return fmt.Errorf("re-create worktree %s: %w", w.Name, err)
+				}
+			}
+			continue
+		}
+		// No branch either: start this worker over from the current HEAD.
+		base, err := services.HeadCommit(ctx, m.gitBinary, repoRoot)
+		if err != nil || base == "" {
+			return services.UnprocessableErr("Workspace HEAD could not be resolved")
+		}
+		if _, _, err := services.RunGit(ctx, m.gitBinary, repoRoot, m.timeout, nil,
+			"worktree", "add", "-b", w.Branch, w.Path, base); err != nil {
+			return fmt.Errorf("create worktree %s: %w", w.Name, err)
+		}
+	}
+	return nil
+}
+
 // RemoveRun removes every worktree under <VIBE_DATA_DIR>/force/<run_id>/worktrees
 // (git worktree remove --force + prune) and deletes the worktrees directory.
 // Worker branches are kept so committed work stays recoverable. Other files in

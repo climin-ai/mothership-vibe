@@ -278,7 +278,6 @@ export interface AppSettings {
   force_max_workers: number;
   force_default_workers: number;
   force_wall_clock_seconds: number;
-  force_token_ceiling: number;
   default_provider_id: string;
 }
 
@@ -673,6 +672,7 @@ export interface ForceRunDto {
   worker_count: number;
   max_turns_per_worker: number;
   wall_clock_seconds: number;
+  /** Always 0 (unlimited): the app does not token-limit Force runs. */
   token_ceiling: number;
   tokens_used: number;
   cost_usd: number;
@@ -693,7 +693,6 @@ export interface ForceLaunchInput {
   worker_count?: number;
   max_turns_per_worker?: number;
   wall_clock_seconds?: number;
-  token_ceiling?: number;
   provider_id?: string;
   model_id?: string;
 }
@@ -1228,6 +1227,9 @@ export const api = {
         `/force/${encodeURIComponent(id)}/stop`,
         memberId ? { member_id: memberId } : {},
       ),
+    /** Resume a stopped/failed run with the same roster, branches and tasks (docs/API.md §9.14). */
+    continue: (id: string) =>
+      post<ForceRunDto>(`/force/${encodeURIComponent(id)}/continue`),
     /** Soft-delete a finished run and clean its worktrees (docs/API.md §9.8). */
     remove: (id: string) => del<ForceDeleteResult>(`/force/${encodeURIComponent(id)}`),
     /** Board feed with filters + cursor paging (GET /force/{id}/board, docs/API.md §9.9). */

@@ -105,7 +105,6 @@ export const forceLaunchSchema = z
       .max(FORCE_LIMITS.maxTurnsPerWorker)
       .optional(),
     wall_clock_seconds: z.number().int().positive().max(FORCE_LIMITS.wallClockSeconds).optional(),
-    token_ceiling: z.number().int().positive().optional(),
     provider_id: z.string().min(1).optional(),
     model_id: z.string().trim().min(1).optional(),
   })
@@ -167,6 +166,7 @@ export interface ForceRunDto {
   worker_count: number;
   max_turns_per_worker: number;
   wall_clock_seconds: number;
+  /** Always 0 (unlimited): the app does not token-limit Force runs. */
   token_ceiling: number;
   tokens_used: number;
   cost_usd: number;
@@ -222,7 +222,8 @@ export const forceRunRowSchema = z.object({
   worker_count: z.number().int().min(FORCE_MIN_WORKERS).max(FORCE_MAX_WORKERS),
   max_turns_per_worker: z.number().int().positive().max(FORCE_LIMITS.maxTurnsPerWorker),
   wall_clock_seconds: z.number().int().positive().max(FORCE_LIMITS.wallClockSeconds),
-  token_ceiling: z.number().int().positive(),
+  /** 0 = unlimited (the app does not token-limit Force runs). */
+  token_ceiling: nonNegativeInt,
   tokens_used: nonNegativeInt,
   cost_usd: nonNegativeNumber,
   error_code: nullableString,

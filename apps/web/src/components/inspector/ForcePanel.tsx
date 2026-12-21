@@ -85,6 +85,7 @@ export function ForcePanel() {
     stopMember,
     openStopDialog,
     deleteRun,
+    continueRun,
   } = useForceStore();
 
   const [channel, setChannel] = useState<ForceChannel>('ALL');
@@ -96,6 +97,7 @@ export function ForcePanel() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [stoppingMember, setStoppingMember] = useState<string | null>(null);
+  const [continuing, setContinuing] = useState(false);
 
   const runId = run?.id ?? null;
   const runStatus = run?.status ?? null;
@@ -237,6 +239,14 @@ export function ForcePanel() {
   const budgetPercent = forceBudgetPercent(run);
   const warning = budget?.exceeded ? true : (budget?.warning ?? forceBudgetWarning(run));
   const budgetExceeded = budget?.exceeded === true || run.error_code === 'TOKEN_CEILING';
+  const providerLimit = run.error_code === 'PROVIDER_LIMIT';
+  const resumable = !active && (run.status === 'stopped' || run.status === 'failed');
+  const submitContinue = useCallback(() => {
+    setContinuing(true);
+    void continueRun(run.id)
+      .catch(() => undefined)
+      .finally(() => setContinuing(false));
+  }, [continueRun, run.id]);
 
   const renderMessageInput = (member: ForceMemberDto) => (
     <div className="mt-2 flex flex-col gap-1.5">
@@ -326,18 +336,34 @@ export function ForcePanel() {
               Stop force
             </Button>
           ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteOpen(true);
-              }}
-              className="shrink-0"
-            >
-              Delete run
-            </Button>
+            <>
+              {resumable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-busy={continuing || undefined}
+                  onClick={submitContinue}
+                  className="shrink-0"
+                  data-force-continue
+                >
+                  {continuing ? <Spinner aria-hidden="true" className="h-3 w-3 animate-spin" /> : null}
+                  <span>Continue</span>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+                className="shrink-0"
+              >
+                Delete run
+              </Button>
+            </>
           )}
         </div>
 
@@ -347,12 +373,18 @@ export function ForcePanel() {
           className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 font-mono text-micro tabular-nums text-muted-foreground"
         >
           <span>
-            {formatTokens(run.tokens_used)} / {formatTokens(run.token_ceiling)} tokens
+            {run.token_ceiling > 0
+              ? `${formatTokens(run.tokens_used)} / ${formatTokens(run.token_ceiling)} tokens`
+              : `${formatTokens(run.tokens_used)} tokens · unlimited`}
           </span>
           <span>
             {formatDuration(elapsed)} / {formatDuration(run.wall_clock_seconds)}
           </span>
-          {budgetExceeded ? (
+          {providerLimit ? (
+            <span role="status" className="text-error-text">
+              Provider limit reached — continue when it resets
+            </span>
+          ) : budgetExceeded ? (
             <span role="status" className="text-error-text">
               Budget reached
             </span>
@@ -361,7 +393,9 @@ export function ForcePanel() {
               80% budget used
             </span>
           ) : null}
-          <span className="sr-only">{Math.round(budgetPercent)}% of the token ceiling used</span>
+          {run.token_ceiling > 0 ? (
+            <span className="sr-only">{Math.round(budgetPercent)}% of the token ceiling used</span>
+          ) : null}
         </div>
       </div>
 

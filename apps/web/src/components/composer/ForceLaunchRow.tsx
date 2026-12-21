@@ -6,7 +6,6 @@ import {
   clampMaxTurns,
   clampWorkerCount,
   formatDuration,
-  formatTokens,
 } from '@/lib/force-ui';
 
 /**
@@ -20,7 +19,6 @@ export interface ForceLaunchRowProps {
   maxTurns: number;
   onMaxTurnsChange: (value: number) => void;
   wallClockSeconds: number;
-  tokenCeiling: number;
   maxWorkers?: number;
   /** Why the launch is blocked (not a git repo, no provider, …), shown inline. */
   disabledReason?: string | null;
@@ -37,7 +35,6 @@ export function ForceLaunchRow({
   maxTurns,
   onMaxTurnsChange,
   wallClockSeconds,
-  tokenCeiling,
   maxWorkers = 8,
   disabledReason = null,
   launching = false,
@@ -118,9 +115,9 @@ export function ForceLaunchRow({
 
         <span
           className="font-mono text-micro tabular-nums text-muted-foreground"
-          title="Wall-clock timeout and token ceiling for the run"
+          title="Wall-clock timeout for the run. Tokens are not limited by the app — the provider's own limits stop the run, and you can continue it afterwards."
         >
-          {formatDuration(wallClockSeconds)} wall clock · {formatTokens(tokenCeiling)} tokens
+          {formatDuration(wallClockSeconds)} wall clock · tokens unlimited
         </span>
       </div>
 

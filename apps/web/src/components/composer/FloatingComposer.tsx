@@ -75,7 +75,6 @@ export interface ComposerForceConfig {
   maxTurns: number;
   onMaxTurnsChange: (value: number) => void;
   wallClockSeconds: number;
-  tokenCeiling: number;
   maxWorkers?: number;
   /** Why launching is blocked (not a git repo, no provider, …). */
   disabledReason: string | null;
@@ -718,7 +717,6 @@ export function FloatingComposer({
             maxTurns={force.maxTurns}
             onMaxTurnsChange={force.onMaxTurnsChange}
             wallClockSeconds={force.wallClockSeconds}
-            tokenCeiling={force.tokenCeiling}
             maxWorkers={force.maxWorkers}
             disabledReason={force.disabledReason}
             launching={force.launching}

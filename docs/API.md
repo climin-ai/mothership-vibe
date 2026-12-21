@@ -120,7 +120,7 @@ Response envelope for every list:
   "run_command_enabled": false,
   "shell": { "enabled": false, "timeout_seconds": 60, "sandbox_mode": "auto", "layers": ["bwrap", "landlock", "seccomp"], "available": ["bwrap", "landlock", "seccomp"] },
   "keyring": { "available": true, "master_key_created_at": "2026-12-19T09:50:00.000Z", "encrypted_secret_count": 2 },
-  "force": { "max_workers": 8, "default_workers": 3, "wall_clock_seconds": 1800, "token_ceiling": 2000000 },
+  "force": { "max_workers": 8, "default_workers": 3, "wall_clock_seconds": 1800 },
   "automation": { "reachable": true },
   "default_provider_id": "prov_climin",
   "default_provider_name": "Climin AI Gateway"
@@ -695,18 +695,17 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
   "worker_count": 3,
   "max_turns_per_worker": 20,
   "wall_clock_seconds": 1800,
-  "token_ceiling": 2000000,
   "provider_id": "prov_climin",
   "model_id": "climin/code-fast"
 }
 ```
-`worker_count` 1–8 (default 3) is the number of **privates**; budgets default from `app_settings`/env. Every run also gets one **major** (`major`, plans and consolidates) and one **captain** (`captain`, verifies the private branches).
+`worker_count` 1–8 (default 3) is the number of **privates**; budgets default from `app_settings`/env. Every run also gets one **major** (`major`, plans and consolidates) and one **captain** (`captain`, verifies the private branches). There is no token ceiling: the app never token-limits a run — the provider's own account limits (HTTP 429/402, quota/usage-limit bodies) stop it with `PROVIDER_LIMIT`, and it can be resumed with §9.13 `POST /force/{id}/continue`. `token_ceiling` in every response is always `0` (unlimited).
 * **201 response:**
 ```json
 {
   "id": "fr_01J...", "workspace_id": "ws_...", "title": "Refactor the API client…", "goal": "Refactor the API client and add tests",
   "status": "planning", "worker_count": 3, "max_turns_per_worker": 20, "wall_clock_seconds": 1800,
-  "token_ceiling": 2000000, "tokens_used": 0, "cost_usd": 0.0, "verdict": null,
+  "token_ceiling": 0, "tokens_used": 0, "cost_usd": 0.0, "verdict": null,
   "coordinator_session_id": "sess_...",
   "members": [ { "id": "fm_...", "name": "major", "role": "major", "session_id": "sess_...", "status": "idle" },
                { "id": "fm_...", "name": "captain", "role": "captain", "session_id": "sess_...", "status": "idle" },
@@ -731,7 +730,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
 ```json
 {
   "id": "fr_...", "workspace_id": "ws_...", "title": "…", "goal": "…", "status": "running",
-  "worker_count": 3, "tokens_used": 41200, "cost_usd": 0.0, "token_ceiling": 2000000,
+  "worker_count": 3, "tokens_used": 41200, "cost_usd": 0.0, "token_ceiling": 0,
   "wall_clock_seconds": 1800, "started_at": "2026-12-19T12:00:05.000Z", "finished_at": null, "verdict": null,
   "members": [ { "id": "fm_1", "name": "major", "role": "major", "session_id": "sess_m", "status": "waiting",
                  "branch_name": null, "worktree_path": null, "tokens_used": 12000, "cost_usd": 0.0, "turns_used": 2, "error_code": null },
@@ -761,7 +760,7 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
   data: {"id":"ft_1","status":"done","claimed_by_member_id":"fm_3"}
 
   event: budget
-  data: {"tokens_used":1600000,"token_ceiling":2000000,"warning":true}
+  data: {"tokens_used":1600000,"token_ceiling":0,"warning":false}
 
   event: run
   data: {"id":"fr_...","status":"running","verdict":"pass"}
@@ -838,7 +837,14 @@ Every Force run has three ranks: the **major** (`major`, role `major`; plans the
 
 Run order: major plans → privates run in parallel (claim, work, `task_complete`, auto-commit to their branches) → **captain verifies** → major consolidates the summary → run `completed`.
 
-The captain runs in the main workspace with `read_only` permission and its own tool set: `board_post`, `board_read`, `branch_diff` (`{ "member"?: "private-1" }` → files/stats/hunks of that private's branch, or of every private when omitted; read-only, 48 KB cap) and `verify_report` (`{ "verdict": "pass" | "fail", "summary": "…" }`). `verify_report` records `force_runs.verdict`, posts `VERDICT: PASS — <summary>` / `VERDICT: FAIL — <summary>` to the board as `captain` with an explicit `@major` mention, and emits a `run` event carrying `verdict` (the run status stays `running`). The captain is bounded by `max_turns_per_worker`, the wall clock and the token ceiling; a captain failure is recorded on its roster card (`failed` + `error_code`) and does not fail the run (the verdict stays `null`). `GET /force/{id}` and the SSE snapshot expose `verdict` on the run.
+The captain runs in the main workspace with `read_only` permission and its own tool set: `board_post`, `board_read`, `branch_diff` (`{ "member"?: "private-1" }` → files/stats/hunks of that private's branch, or of every private when omitted; read-only, 48 KB cap) and `verify_report` (`{ "verdict": "pass" | "fail", "summary": "…" }`). `verify_report` records `force_runs.verdict`, posts `VERDICT: PASS — <summary>` / `VERDICT: FAIL — <summary>` to the board as `captain` with an explicit `@major` mention, and emits a `run` event carrying `verdict` (the run status stays `running`). The captain is bounded by `max_turns_per_worker` and the wall clock; a captain failure is recorded on its roster card (`failed` + `error_code`) and does not fail the run (the verdict stays `null`). `GET /force/{id}` and the SSE snapshot expose `verdict` on the run.
+
+### 9.13 `POST /api/v1/force/{id}/continue` (P6.8 — continuous work)
+* **Purpose:** Resume a stopped or failed Force run — for example one stopped with `PROVIDER_LIMIT` after the provider's account limit hit, once the user's quota window resets.
+* **Auth:** Bearer token. **Maps to:** PRD §5.1 D · `force_runs`, `force_members`, `force_tasks`.
+* **Behavior:** the SAME run row continues: members keep their sessions, branches and worktrees with all committed work (a missing worktree is re-checked out from its surviving branch); tasks keep their status; usage totals accumulate. Budgets restart (a fresh wall-clock window and per-private turn counters). The major re-plans only the remaining work (it is shown the surviving task list and told not to re-create done/open tasks); privates are told to inspect their branches first and not redo completed work.
+* **202 response:** the run DTO (status `planning` again, `error_code` cleared).
+* **Errors:** `404` (unknown run), `409 CONFLICT` (the run is not `stopped`/`failed`, or another run is active for the workspace), `422` (runtime unconfigured, roster broken, workspace no longer a git repo, provider/model unresolvable), `401`.
 
 ---
 
@@ -851,7 +857,7 @@ The captain runs in the main workspace with `read_only` permission and its own t
 ```json
 { "shell_enabled": false, "shell_timeout_seconds": 60, "sandbox_mode": "auto",
   "force_max_workers": 8, "force_default_workers": 3, "force_wall_clock_seconds": 1800,
-  "force_token_ceiling": 2000000, "default_provider_id": "prov_climin" }
+  "default_provider_id": "prov_climin" }
 ```
 * **Errors:** `401`, `500`.
 

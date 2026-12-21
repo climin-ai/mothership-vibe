@@ -13,6 +13,7 @@ const (
 	StopStopped          = "STOPPED"
 	StopWallClockTimeout = "WALL_CLOCK_TIMEOUT"
 	StopTokenCeiling     = "TOKEN_CEILING"
+	StopProviderLimit    = "PROVIDER_LIMIT"
 	StopDoomLoop         = "DOOM_LOOP"
 	StopTurnCap          = "TURN_CAP"
 )
@@ -64,19 +65,18 @@ type Budgets struct {
 	onEvent           func(BudgetEvent)
 }
 
-// NewBudgets creates the budget tracker for one run. Non-positive values fall
-// back to the documented defaults (20 turns per worker, 1800 s wall clock,
-// 2,000,000 tokens). onEvent (optional) receives the warning and exceeded
-// events.
+// NewBudgets creates the budget tracker for one run. Non-positive turn/wall
+// clock values fall back to the documented defaults (20 turns per worker,
+// 1800 s wall clock). A token ceiling <= 0 means UNLIMITED — Force runs are
+// not token-limited by the app; the provider's own account limits govern, and
+// those surface as PROVIDER_LIMIT stop reasons. onEvent (optional) receives
+// the warning and exceeded events.
 func NewBudgets(maxTurnsPerWorker, wallClockSeconds, tokenCeiling int, onEvent func(BudgetEvent)) *Budgets {
 	if maxTurnsPerWorker <= 0 {
 		maxTurnsPerWorker = DefaultMaxTurnsPerWorker
 	}
 	if wallClockSeconds <= 0 {
 		wallClockSeconds = 1800
-	}
-	if tokenCeiling <= 0 {
-		tokenCeiling = 2_000_000
 	}
 	return &Budgets{
 		maxTurnsPerWorker: maxTurnsPerWorker,
@@ -134,6 +134,7 @@ func (b *Budgets) wallClockExpiredLocked() bool {
 // AddUsage adds a delta of tokens and cost to the run totals. It reports
 // whether this delta crossed the 80% soft-warning line (warn) or reached the
 // 100% hard-stop ceiling (exceeded), and emits the matching BudgetEvent.
+// Without a ceiling it only tracks totals and never reports warn/exceeded.
 func (b *Budgets) AddUsage(member string, tokens int, costUSD float64) (warn, exceeded bool) {
 	if tokens < 0 {
 		tokens = 0
@@ -146,6 +147,11 @@ func (b *Budgets) AddUsage(member string, tokens int, costUSD float64) (warn, ex
 	b.costUSD += costUSD
 	used := b.tokensUsed
 	var event *BudgetEvent
+	if b.tokenCeiling <= 0 {
+		// Unlimited: track totals only.
+		b.mu.Unlock()
+		return false, false
+	}
 	if !b.exceeded && used >= b.tokenCeiling {
 		b.exceeded = true
 		b.warned = true

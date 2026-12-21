@@ -50,6 +50,9 @@ describe('G8 AgentWorkspace MessageScroller auto-scroll contract', () => {
     expect(workspace).toContain('followOutput');
     expect(workspace).toContain('busy={streaming}');
     expect(workspace).toContain('label="Agent conversation"');
+    // The beUI message navigation rail (jump points with preview cards) is
+    // enabled for both the chat and code canvas (one shared scroller).
+    expect(workspace).toContain('navigation="rail"');
     // The scrollable viewport is the scroller's, sized for the canvas.
     expect(workspace).toContain('viewportClassName="min-h-0 min-w-0 w-full flex-1"');
     // Submitting a prompt jumps to the live response, which re-engages follow.

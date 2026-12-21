@@ -14,7 +14,6 @@ import { SLASH_COMMANDS, filterSlashCommands } from '../composer-menus';
 import { ForceStreamParser, parseForceStreamEvent } from '../force-stream';
 import {
   FORCE_DEFAULT_MAX_TURNS,
-  FORCE_DEFAULT_TOKEN_CEILING,
   FORCE_DEFAULT_WALL_CLOCK_SECONDS,
   FORCE_DEFAULT_WORKERS,
   applyMemberEvent,
@@ -277,7 +276,7 @@ describe('force-ui helpers', () => {
     expect(formatDuration(3720)).toBe('1h 02m');
     expect(formatDuration(-5)).toBe('0s');
     expect(formatTokens(1234567)).toBe('1,234,567');
-    expect(formatTokens(FORCE_DEFAULT_TOKEN_CEILING)).toBe('2,000,000');
+    expect(formatTokens(2_000_000)).toBe('2,000,000');
     expect(formatDuration(FORCE_DEFAULT_WALL_CLOCK_SECONDS)).toBe('30m 00s');
     expect(formatTimeUTC('2026-12-19T12:00:30.000Z')).toBe('12:00');
     expect(formatTimeUTC(null)).toBe('');
@@ -810,6 +809,11 @@ describe('P5.7 Force UI source contracts', () => {
       '<table',
       'Agent',
       'Tokens',
+      // Continuous work: a stopped/failed run offers Continue (resume with the
+      // same roster, branches and tasks), and the readout says unlimited.
+      'data-force-continue',
+      'Provider limit reached — continue when it resets',
+      'tokens · unlimited',
     ]) {
       expect(panel).toContain(snippet);
     }

@@ -237,7 +237,7 @@ A multi-agent Force run: goal, budgets, status and totals.
 | `worker_count` | `INTEGER` | `NOT NULL CHECK (worker_count BETWEEN 1 AND 8)` | Requested private count (default 3, max 8). |
 | `max_turns_per_worker` | `INTEGER` | `NOT NULL DEFAULT 20 CHECK (max_turns_per_worker > 0)` | Per-private turn cap (also caps the captain). |
 | `wall_clock_seconds` | `INTEGER` | `NOT NULL DEFAULT 1800 CHECK (wall_clock_seconds > 0)` | Run wall-clock timeout. |
-| `token_ceiling` | `INTEGER` | `NOT NULL DEFAULT 2000000 CHECK (token_ceiling > 0)` | Per-run token ceiling (soft-warn at 80%, hard-stop at 100%). |
+| `token_ceiling` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (token_ceiling >= 0)` | Always `0` (unlimited) since P6.8: the app does not token-limit Force runs — the provider's own account limits stop a run (`PROVIDER_LIMIT`) and it can be continued. Legacy rows keep their old value. |
 | `tokens_used` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (tokens_used >= 0)` | Running token total across all members. |
 | `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Running estimated cost. |
 | `error_code` | `TEXT` | `DEFAULT NULL` | Standardized error code on `failed`. |
@@ -569,7 +569,7 @@ erDiagram
         INTEGER worker_count
         INTEGER max_turns_per_worker
         INTEGER wall_clock_seconds
-        INTEGER token_ceiling
+        INTEGER token_ceiling "0 = unlimited (app does not token-limit runs)"
         INTEGER tokens_used
         REAL cost_usd
         TEXT error_code
@@ -831,7 +831,6 @@ INSERT OR IGNORE INTO app_settings (key, value_json) VALUES
   ('force_max_workers', '8'),
   ('force_default_workers', '3'),
   ('force_wall_clock_seconds', '1800'),
-  ('force_token_ceiling', '2000000'),
   ('default_provider_id', '"prov_climin"');
 ```
 

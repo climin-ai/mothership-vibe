@@ -30,7 +30,6 @@ func defaultSettings() Settings {
 		ForceMaxWorkers:       8,
 		ForceDefaultWorkers:   3,
 		ForceWallClockSeconds: 1800,
-		ForceTokenCeiling:     2000000,
 		DefaultProviderID:     "prov_climin",
 	}
 }
@@ -77,7 +76,7 @@ func TestSettingsSeededFromDefaultsAndPersisted(t *testing.T) {
 	}
 
 	// A restart with different env defaults keeps the persisted values.
-	svc2, err := NewSettingsService(ctx, q, Settings{ShellEnabled: false, ShellTimeoutSeconds: 30, SandboxMode: "auto", ForceMaxWorkers: 4, ForceDefaultWorkers: 2, ForceWallClockSeconds: 600, ForceTokenCeiling: 500000, DefaultProviderID: "prov_fireworks"}, nil)
+	svc2, err := NewSettingsService(ctx, q, Settings{ShellEnabled: false, ShellTimeoutSeconds: 30, SandboxMode: "auto", ForceMaxWorkers: 4, ForceDefaultWorkers: 2, ForceWallClockSeconds: 600, DefaultProviderID: "prov_fireworks"}, nil)
 	if err != nil {
 		t.Fatalf("restart NewSettingsService: %v", err)
 	}
@@ -121,8 +120,6 @@ func TestSettingsPatchPartialAndValidation(t *testing.T) {
 		{ForceMaxWorkers: intPtr(2), ForceDefaultWorkers: intPtr(3)},
 		{ForceWallClockSeconds: intPtr(59)},
 		{ForceWallClockSeconds: intPtr(86401)},
-		{ForceTokenCeiling: intPtr(999)},
-		{ForceTokenCeiling: intPtr(100000001)},
 		{DefaultProviderID: strPtr("  ")},
 	}
 	for _, patch := range bad {

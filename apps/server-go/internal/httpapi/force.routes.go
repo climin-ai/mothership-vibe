@@ -448,6 +448,19 @@ func (h *ForceHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// POST /api/v1/force/{id}/continue — resume a stopped or failed run (for
+// example PROVIDER_LIMIT after the provider's account limit hit): members keep
+// their sessions, branches and worktrees, tasks keep their status, and the
+// fresh execution re-plans only the remaining work (docs/API.md §9.13).
+func (h *ForceHandler) Continue(w http.ResponseWriter, r *http.Request) {
+	dto, err := h.runtime.Continue(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, dto)
+}
+
 // GET /api/v1/force/{id}/diffs — per-private diffs + merged-candidate summary
 // (docs/API.md §9.11).
 func (h *ForceHandler) Diffs(w http.ResponseWriter, r *http.Request) {
