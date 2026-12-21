@@ -403,10 +403,13 @@ function forkCutFor(
 function AssistantMessageText({
   text,
   streaming = false,
+  onSendToDocument,
 }: {
   text: string;
   /** Live while this message is the streaming reply. */
   streaming?: boolean;
+  /** Code blocks keep their own Send to document action. */
+  onSendToDocument?: (markdown: string) => void;
 }) {
   const preferences = usePreferences();
   const [expanded, setExpanded] = useState(false);
@@ -416,7 +419,12 @@ function AssistantMessageText({
 
   return (
     <>
-      <MarkdownText text={shown} streaming={streaming} className="text-body text-foreground" />
+      <MarkdownText
+        text={shown}
+        streaming={streaming}
+        className="text-body text-foreground"
+        onSendToDocument={onSendToDocument}
+      />
       {preferences.collapseLongMessages && isLong ? (
         <button
           type="button"
@@ -558,6 +566,7 @@ export function AgentFeed({
                             key={`${message.id}-text-${index}`}
                             text={part.text}
                             streaming={message.id === liveMessageId}
+                            onSendToDocument={chatMode ? onSendToDocument : undefined}
                           />
                         );
                       }
