@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -30,6 +30,34 @@ export function ContextPanel() {
     useInspectorStore();
   const { activeSession, selectedProvider, compactSession } = useSessionStore();
   const [compacting, setCompacting] = useState(false);
+  const [autoCompactConfig, setAutoCompactConfig] = useState<{
+    enabled: boolean;
+    ratio: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.settings
+      .get()
+      .then((settings) => {
+        if (cancelled) return;
+        setAutoCompactConfig({
+          enabled: Boolean(settings.auto_compact_enabled),
+          ratio:
+            typeof settings.auto_compact_ratio === 'number' &&
+            settings.auto_compact_ratio >= 0.5 &&
+            settings.auto_compact_ratio <= 0.95
+              ? settings.auto_compact_ratio
+              : 0.85,
+        });
+      })
+      .catch(() => {
+        // Advisory only; defaults to 85% manual.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const session = telemetry?.session ?? null;
   const latestRun = latestCompletedRun(telemetry?.runs);
@@ -39,6 +67,14 @@ export function ContextPanel() {
     contextTokens !== null && contextLimit !== null && contextLimit > 0
       ? (contextTokens / contextLimit) * 100
       : null;
+  const thresholdPercent = Math.round((autoCompactConfig?.ratio ?? 0.85) * 100);
+  const clampedUsage = usagePercent !== null ? Math.min(100, Math.max(0, usagePercent)) : 0;
+  const meterFillClass =
+    usagePercent !== null && usagePercent >= 92
+      ? 'bg-error-text'
+      : usagePercent !== null && usagePercent >= 80
+        ? 'bg-warning-text'
+        : 'bg-primary';
 
   const runs = telemetry?.runs ?? [];
   const chronological = [...runs].reverse();
@@ -78,6 +114,9 @@ export function ContextPanel() {
       value: usagePercent !== null ? `${usagePercent.toFixed(1)}%` : '—',
     },
     { label: 'Cached tokens', value: session ? formatCount(session.cache_read_tokens) : '—' },
+    ...(session && session.cache_creation_tokens > 0
+      ? [{ label: 'Cache written', value: formatCount(session.cache_creation_tokens) }]
+      : []),
     // D6: `null` means no price is known, which is not the same as a free run.
     { label: 'Total cost', value: formatCost(session?.total_cost_usd) },
   ];
@@ -127,6 +166,44 @@ export function ContextPanel() {
 
   return (
     <div data-context-panel className="flex flex-col gap-4">
+      {usagePercent !== null ? (
+        <section
+          aria-label="Context window meter"
+          className="rounded-lg border border-border bg-card p-3 shadow-highlight"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="label-micro">Context window</p>
+            <p className="font-mono text-micro tabular-nums text-foreground">
+              {usagePercent.toFixed(1)}%
+            </p>
+          </div>
+          <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn('h-full rounded-full transition-all duration-150', meterFillClass)}
+              style={{ width: `${clampedUsage}%` }}
+            />
+            <span
+              aria-hidden="true"
+              title={`Compaction threshold (${thresholdPercent}%)`}
+              className="absolute inset-y-0 w-px bg-foreground opacity-60"
+              style={{ left: `${thresholdPercent}%` }}
+            />
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-micro text-muted-foreground">
+            <span>
+              {contextTokens !== null && contextLimit !== null
+                ? `${formatCount(contextTokens)} / ${formatCount(contextLimit)}`
+                : '—'}
+            </span>
+            <span>
+              {autoCompactConfig?.enabled
+                ? `Auto-compact on (${thresholdPercent}%)`
+                : `Manual · warn at ${thresholdPercent}%`}
+            </span>
+          </div>
+        </section>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-2">
         {metrics.map((metric) => (
           <div

@@ -187,6 +187,70 @@ func TestCompactErrors(t *testing.T) {
 	}
 }
 
+func TestEstimatePromptTokensAndAutoCompactTrigger(t *testing.T) {
+	msgs := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: strings.Repeat("a", 400)},
+		{Role: "assistant", Content: strings.Repeat("b", 400)},
+		{Role: "user", Content: "continue"},
+	}
+	est := EstimatePromptTokens(msgs, nil)
+	if est < 200 || est > 260 {
+		t.Fatalf("EstimatePromptTokens = %d, want ~218", est)
+	}
+
+	// Recommend-only mode emits compact_recommended when >= 85% of ContextLimit.
+	recSrv := newScriptedServer(t, []string{
+		`{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`,
+	})
+	var sawRecommend bool
+	orch := NewOrchestrator(testClient(), nil)
+	if _, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: recSrv.baseURL(),
+		Model:           "m",
+		Messages:        msgs[1:],
+		SystemPrompt:    "sys",
+		ContextLimit:    220,
+		AutoCompact:     false,
+		OnEvent: func(ev Event) {
+			if ev.Type == "compact_recommended" {
+				sawRecommend = true
+			}
+		},
+	}); err != nil {
+		t.Fatalf("Run recommend: %v", err)
+	}
+	if !sawRecommend {
+		t.Fatal("expected compact_recommended event")
+	}
+
+	// AutoCompact mode calls Compact first and emits auto_compacted.
+	autoSrv := newScriptedServer(t,
+		[]string{`{"choices":[{"delta":{"content":"compacted summary"},"finish_reason":"stop"}]}`},
+		[]string{`{"choices":[{"delta":{"content":"final answer"},"finish_reason":"stop"}]}`},
+	)
+	var sawAuto bool
+	res, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: autoSrv.baseURL(),
+		Model:           "m",
+		Messages:        msgs[1:],
+		SystemPrompt:    "sys",
+		ContextLimit:    220,
+		AutoCompact:     true,
+		OnEvent: func(ev Event) {
+			if ev.Type == "auto_compacted" {
+				sawAuto = true
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run auto-compact: %v", err)
+	}
+	if !sawAuto || !res.AutoCompacted || autoSrv.count() != 2 {
+		t.Fatalf("auto-compact failed: sawAuto=%v res.AutoCompacted=%v calls=%d", sawAuto, res.AutoCompacted, autoSrv.count())
+	}
+}
+
 func TestCompactSummaryMessage(t *testing.T) {
 	msg := CompactSummaryMessage("  ## Summary\n- goal  \n")
 	if !strings.HasPrefix(msg, CompactSummaryPrefix+"\n\n## Summary\n- goal") {

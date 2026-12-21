@@ -97,13 +97,14 @@ type chatRequestBody struct {
 // assistant messages (AI SDK v5 shapes) so the UI can replay tool cards and
 // history can be rebuilt.
 type storedPart struct {
-	Type       string          `json:"type"` // "text" or "tool-<name>"
+	Type       string          `json:"type"` // "text", "tool-<name>", "data-citation", or "data-compact"
 	Text       string          `json:"text,omitempty"`
 	ToolCallID string          `json:"toolCallId,omitempty"`
 	State      string          `json:"state,omitempty"` // output-available | output-error
 	Input      json.RawMessage `json:"input,omitempty"`
 	Output     json.RawMessage `json:"output,omitempty"`
 	ErrorText  string          `json:"errorText,omitempty"`
+	Data       json.RawMessage `json:"data,omitempty"`
 }
 
 // modelContent renders a stored tool part back into the model-facing tool
@@ -295,7 +296,7 @@ func historyFromStored(ctx context.Context, stored []db.Message, resolve attachm
 			if len(toolCalls) > 0 {
 				history = append(history, agent.Message{Role: "assistant", Content: m.Content, ToolCalls: toolCalls})
 				history = append(history, toolMsgs...)
-			} else {
+			} else if strings.TrimSpace(m.Content) != "" {
 				history = append(history, agent.Message{Role: "assistant", Content: m.Content})
 			}
 		}
@@ -830,23 +831,45 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Look up the model's published context window once so both the pre-flight
+	// compact check and the finished run row share the same limit.
+	contextLimitPtr := h.resolveContextLimit(provider.ID, modelID)
+	contextLimit := 0
+	if contextLimitPtr != nil {
+		contextLimit = *contextLimitPtr
+	}
+
+	autoCompact := false
+	autoCompactRatio := 0.0
+	if h.deps.Settings != nil {
+		snap := h.deps.Settings.Snapshot()
+		autoCompact = snap.AutoCompactEnabled
+		autoCompactRatio = snap.AutoCompactRatio
+	}
+	var turnCitations []agent.Citation
+	var autoCompactPayload map[string]any
+
 	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
-		ProviderBaseURL: provider.BaseURL,
-		APIKey:          apiKey,
-		Model:           modelID,
-		ReasoningEffort: effort,
-		SystemPrompt:    systemPrompt,
-		Messages:        history,
-		WorkspaceRoot:   workspaceRoot,
-		Tools:           toolSpecs,
-		MaxSteps:        maxSteps,
-		OnApproval:      onApproval,
-		Hooks:           hooks,
-		SessionID:       session.ID,
-		RunID:           runID,
-		Prompt:          promptText,
-		SessionStart:    sessionStart,
-		OnTurnStart:     onTurnStart,
+		ProviderBaseURL:  provider.BaseURL,
+		ProviderProtocol: provider.Protocol,
+		APIKey:           apiKey,
+		Model:            modelID,
+		ReasoningEffort:  effort,
+		SystemPrompt:     systemPrompt,
+		Messages:         history,
+		WorkspaceRoot:    workspaceRoot,
+		Tools:            toolSpecs,
+		MaxSteps:         maxSteps,
+		ContextLimit:     contextLimit,
+		AutoCompact:      autoCompact,
+		AutoCompactRatio: autoCompactRatio,
+		OnApproval:       onApproval,
+		Hooks:            hooks,
+		SessionID:        session.ID,
+		RunID:            runID,
+		Prompt:           promptText,
+		SessionStart:     sessionStart,
+		OnTurnStart:      onTurnStart,
 		OnEvent: func(ev agent.Event) {
 			switch ev.Type {
 			case "step":
@@ -855,6 +878,11 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				emitter.TextDelta(ev.Text)
 			case "reasoning":
 				emitter.ReasoningDelta(ev.Text)
+			case "citation":
+				if ev.Citation != nil {
+					turnCitations = append(turnCitations, *ev.Citation)
+					emitter.DataCitation(ev.Citation)
+				}
 			case "tool_call_start":
 				emitter.ToolInputStart(ev.ToolCallID, ev.ToolName)
 				if _, ok := pending[ev.ToolCallID]; !ok {
@@ -863,6 +891,19 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			case "tool_call_delta":
 				emitter.ToolInputDelta(ev.ToolCallID, ev.Arguments)
+			case "compact_recommended", "auto_compacted":
+				payload := map[string]any{
+					"event":          ev.Type,
+					"context_tokens": ev.ContextTokens,
+					"context_limit":  ev.ContextLimit,
+				}
+				if ev.Type == "auto_compacted" {
+					if ev.Text != "" {
+						payload["summary"] = ev.Text
+					}
+					autoCompactPayload = payload
+				}
+				emitter.DataCompact(payload)
 			case "tool_result":
 				emitter.ToolInputAvailable(ev.ToolCallID, ev.ToolName, ev.Arguments)
 				ok := ev.OK != nil && *ev.OK
@@ -959,6 +1000,20 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// --- Persist assistant messages -------------------------------------------
+	if autoCompactPayload != nil {
+		compactJSON, _ := json.Marshal(autoCompactPayload)
+		compactParts, _ := json.Marshal([]storedPart{{Type: "data-compact", Data: compactJSON}})
+		compactPartsStr := string(compactParts)
+		_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+			ID:        newMessageID("msg"),
+			SessionID: session.ID,
+			RunID:     &runID,
+			Role:      "assistant",
+			Content:   "",
+			PartsJSON: &compactPartsStr,
+			CreatedAt: nextStamp(),
+		})
+	}
 	for i := 0; i < len(res.NewMessages); {
 		m := res.NewMessages[i]
 		if m.Role != "assistant" {
@@ -999,6 +1054,14 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			parts = append(parts, part)
 			next++
 		}
+		if next >= len(res.NewMessages) && len(turnCitations) > 0 {
+			for _, cit := range turnCitations {
+				if raw, merr := json.Marshal(cit); merr == nil {
+					parts = append(parts, storedPart{Type: "data-citation", Data: raw})
+				}
+			}
+			turnCitations = nil
+		}
 		var partsJSON *string
 		if len(parts) > 0 {
 			b, _ := json.Marshal(parts)
@@ -1020,13 +1083,14 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	run.InputTokens = res.Usage.InputTokens
 	run.OutputTokens = res.Usage.OutputTokens
 	run.CacheReadTokens = res.Usage.CacheReadTokens
+	run.CacheCreationTokens = res.Usage.CacheCreationTokens
 	if res.ContextTokens > 0 {
 		ct := res.ContextTokens
 		run.ContextTokens = &ct
 	}
 	run.TokensPerSec = tokensPerSec
 	run.DurationMS = durationMS
-	run.ContextLimit = h.resolveContextLimit(provider.ID, modelID)
+	run.ContextLimit = contextLimitPtr
 	status := "completed"
 	errorCode := ""
 	errorMessage := ""
@@ -1061,10 +1125,12 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Close the last step (text/reasoning end + finish-step) before telemetry.
 	emitter.EndStep()
 	telemetry := map[string]any{
-		"tokens_per_sec": tokensPerSec,
-		"input_tokens":   res.Usage.InputTokens,
-		"output_tokens":  res.Usage.OutputTokens,
-		"context_tokens": res.ContextTokens,
+		"tokens_per_sec":        tokensPerSec,
+		"input_tokens":          res.Usage.InputTokens,
+		"output_tokens":         res.Usage.OutputTokens,
+		"cache_read_tokens":     res.Usage.CacheReadTokens,
+		"cache_creation_tokens": res.Usage.CacheCreationTokens,
+		"context_tokens":        res.ContextTokens,
 	}
 	emitter.DataTelemetry(telemetry)
 	if runErr != nil {

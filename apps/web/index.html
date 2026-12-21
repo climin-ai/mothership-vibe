@@ -33,6 +33,37 @@
     />
     <meta property="og:image" content="/mothership-logo.png" />
     <title>Mothership Vibe</title>
+    <style>
+      /* Pre-paint shell skeleton matching sidebar + top bar hairlines (CSP-safe, zero JS). */
+      #root:empty {
+        min-height: 100vh;
+        display: flex;
+        background: #121314;
+      }
+      html.light #root:empty {
+        background: #ffffff;
+      }
+      #root:empty::before {
+        content: '';
+        width: 248px;
+        flex-shrink: 0;
+        border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.02);
+      }
+      html.light #root:empty::before {
+        border-inline-end-color: rgba(0, 0, 0, 0.08);
+        background: rgba(0, 0, 0, 0.02);
+      }
+      #root:empty::after {
+        content: '';
+        flex: 1;
+        height: 48px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      html.light #root:empty::after {
+        border-bottom-color: rgba(0, 0, 0, 0.08);
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

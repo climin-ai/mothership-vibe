@@ -31,6 +31,7 @@ func defaultSettings() Settings {
 		ForceDefaultWorkers:   3,
 		ForceWallClockSeconds: 1800,
 		DefaultProviderID:     "prov_climin",
+		AutoCompactRatio:      DefaultAutoCompactRatio,
 	}
 }
 
@@ -54,7 +55,7 @@ func TestSettingsSeededFromDefaultsAndPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSettings: %v", err)
 	}
-	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id"} {
+	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id", "auto_compact_enabled"} {
 		if _, ok := rows[key]; !ok {
 			t.Fatalf("app_settings missing %q: %v", key, rows)
 		}
@@ -62,13 +63,14 @@ func TestSettingsSeededFromDefaultsAndPersisted(t *testing.T) {
 
 	// Patch persists and notifies.
 	enabled := true
+	autoCompact := true
 	timeout := 120
 	mode := "off"
-	next, err := svc.Patch(ctx, SettingsPatch{ShellEnabled: &enabled, ShellTimeoutSeconds: &timeout, SandboxMode: &mode})
+	next, err := svc.Patch(ctx, SettingsPatch{ShellEnabled: &enabled, ShellTimeoutSeconds: &timeout, SandboxMode: &mode, AutoCompactEnabled: &autoCompact})
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
-	if !next.ShellEnabled || next.ShellTimeoutSeconds != 120 || next.SandboxMode != "off" || next.ForceMaxWorkers != 8 {
+	if !next.ShellEnabled || !next.AutoCompactEnabled || next.ShellTimeoutSeconds != 120 || next.SandboxMode != "off" || next.ForceMaxWorkers != 8 {
 		t.Fatalf("patched = %+v", next)
 	}
 	if len(applied) != 2 || applied[1] != next {

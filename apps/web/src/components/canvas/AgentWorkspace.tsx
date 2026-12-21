@@ -30,8 +30,15 @@ import {
 } from '@/lib/attachment-drafts';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useForceStore } from '@/store/force-store';
+import { AlertTriangle, Close } from '@neaticons/react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
+import {
+  formatCompactNotice,
+  readCompactEvent,
+  type CompactEvent,
+} from '@/lib/compact-events';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
@@ -353,6 +360,8 @@ function AgentCanvas({
   const [error, setError] = useState<string | null>(null);
   const [runFailed, setRunFailed] = useState(false);
   const [compacting, setCompacting] = useState(false);
+  const [compactNotice, setCompactNotice] = useState<CompactEvent | null>(null);
+  const compactNotifiedRunRef = useRef(false);
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
   const lastSubmittedRef = useRef('');
@@ -392,6 +401,8 @@ function AgentCanvas({
   // F5: switching sessions must never carry Session A's attachments into B.
   useEffect(() => {
     clearDrafts();
+    setCompactNotice(null);
+    compactNotifiedRunRef.current = false;
   }, [activeSession?.id, clearDrafts]);
 
   const updateDraft = useCallback((localId: string, patch: Partial<DraftAttachment>) => {
@@ -584,6 +595,21 @@ function AgentCanvas({
   const { messages, sendMessage, status, stop } = useChat({
     transport,
     messages: initialMessages,
+    onData: (part) => {
+      const compact = readCompactEvent(part as { type?: unknown; data?: unknown });
+      if (!compact) return;
+      if (compact.event === 'auto_compacted') {
+        setCompactNotice(null);
+        compactNotifiedRunRef.current = true;
+        toast.info(formatCompactNotice(compact));
+        return;
+      }
+      setCompactNotice(compact);
+      if (!compactNotifiedRunRef.current) {
+        compactNotifiedRunRef.current = true;
+        toast.info(formatCompactNotice(compact));
+      }
+    },
     onError: (caught) => {
       // A refused run (for example `/next` in Ask mode) carries the API error
       // envelope; show the sentence, not the JSON.
@@ -757,7 +783,10 @@ function AgentCanvas({
     if (compacting || !activeSession) return;
     setCompacting(true);
     try {
-      await compactSession(activeSession.id);
+      const created = await compactSession(activeSession.id);
+      setCompactNotice(null);
+      compactNotifiedRunRef.current = false;
+      toast.success(`Compacted — continuing in ${created.title}`);
     } catch (caught) {
       toast.error(
         caught instanceof Error ? caught.message : 'Could not summarize this conversation.',
@@ -772,6 +801,7 @@ function AgentCanvas({
     (prompt: string, parts: UIMessage['parts']) => {
       setError(null);
       setRunFailed(false);
+      compactNotifiedRunRef.current = false;
       lastSubmittedRef.current = prompt;
       setInput('');
       // G8: sending a prompt always jumps to the live response; the Message
@@ -1014,6 +1044,45 @@ function AgentCanvas({
           </div>
         ) : null}
       </MessageScroller>
+
+      {compactNotice?.event === 'compact_recommended' ? (
+        <div
+          role="status"
+          className={cn(
+            'mx-auto mb-2 flex w-full items-center gap-3 px-6 sm:px-8',
+            timelineMaxWidth,
+          )}
+        >
+          <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2 text-ui text-warning-text">
+              <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate" title={formatCompactNotice(compactNotice)}>
+                {formatCompactNotice(compactNotice)}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={compacting || streaming}
+                onClick={() => void handleCompact()}
+              >
+                {compacting ? 'Summarizing…' : 'Compact'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Dismiss context warning"
+                onClick={() => setCompactNotice(null)}
+              >
+                <Close className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <FloatingComposer
         value={input}

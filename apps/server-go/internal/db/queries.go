@@ -131,6 +131,7 @@ type Provider struct {
 	Name            string
 	Slug            string
 	BaseURL         string
+	Protocol        string
 	APIKeyEncrypted *string
 	DefaultModel    string
 	SupportsVision  bool
@@ -148,11 +149,14 @@ func (q *Queries) CreateProvider(ctx context.Context, p *Provider) error {
 	if p.UpdatedAt == "" {
 		p.UpdatedAt = now
 	}
+	if p.Protocol == "" {
+		p.Protocol = "auto"
+	}
 	_, err := q.db.ExecContext(ctx, `
-		INSERT INTO providers (id, name, slug, base_url, api_key_encrypted, default_model,
+		INSERT INTO providers (id, name, slug, base_url, protocol, api_key_encrypted, default_model,
 			supports_vision, is_default, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Slug, p.BaseURL, nullString(p.APIKeyEncrypted), p.DefaultModel,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Slug, p.BaseURL, p.Protocol, nullString(p.APIKeyEncrypted), p.DefaultModel,
 		boolToInt(p.SupportsVision), boolToInt(p.IsDefault), p.CreatedAt, p.UpdatedAt)
 	return err
 }
@@ -162,7 +166,7 @@ func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	var key sql.NullString
 	var vision, isDefault int
 	var deleted sql.NullString
-	if err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.BaseURL, &key, &p.DefaultModel,
+	if err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.BaseURL, &p.Protocol, &key, &p.DefaultModel,
 		&vision, &isDefault, &p.CreatedAt, &p.UpdatedAt, &deleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -176,7 +180,7 @@ func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	return &p, nil
 }
 
-const providerCols = `id, name, slug, base_url, api_key_encrypted, default_model,
+const providerCols = `id, name, slug, base_url, protocol, api_key_encrypted, default_model,
 	supports_vision, is_default, created_at, updated_at, deleted_at`
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (*Provider, error) {
@@ -216,11 +220,14 @@ func (q *Queries) ListProviders(ctx context.Context, params ListParams) ([]Provi
 // UpdateProvider writes every mutable column for an existing active provider.
 func (q *Queries) UpdateProvider(ctx context.Context, p *Provider) error {
 	p.UpdatedAt = nowUTC()
+	if p.Protocol == "" {
+		p.Protocol = "auto"
+	}
 	res, err := q.db.ExecContext(ctx, `
-		UPDATE providers SET name = ?, slug = ?, base_url = ?, api_key_encrypted = ?,
+		UPDATE providers SET name = ?, slug = ?, base_url = ?, protocol = ?, api_key_encrypted = ?,
 			default_model = ?, supports_vision = ?, is_default = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
-		p.Name, p.Slug, p.BaseURL, nullString(p.APIKeyEncrypted), p.DefaultModel,
+		p.Name, p.Slug, p.BaseURL, p.Protocol, nullString(p.APIKeyEncrypted), p.DefaultModel,
 		boolToInt(p.SupportsVision), boolToInt(p.IsDefault), p.UpdatedAt, p.ID)
 	if err != nil {
 		return err
@@ -851,23 +858,24 @@ func likePattern(s string) string {
 // ---------------------------------------------------------------------------
 
 type RunRecord struct {
-	ID              string
-	SessionID       string
-	ForceRunID      *string
-	ProviderID      *string
-	ModelID         string
-	Status          string
-	InputTokens     int
-	OutputTokens    int
-	CacheReadTokens int
-	ContextTokens   *int
-	ContextLimit    *int
-	TokensPerSec    float64
-	CostUSD         float64
-	DurationMS      int
-	ErrorCode       *string
-	CreatedAt       string
-	UpdatedAt       string
+	ID                  string
+	SessionID           string
+	ForceRunID          *string
+	ProviderID          *string
+	ModelID             string
+	Status              string
+	InputTokens         int
+	OutputTokens        int
+	CacheReadTokens     int
+	CacheCreationTokens int
+	ContextTokens       *int
+	ContextLimit        *int
+	TokensPerSec        float64
+	CostUSD             float64
+	DurationMS          int
+	ErrorCode           *string
+	CreatedAt           string
+	UpdatedAt           string
 }
 
 func (q *Queries) CreateRun(ctx context.Context, r *RunRecord) error {
@@ -883,11 +891,11 @@ func (q *Queries) CreateRun(ctx context.Context, r *RunRecord) error {
 	}
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO runs (id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
-			output_tokens, cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
+			output_tokens, cache_read_tokens, cache_creation_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
 			duration_ms, error_code, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.SessionID, nullString(r.ForceRunID), nullString(r.ProviderID), r.ModelID, r.Status,
-		r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.ContextTokens, r.ContextLimit,
+		r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheCreationTokens, r.ContextTokens, r.ContextLimit,
 		r.TokensPerSec, r.CostUSD, r.DurationMS, nullString(r.ErrorCode), r.CreatedAt, r.UpdatedAt)
 	return err
 }
@@ -897,23 +905,23 @@ func (q *Queries) FinishRun(ctx context.Context, r *RunRecord) error {
 	r.UpdatedAt = nowUTC()
 	_, err := q.db.ExecContext(ctx, `
 		UPDATE runs SET status = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
-			context_tokens = ?, context_limit = ?, tokens_per_sec = ?, cost_usd = ?, duration_ms = ?,
+			cache_creation_tokens = ?, context_tokens = ?, context_limit = ?, tokens_per_sec = ?, cost_usd = ?, duration_ms = ?,
 			error_code = ?, updated_at = ?
 		WHERE id = ?`,
-		r.Status, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.ContextTokens, r.ContextLimit,
+		r.Status, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheCreationTokens, r.ContextTokens, r.ContextLimit,
 		r.TokensPerSec, r.CostUSD, r.DurationMS, nullString(r.ErrorCode), r.UpdatedAt, r.ID)
 	return err
 }
 
 const runCols = `id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
-	output_tokens, cache_read_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
+	output_tokens, cache_read_tokens, cache_creation_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
 	duration_ms, error_code, created_at, updated_at`
 
 func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
 	var r RunRecord
 	var forceRun, prov, ctxTokens, ctxLimit, errCode sql.NullString
 	if err := row.Scan(&r.ID, &r.SessionID, &forceRun, &prov, &r.ModelID, &r.Status, &r.InputTokens,
-		&r.OutputTokens, &r.CacheReadTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD,
+		&r.OutputTokens, &r.CacheReadTokens, &r.CacheCreationTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD,
 		&r.DurationMS, &errCode, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound

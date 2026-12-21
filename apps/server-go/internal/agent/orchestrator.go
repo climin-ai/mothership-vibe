@@ -20,20 +20,21 @@ const ChatMaxSteps = 5
 
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
-	Type         string // step | text | reasoning | tool_call_start | tool_call_delta | tool_result
-	Step         int
-	Text         string
-	ToolCallID   string
-	ToolName     string
-	Arguments    string
-	Output       string
-	OK           *bool
-	Blocked      string
-	Truncated    bool
-	SandboxLayer string
-	ExitCode     *int
-	// ApprovalStatus is the tool_calls.approval_status value:
-	// not_required | approved | denied.
+	Type           string // step | text | reasoning | citation | tool_call_start | tool_call_delta | tool_result | compact_recommended | auto_compacted
+	Step           int
+	Text           string
+	Citation       *Citation
+	ToolCallID     string
+	ToolName       string
+	Arguments      string
+	Output         string
+	OK             *bool
+	Blocked        string
+	Truncated      bool
+	SandboxLayer   string
+	ExitCode       *int
+	ContextTokens  int
+	ContextLimit   int
 	ApprovalStatus string
 	DurationMS     int
 }
@@ -63,11 +64,12 @@ type ApprovalResult struct {
 
 // RunRequest is one agent turn.
 type RunRequest struct {
-	ProviderBaseURL string
-	APIKey          string
-	Model           string
-	ReasoningEffort string
-	SystemPrompt    string
+	ProviderBaseURL  string
+	ProviderProtocol string
+	APIKey           string
+	Model            string
+	ReasoningEffort  string
+	SystemPrompt     string
 	// Messages is the conversation history without the system message.
 	Messages      []Message
 	WorkspaceRoot string
@@ -103,6 +105,14 @@ type RunRequest struct {
 	// hook or model call. The chat route uses it to capture the pre-turn
 	// workspace snapshot so the turn can be reverted.
 	OnTurnStart func(ctx context.Context)
+	// ContextLimit enables pre-flight token estimation and compaction signaling
+	// when > 0.
+	ContextLimit int
+	// AutoCompact runs Compact() automatically when estimated tokens reach
+	// ContextLimit * AutoCompactRatio (default 0.85).
+	AutoCompact bool
+	// AutoCompactRatio overrides DefaultAutoCompactRatio when in (0, 1).
+	AutoCompactRatio float64
 }
 
 // RunResult is the outcome of one agent turn.
@@ -118,6 +128,8 @@ type RunResult struct {
 	// PrunedOutputs is the number of bulky old read-only tool outputs replaced
 	// by tombstones before model calls during this run (G7).
 	PrunedOutputs int
+	// AutoCompacted reports whether the orchestrator compacted history mid-run.
+	AutoCompacted bool
 }
 
 // Orchestrator runs the model <-> tools loop.
@@ -235,9 +247,78 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		msgs = prunedMsgs
 		res.PrunedOutputs += pruneStats.Pruned
 
+		// Pre-flight context budget check: estimate/count tokens and either
+		// auto-compact or emit compact_recommended when crossing threshold.
+		if req.ContextLimit > 0 {
+			ratio := req.AutoCompactRatio
+			if ratio <= 0 || ratio >= 1 {
+				ratio = DefaultAutoCompactRatio
+			}
+			threshold := int(float64(req.ContextLimit) * ratio)
+			estimated, _ := EstimateOrCountTokens(ctx, o.client, ChatRequest{
+				BaseURL:         req.ProviderBaseURL,
+				Protocol:        req.ProviderProtocol,
+				APIKey:          req.APIKey,
+				Model:           req.Model,
+				ReasoningEffort: req.ReasoningEffort,
+				Messages:        msgs,
+				Tools:           req.Tools,
+			})
+			if threshold > 0 && estimated >= threshold {
+				if req.AutoCompact && len(msgs) > 2 {
+					compactRes, cerr := Compact(ctx, o.client, CompactRequest{
+						BaseURL:         req.ProviderBaseURL,
+						APIKey:          req.APIKey,
+						Model:           req.Model,
+						ReasoningEffort: req.ReasoningEffort,
+						Messages:        msgs,
+					})
+					if cerr == nil && strings.TrimSpace(compactRes.Summary) != "" {
+						res.Usage.InputTokens += compactRes.Usage.InputTokens
+						res.Usage.OutputTokens += compactRes.Usage.OutputTokens
+						res.Usage.CacheReadTokens += compactRes.Usage.CacheReadTokens
+						res.Usage.CacheCreationTokens += compactRes.Usage.CacheCreationTokens
+						res.PrunedOutputs += compactRes.PrunedOutputs
+						res.AutoCompacted = true
+						var next []Message
+						if len(msgs) > 0 && msgs[0].Role == "system" {
+							next = append(next, msgs[0])
+						}
+						next = append(next, Message{Role: "user", Content: CompactSummaryMessage(compactRes.Summary)})
+						if last := msgs[len(msgs)-1]; last.Role == "user" && last.Content != "" {
+							next = append(next, last)
+						}
+						msgs = next
+						emit(Event{
+							Type:          "auto_compacted",
+							Step:          step,
+							Text:          compactRes.Summary,
+							ContextTokens: estimated,
+							ContextLimit:  req.ContextLimit,
+						})
+					} else {
+						emit(Event{
+							Type:          "compact_recommended",
+							Step:          step,
+							ContextTokens: estimated,
+							ContextLimit:  req.ContextLimit,
+						})
+					}
+				} else {
+					emit(Event{
+						Type:          "compact_recommended",
+						Step:          step,
+						ContextTokens: estimated,
+						ContextLimit:  req.ContextLimit,
+					})
+				}
+			}
+		}
+
 		seenToolCalls := make(map[int]bool)
 		chatRes, err := o.client.StreamChat(ctx, ChatRequest{
 			BaseURL:         req.ProviderBaseURL,
+			Protocol:        req.ProviderProtocol,
 			APIKey:          req.APIKey,
 			Model:           req.Model,
 			ReasoningEffort: req.ReasoningEffort,
@@ -249,6 +330,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 				emit(Event{Type: "text", Text: se.Text, Step: step})
 			case EventReasoningDelta:
 				emit(Event{Type: "reasoning", Text: se.Text, Step: step})
+			case EventCitationDelta:
+				if se.Citation != nil {
+					cit := *se.Citation
+					emit(Event{Type: "citation", Citation: &cit, Step: step})
+				}
 			case EventToolCallDelta:
 				if !seenToolCalls[se.Index] {
 					seenToolCalls[se.Index] = true
@@ -260,6 +346,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		res.Usage.InputTokens += chatRes.Usage.InputTokens
 		res.Usage.OutputTokens += chatRes.Usage.OutputTokens
 		res.Usage.CacheReadTokens += chatRes.Usage.CacheReadTokens
+		res.Usage.CacheCreationTokens += chatRes.Usage.CacheCreationTokens
 		if chatRes.Usage.InputTokens+chatRes.Usage.OutputTokens > 0 {
 			res.ContextTokens = chatRes.Usage.InputTokens + chatRes.Usage.OutputTokens
 		}
@@ -286,7 +373,13 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			req.Hooks.Run(ctx, policy.HookEventPostInvocation, in)
 		}
 
-		assistant := Message{Role: "assistant", Content: chatRes.Content, ToolCalls: chatRes.ToolCalls}
+		assistant := Message{
+			Role:              "assistant",
+			Content:           chatRes.Content,
+			ToolCalls:         chatRes.ToolCalls,
+			Thinking:          chatRes.Reasoning,
+			ThinkingSignature: chatRes.ThinkingSignature,
+		}
 		msgs = append(msgs, assistant)
 		res.NewMessages = append(res.NewMessages, assistant)
 

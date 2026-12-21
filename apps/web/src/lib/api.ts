@@ -279,6 +279,8 @@ export interface AppSettings {
   force_default_workers: number;
   force_wall_clock_seconds: number;
   default_provider_id: string;
+  auto_compact_enabled: boolean;
+  auto_compact_ratio: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -311,6 +313,7 @@ export interface CreateProviderInput {
   name: string;
   slug: string;
   base_url: string;
+  protocol?: 'auto' | 'openai' | 'messages';
   api_key?: string;
   default_model: string;
   is_default?: boolean;
@@ -319,6 +322,7 @@ export interface CreateProviderInput {
 export interface UpdateProviderInput {
   name?: string;
   base_url?: string;
+  protocol?: 'auto' | 'openai' | 'messages';
   api_key?: string | null;
   default_model?: string;
   is_default?: boolean;
@@ -342,6 +346,7 @@ export type SessionRunRow = {
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
+  cache_creation_tokens?: number;
   context_tokens: number | null;
   context_limit: number | null;
   tokens_per_sec: number;
@@ -363,7 +368,7 @@ export interface SessionExportFile {
 }
 
 export interface SessionDetail {
-  session: SessionDto & { cache_read_tokens: number };
+  session: SessionDto & { cache_read_tokens: number; cache_creation_tokens: number };
   messages: SessionMessageRow[];
   runs: SessionRunRow[];
   /** F6: the session's attachments (public DTO only). */
@@ -1105,8 +1110,21 @@ export const api = {
         (sum, run) => sum + (Number.isFinite(run.cache_read_tokens) ? run.cache_read_tokens : 0),
         0,
       );
+      const cacheCreationTokens = runs.items.reduce(
+        (sum, run) =>
+          sum +
+          (typeof run.cache_creation_tokens === 'number' &&
+          Number.isFinite(run.cache_creation_tokens)
+            ? run.cache_creation_tokens
+            : 0),
+        0,
+      );
       return {
-        session: { ...session, cache_read_tokens: cacheReadTokens },
+        session: {
+          ...session,
+          cache_read_tokens: cacheReadTokens,
+          cache_creation_tokens: cacheCreationTokens,
+        },
         messages,
         runs: runs.items,
         attachments,

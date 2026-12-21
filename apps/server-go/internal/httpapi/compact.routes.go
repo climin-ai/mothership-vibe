@@ -230,6 +230,7 @@ func (h *ChatHandler) Compact(w http.ResponseWriter, r *http.Request) {
 	run.InputTokens = res.Usage.InputTokens
 	run.OutputTokens = res.Usage.OutputTokens
 	run.CacheReadTokens = res.Usage.CacheReadTokens
+	run.CacheCreationTokens = res.Usage.CacheCreationTokens
 	if tokensUsed > 0 {
 		ct := tokensUsed
 		run.ContextTokens = &ct

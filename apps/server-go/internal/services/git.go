@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -192,6 +193,139 @@ func CheckpointCommit(ctx context.Context, binary, dir, message string) (bool, e
 		return false, fmt.Errorf("git commit: %w", err)
 	}
 	return true, nil
+}
+
+// DetachedSnapshotCommit creates a detached commit object containing the
+// current working tree and index (tracked + untracked non-ignored files,
+// minus any path for which skipPath returns true) parented on HEAD, without
+// moving HEAD, modifying any branch, or touching the real Git index.
+//
+// When the resulting tree matches HEAD^{tree}, it returns HEAD with created=false
+// so clean trees (or trees whose only changes are skipped secrets) do not
+// allocate a redundant commit.
+func DetachedSnapshotCommit(ctx context.Context, binary, dir, message string, skipPath func(rel string) bool) (string, bool, error) {
+	head, err := HeadCommit(ctx, binary, dir)
+	if err != nil {
+		return "", false, err
+	}
+	if head == "" {
+		return "", false, errors.New("repository has no commits yet")
+	}
+
+	idxOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return "", false, err
+	}
+	indexPath := strings.TrimSpace(idxOut)
+	if !filepath.IsAbs(indexPath) {
+		indexPath = filepath.Join(dir, indexPath)
+	}
+
+	tmpDir, err := os.MkdirTemp("", "vibe-detached-index-")
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	tmpIndex := filepath.Join(tmpDir, "index")
+	if data, readErr := os.ReadFile(indexPath); readErr == nil {
+		if writeErr := os.WriteFile(tmpIndex, data, 0o600); writeErr != nil {
+			return "", false, writeErr
+		}
+	}
+	env := []string{"GIT_INDEX_FILE=" + tmpIndex}
+
+	// Stage tracked modifications and deletions in the temporary index only.
+	if _, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, env, "add", "-u"); err != nil {
+		return "", false, fmt.Errorf("git add -u: %w", err)
+	}
+
+	// Stage untracked non-ignored files unless excluded by skipPath.
+	untrackedOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, env,
+		"ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return "", false, fmt.Errorf("git ls-files --others: %w", err)
+	}
+	var allowedUntracked []string
+	for _, rel := range strings.Split(untrackedOut, "\x00") {
+		if rel == "" {
+			continue
+		}
+		if skipPath != nil && skipPath(rel) {
+			continue
+		}
+		allowedUntracked = append(allowedUntracked, rel)
+	}
+	if len(allowedUntracked) > 0 {
+		if err := runGitWithStdin(ctx, binary, dir, DefaultGitTimeout, env,
+			strings.Join(allowedUntracked, "\x00")+"\x00",
+			"add", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return "", false, fmt.Errorf("git add untracked: %w", err)
+		}
+	}
+
+	// Ensure protected files cannot enter the snapshot even if tracked.
+	if skipPath != nil {
+		trackedOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, env, "ls-files", "-z")
+		if err != nil {
+			return "", false, fmt.Errorf("git ls-files: %w", err)
+		}
+		var excludedTracked []string
+		for _, rel := range strings.Split(trackedOut, "\x00") {
+			if rel != "" && skipPath(rel) {
+				excludedTracked = append(excludedTracked, rel)
+			}
+		}
+		if len(excludedTracked) > 0 {
+			if err := runGitWithStdin(ctx, binary, dir, DefaultGitTimeout, env,
+				strings.Join(excludedTracked, "\x00")+"\x00",
+				"rm", "--cached", "--ignore-unmatch", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+				return "", false, fmt.Errorf("git rm --cached protected: %w", err)
+			}
+		}
+	}
+
+	treeOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, env, "write-tree")
+	if err != nil {
+		return "", false, fmt.Errorf("git write-tree: %w", err)
+	}
+	tree := strings.TrimSpace(treeOut)
+
+	headTreeOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil, "rev-parse", "HEAD^{tree}")
+	if err == nil && strings.TrimSpace(headTreeOut) == tree {
+		return head, false, nil
+	}
+
+	commitOut, _, err := RunGit(ctx, binary, dir, DefaultGitTimeout, nil,
+		"-c", "user.name="+snapshotIdentityName,
+		"-c", "user.email="+snapshotIdentityEmail,
+		"commit-tree", tree, "-p", head, "-m", message)
+	if err != nil {
+		return "", false, fmt.Errorf("git commit-tree: %w", err)
+	}
+	return strings.TrimSpace(commitOut), true, nil
+}
+
+func runGitWithStdin(ctx context.Context, binary, dir string, timeout time.Duration, extraEnv []string, stdin string, args ...string) error {
+	if timeout <= 0 {
+		timeout = DefaultGitTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, GitBinary(binary), args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Env = GitEnv(extraEnv...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return errors.New(firstLine(msg))
+		}
+		return err
+	}
+	return nil
 }
 
 // BranchExists reports whether the local branch refs/heads/<branch> exists.

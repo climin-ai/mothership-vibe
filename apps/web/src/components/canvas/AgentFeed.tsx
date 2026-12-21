@@ -15,6 +15,13 @@ import { ApprovalCard } from '@/components/canvas/ApprovalCard';
 import { TurnDiffCard } from '@/components/canvas/TurnDiffCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { readApprovalRequest } from '@/lib/approval-cards';
+import {
+  formatCompactNotice,
+  readCitationPart,
+  readCompactEvent,
+  type CompactEvent,
+} from '@/lib/compact-events';
+import { CitationList, type CitationItem } from '@/components/agents/citations';
 import { runIdOfMessage, type TurnSnapshotInfo } from '@/lib/diff-review';
 import type { RevertTurnResult } from '@/lib/api';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
@@ -280,6 +287,7 @@ function AssistantMessageText({
     <>
       <MarkdownText
         text={shown}
+        streaming={streaming}
         className="text-body text-foreground"
         onSendToDocument={onSendToDocument}
       />
@@ -511,6 +519,53 @@ export function AgentFeed({
                       );
                     }
 
+                    if (part.type === 'data-compact') {
+                      const compact = readCompactEvent(part as { type?: unknown; data?: unknown });
+                      if (!compact || compact.event !== 'auto_compacted') return null;
+                      return (
+                        <CompactSummaryMarker
+                          key={`${message.id}-compact-${index}`}
+                          info={compact}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-citation') {
+                      // Group consecutive data-citation parts onto the first index.
+                      const prev = index > 0 ? message.parts[index - 1] : null;
+                      if (prev && (prev as { type?: unknown }).type === 'data-citation') {
+                        return null;
+                      }
+                      const citations: CitationItem[] = [];
+                      for (let i = index; i < message.parts.length; i += 1) {
+                        const candidate = message.parts[i] as { type?: unknown; data?: unknown };
+                        if (candidate.type !== 'data-citation') break;
+                        const parsed = readCitationPart(candidate, `${message.id}-cit-${i}`);
+                        if (parsed) {
+                          let domain: string | undefined;
+                          try {
+                            domain = new URL(parsed.url).hostname;
+                          } catch {
+                            domain = undefined;
+                          }
+                          citations.push({
+                            id: parsed.id,
+                            title: parsed.title,
+                            url: parsed.url,
+                            ...(domain ? { domain } : {}),
+                          });
+                        }
+                      }
+                      if (citations.length === 0) return null;
+                      return (
+                        <CitationList
+                          key={`${message.id}-citations-${index}`}
+                          citations={citations}
+                          idPrefix={`${message.id}-cite`}
+                        />
+                      );
+                    }
+
                     return null;
                   })}
                 </div>
@@ -532,5 +587,34 @@ export function AgentFeed({
 
       {activity ? <AgentActivityIndicator activity={activity} /> : null}
     </MessageGroup>
+  );
+}
+
+function CompactSummaryMarker({ info }: { info: CompactEvent }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div
+      data-compact-marker
+      className="rounded-lg border border-border bg-sidebar px-3 py-2 text-ui text-muted-foreground"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>{formatCompactNotice(info)}</span>
+        {info.summary ? (
+          <button
+            type="button"
+            onClick={() => setOpen((current) => !current)}
+            className="rounded-md border border-border bg-card px-2 py-0.5 text-micro text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {open ? 'Hide summary' : 'View summary'}
+          </button>
+        ) : null}
+      </div>
+      {open && info.summary ? (
+        <div className="mt-2 border-t border-border pt-2">
+          <MarkdownText text={info.summary} className="text-code text-foreground" />
+        </div>
+      ) : null}
+    </div>
   );
 }

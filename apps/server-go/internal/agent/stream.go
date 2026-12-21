@@ -192,6 +192,17 @@ func (e *Emitter) DataApproval(data any) {
 	e.write(map[string]any{"type": "data-approval", "data": data})
 }
 
+// DataCompact emits a context-compaction advisory or auto-compaction notice
+// (docs/API.md §7.1): event is "compact_recommended" or "auto_compacted".
+func (e *Emitter) DataCompact(data any) {
+	e.write(map[string]any{"type": "data-compact", "data": data})
+}
+
+// DataCitation emits a streamed source citation chunk (docs/API.md §7.1).
+func (e *Emitter) DataCitation(data any) {
+	e.write(map[string]any{"type": "data-citation", "data": data})
+}
+
 // KeepAlive writes an SSE comment frame while the stream is paused on a
 // pending approval. Comment frames carry no event for the SDK's parser — they
 // exist to push bytes through the wire so intermediaries and browser network

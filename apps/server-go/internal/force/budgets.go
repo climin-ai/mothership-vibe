@@ -29,7 +29,9 @@ var (
 )
 
 // BudgetWarningRatio is the share of token_ceiling at which the soft warning is
-// emitted (PRD §5.1 D6: soft-warn 80% → hard-stop 100%).
+// emitted when a positive token ceiling is explicitly supplied. The Force
+// runtime currently passes 0 (unlimited) and relies on provider account limits
+// (PROVIDER_LIMIT).
 const BudgetWarningRatio = 0.8
 
 // MaxCoordinatorTurns bounds the coordinator's own turns (planning + summary).
@@ -46,9 +48,10 @@ type BudgetEvent struct {
 }
 
 // Budgets enforces one Force run's shared budgets: the per-worker turn cap, the
-// major turn cap, the wall-clock timeout and the token/cost ceiling
-// (soft warning at 80%, hard stop at 100%). It is safe for concurrent use by
-// all members of a run.
+// major turn cap, the wall-clock timeout and an optional token ceiling
+// (unlimited when <= 0, which is the Force runtime default; when > 0, soft
+// warning at 80% and hard stop at 100%). It is safe for concurrent use by all
+// members of a run.
 type Budgets struct {
 	mu                sync.Mutex
 	maxTurnsPerWorker int

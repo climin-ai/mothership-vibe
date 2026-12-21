@@ -11,6 +11,7 @@ import type { CreateProviderInput } from '@/lib/api';
 export interface AddProviderValues {
   name: string;
   baseUrl: string;
+  protocol?: 'auto' | 'openai' | 'messages';
   defaultModel: string;
   apiKey: string;
   isDefault: boolean;
@@ -57,6 +58,7 @@ export function buildProviderCreateInput(values: AddProviderValues): {
     slug,
     base_url: parsedUrl.data,
     default_model: defaultModel,
+    ...(values.protocol && values.protocol !== 'auto' ? { protocol: values.protocol } : {}),
     ...(apiKey.length > 0 ? { api_key: apiKey } : {}),
     ...(values.isDefault ? { is_default: true } : {}),
   };

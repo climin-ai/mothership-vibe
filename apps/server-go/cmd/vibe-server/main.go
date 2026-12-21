@@ -154,7 +154,10 @@ func run() error {
 		SandboxMode:  cfg.SandboxMode,
 		SandboxCaps:  &sandboxCaps,
 	})
-	orchestrator := agent.NewOrchestrator(agent.NewOpenAIClient(), registry)
+	orchestrator := agent.NewOrchestrator(
+		agent.NewRoutingClient(agent.NewOpenAIClient(), agent.NewMessagesClient()),
+		registry,
+	)
 	// App settings: env values seed app_settings on first boot; PATCH /settings
 	// persists to SQLite and applies the shell policy live.
 	settingsSvc, err := services.NewSettingsService(ctx, queries, services.Settings{
@@ -229,6 +232,19 @@ func run() error {
 	// for the SSE stream.
 	forceBoard := force.NewBoardService(queries, cfg.DataDir)
 	forceWorktrees := force.NewWorktreeManager(cfg.DataDir)
+	// Startup GC: reconcile orphaned Force worktrees left by crashes while
+	// preserving every non-deleted run recorded in SQLite.
+	knownRuns := make(map[string]bool)
+	if runs, _, rerr := queries.ListForceRuns(ctx, db.ListParams{Limit: 1000}, db.ForceRunFilter{}); rerr == nil {
+		for _, r := range runs {
+			knownRuns[r.ID] = true
+		}
+	}
+	if report, gerr := forceWorktrees.ReconcileOrphans(ctx, knownRuns); gerr != nil {
+		logger.Warn("force orphan worktree GC failed", "error", gerr)
+	} else if report.Removed > 0 || len(report.Kept) > 0 {
+		logger.Info("force orphan worktree GC", "removed", report.Removed, "kept", len(report.Kept))
+	}
 	forceRuntime := force.NewRuntime(force.RuntimeDeps{
 		Queries:      queries,
 		Board:        forceBoard,

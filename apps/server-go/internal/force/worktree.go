@@ -5,8 +5,11 @@ package force
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/tools"
 )
 
 const (
@@ -110,11 +114,11 @@ func validateWorkerName(name string) error {
 }
 
 // GuardWorkspace verifies that workspacePath is a git repository with at
-// least one commit and returns the repository root. A dirty working tree is
-// NOT refused — CreateRun checkpoints it into a local commit first
-// (continuous work). Failures are *services.ServiceError: 400 for a
-// non-absolute path, 422 for a missing folder, a non-git folder or an unborn
-// HEAD (docs/API.md §9.1).
+// least one commit (without following a symlinked .git entry) and returns the
+// repository root. A dirty working tree is NOT refused — CreateRun captures a
+// detached temporary-index snapshot commit instead of mutating HEAD. Failures
+// are *services.ServiceError: 400 for a non-absolute path, 422 for a missing
+// folder, a symlinked .git, a non-git folder or an unborn HEAD (docs/API.md §9.1).
 func (m *WorktreeManager) GuardWorkspace(ctx context.Context, workspacePath string) (string, error) {
 	dir := strings.TrimSpace(workspacePath)
 	if dir == "" || !filepath.IsAbs(dir) {
@@ -124,12 +128,18 @@ func (m *WorktreeManager) GuardWorkspace(ctx context.Context, workspacePath stri
 	if err != nil || !info.IsDir() {
 		return "", services.UnprocessableErr("Workspace folder does not exist")
 	}
+	if err := rejectSymlinkedGit(dir); err != nil {
+		return "", err
+	}
 	repoRoot, err := services.RepoRoot(ctx, m.gitBinary, dir)
 	if err != nil {
 		if errors.Is(err, services.ErrNotGitRepository) {
 			return "", services.UnprocessableErr("Workspace is not a git repository")
 		}
 		return "", services.UnprocessableErr("git repository could not be inspected: %v", err)
+	}
+	if err := rejectSymlinkedGit(repoRoot); err != nil {
+		return "", err
 	}
 	head, err := services.HeadCommit(ctx, m.gitBinary, repoRoot)
 	if err != nil {
@@ -139,6 +149,70 @@ func (m *WorktreeManager) GuardWorkspace(ctx context.Context, workspacePath stri
 		return "", services.UnprocessableErr("Workspace has no commits yet; make an initial commit before starting a Force run")
 	}
 	return repoRoot, nil
+}
+
+// rejectSymlinkedGit refuses a directory whose `.git` entry is a symlink.
+func rejectSymlinkedGit(dir string) error {
+	info, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err != nil {
+		return nil
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return services.UnprocessableErr("Symlinked .git is not supported for Force worktrees")
+	}
+	return nil
+}
+
+// verifyWorktreeBacklink checks that a worktree's `.git` entry is a regular
+// file (not a symlink or directory) whose `gitdir:` target resolves inside the
+// repository's canonical common git directory's `worktrees/` folder.
+func (m *WorktreeManager) verifyWorktreeBacklink(ctx context.Context, repoRoot, wtPath string) error {
+	dotGit := filepath.Join(wtPath, ".git")
+	info, err := os.Lstat(dotGit)
+	if err != nil {
+		return fmt.Errorf("worktree .git missing: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return errors.New("worktree .git must be a regular pointer file")
+	}
+	data, err := os.ReadFile(dotGit)
+	if err != nil {
+		return fmt.Errorf("read worktree .git: %w", err)
+	}
+	gitDirLine := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		if target, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:"); ok {
+			gitDirLine = strings.TrimSpace(target)
+			break
+		}
+	}
+	if gitDirLine == "" {
+		return errors.New("worktree .git pointer is missing gitdir target")
+	}
+	if !filepath.IsAbs(gitDirLine) {
+		gitDirLine = filepath.Join(wtPath, gitDirLine)
+	}
+	realTarget, err := filepath.EvalSymlinks(gitDirLine)
+	if err != nil {
+		return fmt.Errorf("worktree gitdir target cannot be resolved: %w", err)
+	}
+	commonOut, _, err := services.RunGit(ctx, m.gitBinary, repoRoot, m.timeout, nil, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return fmt.Errorf("resolve repository common dir: %w", err)
+	}
+	commonDir := strings.TrimSpace(commonOut)
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(repoRoot, commonDir)
+	}
+	realCommon, err := filepath.EvalSymlinks(commonDir)
+	if err != nil {
+		return fmt.Errorf("repository common dir cannot be resolved: %w", err)
+	}
+	expectedParent := filepath.Join(filepath.Clean(realCommon), "worktrees") + string(filepath.Separator)
+	if !strings.HasPrefix(filepath.Clean(realTarget)+string(filepath.Separator), expectedParent) {
+		return fmt.Errorf("worktree backlink %q escapes repository worktrees dir", realTarget)
+	}
+	return nil
 }
 
 // CreateRun creates one worktree and branch per worker name, all based on the
@@ -168,18 +242,15 @@ func (m *WorktreeManager) CreateRun(ctx context.Context, workspacePath, runID st
 	if err != nil {
 		return nil, err
 	}
-	// Continuous work: commit staged, unstaged and untracked changes to the
-	// local HEAD as one checkpoint (never pushed) so every worktree starts
-	// from ALL of the user's current work.
-	checkpointed, err := services.CheckpointCommit(ctx, m.gitBinary, repoRoot,
-		"Force checkpoint: local work before the run\n\nAuto-committed by Mothership Vibe when the Force run started so the worktrees start from every local change. Nothing is pushed; reset to undo.")
+	// Continuous work without mutating HEAD: capture staged, unstaged and
+	// untracked non-secret changes into a detached commit object using a
+	// temporary index (never touching the user's branch or real index, and
+	// excluding protected files such as .env* / hooks.json).
+	base, _, err := services.DetachedSnapshotCommit(ctx, m.gitBinary, repoRoot,
+		"Force base snapshot (detached): local work before the run\n\nCreated with a temporary index by Mothership Vibe so worker worktrees start from local non-secret changes without moving HEAD or modifying the index.",
+		tools.ContainsProtectedSegment)
 	if err != nil {
-		return nil, services.UnprocessableErr("Force checkpoint commit failed: %v", err)
-	}
-	_ = checkpointed
-	base, err := services.HeadCommit(ctx, m.gitBinary, repoRoot)
-	if err != nil || base == "" {
-		return nil, services.UnprocessableErr("Workspace HEAD could not be resolved")
+		return nil, services.UnprocessableErr("Force base snapshot failed: %v", err)
 	}
 	worktreesDir := m.WorktreesDir(runID)
 	if err := os.MkdirAll(worktreesDir, 0o700); err != nil {
@@ -189,10 +260,11 @@ func (m *WorktreeManager) CreateRun(ctx context.Context, workspacePath, runID st
 	rollback := func() {
 		cleanupCtx := context.WithoutCancel(ctx)
 		for i := len(created) - 1; i >= 0; i-- {
-			_ = m.removeWorktree(cleanupCtx, repoRoot, created[i].Path)
+			_ = m.removeWorktree(cleanupCtx, repoRoot, created[i].Path, true)
 			_ = services.DeleteBranch(cleanupCtx, m.gitBinary, repoRoot, created[i].Branch)
 		}
 		_ = services.PruneWorktrees(cleanupCtx, m.gitBinary, repoRoot)
+		m.forgetRun(runID)
 		_ = os.RemoveAll(worktreesDir)
 		_ = os.Remove(m.RunDir(runID)) // only when empty
 	}
@@ -217,13 +289,21 @@ func (m *WorktreeManager) CreateRun(ctx context.Context, workspacePath, runID st
 			rollback()
 			return nil, fmt.Errorf("create worktree %s: %w", name, err)
 		}
-		created = append(created, Worktree{
+		if err := m.verifyWorktreeBacklink(ctx, repoRoot, path); err != nil {
+			_ = m.removeWorktree(context.WithoutCancel(ctx), repoRoot, path, true)
+			_ = services.DeleteBranch(context.WithoutCancel(ctx), m.gitBinary, repoRoot, branch)
+			rollback()
+			return nil, fmt.Errorf("verify worktree %s: %w", name, err)
+		}
+		wt := Worktree{
 			RunID:      runID,
 			WorkerName: name,
 			Branch:     branch,
 			Path:       path,
 			BaseCommit: base,
-		})
+		}
+		created = append(created, wt)
+		m.recordWorktree(repoRoot, wt)
 	}
 	return created, nil
 }
@@ -298,6 +378,11 @@ func (m *WorktreeManager) EnsureRun(ctx context.Context, workspacePath, runID st
 					"worktree", "add", w.Path, w.Branch); err != nil {
 					return fmt.Errorf("re-create worktree %s: %w", w.Name, err)
 				}
+				if err := m.verifyWorktreeBacklink(ctx, repoRoot, w.Path); err != nil {
+					_ = m.removeWorktree(context.WithoutCancel(ctx), repoRoot, w.Path, true)
+					return fmt.Errorf("verify worktree %s: %w", w.Name, err)
+				}
+				m.recordWorktree(repoRoot, Worktree{RunID: runID, WorkerName: w.Name, Branch: w.Branch, Path: w.Path})
 			}
 			continue
 		}
@@ -310,17 +395,34 @@ func (m *WorktreeManager) EnsureRun(ctx context.Context, workspacePath, runID st
 			"worktree", "add", "-b", w.Branch, w.Path, base); err != nil {
 			return fmt.Errorf("create worktree %s: %w", w.Name, err)
 		}
+		if err := m.verifyWorktreeBacklink(ctx, repoRoot, w.Path); err != nil {
+			_ = m.removeWorktree(context.WithoutCancel(ctx), repoRoot, w.Path, true)
+			_ = services.DeleteBranch(context.WithoutCancel(ctx), m.gitBinary, repoRoot, w.Branch)
+			return fmt.Errorf("verify worktree %s: %w", w.Name, err)
+		}
+		m.recordWorktree(repoRoot, Worktree{RunID: runID, WorkerName: w.Name, Branch: w.Branch, Path: w.Path, BaseCommit: base})
 	}
 	return nil
 }
 
 // RemoveRun removes every worktree under <VIBE_DATA_DIR>/force/<run_id>/worktrees
-// (git worktree remove --force + prune) and deletes the worktrees directory.
-// Worker branches are kept so committed work stays recoverable. Other files in
-// the run directory (board.jsonl, members.json) are left in place, and the run
+// and keeps worker branches so committed work stays recoverable. It refuses
+// recursive deletion of worktrees containing uncommitted changes or symlinks
+// (use RemoveRunForce when explicitly confirmed). Other files in the run
+// directory (board.jsonl, members.json) are left in place, and the run
 // directory itself is removed only when empty. It is idempotent: a run with no
 // worktrees returns 0, nil.
 func (m *WorktreeManager) RemoveRun(ctx context.Context, workspacePath, runID string) (int, error) {
+	return m.removeRun(ctx, workspacePath, runID, false)
+}
+
+// RemoveRunForce removes every worktree for runID even when a worktree holds
+// uncommitted changes or symlinks. Call only after explicit confirmation.
+func (m *WorktreeManager) RemoveRunForce(ctx context.Context, workspacePath, runID string) (int, error) {
+	return m.removeRun(ctx, workspacePath, runID, true)
+}
+
+func (m *WorktreeManager) removeRun(ctx context.Context, workspacePath, runID string, force bool) (int, error) {
 	if err := validateRunID(runID); err != nil {
 		return 0, err
 	}
@@ -333,7 +435,7 @@ func (m *WorktreeManager) RemoveRun(ctx context.Context, workspacePath, runID st
 		return 0, err
 	}
 	// The workspace may be gone, blank or no longer a repo; then only the
-	// directories are removed (best effort).
+	// directories are removed (subject to symlink safety unless force=true).
 	repoRoot := ""
 	if strings.TrimSpace(workspacePath) != "" {
 		if root, rerr := services.RepoRoot(ctx, m.gitBinary, workspacePath); rerr == nil {
@@ -344,8 +446,10 @@ func (m *WorktreeManager) RemoveRun(ctx context.Context, workspacePath, runID st
 	for _, entry := range entries {
 		path := filepath.Join(worktreesDir, entry.Name())
 		if repoRoot != "" {
-			_ = m.removeWorktree(ctx, repoRoot, path)
-		} else if err := os.RemoveAll(path); err != nil {
+			if err := m.removeWorktree(ctx, repoRoot, path, force); err != nil {
+				return removed, err
+			}
+		} else if err := safeRemoveWorktreeDir(path, force); err != nil {
 			return removed, err
 		}
 		removed++
@@ -353,17 +457,29 @@ func (m *WorktreeManager) RemoveRun(ctx context.Context, workspacePath, runID st
 	if repoRoot != "" {
 		_ = services.PruneWorktrees(ctx, m.gitBinary, repoRoot)
 	}
-	if err := os.RemoveAll(worktreesDir); err != nil {
+	if err := os.Remove(worktreesDir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return removed, err
 	}
+	m.forgetRun(runID)
 	_ = os.Remove(m.RunDir(runID)) // only when empty (keeps board.jsonl / members.json)
 	return removed, nil
 }
 
-// RemoveWorker removes one worker's worktree (git worktree remove --force +
-// prune) and keeps its branch. Removing a worker that has no worktree is a
+// RemoveWorker removes one worker's worktree and keeps its branch. It refuses
+// recursive deletion of uncommitted or symlinked contents unless explicitly
+// confirmed via RemoveWorkerForce. Removing a worker that has no worktree is a
 // no-op.
 func (m *WorktreeManager) RemoveWorker(ctx context.Context, workspacePath, runID, workerName string) error {
+	return m.removeWorker(ctx, workspacePath, runID, workerName, false)
+}
+
+// RemoveWorkerForce removes one worker's worktree even when it contains
+// uncommitted changes or symlinks. Call only after explicit confirmation.
+func (m *WorktreeManager) RemoveWorkerForce(ctx context.Context, workspacePath, runID, workerName string) error {
+	return m.removeWorker(ctx, workspacePath, runID, workerName, true)
+}
+
+func (m *WorktreeManager) removeWorker(ctx context.Context, workspacePath, runID, workerName string, force bool) error {
 	if err := validateRunID(runID); err != nil {
 		return err
 	}
@@ -383,29 +499,99 @@ func (m *WorktreeManager) RemoveWorker(ctx context.Context, workspacePath, runID
 		}
 	}
 	if repoRoot == "" {
-		if rmErr := os.RemoveAll(path); rmErr != nil {
+		if rmErr := safeRemoveWorktreeDir(path, force); rmErr != nil {
 			return rmErr
 		}
 	} else {
-		if err := m.removeWorktree(ctx, repoRoot, path); err != nil {
+		if err := m.removeWorktree(ctx, repoRoot, path, force); err != nil {
 			return err
 		}
 		_ = services.PruneWorktrees(ctx, m.gitBinary, repoRoot)
 	}
+	m.forgetWorker(runID, workerName)
 	_ = os.Remove(m.WorktreesDir(runID)) // only when empty
 	_ = os.Remove(m.RunDir(runID))       // only when empty
 	return nil
 }
 
-// removeWorktree unregisters and deletes one worktree. When git refuses (the
-// worktree is not registered any more, or the repository is gone), the
-// directory is deleted directly so cleanup still succeeds.
-func (m *WorktreeManager) removeWorktree(ctx context.Context, repoRoot, path string) error {
-	if _, _, err := services.RunGit(ctx, m.gitBinary, repoRoot, m.timeout, nil,
-		"worktree", "remove", "--force", path); err != nil {
-		if rmErr := os.RemoveAll(path); rmErr != nil {
-			return rmErr
+// removeWorktree unregisters and deletes one worktree. Before removing, it
+// rejects symlinked roots and (unless force is true) refuses to delete a
+// worktree containing uncommitted changes or symlinks. Directories removed via
+// fallback are renamed aside first so open file handles do not leave a
+// half-deleted worktree at the live path.
+func (m *WorktreeManager) removeWorktree(ctx context.Context, repoRoot, path string, force bool) error {
+	info, lerr := os.Lstat(path)
+	if errors.Is(lerr, os.ErrNotExist) {
+		return nil
+	}
+	if lerr != nil {
+		return lerr
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return services.ConflictErr("Refusing to remove symlinked worktree path %s", path)
+	}
+	if !force {
+		if dirty, err := services.IsWorkTreeDirty(ctx, m.gitBinary, path); err == nil && dirty {
+			return services.ConflictErr("Worktree %s has uncommitted changes; confirm force removal to delete", filepath.Base(path))
+		}
+		if hasSym, err := dirContainsSymlink(path); err == nil && hasSym {
+			return services.ConflictErr("Worktree %s contains symlinks; confirm force removal to delete", filepath.Base(path))
 		}
 	}
+	args := []string{"worktree", "remove"}
+	if force {
+		args = append(args, "--force")
+	}
+	args = append(args, path)
+	if _, _, err := services.RunGit(ctx, m.gitBinary, repoRoot, m.timeout, nil, args...); err != nil {
+		return safeRemoveWorktreeDir(path, force)
+	}
 	return nil
+}
+
+// safeRemoveWorktreeDir refuses symlinked roots and (unless force is true)
+// trees containing symlinks, then renames the directory aside before removing
+// it so open descriptors cannot leave a partial tree at the original path.
+func safeRemoveWorktreeDir(path string, force bool) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return services.ConflictErr("Refusing to remove symlinked worktree path %s", path)
+	}
+	if !force {
+		if hasSym, serr := dirContainsSymlink(path); serr == nil && hasSym {
+			return services.ConflictErr("Worktree %s contains symlinks; confirm force removal to delete", filepath.Base(path))
+		}
+	}
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	aside := filepath.Join(filepath.Dir(path), fmt.Sprintf(".removing-%s-%s", filepath.Base(path), hex.EncodeToString(rnd[:])))
+	if renameErr := os.Rename(path, aside); renameErr == nil {
+		return os.RemoveAll(aside)
+	}
+	return os.RemoveAll(path)
+}
+
+// dirContainsSymlink reports whether any entry strictly under root is a symlink.
+func dirContainsSymlink(root string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == root {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, err
 }

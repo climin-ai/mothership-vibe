@@ -557,23 +557,29 @@ func TestForceLaunchListGetAndAuth(t *testing.T) {
 	if rec := env.do(t, http.MethodPost, "/api/v1/force", jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "g", "unknown_field": 1})); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d", rec.Code)
 	}
-	// A dirty tree is no longer a refusal: the launch checkpoints it into a
-	// local commit (continuous work) and the run starts. Stop it and clean
-	// up for the rest of the test.
+	// A dirty tree is not refused: the launch captures a detached
+	// temporary-index snapshot commit so the user's HEAD and working tree stay
+	// untouched while workers start from the dirty content.
+	headBeforeOut, err := exec.Command("git", "-C", env.repo, "rev-parse", "HEAD").CombinedOutput()
+	if err != nil {
+		t.Fatalf("rev-parse HEAD: %v", err)
+	}
+	headBefore := strings.TrimSpace(string(headBeforeOut))
 	if err := os.WriteFile(filepath.Join(env.repo, "dirty.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("dirty: %v", err)
 	}
 	dirtyRun := env.launch(t, jsonBody(map[string]any{"workspace_id": "ws_1", "goal": "checkpoint goal", "worker_count": 1}))
 	env.rt.Stop(dirtyRun.ID)
 	env.waitRun(t, dirtyRun.ID)
+	headAfterOut, err := exec.Command("git", "-C", env.repo, "rev-parse", "HEAD").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(headAfterOut)) != headBefore {
+		t.Fatalf("user HEAD moved after dirty launch: got %q, want %q (%v)", headAfterOut, headBefore, err)
+	}
 	statusOut, err := exec.Command("git", "-C", env.repo, "status", "--porcelain").CombinedOutput()
-	if err != nil || len(statusOut) != 0 {
-		t.Fatalf("workspace still dirty after the checkpoint launch: %q (%v)", statusOut, err)
+	if err != nil || !strings.Contains(string(statusOut), "dirty.txt") {
+		t.Fatalf("expected dirty.txt to remain in user workspace: %q (%v)", statusOut, err)
 	}
-	subjectOut, err := exec.Command("git", "-C", env.repo, "log", "-1", "--format=%s").CombinedOutput()
-	if err != nil || !strings.Contains(string(subjectOut), "checkpoint") {
-		t.Fatalf("no checkpoint commit: %q (%v)", subjectOut, err)
-	}
+	_ = os.Remove(filepath.Join(env.repo, "dirty.txt"))
 
 	// One active run per workspace → 409.
 	llm.entered = make(chan struct{})

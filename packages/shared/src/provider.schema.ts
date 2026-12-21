@@ -351,6 +351,9 @@ export const providerBaseUrlSchema = z
     return result.ok ? result.canonicalUrl : value;
   });
 
+export const providerProtocolSchema = z.enum(['auto', 'openai', 'messages']);
+export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
+
 export const providerCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -361,6 +364,7 @@ export const providerCreateSchema = z
       .max(60)
       .regex(/^[a-z0-9-]+$/, 'slug must match ^[a-z0-9-]+$'),
     base_url: providerBaseUrlSchema,
+    protocol: providerProtocolSchema.optional(),
     api_key: z.string().trim().min(1).optional(),
     default_model: z.string().trim().min(1),
     is_default: z.boolean().optional(),
@@ -371,6 +375,7 @@ export const providerUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     base_url: providerBaseUrlSchema.optional(),
+    protocol: providerProtocolSchema.optional(),
     api_key: z.string().trim().min(1).nullable().optional(),
     default_model: z.string().trim().min(1).optional(),
     is_default: z.boolean().optional(),
@@ -383,6 +388,8 @@ export interface ProviderDto {
   name: string;
   slug: string;
   base_url: string;
+  protocol?: ProviderProtocol;
+  effective_protocol?: 'openai' | 'messages';
   has_api_key: boolean;
   default_model: string;
   is_default: boolean;

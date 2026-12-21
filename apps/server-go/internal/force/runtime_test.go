@@ -576,8 +576,17 @@ func TestRuntimeTwoWorkersRunBoardFlowAndStatuses(t *testing.T) {
 	if !captainTools["branch_diff"] || !captainTools["verify_report"] {
 		t.Fatalf("captain tool calls = %v", captainTools)
 	}
-	if captainCalls[0].OutputPreview == nil || !strings.Contains(*captainCalls[0].OutputPreview, "private-1.txt") || !strings.Contains(*captainCalls[0].OutputPreview, "private-2.txt") {
-		t.Fatalf("branch_diff output = %v", captainCalls[0].OutputPreview)
+	var branchDiffCall *db.ToolCallRecord
+	for i := range captainCalls {
+		if captainCalls[i].ToolName == "branch_diff" {
+			branchDiffCall = &captainCalls[i]
+			break
+		}
+	}
+	if branchDiffCall == nil || branchDiffCall.OutputPreview == nil ||
+		!strings.Contains(*branchDiffCall.OutputPreview, "private-1.txt") ||
+		!strings.Contains(*branchDiffCall.OutputPreview, "private-2.txt") {
+		t.Fatalf("branch_diff output = %+v", branchDiffCall)
 	}
 
 	// Messages: the major transcript has the plan and the summary; the private
@@ -969,7 +978,8 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 	}
 
 	// A non-git workspace is still 422 — but a DIRTY tree is not: it is
-	// checkpoint-committed (continuous work) and the run starts.
+	// captured into a detached temporary-index snapshot commit so HEAD and the
+	// user's working tree stay untouched while worker worktrees receive the file.
 	plain := t.TempDir()
 	if err := env.q.CreateWorkspace(ctx, &db.Workspace{ID: "ws_plain", Name: "plain", Slug: "plain", LocalPath: plain, DefaultBranch: "main"}); err != nil {
 		t.Fatalf("workspace: %v", err)
@@ -977,6 +987,7 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 	if _, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_plain", Goal: "g"}); serviceKind(t, err) != services.ErrUnprocessable {
 		t.Fatalf("non-git workspace err = %v", err)
 	}
+	headBefore := runGit(t, env.repo, "rev-parse", "HEAD")
 	writeRepoFile(t, env.repo, "dirty.txt", "uncommitted\n")
 	dirtyRun, err := env.rt.Start(ctx, LaunchInput{WorkspaceID: "ws_1", Goal: "checkpoint goal", WorkerCount: 1})
 	if err != nil {
@@ -985,12 +996,13 @@ func TestRuntimeLaunchValidation(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(env.repo, "dirty.txt")); statErr != nil {
 		t.Fatalf("dirty.txt vanished: %v", statErr)
 	}
-	if out := runGit(t, env.repo, "status", "--porcelain"); out != "" {
-		t.Fatalf("workspace still dirty after launch: %q", out)
+	if got := runGit(t, env.repo, "rev-parse", "HEAD"); got != headBefore {
+		t.Fatalf("user HEAD moved from %s to %s; expected detached snapshot", headBefore, got)
 	}
-	if out := runGit(t, env.repo, "log", "-1", "--format=%s"); !strings.Contains(out, "checkpoint") {
-		t.Fatalf("no checkpoint commit: %q", out)
+	if out := runGit(t, env.repo, "status", "--porcelain"); !strings.Contains(out, "dirty.txt") {
+		t.Fatalf("expected dirty.txt to remain untracked in user workspace: %q", out)
 	}
+	_ = os.Remove(filepath.Join(env.repo, "dirty.txt"))
 	if stopped := env.rt.Stop(dirtyRun.ID); !stopped {
 		t.Fatal("Stop reported the checkpoint run was not stopped")
 	}

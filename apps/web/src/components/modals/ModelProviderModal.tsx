@@ -68,6 +68,7 @@ export function ModelProviderModal() {
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState('');
   const [addBaseUrl, setAddBaseUrl] = useState('');
+  const [addProtocol, setAddProtocol] = useState<'auto' | 'openai' | 'messages'>('auto');
   const [addDefaultModel, setAddDefaultModel] = useState('');
   const [addApiKey, setAddApiKey] = useState('');
   const [addIsDefault, setAddIsDefault] = useState(false);
@@ -163,6 +164,7 @@ export function ModelProviderModal() {
     setAddOpen(false);
     setAddName('');
     setAddBaseUrl('');
+    setAddProtocol('auto');
     setAddDefaultModel('');
     setAddApiKey('');
     setAddIsDefault(false);
@@ -243,6 +245,7 @@ export function ModelProviderModal() {
   function resetAddForm(): void {
     setAddName('');
     setAddBaseUrl('');
+    setAddProtocol('auto');
     setAddDefaultModel('');
     setAddApiKey('');
     setAddIsDefault(false);
@@ -256,6 +259,7 @@ export function ModelProviderModal() {
     const built = buildProviderCreateInput({
       name: addName,
       baseUrl: addBaseUrl,
+      protocol: addProtocol,
       defaultModel: addDefaultModel,
       apiKey: addApiKey,
       isDefault: addIsDefault,
@@ -462,6 +466,21 @@ export function ModelProviderModal() {
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
+                    Protocol
+                    <select
+                      value={addProtocol}
+                      disabled={addingProvider}
+                      onChange={(event) =>
+                        setAddProtocol(event.target.value as 'auto' | 'openai' | 'messages')
+                      }
+                      className="min-w-0 rounded-md border border-border-strong bg-background px-2 py-1 font-mono text-code text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                    >
+                      <option value="auto">auto (detect from URL)</option>
+                      <option value="openai">openai (/chat/completions)</option>
+                      <option value="messages">messages (/v1/messages)</option>
+                    </select>
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-micro text-muted-foreground">
                     Default model
                     <input
                       value={addDefaultModel}
@@ -557,6 +576,11 @@ export function ModelProviderModal() {
                         <span className="min-w-0 truncate" title={provider.name}>
                           {provider.name}
                         </span>
+                        {provider.effective_protocol === 'messages' ? (
+                          <span className="ms-1.5 rounded border border-border bg-background px-1 py-0.5 font-mono text-micro text-muted-foreground">
+                            messages
+                          </span>
+                        ) : null}
                         {provider.is_default ? (
                           <span className="ms-1.5 rounded border border-primary bg-primary-surface px-1 py-0.5 text-primary-text">
                             default

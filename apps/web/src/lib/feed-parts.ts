@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import { readAttachmentReference } from '@/lib/attachment-cards';
+import { readCitationPart, readCompactEvent } from '@/lib/compact-events';
 
 /**
  * R2: whether a message part renders anything visible in the feed.
@@ -17,6 +18,15 @@ export function isRenderableFeedPart(part: UIMessage['parts'][number]): boolean 
 
   if (type === 'data-attachment') {
     return readAttachmentReference(part as { type?: string; data?: unknown }) !== null;
+  }
+
+  if (type === 'data-compact') {
+    const compact = readCompactEvent(part as { type?: unknown; data?: unknown });
+    return compact !== null && compact.event === 'auto_compacted';
+  }
+
+  if (type === 'data-citation') {
+    return readCitationPart(part as { type?: unknown; data?: unknown }, 'cit-check') !== null;
   }
 
   if (type === 'data-approval' || type === 'data-approval-request') return true;

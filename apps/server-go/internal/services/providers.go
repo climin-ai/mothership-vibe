@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 )
@@ -77,16 +78,18 @@ var slugPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
 // ProviderDTO is the public provider shape. The API key is only ever exposed
 // as has_api_key.
 type ProviderDTO struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Slug           string `json:"slug"`
-	BaseURL        string `json:"base_url"`
-	DefaultModel   string `json:"default_model"`
-	SupportsVision bool   `json:"supports_vision"`
-	IsDefault      bool   `json:"is_default"`
-	HasAPIKey      bool   `json:"has_api_key"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Slug              string `json:"slug"`
+	BaseURL           string `json:"base_url"`
+	Protocol          string `json:"protocol"`
+	EffectiveProtocol string `json:"effective_protocol"`
+	DefaultModel      string `json:"default_model"`
+	SupportsVision    bool   `json:"supports_vision"`
+	IsDefault         bool   `json:"is_default"`
+	HasAPIKey         bool   `json:"has_api_key"`
+	CreatedAt         string `json:"created_at"`
+	UpdatedAt         string `json:"updated_at"`
 }
 
 // ModelOption is one entry of GET /providers/{id}/models.
@@ -112,6 +115,7 @@ type CreateProviderInput struct {
 	Name           string  `json:"name"`
 	Slug           string  `json:"slug"`
 	BaseURL        string  `json:"base_url"`
+	Protocol       string  `json:"protocol"`
 	APIKey         *string `json:"api_key"`
 	DefaultModel   string  `json:"default_model"`
 	SupportsVision bool    `json:"supports_vision"`
@@ -123,6 +127,7 @@ type CreateProviderInput struct {
 type UpdateProviderInput struct {
 	Name           *string `json:"name"`
 	BaseURL        *string `json:"base_url"`
+	Protocol       *string `json:"protocol"`
 	APIKey         *string `json:"api_key"`
 	DefaultModel   *string `json:"default_model"`
 	SupportsVision *bool   `json:"supports_vision"`
@@ -250,18 +255,37 @@ func NewProviderService(q *db.Queries, secretStore *secrets.Store, client *http.
 	}
 }
 
+func validateProtocol(raw string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if p == "" {
+		return "auto", nil
+	}
+	switch p {
+	case "auto", "openai", "messages":
+		return p, nil
+	default:
+		return "", validationErr("protocol must be auto, openai or messages")
+	}
+}
+
 func toProviderDTO(p *db.Provider) ProviderDTO {
+	protocol := p.Protocol
+	if protocol == "" {
+		protocol = "auto"
+	}
 	return ProviderDTO{
-		ID:             p.ID,
-		Name:           p.Name,
-		Slug:           p.Slug,
-		BaseURL:        p.BaseURL,
-		DefaultModel:   p.DefaultModel,
-		SupportsVision: p.SupportsVision,
-		IsDefault:      p.IsDefault,
-		HasAPIKey:      p.APIKeyEncrypted != nil && *p.APIKeyEncrypted != "",
-		CreatedAt:      p.CreatedAt,
-		UpdatedAt:      p.UpdatedAt,
+		ID:                p.ID,
+		Name:              p.Name,
+		Slug:              p.Slug,
+		BaseURL:           p.BaseURL,
+		Protocol:          protocol,
+		EffectiveProtocol: agent.ResolveProtocol(protocol, p.BaseURL),
+		DefaultModel:      p.DefaultModel,
+		SupportsVision:    p.SupportsVision,
+		IsDefault:         p.IsDefault,
+		HasAPIKey:         p.APIKeyEncrypted != nil && *p.APIKeyEncrypted != "",
+		CreatedAt:         p.CreatedAt,
+		UpdatedAt:         p.UpdatedAt,
 	}
 }
 
@@ -358,6 +382,10 @@ func (s *ProviderService) Create(ctx context.Context, in CreateProviderInput) (*
 	if err != nil {
 		return nil, err
 	}
+	protocol, err := validateProtocol(in.Protocol)
+	if err != nil {
+		return nil, err
+	}
 	model := strings.TrimSpace(in.DefaultModel)
 	if model == "" {
 		return nil, validationErr("default_model is required")
@@ -380,6 +408,7 @@ func (s *ProviderService) Create(ctx context.Context, in CreateProviderInput) (*
 		Name:            name,
 		Slug:            slug,
 		BaseURL:         baseURL,
+		Protocol:        protocol,
 		APIKeyEncrypted: enc,
 		DefaultModel:    model,
 		SupportsVision:  in.SupportsVision,
@@ -439,6 +468,13 @@ func (s *ProviderService) Update(ctx context.Context, id string, in UpdateProvid
 			return nil, verr
 		}
 		p.BaseURL = baseURL
+	}
+	if in.Protocol != nil {
+		protocol, verr := validateProtocol(*in.Protocol)
+		if verr != nil {
+			return nil, verr
+		}
+		p.Protocol = protocol
 	}
 	if in.DefaultModel != nil {
 		model := strings.TrimSpace(*in.DefaultModel)
@@ -585,7 +621,7 @@ func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) (
 		return result, nil
 	}
 
-	models, liveErr := s.fetchLiveModels(ctx, p.BaseURL, apiKey)
+	models, liveErr := s.fetchLiveModelsWithProtocol(ctx, p.BaseURL, p.Protocol, apiKey)
 	if liveErr != nil {
 		result.Source = "fallback"
 		result.Warning = fmt.Sprintf("Live model list unavailable (%s); using the built-in catalog.", liveErr.Error())
@@ -630,18 +666,43 @@ type liveModelsResponse struct {
 	Data []struct {
 		ID             string `json:"id"`
 		Name           string `json:"name"`
+		DisplayName    string `json:"display_name"`
 		ContextLength  int    `json:"context_length"`
 		SupportsVision bool   `json:"supports_vision"`
 	} `json:"data"`
 }
 
-// fetchLiveModels calls GET {base_url}/models with the provider's API key.
+// fetchLiveModels calls GET {base_url}/models with auto-detected protocol.
 func (s *ProviderService) fetchLiveModels(ctx context.Context, baseURL, apiKey string) ([]ModelOption, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/models", nil)
+	return s.fetchLiveModelsWithProtocol(ctx, baseURL, "auto", apiKey)
+}
+
+// fetchLiveModelsWithProtocol calls GET {base_url}/models using either
+// Bearer auth (openai) or x-api-key + anthropic-version (messages).
+func (s *ProviderService) fetchLiveModelsWithProtocol(ctx context.Context, baseURL, protocol, apiKey string) ([]ModelOption, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	nativeMessages := agent.ResolveProtocol(protocol, trimmed) == "messages"
+	modelsURL := trimmed + "/models"
+	if nativeMessages {
+		if strings.HasSuffix(strings.ToLower(trimmed), "/messages") {
+			trimmed = trimmed[:len(trimmed)-len("/messages")]
+		}
+		if strings.HasSuffix(strings.ToLower(trimmed), "/v1") {
+			modelsURL = trimmed + "/models"
+		} else {
+			modelsURL = trimmed + "/v1/models"
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+	if nativeMessages {
+		req.Header.Set("x-api-key", apiKey)
+		req.Header.Set("anthropic-version", agent.DefaultMessagesVersion)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := s.client.Do(req)
@@ -666,9 +727,13 @@ func (s *ProviderService) fetchLiveModels(ctx context.Context, baseURL, apiKey s
 		if strings.TrimSpace(m.ID) == "" {
 			continue
 		}
+		name := m.Name
+		if name == "" {
+			name = m.DisplayName
+		}
 		out = append(out, ModelOption{
 			ID:             m.ID,
-			Name:           m.Name,
+			Name:           name,
 			ContextLength:  m.ContextLength,
 			SupportsVision: m.SupportsVision,
 		})

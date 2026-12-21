@@ -24,6 +24,45 @@ Write plain Markdown with short section headings. Do not invent anything that is
 // the compact call itself never overflows the context window.
 const DefaultCompactMaxChars = 120000
 
+// DefaultAutoCompactRatio is the fraction of context_limit at which the
+// orchestrator recommends or triggers automatic compaction.
+const DefaultAutoCompactRatio = 0.85
+
+// EstimatePromptTokens estimates the upcoming prompt token count using a
+// conservative chars/4 heuristic plus per-message framing overhead.
+func EstimatePromptTokens(messages []Message, tools []ToolSpec) int {
+	chars := 0
+	for _, m := range messages {
+		chars += len(m.Content) + 16 // role + framing overhead
+		for _, tc := range m.ToolCalls {
+			chars += len(tc.Function.Name) + len(tc.Function.Arguments) + 12
+		}
+		// Coarse estimate for attached images (~3400 chars ≈ 850 tokens each).
+		chars += len(m.Images) * 3400
+	}
+	for _, t := range tools {
+		chars += len(t.Function.Name) + len(t.Function.Description) + 24
+		if t.Function.Parameters != nil {
+			chars += len(fmt.Sprint(t.Function.Parameters))
+		}
+	}
+	if chars == 0 {
+		return 0
+	}
+	return (chars + 3) / 4
+}
+
+// EstimateOrCountTokens uses the provider's native TokenCounter when supported
+// and succeeds, falling back to the local chars/4 heuristic otherwise.
+func EstimateOrCountTokens(ctx context.Context, client LLMClient, req ChatRequest) (tokens int, exact bool) {
+	if tc, ok := client.(TokenCounter); ok {
+		if n, err := tc.CountTokens(ctx, req); err == nil && n > 0 {
+			return n, true
+		}
+	}
+	return EstimatePromptTokens(req.Messages, req.Tools), false
+}
+
 // CompactSummaryPrefix frames the summary as the first user message of a
 // continuation session. A user message (rather than a system row) is used so
 // every OpenAI-compatible provider accepts a user-first history and the

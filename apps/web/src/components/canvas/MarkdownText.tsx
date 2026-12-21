@@ -20,10 +20,12 @@ import {
 export function MarkdownText({
   text,
   className,
+  streaming = false,
   onSendToDocument,
 }: {
   text: string;
   className?: string;
+  streaming?: boolean;
   onSendToDocument?: (markdown: string) => void;
 }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
@@ -35,6 +37,7 @@ export function MarkdownText({
           key={`block-${index}`}
           block={block}
           index={index}
+          streaming={streaming && index === blocks.length - 1}
           onSendToDocument={onSendToDocument}
         />
       ))}
@@ -45,10 +48,12 @@ export function MarkdownText({
 function MarkdownBlockView({
   block,
   index,
+  streaming = false,
   onSendToDocument,
 }: {
   block: MarkdownBlock;
   index: number;
+  streaming?: boolean;
   onSendToDocument?: (markdown: string) => void;
 }) {
   const prefix = `b${index}`;
@@ -82,6 +87,7 @@ function MarkdownBlockView({
         <CodeBlock
           language={block.language}
           code={block.code}
+          streaming={streaming}
           onSendToDocument={onSendToDocument}
         />
       );
@@ -186,17 +192,34 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
   });
 }
 
+const STREAM_HIGHLIGHT_LINE_LIMIT = 100;
+
 function CodeBlock({
   language,
   code,
+  streaming = false,
   onSendToDocument,
 }: {
   language: string | null;
   code: string;
+  streaming?: boolean;
   onSendToDocument?: (markdown: string) => void;
 }) {
   const preferences = usePreferences();
-  const lines = useMemo(() => tokenizeCode(code, language), [code, language]);
+  // Defer expensive syntax tokenization for large live-streaming code blocks
+  // so active token bursts never block the UI thread; full highlighting runs
+  // immediately once the block settles.
+  const deferHighlight = streaming && code.split('\n').length > STREAM_HIGHLIGHT_LINE_LIMIT;
+  const lines = useMemo(
+    () =>
+      deferHighlight
+        ? code.split('\n').map((text, idx) => ({
+            number: idx + 1,
+            tokens: text ? [{ kind: 'plain' as const, text }] : [],
+          }))
+        : tokenizeCode(code, language),
+    [code, language, deferHighlight],
+  );
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const copyLabel = copied ? 'Copied' : 'Copy';

@@ -677,6 +677,16 @@ ALTER TABLE force_runs_new RENAME TO force_runs;
 CREATE INDEX IF NOT EXISTS idx_force_runs_workspace_created
   ON force_runs(workspace_id, created_at DESC) WHERE deleted_at IS NULL;`,
 	},
+	{
+		// Add explicit provider protocol routing override (auto|openai|messages)
+		// and native prompt-cache creation token tracking on runs.
+		ID: "020_provider_protocol_and_cache_creation",
+		SQL: `
+ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'auto'
+  CHECK (protocol IN ('auto', 'openai', 'messages'));
+ALTER TABLE runs ADD COLUMN cache_creation_tokens INTEGER NOT NULL DEFAULT 0
+  CHECK (cache_creation_tokens >= 0);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

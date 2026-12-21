@@ -55,6 +55,7 @@ func defaultTestSettings() services.Settings {
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "auto",
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_climin",
+		AutoCompactRatio:  services.DefaultAutoCompactRatio,
 	}
 }
 
@@ -72,16 +73,16 @@ func TestSettingsRoutesAndLiveSystem(t *testing.T) {
 		t.Fatalf("GET /settings = %+v", got)
 	}
 
-	// PATCH persists shell settings and updates the live /system report.
+	// PATCH persists shell and auto-compact settings and updates the live /system report.
 	rec = httptest.NewRecorder()
 	router.ServeHTTP(rec, authedRequest(http.MethodPatch, "/api/v1/settings", jsonBody(map[string]any{
-		"shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "off",
+		"shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "off", "auto_compact_enabled": true,
 	})))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH /settings = %d (%s)", rec.Code, rec.Body.String())
 	}
 	patched := decodeBody[services.Settings](t, rec)
-	if !patched.ShellEnabled || patched.ShellTimeoutSeconds != 120 || patched.SandboxMode != "off" {
+	if !patched.ShellEnabled || !patched.AutoCompactEnabled || patched.ShellTimeoutSeconds != 120 || patched.SandboxMode != "off" {
 		t.Fatalf("PATCH result = %+v", patched)
 	}
 
@@ -156,6 +157,7 @@ func TestSettingsShellToggleDrivesChatPolicyLive(t *testing.T) {
 		ShellEnabled: false, ShellTimeoutSeconds: 60, SandboxMode: "off",
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_climin",
+		AutoCompactRatio:  services.DefaultAutoCompactRatio,
 	}, func(current services.Settings) {
 		registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)
 	})

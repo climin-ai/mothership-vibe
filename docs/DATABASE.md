@@ -49,6 +49,7 @@ Configured OpenAI-compatible API providers (Fireworks Nexus, Climin AI Gateway, 
 | `api_key_encrypted` | `TEXT` | `DEFAULT NULL` | AES-256-GCM encrypted API key (nullable for local vLLM). |
 | `default_model` | `TEXT` | `NOT NULL` | Default model ID for this provider. |
 | `supports_vision` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (supports_vision IN (0, 1))` | Whether the default model accepts images (unknown → `0`, vision off). |
+| `protocol` | `TEXT` | `NOT NULL DEFAULT 'auto' CHECK (protocol IN ('auto', 'openai', 'messages'))` | Added in migration `020_provider_protocol_and_cache_creation`. Wire protocol override (`auto` detects from `base_url`). |
 | `is_default` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))` | `1` if the active default provider (at most one active row — partial unique index §5). |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
@@ -130,6 +131,7 @@ Telemetry and execution metrics for every streaming agent turn (`POST /api/v1/ch
 | `input_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (input_tokens >= 0)` | Prompt tokens consumed. |
 | `output_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (output_tokens >= 0)` | Completion tokens generated. |
 | `cache_read_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0)` | Cached prompt tokens read. |
+| `cache_creation_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (cache_creation_tokens >= 0)` | Added in migration `020_provider_protocol_and_cache_creation`. Prompt-cache tokens written (reported by native `/v1/messages`). |
 | `context_tokens` | `INTEGER` | `DEFAULT NULL CHECK (context_tokens >= 0)` | Tokens occupying the last model request's context (`NULL` when unknown — never a cumulative total or stand-in zero). |
 | `context_limit` | `INTEGER` | `DEFAULT NULL CHECK (context_limit > 0)` | Model context capacity when known. |
 | `tokens_per_sec` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0)` | Measured throughput (`tok/s` pill). |
@@ -831,7 +833,9 @@ INSERT OR IGNORE INTO app_settings (key, value_json) VALUES
   ('force_max_workers', '8'),
   ('force_default_workers', '3'),
   ('force_wall_clock_seconds', '1800'),
-  ('default_provider_id', '"prov_climin"');
+  ('default_provider_id', '"prov_climin"'),
+  ('auto_compact_enabled', 'false'),
+  ('auto_compact_ratio', '0.85');
 ```
 
 Climin AI Gateway routing profiles (the model IDs accepted as `default_model` / `model_id`): `climin/code-fast` (default), `climin/code-balanced`, `climin/code-reasoning` — the live `GET https://api.climin.ai/v1/models` call is the source of truth for which profiles a caller's key and plan allow.

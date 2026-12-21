@@ -46,18 +46,19 @@ type MessageDTO struct {
 
 // RunDTO is one run returned by GET /sessions/{id}/runs (docs/API.md §6.7).
 type RunDTO struct {
-	ID              string  `json:"id"`
-	ModelID         string  `json:"model_id"`
-	Status          string  `json:"status"`
-	InputTokens     int     `json:"input_tokens"`
-	OutputTokens    int     `json:"output_tokens"`
-	CacheReadTokens int     `json:"cache_read_tokens"`
-	ContextTokens   *int    `json:"context_tokens"`
-	ContextLimit    *int    `json:"context_limit"`
-	TokensPerSec    float64 `json:"tokens_per_sec"`
-	CostUSD         float64 `json:"cost_usd"`
-	DurationMS      int     `json:"duration_ms"`
-	ErrorCode       *string `json:"error_code"`
+	ID                  string  `json:"id"`
+	ModelID             string  `json:"model_id"`
+	Status              string  `json:"status"`
+	InputTokens         int     `json:"input_tokens"`
+	OutputTokens        int     `json:"output_tokens"`
+	CacheReadTokens     int     `json:"cache_read_tokens"`
+	CacheCreationTokens int     `json:"cache_creation_tokens"`
+	ContextTokens       *int    `json:"context_tokens"`
+	ContextLimit        *int    `json:"context_limit"`
+	TokensPerSec        float64 `json:"tokens_per_sec"`
+	CostUSD             float64 `json:"cost_usd"`
+	DurationMS          int     `json:"duration_ms"`
+	ErrorCode           *string `json:"error_code"`
 	// TurnSnapshotID is the pre-turn snapshot captured for this run (nil for
 	// runs that had no snapshot: chat sessions, non-git workspaces, failures).
 	TurnSnapshotID *string `json:"turn_snapshot_id"`
@@ -473,19 +474,20 @@ func (s *SessionService) Runs(ctx context.Context, sessionID string, params db.L
 	out := make([]RunDTO, 0, len(items))
 	for _, r := range items {
 		dto := RunDTO{
-			ID:              r.ID,
-			ModelID:         r.ModelID,
-			Status:          r.Status,
-			InputTokens:     r.InputTokens,
-			OutputTokens:    r.OutputTokens,
-			CacheReadTokens: r.CacheReadTokens,
-			ContextTokens:   r.ContextTokens,
-			ContextLimit:    r.ContextLimit,
-			TokensPerSec:    r.TokensPerSec,
-			CostUSD:         r.CostUSD,
-			DurationMS:      r.DurationMS,
-			ErrorCode:       r.ErrorCode,
-			CreatedAt:       r.CreatedAt,
+			ID:                  r.ID,
+			ModelID:             r.ModelID,
+			Status:              r.Status,
+			InputTokens:         r.InputTokens,
+			OutputTokens:        r.OutputTokens,
+			CacheReadTokens:     r.CacheReadTokens,
+			CacheCreationTokens: r.CacheCreationTokens,
+			ContextTokens:       r.ContextTokens,
+			ContextLimit:        r.ContextLimit,
+			TokensPerSec:        r.TokensPerSec,
+			CostUSD:             r.CostUSD,
+			DurationMS:          r.DurationMS,
+			ErrorCode:           r.ErrorCode,
+			CreatedAt:           r.CreatedAt,
 		}
 		if snap, ok := byRun[r.ID]; ok {
 			id := snap.ID

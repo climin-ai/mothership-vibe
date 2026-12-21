@@ -173,7 +173,9 @@ export function SettingsDialog({
 
   // P2.7 — Shell & Sandbox settings (app_settings via GET/PATCH /settings).
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
-  const [shellSaving, setShellSaving] = useState<'toggle' | 'timeout' | 'mode' | null>(null);
+  const [shellSaving, setShellSaving] = useState<
+    'toggle' | 'timeout' | 'mode' | 'auto_compact' | null
+  >(null);
   const [shellError, setShellError] = useState<string | null>(null);
   const [shellNotice, setShellNotice] = useState<string | null>(null);
   const [timeoutDraft, setTimeoutDraft] = useState('60');
@@ -622,7 +624,7 @@ export function SettingsDialog({
 
   async function applyShellPatch(
     patch: SettingsPatch,
-    kind: 'toggle' | 'timeout' | 'mode',
+    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact',
   ): Promise<void> {
     if (shellSaving) return;
     setShellSaving(kind);
@@ -632,7 +634,7 @@ export function SettingsDialog({
       const next = await api.settings.update(patch);
       setAppSettings(next);
       setTimeoutDraft(String(next.shell_timeout_seconds));
-      setShellNotice('Shell settings saved.');
+      setShellNotice(kind === 'auto_compact' ? 'Settings saved.' : 'Shell settings saved.');
       // Refresh /system so the composer, status strip and sandbox status show
       // the new policy immediately.
       void refreshSystem();
@@ -1741,6 +1743,103 @@ export function SettingsDialog({
                           ? `Available on this host: ${system.shell.available.length > 0 ? system.shell.available.join(', ') : 'none'}`
                           : 'Could not read the sandbox capabilities.'}
                       </p>
+                    </div>
+
+                    <div className="mt-3 sm:col-span-2">
+                      <SectionHeading
+                        title="Context"
+                        description="Control how long conversations stay within the model context window."
+                      />
+                    </div>
+
+                    <div className="rounded-md border border-border bg-card p-3 sm:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="label-micro">Auto-compact</p>
+                          <p className="mt-1 text-ui text-foreground">
+                            {appSettings
+                              ? appSettings.auto_compact_enabled
+                                ? 'Automatic mid-run compaction on'
+                                : 'Recommend only (off)'
+                              : 'Loading…'}
+                          </p>
+                          <p className="mt-1 text-micro text-muted-foreground">
+                            Summarize older messages automatically when a turn approaches the
+                            configured threshold. Off by default — you still get a warning banner to
+                            compact manually.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(appSettings?.auto_compact_enabled)}
+                          aria-label="Automatically compact context mid-run"
+                          disabled={!appSettings || shellSaving !== null}
+                          onClick={() => {
+                            if (appSettings) {
+                              void applyShellPatch(
+                                { auto_compact_enabled: !appSettings.auto_compact_enabled },
+                                'auto_compact',
+                              );
+                            }
+                          }}
+                          className={cn(
+                            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                            appSettings?.auto_compact_enabled
+                              ? 'border-primary-border bg-primary'
+                              : 'border-border bg-muted',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'inline-block h-4 w-4 rounded-full bg-card shadow-highlight transition-transform duration-150',
+                              appSettings?.auto_compact_enabled
+                                ? 'translate-x-5'
+                                : 'translate-x-1',
+                            )}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="mt-3 border-t border-border pt-3">
+                        <p className="label-micro">Compaction threshold</p>
+                        <div
+                          role="radiogroup"
+                          aria-label="Compaction threshold"
+                          className="mt-1.5 flex flex-wrap gap-1.5"
+                        >
+                          {[0.7, 0.8, 0.85, 0.9].map((ratio) => {
+                            const selected =
+                              Math.abs((appSettings?.auto_compact_ratio ?? 0.85) - ratio) < 0.01;
+                            return (
+                              <button
+                                key={ratio}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={!appSettings || shellSaving !== null}
+                                onClick={() => {
+                                  if (appSettings && !selected) {
+                                    void applyShellPatch(
+                                      { auto_compact_ratio: ratio },
+                                      'auto_compact',
+                                    );
+                                  }
+                                }}
+                                className={cn(
+                                  'rounded-md border px-2.5 py-1 font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                                  selected
+                                    ? 'border-primary-border bg-primary-surface text-primary-text'
+                                    : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                                )}
+                              >
+                                {Math.round(ratio * 100)}%
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
 
                     {shellError ? (

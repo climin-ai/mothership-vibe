@@ -166,6 +166,8 @@ Response envelope for every list:
   "api_key": "sk-...",
   "default_model": "auto",
   "supports_vision": false,
+  "protocol": "auto",
+  "effective_protocol": "openai",
   "is_default": false
 }
 ```
@@ -452,7 +454,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **200 response:**
 ```json
 { "items": [ { "id": "run_...", "model_id": "climin/code-fast", "status": "completed", "input_tokens": 4200, "output_tokens": 880,
-  "cache_read_tokens": 3000, "context_tokens": 5080, "context_limit": 1000000, "tokens_per_sec": 142.5,
+  "cache_read_tokens": 3000, "cache_creation_tokens": 0, "context_tokens": 5080, "context_limit": 1000000, "tokens_per_sec": 142.5,
   "cost_usd": 0.0, "duration_ms": 6175, "error_code": null,
   "turn_snapshot_id": "ts_...", "turn_reverted_at": null, "created_at": "2026-12-19T11:05:00.000Z" } ],
   "next_cursor": null, "has_more": false }
@@ -594,7 +596,9 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   - `reasoning-start` / `reasoning-delta` / `reasoning-end` — reasoning deltas
   - `tool-input-start` / `tool-input-delta` / `tool-input-available` / `tool-output-available` / `tool-output-error` — tool calls and results (tool names from the locked 7; plus `ask_user` when vibe.md VB-11 ships — see §15)
   - `data-approval` — `{ "run_id": "...", "tool_call_id": "...", "tool_name": "run_command", "args": {...}, "reason": "...", "resource_pattern": "git *" }`; stream pauses until §7.3 is called (`resource_pattern` is the pattern offered for `remember: true`)
-  - `data-telemetry` — `{ "tokens_per_sec": 142.5, "input_tokens": 4200, "output_tokens": 880, "context_tokens": 5080 }`
+  - `data-telemetry` — `{ "tokens_per_sec": 142.5, "input_tokens": 4200, "output_tokens": 880, "cache_read_tokens": 3000, "cache_creation_tokens": 1200, "context_tokens": 5080 }`
+  - `data-citation` — `{ "type"?: "...", "cited_text"?: "...", "url"?: "...", "title"?: "...", "document_title"?: "..." }`; emitted from native `/v1/messages` `citations_delta` chunks and persisted in assistant `parts_json`
+  - `data-compact` — `{ "event": "compact_recommended" | "auto_compacted", "context_tokens": 112000, "context_limit": 128000, "summary"?: "..." }`; emitted when the pre-flight context estimate crosses the compaction threshold (`compact_recommended`, UI prompts the user to compact) or after mid-run auto-compaction (`auto_compacted`, includes `summary` and persists as a collapsible marker row in the thread)
   - `data-run` — `{ "run_id": "run_...", "status": "running" | "completed" | "aborted" | "failed", "error_code": null }`
   - (planned — vibe.md, see §15) `data-summary` (VB-1), `data-plan` (VB-2), `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape
   - `error` — `{ "code": "...", "message": "..." }` then stream closes
@@ -851,13 +855,13 @@ The captain runs in the main workspace with `read_only` permission and its own t
 ## 10. Endpoints — Settings
 
 ### 10.1 `GET /api/v1/settings`
-* **Purpose:** Read app-level settings (shell toggle, timeout, sandbox mode, Force defaults, default provider).
+* **Purpose:** Read app-level settings (shell toggle, timeout, sandbox mode, Force defaults, default provider, auto-compact toggle).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 E3/G5, Settings · `app_settings`.
 * **200 response:**
 ```json
 { "shell_enabled": false, "shell_timeout_seconds": 60, "sandbox_mode": "auto",
   "force_max_workers": 8, "force_default_workers": 3, "force_wall_clock_seconds": 1800,
-  "default_provider_id": "prov_climin" }
+  "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.85 }
 ```
 * **Errors:** `401`, `500`.
 
@@ -866,9 +870,9 @@ The captain runs in the main workspace with `read_only` permission and its own t
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 E3/G5 · `app_settings`.
 * **Request body (partial):**
 ```json
-{ "shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "bwrap", "default_provider_id": "prov_climin" }
+{ "shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "bwrap", "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.8 }
 ```
-Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` strict boolean; `default_provider_id` must be non-empty and name an existing (non-deleted) provider — the change runs through the provider service first (`providers.is_default` is cleared on the others and set on the new one) and is rejected with `404 NOT_FOUND` when the provider does not exist, leaving the settings untouched. Provider-side default changes (`POST/PATCH/DELETE /providers`) mirror back into `app_settings.default_provider_id`, so `GET /settings` and `GET /system` always agree with `providers.is_default`.
+Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` and `auto_compact_enabled` strict booleans; `auto_compact_ratio` 0.5–0.95; `default_provider_id` must be non-empty and name an existing (non-deleted) provider — the change runs through the provider service first (`providers.is_default` is cleared on the others and set on the new one) and is rejected with `404 NOT_FOUND` when the provider does not exist, leaving the settings untouched. Provider-side default changes (`POST/PATCH/DELETE /providers`) mirror back into `app_settings.default_provider_id`, so `GET /settings` and `GET /system` always agree with `providers.is_default`.
 * **200 response:** full settings object.
 * **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND` (unknown `default_provider_id`), `401`, `500`.
 
@@ -902,7 +906,7 @@ Single-user desktop app: limits are guardrails against runaway loops, not multi-
 | `POST /api/v1/sessions/{id}/compact` | 10 requests | 1 min |
 | `GET /api/v1/health` | unlimited | — |
 
-Force runs have their own in-run budgets (worker count, turns per worker, wall-clock, token ceiling) enforced by the Force runtime and surfaced as `event: budget` on `/force/{id}/stream`.
+Force runs have their own in-run budgets (worker count, turns per worker, wall-clock timeout) enforced by the Force runtime and surfaced as `event: budget` on `/force/{id}/stream`. There is no app-side token ceiling (`token_ceiling` is always `0`); provider account limits stop runs with `PROVIDER_LIMIT` (see §9.1).
 
 ---
 
@@ -911,7 +915,7 @@ Force runs have their own in-run budgets (worker count, turns per worker, wall-c
 1. **URL prefix is the version:** all routes live under `/api/v1`. There is no header-based versioning.
 2. **Additive changes stay in v1:** new endpoints, new optional request fields, new response fields, new enum values that clients can ignore (clients must tolerate unknown fields and unknown enum values). A new required field or a changed field meaning is **breaking**.
 3. **Breaking changes → `/api/v2`:** route removal/rename, response shape change, enum narrowing, auth model change. v1 remains served until the app ships a migration (desktop app: old and new sidecar are never mixed — the SPA and sidecar ship together, but the rule still applies to the documented contract).
-4. **SSE event schema:** `data-run` / `data-approval` / `data-telemetry` / `error` / `finish` chunk `type` values are versioned with the API; new chunk types are additive. The UI Message Stream chunk shapes follow the pinned `ai` / `@ai-sdk/react` version in `apps/web/package.json`.
+4. **SSE event schema:** `data-run` / `data-approval` / `data-telemetry` / `data-compact` / `error` / `finish` chunk `type` values are versioned with the API; new chunk types are additive. The UI Message Stream chunk shapes follow the pinned `ai` / `@ai-sdk/react` version in `apps/web/package.json`.
 5. **Deprecation:** a deprecated v1 endpoint returns `Deprecation: true` and `Sunset: <date>` headers and keeps working for at least one minor release. No deprecated endpoints exist at v1.0.
 6. **Contract tests:** `packages/shared` Zod schemas are the TS reference; Go structs mirror them and golden tests (`internal/httpapi/__tests__`) assert response shapes. Any PRD feature or DATABASE table change updates this file and the shared schemas together.
 7. **Error format is frozen:** `{ "error": { "code", "message", "details"? } }` with the codes in §1.3 is part of the v1 contract and cannot change without `/api/v2`.

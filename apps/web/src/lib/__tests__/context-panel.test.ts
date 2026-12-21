@@ -55,7 +55,9 @@ describe('ContextPanel (P3.8)', () => {
   it('derives cached tokens from the runs list so telemetry matches /runs', () => {
     const apiSource = source('lib/api.ts');
     expect(apiSource).toContain('const cacheReadTokens = runs.items.reduce(');
-    expect(apiSource).toContain('session: { ...session, cache_read_tokens: cacheReadTokens }');
+    expect(apiSource).toContain('const cacheCreationTokens = runs.items.reduce(');
+    expect(apiSource).toContain('cache_read_tokens: cacheReadTokens');
+    expect(apiSource).toContain('cache_creation_tokens: cacheCreationTokens');
   });
 
   it('switches to the continuation session returned by /compact', () => {

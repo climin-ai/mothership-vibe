@@ -389,3 +389,31 @@ func TestModelsLiveCacheAndFallback(t *testing.T) {
 		t.Fatalf("bad-key models = %+v", res)
 	}
 }
+
+func TestFetchLiveModelsUsesMessagesHeadersForNativeEndpoint(t *testing.T) {
+	var gotPath, gotAPIKey, gotVersion, gotAuth atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath.Store(r.URL.Path)
+		gotAPIKey.Store(r.Header.Get("x-api-key"))
+		gotVersion.Store(r.Header.Get("anthropic-version"))
+		gotAuth.Store(r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"msg-model-1","display_name":"Message Model 1","context_length":200000}]}`))
+	}))
+	defer srv.Close()
+
+	env := newProviderTestEnv(t, srv.Client())
+	models, err := env.svc.fetchLiveModels(context.Background(), srv.URL+"/v1/messages", "native-key")
+	if err != nil {
+		t.Fatalf("fetchLiveModels: %v", err)
+	}
+	if gotPath.Load() != "/v1/models" {
+		t.Fatalf("path = %v, want /v1/models", gotPath.Load())
+	}
+	if gotAPIKey.Load() != "native-key" || gotVersion.Load() == "" || gotAuth.Load() != "" {
+		t.Fatalf("headers: x-api-key=%v anthropic-version=%v auth=%v", gotAPIKey.Load(), gotVersion.Load(), gotAuth.Load())
+	}
+	if len(models) != 1 || models[0].ID != "msg-model-1" || models[0].Name != "Message Model 1" || models[0].ContextLength != 200000 {
+		t.Fatalf("models = %+v", models)
+	}
+}

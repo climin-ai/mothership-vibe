@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,11 +22,13 @@ import (
 // Images holds inline image attachments for vision models; it is serialized
 // as content parts by MarshalJSON (see multimodal.go) and never persisted.
 type Message struct {
-	Role       string      `json:"role"`
-	Content    string      `json:"content,omitempty"`
-	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
-	ToolCallID string      `json:"tool_call_id,omitempty"`
-	Images     []ImagePart `json:"-"`
+	Role              string      `json:"role"`
+	Content           string      `json:"content,omitempty"`
+	ToolCalls         []ToolCall  `json:"tool_calls,omitempty"`
+	ToolCallID        string      `json:"tool_call_id,omitempty"`
+	Images            []ImagePart `json:"-"`
+	Thinking          string      `json:"-"`
+	ThinkingSignature string      `json:"-"`
 }
 
 // ToolCall is an assistant tool invocation.
@@ -56,14 +59,29 @@ type FunctionSpec struct {
 
 // Usage is the token accounting reported by the provider.
 type Usage struct {
-	InputTokens     int `json:"input_tokens"`
-	OutputTokens    int `json:"output_tokens"`
-	CacheReadTokens int `json:"cache_read_tokens"`
+	InputTokens         int `json:"input_tokens"`
+	OutputTokens        int `json:"output_tokens"`
+	CacheReadTokens     int `json:"cache_read_tokens"`
+	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+}
+
+// Citation carries one source citation emitted during streaming (e.g., native
+// /v1/messages citations_delta events).
+type Citation struct {
+	Type           string `json:"type,omitempty"`
+	CitedText      string `json:"cited_text,omitempty"`
+	URL            string `json:"url,omitempty"`
+	Title          string `json:"title,omitempty"`
+	DocumentIndex  *int   `json:"document_index,omitempty"`
+	DocumentTitle  string `json:"document_title,omitempty"`
+	StartCharIndex *int   `json:"start_char_index,omitempty"`
+	EndCharIndex   *int   `json:"end_char_index,omitempty"`
 }
 
 // ChatRequest is one streaming chat-completions call.
 type ChatRequest struct {
 	BaseURL         string
+	Protocol        string
 	APIKey          string
 	Model           string
 	ReasoningEffort string
@@ -73,17 +91,20 @@ type ChatRequest struct {
 
 // ChatResult is the completed assistant turn.
 type ChatResult struct {
-	Content      string
-	Reasoning    string
-	ToolCalls    []ToolCall
-	FinishReason string
-	Usage        Usage
+	Content           string
+	Reasoning         string
+	ThinkingSignature string
+	Citations         []Citation
+	ToolCalls         []ToolCall
+	FinishReason      string
+	Usage             Usage
 }
 
 // StreamEvent is one incremental delta passed to the caller.
 type StreamEvent struct {
-	Type           string // text_delta | reasoning_delta | tool_call_delta
+	Type           string // text_delta | reasoning_delta | tool_call_delta | citation_delta
 	Text           string
+	Citation       *Citation
 	Index          int
 	ID             string
 	Name           string
@@ -94,11 +115,18 @@ const (
 	EventTextDelta      = "text_delta"
 	EventReasoningDelta = "reasoning_delta"
 	EventToolCallDelta  = "tool_call_delta"
+	EventCitationDelta  = "citation_delta"
 )
 
 // LLMClient is the swappable model client interface.
 type LLMClient interface {
 	StreamChat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResult, error)
+}
+
+// TokenCounter is optionally implemented by LLMClient adapters that provide a
+// native server-side token-counting endpoint (e.g., /v1/messages/count_tokens).
+type TokenCounter interface {
+	CountTokens(ctx context.Context, req ChatRequest) (int, error)
 }
 
 // OpenAIClient talks to any OpenAI-compatible /chat/completions endpoint.
@@ -272,7 +300,8 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 			if ctx.Err() != nil || attempt == retries {
 				return ChatResult{}, fmt.Errorf("provider request failed: %w", lastErr)
 			}
-			sleepFn(backoff(c.RetryBase, attempt, ""))
+			derrResp := retryDelay(c.RetryBase, attempt, nil)
+			sleepFn(derrResp)
 			continue
 		}
 
@@ -289,11 +318,11 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 		}
 		lastStatus, lastBody = resp.StatusCode, msg
 		lastErr = fmt.Errorf("provider returned HTTP %d%s", resp.StatusCode, formatProviderMessage(msg))
-		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		retryable := shouldRetryStatus(resp.StatusCode, resp.Header)
 		if !retryable || attempt == retries || ctx.Err() != nil {
 			return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
 		}
-		sleepFn(backoff(c.RetryBase, attempt, resp.Header.Get("Retry-After")))
+		sleepFn(retryDelay(c.RetryBase, attempt, resp.Header))
 	}
 	return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
 }
@@ -314,24 +343,88 @@ func formatProviderMessage(msg string) string {
 	return ": " + msg
 }
 
-func backoff(base time.Duration, attempt int, retryAfter string) time.Duration {
-	if retryAfter != "" {
-		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs >= 0 {
-			d := time.Duration(secs) * time.Second
-			if d > 30*time.Second {
-				d = 30 * time.Second
+// shouldRetryStatus decides whether an HTTP failure should be retried:
+// honors `x-should-retry: false` (explicit server opt-out) and retries 409,
+// 429 and 5xx (including 529 overloaded).
+func shouldRetryStatus(status int, headers http.Header) bool {
+	if headers != nil && strings.EqualFold(strings.TrimSpace(headers.Get("x-should-retry")), "false") {
+		return false
+	}
+	return status == http.StatusConflict ||
+		status == http.StatusTooManyRequests ||
+		status >= 500
+}
+
+const maxRetryDelay = 30 * time.Second
+const maxBackoffDelay = 8 * time.Second
+
+// retryDelay computes the retry wait duration: honors `retry-after-ms`, then
+// `Retry-After` (numeric seconds or HTTP-date), falling back to exponential
+// backoff capped at 8s with 0–25% downward jitter to prevent thundering herds.
+func retryDelay(base time.Duration, attempt int, headers http.Header) time.Duration {
+	if headers != nil {
+		if rawMS := strings.TrimSpace(headers.Get("retry-after-ms")); rawMS != "" {
+			if ms, err := strconv.ParseFloat(rawMS, 64); err == nil && ms >= 0 {
+				return clampDuration(time.Duration(ms*float64(time.Millisecond)), maxRetryDelay)
 			}
-			return d
+		}
+		if rawAfter := strings.TrimSpace(headers.Get("Retry-After")); rawAfter != "" {
+			if secs, err := strconv.ParseFloat(rawAfter, 64); err == nil && secs >= 0 {
+				return clampDuration(time.Duration(secs*float64(time.Second)), maxRetryDelay)
+			}
+			if when, err := http.ParseTime(rawAfter); err == nil {
+				d := time.Until(when)
+				if d < 0 {
+					d = 0
+				}
+				return clampDuration(d, maxRetryDelay)
+			}
 		}
 	}
+	return jitteredBackoff(base, attempt, rand.Float64())
+}
+
+// jitteredBackoff computes exponential backoff capped at maxBackoffDelay with
+// downward jitter of up to 25% (factor in [0, 1)).
+func jitteredBackoff(base time.Duration, attempt int, factor float64) time.Duration {
 	if base <= 0 {
-		base = 250 * time.Millisecond
+		base = 500 * time.Millisecond
+	}
+	if attempt < 0 {
+		attempt = 0
 	}
 	d := base << attempt
-	if d > 5*time.Second {
-		d = 5 * time.Second
+	if d <= 0 || d > maxBackoffDelay {
+		d = maxBackoffDelay
+	}
+	if factor < 0 {
+		factor = 0
+	}
+	if factor > 1 {
+		factor = 1
+	}
+	jitter := 1.0 - factor*0.25
+	return time.Duration(float64(d) * jitter)
+}
+
+func clampDuration(d, max time.Duration) time.Duration {
+	if d < 0 {
+		return 0
+	}
+	if d > max {
+		return max
 	}
 	return d
+}
+
+// backoff keeps compatibility for callers passing a raw Retry-After string.
+func backoff(base time.Duration, attempt int, retryAfter string) time.Duration {
+	var h http.Header
+	if retryAfter != "" {
+		h = make(http.Header)
+		h.Set("Retry-After", retryAfter)
+	}
+	return retryDelay(base, attempt, h)
 }
 
 // parseSSEStream consumes an OpenAI-compatible SSE stream.

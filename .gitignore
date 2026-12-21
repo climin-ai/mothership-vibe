@@ -61,3 +61,9 @@ apps/server-go/bin/
 # Project-native skill vendored build (required offline)
 !.claude/skills/hey-hi-hello/dist/
 !.claude/skills/hey-hi-hello/dist/**
+
+# Local security audit reports
+audit/
+
+# Local architecture comparison report
+docs/architecture_comparison_report.md

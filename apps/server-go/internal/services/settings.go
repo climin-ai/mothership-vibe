@@ -12,24 +12,28 @@ import (
 
 // Settings is the app-level settings object (docs/API.md §10, app_settings).
 type Settings struct {
-	ShellEnabled          bool   `json:"shell_enabled"`
-	ShellTimeoutSeconds   int    `json:"shell_timeout_seconds"`
-	SandboxMode           string `json:"sandbox_mode"`
-	ForceMaxWorkers       int    `json:"force_max_workers"`
-	ForceDefaultWorkers   int    `json:"force_default_workers"`
-	ForceWallClockSeconds int    `json:"force_wall_clock_seconds"`
-	DefaultProviderID     string `json:"default_provider_id"`
+	ShellEnabled          bool    `json:"shell_enabled"`
+	ShellTimeoutSeconds   int     `json:"shell_timeout_seconds"`
+	SandboxMode           string  `json:"sandbox_mode"`
+	ForceMaxWorkers       int     `json:"force_max_workers"`
+	ForceDefaultWorkers   int     `json:"force_default_workers"`
+	ForceWallClockSeconds int     `json:"force_wall_clock_seconds"`
+	DefaultProviderID     string  `json:"default_provider_id"`
+	AutoCompactEnabled    bool    `json:"auto_compact_enabled"`
+	AutoCompactRatio      float64 `json:"auto_compact_ratio"`
 }
 
 // SettingsPatch is a partial settings update; nil fields are left unchanged.
 type SettingsPatch struct {
-	ShellEnabled          *bool   `json:"shell_enabled"`
-	ShellTimeoutSeconds   *int    `json:"shell_timeout_seconds"`
-	SandboxMode           *string `json:"sandbox_mode"`
-	ForceMaxWorkers       *int    `json:"force_max_workers"`
-	ForceDefaultWorkers   *int    `json:"force_default_workers"`
-	ForceWallClockSeconds *int    `json:"force_wall_clock_seconds"`
-	DefaultProviderID     *string `json:"default_provider_id"`
+	ShellEnabled          *bool    `json:"shell_enabled"`
+	ShellTimeoutSeconds   *int     `json:"shell_timeout_seconds"`
+	SandboxMode           *string  `json:"sandbox_mode"`
+	ForceMaxWorkers       *int     `json:"force_max_workers"`
+	ForceDefaultWorkers   *int     `json:"force_default_workers"`
+	ForceWallClockSeconds *int     `json:"force_wall_clock_seconds"`
+	DefaultProviderID     *string  `json:"default_provider_id"`
+	AutoCompactEnabled    *bool    `json:"auto_compact_enabled"`
+	AutoCompactRatio      *float64 `json:"auto_compact_ratio"`
 }
 
 // Settings bounds (docs/API.md §10.2).
@@ -40,6 +44,9 @@ const (
 	MaxForceWorkers          = 8
 	MinForceWallClockSeconds = 60
 	MaxForceWallClockSeconds = 86_400
+	MinAutoCompactRatio      = 0.5
+	MaxAutoCompactRatio      = 0.95
+	DefaultAutoCompactRatio  = 0.85
 )
 
 // SettingsService owns the app_settings table: defaults come from the
@@ -81,6 +88,9 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if strings.TrimSpace(defaults.DefaultProviderID) == "" {
 		defaults.DefaultProviderID = "prov_climin"
+	}
+	if defaults.AutoCompactRatio < MinAutoCompactRatio || defaults.AutoCompactRatio > MaxAutoCompactRatio {
+		defaults.AutoCompactRatio = DefaultAutoCompactRatio
 	}
 
 	stored, err := q.ListSettings(ctx)
@@ -130,7 +140,16 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	if err := apply("default_provider_id", &current.DefaultProviderID, defaults.DefaultProviderID); err != nil {
 		return nil, err
 	}
+	if err := apply("auto_compact_enabled", &current.AutoCompactEnabled, defaults.AutoCompactEnabled); err != nil {
+		return nil, err
+	}
+	if err := apply("auto_compact_ratio", &current.AutoCompactRatio, defaults.AutoCompactRatio); err != nil {
+		return nil, err
+	}
 	// Repair out-of-range persisted values to their defaults (fail safe).
+	if current.AutoCompactRatio < MinAutoCompactRatio || current.AutoCompactRatio > MaxAutoCompactRatio {
+		current.AutoCompactRatio = defaults.AutoCompactRatio
+	}
 	if current.ShellTimeoutSeconds < MinShellTimeoutSeconds || current.ShellTimeoutSeconds > MaxShellTimeoutSeconds {
 		current.ShellTimeoutSeconds = defaults.ShellTimeoutSeconds
 	}
@@ -297,6 +316,18 @@ func applySettingsPatch(current Settings, patch SettingsPatch) (next Settings, c
 		}
 		next.DefaultProviderID = v
 		changed["default_provider_id"] = v
+	}
+	if patch.AutoCompactEnabled != nil {
+		next.AutoCompactEnabled = *patch.AutoCompactEnabled
+		changed["auto_compact_enabled"] = next.AutoCompactEnabled
+	}
+	if patch.AutoCompactRatio != nil {
+		v := *patch.AutoCompactRatio
+		if v < MinAutoCompactRatio || v > MaxAutoCompactRatio {
+			return Settings{}, nil, false, validationErr("auto_compact_ratio must be between %.2f and %.2f", MinAutoCompactRatio, MaxAutoCompactRatio)
+		}
+		next.AutoCompactRatio = v
+		changed["auto_compact_ratio"] = v
 	}
 	return next, changed, defaultChanged, nil
 }
