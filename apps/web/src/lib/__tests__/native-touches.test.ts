@@ -90,7 +90,8 @@ describe('P3.10 Settings sections + native wiring contracts', () => {
   const settings = source('components/settings/SettingsDialog.tsx');
 
   it('has a dedicated Security section separate from Commands', () => {
-    expect(settings).toContain("{ id: 'security', label: 'Security' }");
+    const sections = source('lib/settings-sections.ts');
+    expect(sections).toContain("{ id: 'security', label: 'Security' }");
     expect(settings).toContain("activeSection === 'security'");
     expect(settings).toContain('title="Security"');
     expect(settings).toContain('Keyring');

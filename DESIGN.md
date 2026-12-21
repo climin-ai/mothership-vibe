@@ -486,7 +486,7 @@ Data widgets show telemetry only — they never carry actions other than opening
 
 ---
 
-### 5.15 Cockpit cards (cockpit.md — planned, Phase 7)
+### 5.15 Cockpit cards (cockpit.md — C0 built, C1–C3 planned, Phase 7)
 
 The Cockpit (DESIGN.md §6.9, [cockpit.md](cockpit.md)) uses two card kinds on the `--background` canvas over the ambient `--gradient-mesh` band behind its header only.
 
@@ -584,7 +584,7 @@ All dialogs use the shared bordered-header pattern: `showCloseButton={false}` on
 * Tray menu: `Open` (raise/focus the window; left-clicking the icon does the same), `Open Folder…` (raise + run the File → Open Folder… action), `Quit`.
 * Window title: `Mothership Vibe` — optionally `Mothership Vibe — <workspace>`.
 
-### 6.9 Cockpit — landing dashboard (cockpit.md — planned, Phase 7 C0–C3)
+### 6.9 Cockpit — landing dashboard (cockpit.md — C0 built, C1–C3 planned, Phase 7)
 1. **Placement:** the Cockpit replaces the main canvas inside the Vibe Shell; the rail stays so sessions remain one click away. It is the default view on launch while the "Open Cockpit on launch" preference is on; turning it off reopens the last session at startup.
 2. **Header:** `Cockpit` (`text-display`) and, when a session exists, a quiet `Continue: <most recent session>` link (hidden when there is none). A `--gradient-mesh` band sits behind the header only (DESIGN.md §2.1).
 3. **Three mode cards** (Chat / Code / Vibe) per §5.15 — Start flows: Chat creates a chat session and opens it; Code and Vibe open the folder step (recent workspaces + `Open folder…`; Cancel returns to the Cockpit with nothing created), then create a `code` / `vibe` session. With no provider key, Start leads to provider setup first, then continues into the chosen mode. Vibe is disabled with `Coming soon` until VB-0 ships.

@@ -11,6 +11,11 @@ import {
   type ReasoningEffort,
 } from '@mothership/shared';
 import { ApiClientError, api, type AppSettings, type SettingsPatch } from '@/lib/api';
+import {
+  SETTINGS_SECTIONS,
+  SETTINGS_SECTION_GROUPS,
+  type SettingsSection,
+} from '@/lib/settings-sections';
 import { notifySettingsChanged } from '@/lib/settings-sync';
 import { cn, formatBytes } from '@/lib/utils';
 import {
@@ -46,36 +51,10 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * Commands, Security and About. The Appearance radio group preserves the E4
  * WCAG-verified ARIA/keyboard contract verbatim.
  */
-type SettingsSection =
-  | 'preferences'
-  | 'appearance'
-  | 'shortcuts'
-  | 'providers'
-  | 'models'
-  | 'projects'
-  | 'server'
-  | 'security'
-  | 'about';
-
-const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: 'preferences', label: 'General' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'shortcuts', label: 'Shortcuts' },
-  { id: 'providers', label: 'AI providers' },
-  { id: 'models', label: 'Models' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'server', label: 'Commands' },
-  { id: 'security', label: 'Security' },
-  { id: 'about', label: 'About' },
-];
+const SECTIONS = SETTINGS_SECTIONS;
 
 /** Visual grouping in the settings rail, separated by hairlines. */
-const SECTION_GROUPS: ReadonlyArray<ReadonlyArray<SettingsSection>> = [
-  ['preferences', 'appearance', 'shortcuts'],
-  ['providers', 'models'],
-  ['projects', 'server', 'security'],
-  ['about'],
-];
+const SECTION_GROUPS = SETTINGS_SECTION_GROUPS;
 
 const OPTIONS: Array<{ value: ThemePreference; label: string; description: string }> = [
   { value: 'dark', label: 'Dark', description: 'Dark theme' },
@@ -137,6 +116,8 @@ export function SettingsDialog({
     settingsOpen,
     setSettingsOpen,
     settingsTrigger,
+    settingsSection,
+    clearSettingsSection,
     workspaces,
     system,
     healthy,
@@ -297,9 +278,14 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (!settingsOpen) return;
+    if (settingsSection) {
+      setSectionQuery('');
+      setActiveSection(settingsSection);
+      clearSettingsSection();
+    }
     // Move focus into the full-pane Settings workspace when it opens.
     panelRef.current?.focus();
-  }, [settingsOpen]);
+  }, [settingsOpen, settingsSection, clearSettingsSection]);
 
   // Escape (event.key === 'Escape') closes only the topmost Settings layer. A
   // nested confirm dialog (removeOpen) owns Escape itself; inline confirm/connect
@@ -2035,6 +2021,21 @@ export function SettingsDialog({
                         secrets are never written to SQLite or returned by the API.
                       </p>
                     </div>
+                  </div>
+                </>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'usage' ? (
+                <>
+                  <SectionHeading
+                    title="Usage"
+                    description="Local token usage across sessions and providers."
+                  />
+                  <div className="rounded-lg border border-border bg-card p-4">
+                    <p className="font-mono text-title tabular-nums text-foreground">—</p>
+                    <p className="mt-1 text-ui text-muted-foreground">
+                      No usage yet. Start a session to see it here.
+                    </p>
                   </div>
                 </>
               ) : null}

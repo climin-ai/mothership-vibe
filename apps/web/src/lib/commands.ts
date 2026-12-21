@@ -10,6 +10,7 @@ import { shortcutKeys } from './shortcuts';
 export type CommandGroup = 'Commands' | 'Sessions' | 'Workspaces' | 'Files' | 'Models';
 
 export type CommandIcon =
+  | 'home'
   | 'plus'
   | 'chat'
   | 'folder'
@@ -38,6 +39,7 @@ export interface CommandItem {
 }
 
 export interface CommandActions {
+  goToCockpit: () => void;
   newSession: () => void;
   newChat: () => void;
   openFolder: () => void;
@@ -97,6 +99,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       : undefined;
 
   return [
+    command('go-to-cockpit', 'Go to Cockpit', 'home', null, actions.goToCockpit),
     command(
       'new-session',
       'New session',

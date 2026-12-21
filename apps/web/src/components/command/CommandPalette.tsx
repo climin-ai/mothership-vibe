@@ -13,6 +13,7 @@ import {
   Command,
   FileText,
   FolderOpen,
+  Home,
   Plus,
   Search,
   Settings,
@@ -40,6 +41,7 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { useOpenFolder } from '@/hooks/use-open-folder';
 import { useCommandStore, type PaletteMode, type PaletteScope } from '@/store/command-store';
 import { kbdClass } from '@/components/ui/kbd';
+import { useAppViewStore } from '@/store/app-view-store';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -52,6 +54,8 @@ const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
 
 function CommandGlyph({ icon }: { icon: CommandIcon }) {
   switch (icon) {
+    case 'home':
+      return <Home aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />;
     case 'plus':
       return <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />;
     case 'chat':
@@ -108,6 +112,7 @@ function sessionItem(session: SessionDto, run: () => void): CommandItem {
  */
 export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: () => void }) {
   const { query, setQuery, scope, setScope } = useCommandStore();
+  const { goToCockpit, goToWorkspace } = useAppViewStore();
   const {
     workspaces,
     activeWorkspace,
@@ -210,8 +215,17 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
     () =>
       buildCommands({
         actions: {
-          newSession: () => closeAnd(() => void createSession()),
-          newChat: () => closeAnd(() => void createChatSession()),
+          goToCockpit: () => closeAnd(goToCockpit),
+          newSession: () =>
+            closeAnd(() => {
+              void createSession();
+              goToWorkspace();
+            }),
+          newChat: () =>
+            closeAnd(() => {
+              void createChatSession();
+              goToWorkspace();
+            }),
           openFolder: () => closeAnd(() => void openFolder()),
           toggleRail: () => closeAnd(toggleRail),
           toggleInspector: () => closeAnd(toggleInspector),
@@ -242,6 +256,8 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
       }),
     [
       closeAnd,
+      goToCockpit,
+      goToWorkspace,
       createSession,
       createChatSession,
       openFolder,

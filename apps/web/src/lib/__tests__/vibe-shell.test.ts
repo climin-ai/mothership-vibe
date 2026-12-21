@@ -52,6 +52,7 @@ function workspace(overrides: Partial<WorkspaceDto> = {}): WorkspaceDto {
 }
 
 const noopActions: CommandActions = {
+  goToCockpit: () => undefined,
   newSession: () => undefined,
   newChat: () => undefined,
   openFolder: () => undefined,
@@ -119,6 +120,7 @@ describe('Vibe Shell commands (DESIGN.md §5.3)', () => {
       isGitRepo: true,
     });
     expect(commands.map((item) => item.label)).toEqual([
+      'Go to Cockpit',
       'New session',
       'New chat',
       'Open folder',

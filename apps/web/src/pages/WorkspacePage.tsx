@@ -5,6 +5,7 @@ import { findUsableFocusTarget } from '@/lib/focus';
 import { matchShortcut } from '@/lib/shortcuts';
 import { useDocumentDraft } from '@/lib/document-draft';
 import { usePreferences } from '@/lib/preferences';
+import { AppViewProvider, useAppViewStore } from '@/store/app-view-store';
 import { InspectorProvider } from '@/store/inspector-store';
 import { ForceProvider, useForceStore } from '@/store/force-store';
 import { CommandProvider, useCommandStore } from '@/store/command-store';
@@ -18,6 +19,7 @@ import { QuickOpen } from '@/components/command/QuickOpen';
 import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
 import { ChatModeWelcome } from '@/components/canvas/ChatModeWelcome';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
+import { CockpitPage } from '@/pages/CockpitPage';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 import { StopForceDialog } from '@/components/modals/StopForceDialog';
@@ -36,6 +38,7 @@ import { windowStartDrag } from '@/lib/desktop';
  * drags the frameless window.
  */
 function VibeShell() {
+  const { view } = useAppViewStore();
   const {
     activeWorkspace,
     appMode,
@@ -258,7 +261,9 @@ function VibeShell() {
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <main className="@container/canvas relative flex min-w-0 flex-1 flex-col overflow-hidden">
-            {appMode === 'chat' ? (
+            {view === 'cockpit' ? (
+              <CockpitPage />
+            ) : appMode === 'chat' ? (
               activeSession?.kind === 'chat' ? (
                 <ErrorBoundary key={activeSession.id} scope="The conversation view">
                   <AgentWorkspace onSendToDocument={sendToDocument} />
@@ -336,9 +341,11 @@ export function WorkspacePage() {
         <InspectorProvider onUnauthorized={() => undefined}>
           <ForceProvider>
             <CommandProvider>
-              <Toaster>
-                <VibeShell />
-              </Toaster>
+              <AppViewProvider>
+                <Toaster>
+                  <VibeShell />
+                </Toaster>
+              </AppViewProvider>
             </CommandProvider>
           </ForceProvider>
         </InspectorProvider>

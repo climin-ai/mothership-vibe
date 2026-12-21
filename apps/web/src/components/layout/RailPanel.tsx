@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   ChevronRight,
+  Home,
   LayoutSidebar,
   Plus,
   Search,
@@ -21,6 +22,7 @@ import { VibeGlyph } from '@/components/brand/VibeGlyph';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAppViewStore } from '@/store/app-view-store';
 import { useForceStore } from '@/store/force-store';
 import { useCommandStore } from '@/store/command-store';
 import { useSessionStore } from '@/store/session-store';
@@ -65,6 +67,7 @@ function IdentityTile({ label, size = 20 }: { label: string; size?: 20 | 24 }) {
  * trailing separator.
  */
 export function RailPanel() {
+  const { view, goToCockpit, goToWorkspace } = useAppViewStore();
   const {
     workspaces,
     activeWorkspace,
@@ -193,6 +196,7 @@ export function RailPanel() {
     try {
       if (primaryIsSession) await createSession();
       else await createChatSession();
+      goToWorkspace();
     } finally {
       setCreating(false);
     }
@@ -203,6 +207,7 @@ export function RailPanel() {
     setCreating(true);
     try {
       await createChatSession();
+      goToWorkspace();
     } finally {
       setCreating(false);
     }
@@ -215,6 +220,7 @@ export function RailPanel() {
       selectWorkspace(workspaceId);
       setAppMode('code');
       await createSession(workspaceId);
+      goToWorkspace();
     } finally {
       setCreating(false);
     }
@@ -232,6 +238,7 @@ export function RailPanel() {
   function openWorkspace(workspaceId: string): void {
     selectWorkspace(workspaceId);
     setAppMode('code');
+    goToWorkspace();
   }
 
   function openDeleteSession(session: SessionDto): void {
@@ -322,6 +329,21 @@ export function RailPanel() {
             className={cn('mb-1 flex h-8 w-8 items-center justify-center rounded-lg', FOCUS_RING)}
           >
             <VibeGlyph title="Mothership Vibe" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Cockpit"
+            title="Cockpit"
+            aria-current={view === 'cockpit' ? 'page' : undefined}
+            onClick={goToCockpit}
+            className={cn(
+              QUIET_BUTTON,
+              'h-8 w-8 rounded-lg',
+              view === 'cockpit' && 'bg-muted text-foreground',
+            )}
+          >
+            <Home aria-hidden="true" className="h-4 w-4" />
           </button>
 
           <button
@@ -428,6 +450,19 @@ export function RailPanel() {
             <span>
               {creating ? 'Starting…' : primaryIsSession ? 'New session' : 'New chat'}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={goToCockpit}
+            aria-current={view === 'cockpit' ? 'page' : undefined}
+            className={cn(
+              'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-ui transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              view === 'cockpit' ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground',
+              FOCUS_RING,
+            )}
+          >
+            <Home aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-start">Cockpit</span>
           </button>
           <button
             type="button"

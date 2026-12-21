@@ -12,6 +12,7 @@ import type { WorkspaceDto } from '@mothership/shared';
 import { ApiClientError, api, collectPaginated, type SystemInfo } from '@/lib/api';
 import { pickFolder } from '@/lib/desktop';
 import { LatestRequest, applyLatestSettled } from '@/lib/latest-request';
+import type { SettingsSection } from '@/lib/settings-sections';
 import {
   closeWorkspaceTab,
   openWorkspaceTab,
@@ -55,6 +56,7 @@ interface WorkspaceStoreValue {
   /** Settings → Appearance etc. */
   settingsOpen: boolean;
   settingsTrigger: HTMLElement | null;
+  settingsSection: SettingsSection | null;
   /** Open Folder flow: native picker → POST /workspaces → rail workspace + tab. */
   openFolderBusy: boolean;
   openFolderError: string | null;
@@ -68,8 +70,9 @@ interface WorkspaceStoreValue {
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
   removeWorkspace: (id: string, purgeFiles?: boolean) => Promise<void>;
-  openSettings: (trigger?: HTMLElement | null) => void;
+  openSettings: (trigger?: HTMLElement | null, section?: SettingsSection) => void;
   setSettingsOpen: (open: boolean) => void;
+  clearSettingsSection: () => void;
 }
 
 const WorkspaceStoreContext = createContext<WorkspaceStoreValue | null>(null);
@@ -102,6 +105,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [inspectorTab, setInspectorTabState] = useState<InspectorTab>('context');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [openFolderBusy, setOpenFolderBusy] = useState(false);
   const [openFolderError, setOpenFolderError] = useState<string | null>(null);
 
@@ -125,9 +129,14 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   activeWorkspaceIdRef.current = activeWorkspaceId;
   appModeRef.current = appMode;
 
-  const openSettings = useCallback((trigger?: HTMLElement | null) => {
+  const openSettings = useCallback((trigger?: HTMLElement | null, section?: SettingsSection) => {
     setSettingsTrigger(trigger ?? null);
+    setSettingsSection(section ?? null);
     setSettingsOpen(true);
+  }, []);
+
+  const clearSettingsSection = useCallback(() => {
+    setSettingsSection(null);
   }, []);
 
   const setAppMode = useCallback((mode: AppMode) => {
@@ -445,6 +454,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       setInspectorTab,
       settingsOpen,
       settingsTrigger,
+      settingsSection,
       openFolderBusy,
       openFolderError,
       openFolder,
@@ -458,6 +468,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       removeWorkspace,
       openSettings,
       setSettingsOpen,
+      clearSettingsSection,
     }),
     [
       workspaces,
@@ -481,6 +492,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       setInspectorTab,
       settingsOpen,
       settingsTrigger,
+      settingsSection,
       openFolderBusy,
       openFolderError,
       openFolder,
@@ -493,6 +505,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       addWorkspace,
       removeWorkspace,
       openSettings,
+      clearSettingsSection,
     ],
   );
 

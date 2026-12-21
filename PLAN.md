@@ -334,7 +334,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 > **Order is binding:** follow the dependency lines below (`cockpit.md` §12 and `vibe.md` §3). Code Mode and Chat Mode keep today's defaults; Vibe mode is a profile of the same agent engine, not a fork. Do not enable the Vibe card before VB-0. All decisions (allow / ask / deny / block shipping) stay in Go (`languages.md`).
 
-- [ ] **C0 — Cockpit shell + Chat, Providers and Appearance cards** · Deps: none
+- [x] **C0 — Cockpit shell + Chat, Providers and Appearance cards** · Deps: none
   - Build: `view: 'cockpit' | 'workspace'` store rendered by `App.tsx`; `CockpitPage` with three big mode cards (Chat ready; Code/Vibe per C1/VB-0) and three small status cards (Providers: connected / add key; Appearance: theme + palette name; Usage per C2); `openSettings(trigger?, section?)` with one shared `SETTINGS_SECTIONS` constant; Cockpit entry in the rail and "Go to Cockpit" in the Ctrl+K palette; keys 1/2/3; no provider key → start leads to provider setup first.
   - Files: `apps/web/src/store/app-view-store.tsx`, `apps/web/src/pages/CockpitPage.tsx`, `apps/web/src/components/cockpit/{ModeCard,ShortcutCard}.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/store/workspace-store.tsx`, `apps/web/src/components/layout/RailPanel.tsx`, `apps/web/src/components/command/CommandPalette.tsx`, `DESIGN.md`.
   - Verify: on launch the Cockpit appears (unless the preference is off); Chat starts in two clicks; the three small cards open Settings on their section; keyboard 1/2/3 + focus rings; empty usage shows `—`.
