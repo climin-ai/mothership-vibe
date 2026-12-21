@@ -188,27 +188,33 @@ function MetalSendButton({
   const ref = useRef<HTMLDivElement>(null);
   useMetalBend(ref as RefObject<HTMLElement | null>);
   return (
-    <MetalFx
-      ref={ref}
-      variant="circle"
-      preset="chromatic"
-      theme={theme}
-      strength={0.9}
-      innerShadow
-      paused={reducedMotion}
-      disableGlow={reducedMotion}
-      reflectionTargets={reflectionTargets}
-      style={{ opacity: disabled ? 0.45 : 1 }}
+    <span
+      className={cn(
+        'inline-flex shrink-0 rounded-full transition-opacity duration-150',
+        disabled && 'opacity-45',
+      )}
     >
-      <button
-        type="submit"
-        disabled={disabled}
-        aria-label="Send prompt"
-        className="flex h-8 w-8 items-center justify-center rounded-full text-foreground transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+      <MetalFx
+        ref={ref}
+        variant="circle"
+        preset="chromatic"
+        theme={theme}
+        strength={0.9}
+        innerShadow
+        paused={reducedMotion}
+        disableGlow={reducedMotion}
+        reflectionTargets={reflectionTargets}
       >
-        <ArrowUp aria-hidden="true" className="h-4 w-4" />
-      </button>
-    </MetalFx>
+        <button
+          type="submit"
+          disabled={disabled}
+          aria-label="Send prompt"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-foreground transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+        >
+          <ArrowUp aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </MetalFx>
+    </span>
   );
 }
 

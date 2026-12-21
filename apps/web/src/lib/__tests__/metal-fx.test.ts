@@ -33,5 +33,25 @@ describe('Metal send button on the composer', () => {
     // Send semantics stay on the real button.
     expect(composer).toContain('aria-label="Send prompt"');
     expect(composer).toContain('<MetalSendButton');
+    // MetalFx spreads `style` before its own `opacity`, so disabled dimming lives on the wrapper.
+    expect(composer).toContain("disabled && 'opacity-45'");
+    expect(composer).not.toContain('style={{ opacity: disabled ? 0.45 : 1 }}');
+  });
+
+  it('keeps index.html free of inline <style> tags so Tauri CSP allows runtime styles', () => {
+    // Tauri 2 stamps a nonce on inline `<style>` tags in `index.html`, which makes
+    // WebKitGTK ignore `'unsafe-inline'` and blocks metal-fx, border-beam, and
+    // other runtime `<style>` injections in packaged builds.
+    const html = source('index.html');
+    expect(html).not.toMatch(/<style[\s>]/i);
+    expect(html).toContain('href="/boot.css"');
+  });
+
+  it('provides layered containment fallback for metal-fx in index.css', () => {
+    const css = source('src/index.css');
+    expect(css).toContain('@layer components');
+    expect(css).toContain('.metal-fx-root');
+    expect(css).toContain('.metal-fx-canvas');
+    expect(css).toContain('.metal-fx-content');
   });
 });

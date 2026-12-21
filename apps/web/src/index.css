@@ -548,6 +548,33 @@ html[data-input-modality='pointer']
   }
 }
 
+@layer components {
+  /*
+   * Belt-and-suspenders containment for `metal-fx`. Its own unlayered
+   * `<style id="metal-fx-styles">` takes precedence whenever loaded; keeping
+   * these defaults in `@layer components` ensures the absolute WebGL2 canvas
+   * and glow overlays can never escape into the composer form if runtime style
+   * injection is ever delayed or blocked.
+   */
+  .metal-fx-root {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+    overflow: visible;
+  }
+
+  .metal-fx-canvas {
+    border-radius: inherit;
+  }
+
+  .metal-fx-content {
+    position: relative;
+    z-index: 5;
+  }
+}
+
 @layer utilities {
   /**
    * DESIGN.md §7 — always-visible focus ring, never removed.
