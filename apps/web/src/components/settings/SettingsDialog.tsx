@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Close, Lock, Search, Plus, Trash } from '@neaticons/react';
-import { Liquid } from 'liquid-gooey';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import {
@@ -851,41 +850,6 @@ export function SettingsDialog({
                     description="These options change the app right away."
                   />
                   <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <span className="text-ui text-foreground">Message width</span>
-                      <Liquid
-                        fill="var(--muted)"
-                        blur={6}
-                        contrast={18}
-                        className="inline-flex items-center rounded-md border border-border bg-background p-0.5"
-                      >
-                        <Liquid.Item effect="move" move={{ stretch: 0.6, trail: 0.35 }}>
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-0.5 left-0.5 h-7 w-[92px] rounded transition-transform duration-300 ease-out motion-reduce:transition-none"
-                            style={{
-                              transform: `translateX(${preferences.timelineWidth === 'wide' ? 92 : 0}px)`,
-                            }}
-                          />
-                        </Liquid.Item>
-                        {(['comfortable', 'wide'] as const).map((width) => (
-                          <button
-                            key={width}
-                            type="button"
-                            aria-pressed={preferences.timelineWidth === width}
-                            onClick={() => setPreferences({ timelineWidth: width })}
-                            className={cn(
-                              'relative z-10 h-7 w-[92px] rounded px-2 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                              preferences.timelineWidth === width
-                                ? 'font-medium text-foreground'
-                                : 'text-muted-foreground hover:text-foreground',
-                            )}
-                          >
-                            {width === 'comfortable' ? 'Comfortable' : 'Wide'}
-                          </button>
-                        ))}
-                      </Liquid>
-                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                       <span className="text-ui text-foreground">Sidebar width</span>
                       <button

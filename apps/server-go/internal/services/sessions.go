@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 )
@@ -77,6 +78,16 @@ type CreateSessionInput struct {
 	Mode            *string `json:"mode"`
 	ReasoningEffort *string `json:"reasoning_effort"`
 	PermissionMode  *string `json:"permission_mode"`
+}
+
+// ForkSessionInput is the body of POST /sessions/{id}/fork (docs/API.md §6.17):
+// exactly one of message_id or message_index identifies the cut-off message
+// (0-based over the session's messages in created_at ASC order, the order
+// GET /sessions/{id}/messages returns). Pointer fields so an omitted
+// message_index is distinguishable from index 0.
+type ForkSessionInput struct {
+	MessageID    *string `json:"message_id"`
+	MessageIndex *int    `json:"message_index"`
 }
 
 // UpdateSessionInput is the body of PATCH /sessions/{id}; nil fields are unchanged.
@@ -416,6 +427,142 @@ func (s *SessionService) Delete(ctx context.Context, id string) (string, error) 
 		return "", err
 	}
 	return deletedAt, nil
+}
+
+// forkSuffix is appended to the source title for a forked session.
+const forkSuffix = " (fork)"
+
+// forkMaxMessages bounds how many messages Fork loads from the source session
+// (far above any real session, but finite).
+const forkMaxMessages = 10000
+
+// forkTitle derives the forked session title from the source title, keeping it
+// within the 120-character session title limit.
+func forkTitle(title string) string {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Session"
+	}
+	max := 120 - len([]rune(forkSuffix))
+	if r := []rune(title); len(r) > max {
+		title = string(r[:max])
+	}
+	return title + forkSuffix
+}
+
+// loadAllMessages returns every stored message of a session in chronological
+// order (bounded by forkMaxMessages), like the /compact loader in httpapi.
+func (s *SessionService) loadAllMessages(ctx context.Context, sessionID string) ([]db.Message, error) {
+	var all []db.Message
+	cursor := ""
+	for len(all) < forkMaxMessages {
+		items, next, err := s.q.ListMessages(ctx, sessionID, db.ListParams{Limit: 200, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		if next == nil || *next == "" || len(items) == 0 {
+			break
+		}
+		cursor = *next
+	}
+	if len(all) > forkMaxMessages {
+		all = all[:forkMaxMessages]
+	}
+	return all, nil
+}
+
+// Fork copies a session up to and including a cut-off message into a new
+// session linked to the source by parent_session_id (POST /sessions/{id}/fork,
+// docs/API.md §6.17). Exactly one of in.MessageID or in.MessageIndex selects
+// the cut-off; the index is 0-based over the session's messages ordered by
+// created_at ASC (the order GET /sessions/{id}/messages returns). Only the
+// session row and the copied messages are duplicated — runs, tool calls,
+// snapshots, attachments and grants stay on the source session, and neither
+// the source session nor the working tree is touched.
+func (s *SessionService) Fork(ctx context.Context, id string, in ForkSessionInput) (*SessionDTO, error) {
+	if (in.MessageID == nil) == (in.MessageIndex == nil) {
+		return nil, validationErr("exactly one of message_id or message_index is required")
+	}
+	sess, err := s.q.GetSession(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Session not found")
+		}
+		return nil, err
+	}
+	msgs, err := s.loadAllMessages(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	cut := -1
+	if in.MessageID != nil {
+		want := strings.TrimSpace(*in.MessageID)
+		for i := range msgs {
+			if msgs[i].ID == want {
+				cut = i
+				break
+			}
+		}
+		if cut == -1 {
+			return nil, notFoundErr("Message not found in this session")
+		}
+	} else if *in.MessageIndex < 0 || *in.MessageIndex >= len(msgs) {
+		return nil, notFoundErr("message_index is out of range")
+	} else {
+		cut = *in.MessageIndex
+	}
+
+	parentID := sess.ID
+	forked := &db.Session{
+		ID:              newID("sess"),
+		WorkspaceID:     sess.WorkspaceID,
+		Kind:            sess.Kind,
+		BranchName:      sess.BranchName,
+		WorktreePath:    sess.WorktreePath,
+		ProviderID:      sess.ProviderID,
+		Title:           forkTitle(sess.Title),
+		ModelID:         sess.ModelID,
+		Mode:            sess.Mode,
+		ReasoningEffort: sess.ReasoningEffort,
+		PermissionMode:  sess.PermissionMode,
+		ParentSessionID: &parentID,
+	}
+
+	// The session row and every copied message go in as one transaction, so a
+	// failure part-way never leaves a half-forked session behind.
+	tx, err := s.q.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := s.q.WithTx(tx)
+	if err := qtx.CreateSession(ctx, forked); err != nil {
+		return nil, mapConstraintErr(err, "Session could not be created")
+	}
+	// created_at/updated_at are regenerated (1 ms apart, in order) so the new
+	// session's history keeps the source's relative order.
+	base := time.Now().UTC().Truncate(time.Millisecond)
+	for i, m := range msgs[:cut+1] {
+		ts := base.Add(time.Duration(i) * time.Millisecond).Format("2006-01-02T15:04:05.000Z")
+		cp := &db.Message{
+			ID:        newID("msg"),
+			SessionID: forked.ID,
+			RunID:     m.RunID,
+			Role:      m.Role,
+			Content:   m.Content,
+			PartsJSON: m.PartsJSON,
+			CreatedAt: ts,
+		}
+		if err := qtx.InsertMessage(ctx, cp); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	dto := toSessionDTO(forked)
+	return &dto, nil
 }
 
 // Messages returns a session's messages in chronological order.

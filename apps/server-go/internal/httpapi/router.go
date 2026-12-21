@@ -128,6 +128,7 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/sessions/{id}/search", searchSessionMessagesHandler(deps))
 		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
 		api.Get("/sessions/{id}/export", exportSessionHandler(deps))
+		api.Post("/sessions/{id}/fork", forkSessionHandler(deps))
 		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {
 				writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Chat service unavailable", nil)

@@ -435,7 +435,9 @@ describe('P2.10 AgentFeed + AgentWorkspace wiring', () => {
   it('AgentWorkspace carries run_id into messages, maps turn snapshots and refreshes after revert', () => {
     const ws = source('components/canvas/AgentWorkspace.tsx');
     expect(ws).toContain('run_id?: string | null;');
-    expect(ws).toContain('const metadata = row.run_id ? { run_id: row.run_id } : undefined;');
+    // run_id (and the reply's created_at for the action row) ride in metadata.
+    expect(ws).toContain('if (row.run_id) metadata.run_id = row.run_id;');
+    expect(ws).toContain('if (row.created_at) metadata.created_at = row.created_at;');
     expect(ws).toContain('turnSnapshots: turnSnapshotMap(detail.runs),');
     expect(ws).toContain('setTurnSnapshots(turnSnapshotMap(detail.runs));');
     expect(ws).toContain('handleTurnReverted');

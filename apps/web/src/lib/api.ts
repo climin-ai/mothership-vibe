@@ -1074,6 +1074,14 @@ export const api = {
       return get<ListResponse<SessionDto>>(`/sessions${suffix}`);
     },
     create: (input: CreateSessionInput) => post<SessionDto>('/sessions', input),
+    /**
+     * Fork a session from a message (POST /sessions/{id}/fork, docs/API.md
+     * §6.17): copies the conversation up to and including that message into a
+     * new session whose parent_session_id is the source. Pass the server
+     * message id, or its 0-based index when the message is not persisted yet.
+     */
+    fork: (id: string, cut: { message_id?: string; message_index?: number }) =>
+      post<SessionDto>(`/sessions/${encodeURIComponent(id)}/fork`, cut),
     compact: async (id: string) =>
       (await post<{ session: SessionDto }>(`/sessions/${encodeURIComponent(id)}/compact`)).session,
     /**

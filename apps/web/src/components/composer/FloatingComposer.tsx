@@ -28,7 +28,7 @@ import {
   type SessionMode,
 } from '@mothership/shared';
 import { cn } from '@/lib/utils';
-import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { api } from '@/lib/api';
 import { visibleCodeModes } from '@/lib/next-slice';
 import {
@@ -251,12 +251,10 @@ export function FloatingComposer({
   onRetryAttachment,
   force,
 }: FloatingComposerProps) {
-  const preferences = usePreferences();
   const { telemetry } = useInspectorStore();
   const latestContext = latestRunContext(telemetry);
   const beamTheme = useResolvedTheme();
   const reducedMotion = usePrefersReducedMotion();
-  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const modelChipRef = useRef<HTMLButtonElement>(null);
   const metalReflectionTargets = useMemo(
@@ -605,7 +603,7 @@ export function FloatingComposer({
     <div
       className={cn(
         'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 @container/composer',
-        timelineMaxWidth,
+        CANVAS_MAX_WIDTH,
       )}
     >
       {providerNeedsKey ? (

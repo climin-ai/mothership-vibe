@@ -117,6 +117,31 @@ func deleteSessionHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
+// POST /api/v1/sessions/{id}/fork (docs/API.md §6.17)
+//
+// Copies the session up to and including the cut-off message (message_id or
+// 0-based message_index; exactly one required) into a new session linked by
+// parent_session_id.
+func forkSessionHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := sessionServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		var in services.ForkSessionInput
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		dto, err := svc.Fork(r.Context(), chi.URLParam(r, "id"), in)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, dto)
+	}
+}
+
 // GET /api/v1/sessions/{id}/messages
 func listSessionMessagesHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

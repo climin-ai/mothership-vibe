@@ -108,19 +108,19 @@ describe('G8 layout polish contracts', () => {
     expect(inspector).toContain('aria-label="Resize inspector"');
   });
 
-  it('uses the wider centred timeline and symmetric canvas padding everywhere', () => {
+  it('uses one centred canvas width with symmetric padding for feed and composer', () => {
     const feed = source('components/canvas/AgentFeed.tsx');
-    expect(feed).toContain('timelineWidthClass(preferences.timelineWidth)');
+    expect(feed).toContain('CANVAS_MAX_WIDTH');
     expect(feed).toContain('px-6 py-6 sm:px-8');
     expect(feed).toContain('min-w-0');
 
     const workspace = source('components/canvas/AgentWorkspace.tsx');
-    expect(workspace).toContain('timelineWidthClass(preferences.timelineWidth)');
+    expect(workspace).toContain('CANVAS_MAX_WIDTH');
     expect(workspace).toContain('px-6 pb-4 sm:px-8');
     expect(workspace).toContain('viewportClassName="min-h-0 min-w-0 w-full flex-1"');
 
     const composer = source('components/composer/FloatingComposer.tsx');
-    expect(composer).toContain('timelineWidthClass(preferences.timelineWidth)');
+    expect(composer).toContain('CANVAS_MAX_WIDTH');
     expect(composer).toContain('px-6');
     expect(composer).toContain('sm:px-8');
     expect(composer).toContain('min-w-0');
@@ -130,7 +130,7 @@ describe('G8 layout polish contracts', () => {
     expect(details).toContain('px-6 py-10');
     expect(details).toContain('No folder open');
     expect(details).toContain('Open a folder to start working with the agent.');
-    expect(details).not.toContain('timelineWidthClass');
+    expect(details).not.toContain('CANVAS_MAX_WIDTH');
   });
 
   it('wires a single live activity indicator in the feed from useChat status', () => {

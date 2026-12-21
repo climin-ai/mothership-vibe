@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CANVAS_MAX_WIDTH,
   clampSidebarWidth,
   DEFAULT_PREFERENCES,
   DEFAULT_SIDEBAR_WIDTH,
@@ -8,7 +9,6 @@ import {
   parsePreferences,
   PREFERENCES_STORAGE_KEY,
   readPreferences,
-  timelineWidthClass,
   writePreferences,
   type PreferencesStorage,
 } from '../preferences';
@@ -32,16 +32,15 @@ describe('G5 preferences', () => {
     expect(readPreferences(null)).toEqual(DEFAULT_PREFERENCES);
     expect(readPreferences(memoryStorage())).toEqual(DEFAULT_PREFERENCES);
     expect(readPreferences(memoryStorage('{not json'))).toEqual(DEFAULT_PREFERENCES);
-    expect(parsePreferences({ timelineWidth: 'giant', defaultComposerMode: 'next' })).toEqual(
-      DEFAULT_PREFERENCES,
-    );
+    expect(parsePreferences({ defaultComposerMode: 'next' })).toEqual(DEFAULT_PREFERENCES);
+    // A stored timelineWidth from before the setting was removed is ignored.
+    expect(parsePreferences({ timelineWidth: 'wide' })).toEqual(DEFAULT_PREFERENCES);
   });
 
   it('round-trips valid preferences and persists under the dedicated key', () => {
     const storage = memoryStorage();
     const next = {
       ...DEFAULT_PREFERENCES,
-      timelineWidth: 'wide' as const,
       sidebarWidth: 300,
       wrapCodeBlocks: true,
       collapseLongMessages: false,
@@ -52,7 +51,6 @@ describe('G5 preferences', () => {
     };
 
     expect(writePreferences(next, storage)).toBe(true);
-    expect(storage.value).toContain('"timelineWidth":"wide"');
     expect(storage.value).toContain('"sidebarWidth":300');
     expect(readPreferences(storage)).toEqual(next);
   });
@@ -100,9 +98,8 @@ describe('G8 sidebar width and timeline width', () => {
     expect(parsePreferences({}).sidebarWidth).toBe(256);
   });
 
-  it('maps timeline widths to the centred canvas classes (DESIGN.md §6.2)', () => {
-    expect(timelineWidthClass('comfortable')).toBe('max-w-[860px]');
-    expect(timelineWidthClass('wide')).toBe('max-w-[1080px]');
+  it('exposes one canvas width for transcript and composer (DESIGN.md §6.2)', () => {
+    expect(CANVAS_MAX_WIDTH).toBe('max-w-[1080px]');
   });
 
   it('defaults openCockpitOnLaunch to on, parses and preserves it (C1)', () => {

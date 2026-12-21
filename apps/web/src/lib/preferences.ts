@@ -15,11 +15,9 @@ export const MIN_SIDEBAR_WIDTH = 200;
 export const MAX_SIDEBAR_WIDTH = 360;
 export const DEFAULT_SIDEBAR_WIDTH = 256;
 
-export type TimelineWidth = 'comfortable' | 'wide';
 export type DefaultComposerMode = Extract<SessionMode, 'build' | 'plan' | 'ask'>;
 
 export interface Preferences {
-  timelineWidth: TimelineWidth;
   sidebarWidth: number;
   wrapCodeBlocks: boolean;
   collapseLongMessages: boolean;
@@ -34,7 +32,6 @@ export interface Preferences {
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  timelineWidth: 'comfortable',
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   wrapCodeBlocks: false,
   collapseLongMessages: true,
@@ -52,10 +49,12 @@ export function clampSidebarWidth(value: unknown): number {
   return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(value)));
 }
 
-/** Map the timeline width preference to its centred canvas class (DESIGN.md §6.2). */
-export function timelineWidthClass(timelineWidth: TimelineWidth): string {
-  return timelineWidth === 'wide' ? 'max-w-[1080px]' : 'max-w-[860px]';
-}
+/**
+ * The canvas column width (DESIGN.md §6.2): ONE width for the transcript and
+ * the composer dock, so both are centred on the same axis with the same side
+ * padding. There is no per-user compact/wide choice any more.
+ */
+export const CANVAS_MAX_WIDTH = 'max-w-[1080px]';
 
 export interface PreferencesStorage {
   getItem(key: string): string | null;
@@ -79,10 +78,6 @@ export function parsePreferences(raw: unknown): Preferences {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return DEFAULT_PREFERENCES;
   const record = raw as Record<string, unknown>;
 
-  const timelineWidth =
-    record.timelineWidth === 'wide' || record.timelineWidth === 'comfortable'
-      ? record.timelineWidth
-      : DEFAULT_PREFERENCES.timelineWidth;
   const defaultComposerMode =
     record.defaultComposerMode === 'build' ||
     record.defaultComposerMode === 'plan' ||
@@ -96,7 +91,6 @@ export function parsePreferences(raw: unknown): Preferences {
       : DEFAULT_PREFERENCES.defaultReasoningEffort;
 
   return {
-    timelineWidth,
     sidebarWidth: clampSidebarWidth(record.sidebarWidth),
     wrapCodeBlocks: booleanOr(record.wrapCodeBlocks, DEFAULT_PREFERENCES.wrapCodeBlocks),
     collapseLongMessages: booleanOr(

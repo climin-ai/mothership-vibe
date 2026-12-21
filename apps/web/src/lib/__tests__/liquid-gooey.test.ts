@@ -9,19 +9,15 @@ const manifest = JSON.parse(fs.readFileSync(path.join(webRoot, 'package.json'), 
 };
 
 describe('Gooey (liquid-gooey) message width control', () => {
-  it('installs the liquid-gooey package', () => {
+  it('keeps the package installed for future gooey surfaces', () => {
     expect(manifest.dependencies?.['liquid-gooey']).toBeDefined();
   });
 
-  it('turns the message width segmented control into a Liquid move indicator', () => {
+  it('no longer renders the message width segmented control', () => {
+    // The compact/wide choice was removed: the canvas has one width
+    // (CANVAS_MAX_WIDTH) and Settings has no Liquid move indicator left.
     const settings = source('src/components/settings/SettingsDialog.tsx');
-    expect(settings).toContain("import { Liquid } from 'liquid-gooey';");
-    expect(settings).toContain('<Liquid');
-    expect(settings).toContain('fill="var(--muted)"');
-    expect(settings).toContain('<Liquid.Item effect="move"');
-    expect(settings).toContain('move={{ stretch: 0.6, trail: 0.35 }}');
-    // The indicator is driven by the saved preference and snaps under reduced motion.
-    expect(settings).toContain("preferences.timelineWidth === 'wide' ? 92 : 0");
-    expect(settings).toContain('motion-reduce:transition-none');
+    expect(settings).not.toContain('Message width');
+    expect(settings).not.toContain("import { Liquid } from 'liquid-gooey';");
   });
 });

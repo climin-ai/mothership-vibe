@@ -11,6 +11,7 @@ import { attachmentPreviewUrl } from '@/lib/attachments';
 import { useAttachmentBlobUrl } from '@/lib/attachment-blob';
 import { formatAttachmentSize } from '@/lib/attachment-drafts';
 import { cn, diffCount } from '@/lib/utils';
+import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -495,6 +496,9 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
             <p className="font-mono text-code text-muted-foreground">
               +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
             </p>
+            {/* The full unified diff + guarded Discard changes — the canvas
+                keeps only the per-turn change cards. */}
+            <DiffViewerCard />
           </>
         )}
       </section>

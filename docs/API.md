@@ -564,6 +564,17 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Grant matching:** `run_command` grants are **exact command strings** (never globs): remembering `git status` does not approve `git status; rm -rf ~` or any other command. File/URL tools keep glob matching. The synthetic `hooks` tool (see §11 flagged item 3) stores `resource_pattern: "hooks.json sha256:<hash>"`.
 * **Errors:** `404`, `401`.
 
+### 6.17 `POST /api/v1/sessions/{id}/fork`
+* **Purpose:** Fork a conversation from a given message (feed message **Fork** action, like branching a chat): copy the session up to and including the cut-off message into a new session linked by `parent_session_id`.
+* **Auth:** Bearer token. **Maps to:** PRD §5.1 C4 · `sessions`, `messages`.
+* **Request body:** exactly one of `message_id` (an id from `GET /sessions/{id}/messages`) or `message_index` (0-based over the session's messages ordered by `created_at` ASC — the order the messages endpoint returns); the cut is **inclusive** (the cut-off message itself is copied).
+```json
+{ "message_id": "msg_..." }
+```
+* **Behavior:** creates a new session in one transaction with the same `workspace_id`, `kind`, `provider_id`, `model_id`, `mode`, `reasoning_effort`, `permission_mode`, `branch_name` and `worktree_path` as the source, `parent_session_id` = the source session id and title `<title> (fork)` (truncated to 120 chars). Messages up to and including the cut-off are copied with new ids and regenerated `created_at`/`updated_at` (relative order preserved) so the fork's history orders correctly; `run_id` is carried over. Nothing else is copied (no runs, tool calls, snapshots, attachments or grants), and neither the source session nor the working tree/git state is touched.
+* **201 response:** the new `SessionDTO` (§6.1), e.g. `{ "id": "sess_...", "parent_session_id": "sess_...", "title": "Fix retry logic (fork)", "...": "SessionDTO §6.1" }`.
+* **Errors:** `400 VALIDATION_ERROR` (both or neither of `message_id`/`message_index`, malformed body, unknown field), `404` (unknown session, `message_id` not in this session, `message_index` out of range), `401`.
+
 ---
 
 ## 7. Endpoints — Chat (SSE), Runs, Approvals

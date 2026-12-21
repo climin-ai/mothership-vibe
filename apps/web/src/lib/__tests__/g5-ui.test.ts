@@ -97,12 +97,15 @@ describe('G5 IDE code block and preferences wiring', () => {
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
   });
 
-  it('wires timeline width, long-message collapse and diff preferences', () => {
-    expect(source('components/canvas/AgentFeed.tsx')).toContain('timelineMaxWidth');
+  it('wires long-message collapse, the one canvas width and diff preferences', () => {
     expect(source('components/canvas/AgentFeed.tsx')).toContain('Show full message');
     expect(source('components/canvas/DiffViewerCard.tsx')).toContain('expandDiffViewer');
     expect(source('components/canvas/DiffViewerCard.tsx')).toContain('wrapCodeBlocks');
-    expect(source('components/composer/FloatingComposer.tsx')).toContain('timelineMaxWidth');
+    // One width for transcript and composer; no compact/wide choice.
+    expect(source('components/canvas/AgentFeed.tsx')).toContain('CANVAS_MAX_WIDTH');
+    expect(source('components/composer/FloatingComposer.tsx')).toContain('CANVAS_MAX_WIDTH');
+    expect(source('lib/preferences.ts')).toContain('CANVAS_MAX_WIDTH');
+    expect(source('lib/preferences.ts')).not.toContain('timelineWidthClass');
     expect(source('store/session-store.tsx')).toContain('preferences.defaultComposerMode');
     expect(source('store/session-store.tsx')).toContain('preferences.defaultReasoningEffort');
   });
@@ -140,7 +143,6 @@ describe('G5 full-pane Settings contract', () => {
       expect(settings).toContain(label);
     }
     for (const control of [
-      'Message width',
       'Sidebar width',
       'Wrap code blocks',
       'Collapse long replies',

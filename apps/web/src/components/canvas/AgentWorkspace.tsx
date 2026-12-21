@@ -17,7 +17,7 @@ import { initialPermissionMode, persistPermission } from '@/lib/session-defaults
 import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
 import { shellState } from '@/lib/capabilities';
-import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { notifyRunComplete } from '@/lib/notifications';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import { shellSubmissionError } from '@/lib/composer-menus';
@@ -44,7 +44,6 @@ import type { CitationItem } from '@/components/agents/citations';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
-import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
 import {
@@ -74,8 +73,12 @@ function toUIMessage(row: {
   /** P2.10: the run (turn) that produced this message, so the feed can attach
    * the turn's diff card and Revert this turn action. */
   run_id?: string | null;
+  created_at?: string | null;
 }): UIMessage {
-  const metadata = row.run_id ? { run_id: row.run_id } : undefined;
+  const metadata: Record<string, unknown> = {};
+  if (row.run_id) metadata.run_id = row.run_id;
+  if (row.created_at) metadata.created_at = row.created_at;
+  const hasMetadata = Object.keys(metadata).length > 0;
   if (row.parts_json) {
     try {
       const parts = JSON.parse(row.parts_json) as UIMessage['parts'];
@@ -84,7 +87,7 @@ function toUIMessage(row: {
           id: row.id,
           role: row.role,
           parts,
-          ...(metadata ? { metadata } : {}),
+          ...(hasMetadata ? { metadata } : {}),
         } as UIMessage;
       }
     } catch {
@@ -96,7 +99,7 @@ function toUIMessage(row: {
     id: row.id,
     role: row.role,
     parts: [{ type: 'text', text: row.content }],
-    ...(metadata ? { metadata } : {}),
+    ...(hasMetadata ? { metadata } : {}),
   } as UIMessage;
 }
 
@@ -234,6 +237,7 @@ function AgentCanvas({
     refreshSessions,
     createSession,
     createChatSession,
+    selectSession,
     compactSession,
     queuedPrompt,
     queuedPromptSessionId,
@@ -244,8 +248,6 @@ function AgentCanvas({
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
   const force = useForceStore();
-  const preferences = usePreferences();
-  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
   // P5.7: Force launch configuration (worker stepper + budgets). The worker
   // count starts from Settings until the operator changes it.
@@ -1036,6 +1038,26 @@ function AgentCanvas({
     submit(prompt);
   }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
 
+  /**
+   * Fork the conversation from a reply (docs/API.md §6.17): the server copies
+   * everything up to that message into a new session; we then open it.
+   */
+  const forkFromMessage = useCallback(
+    async (cut: { message_id?: string; message_index?: number }): Promise<void> => {
+      const sourceId = activeSession?.id;
+      if (!sourceId) return;
+      try {
+        const forked = await api.sessions.fork(sourceId, cut);
+        toast.success(`Forked into “${forked.title}”`);
+        await refreshSessions();
+        selectSession(forked.id);
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : 'Could not fork this conversation.');
+      }
+    },
+    [activeSession?.id, refreshSessions, selectSession],
+  );
+
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
 
   return (
@@ -1066,17 +1088,17 @@ function AgentCanvas({
           onTurnReverted={handleTurnReverted}
           liveCitations={streaming ? liveCitations : []}
           liveAutoCompact={streaming ? liveAutoCompact : null}
+          onForkMessage={(cut) => void forkFromMessage(cut)}
         />
 
         {!isChatMode ? (
           <div
             className={cn(
               'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
-              timelineMaxWidth,
+              CANVAS_MAX_WIDTH,
             )}
           >
             <ForceSummaryCard />
-            <DiffViewerCard />
           </div>
         ) : null}
       </MessageScroller>
@@ -1086,7 +1108,7 @@ function AgentCanvas({
           role="status"
           className={cn(
             'mx-auto mb-2 flex w-full items-center gap-3 px-6 sm:px-8',
-            timelineMaxWidth,
+            CANVAS_MAX_WIDTH,
           )}
         >
           <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2">

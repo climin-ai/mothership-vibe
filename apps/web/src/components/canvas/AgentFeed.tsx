@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
+  Check,
+  Copy,
   Edit,
   FileText,
   GitBranch,
@@ -7,6 +9,8 @@ import {
   Layers,
   Search,
   Terminal,
+  ThumbsDown,
+  ThumbsUp,
 } from '@neaticons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
@@ -27,7 +31,7 @@ import type { RevertTurnResult } from '@/lib/api';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
 import { deriveAgentActivity } from '@/lib/agent-activity';
-import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { CANVAS_MAX_WIDTH, usePreferences } from '@/lib/preferences';
 import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicator';
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
 import { Message, MessageGroup } from '@/components/agents/message';
@@ -38,7 +42,8 @@ import {
   type ToolResultStatus,
 } from '@/components/agents/tool-result';
 import { useCopy } from '@/lib/hooks/use-copy';
-import { cn } from '@/lib/utils';
+import { setMessageFeedback, useMessageFeedback } from '@/lib/message-feedback';
+import { cn, formatRelativeTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -77,6 +82,8 @@ interface AgentFeedProps {
   liveCitations?: CitationItem[];
   /** Auto-compaction marker emitted live during the current streaming turn. */
   liveAutoCompact?: CompactEvent | null;
+  /** Fork the session from a message (docs/API.md §6.17). */
+  onForkMessage?: (cut: { message_id?: string; message_index?: number }) => void;
 }
 
 const QUICK_STARTS = [
@@ -270,51 +277,146 @@ function describeToolGroupTarget(part: UIMessage['parts'][number]): string {
 
 const COLLAPSE_THRESHOLD = 1200;
 
+/** One quiet icon button of the assistant action row. */
+function ActionButton({
+  label,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        pressed && 'bg-muted text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The response action row (ChatGPT-style): copy, fork the conversation from
+ * this reply, a thumbs rating and the reply's time. Ratings are stored locally
+ * per message (lib/message-feedback.ts); Fork copies the session up to this
+ * message through POST /sessions/{id}/fork.
+ */
+function AssistantActions({
+  messageId,
+  text,
+  createdAt,
+  canFork,
+  onFork,
+  onSendToDocument,
+}: {
+  messageId: string;
+  text: string;
+  createdAt: string | null;
+  canFork: boolean;
+  onFork: () => void;
+  onSendToDocument?: (markdown: string) => void;
+}) {
+  const { copied, copy } = useCopy({ text });
+  const feedback = useMessageFeedback(messageId);
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-0.5" data-message-actions>
+      <ActionButton label={copied ? 'Copied' : 'Copy reply'} onClick={() => void copy()}>
+        {copied ? (
+          <Check aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : (
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
+      </ActionButton>
+      {canFork ? (
+        <ActionButton label="Fork from this reply" onClick={onFork}>
+          <GitBranch aria-hidden="true" className="h-3.5 w-3.5" />
+        </ActionButton>
+      ) : null}
+      <ActionButton
+        label={feedback === 'up' ? 'Remove helpful rating' : 'Helpful'}
+        pressed={feedback === 'up'}
+        onClick={() => setMessageFeedback(messageId, feedback === 'up' ? null : 'up')}
+      >
+        <ThumbsUp aria-hidden="true" className="h-3.5 w-3.5" />
+      </ActionButton>
+      <ActionButton
+        label={feedback === 'down' ? 'Remove unhelpful rating' : 'Not helpful'}
+        pressed={feedback === 'down'}
+        onClick={() => setMessageFeedback(messageId, feedback === 'down' ? null : 'down')}
+      >
+        <ThumbsDown aria-hidden="true" className="h-3.5 w-3.5" />
+      </ActionButton>
+      {onSendToDocument ? (
+        <ActionButton label="Send to document" onClick={() => onSendToDocument(text)}>
+          <FileText aria-hidden="true" className="h-3.5 w-3.5" />
+        </ActionButton>
+      ) : null}
+      {createdAt ? (
+        <span className="ms-1 font-mono text-micro text-text-muted" title={createdAt}>
+          {formatRelativeTime(createdAt)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The cut a Fork sends for one message: the server message id when the row is
+ * persisted (`msg_…`), otherwise the 0-based index of the last persisted
+ * message before it (a reply that is still live has no server row yet). Null
+ * when nothing has been persisted at all — the Fork action is hidden then.
+ */
+/** The reply's stored creation time, when the row carries it in metadata. */
+function createdAtOf(message: UIMessage): string | null {
+  const metadata = message.metadata as { created_at?: unknown } | undefined;
+  const createdAt = metadata?.created_at;
+  return typeof createdAt === 'string' && createdAt.length > 0 ? createdAt : null;
+}
+
+function forkCutFor(
+  target: UIMessage,
+  all: UIMessage[],
+): { message_id?: string; message_index?: number } | null {
+  const isPersisted = (message: UIMessage) => message.id.startsWith('msg_');
+  let persistedBefore = 0;
+  for (const message of all) {
+    if (message === target) break;
+    if (isPersisted(message)) persistedBefore += 1;
+  }
+  if (isPersisted(target)) return { message_id: target.id };
+  if (persistedBefore === 0) return null;
+  return { message_index: persistedBefore - 1 };
+}
+
 function AssistantMessageText({
   text,
   streaming = false,
-  onSendToDocument,
 }: {
   text: string;
   /** Live while this message is the streaming reply. */
   streaming?: boolean;
-  onSendToDocument?: (markdown: string) => void;
 }) {
   const preferences = usePreferences();
   const [expanded, setExpanded] = useState(false);
-  const { copied, copy } = useCopy({ text });
   const isLong = text.length > COLLAPSE_THRESHOLD;
   const collapsed = preferences.collapseLongMessages && isLong && !expanded;
   const shown = collapsed ? `${text.slice(0, COLLAPSE_THRESHOLD)}…` : text;
 
   return (
     <>
-      <MarkdownText
-        text={shown}
-        streaming={streaming}
-        className="text-body text-foreground"
-        onSendToDocument={onSendToDocument}
-      />
-      {!streaming ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {onSendToDocument ? (
-            <button
-              type="button"
-              onClick={() => onSendToDocument(text)}
-              className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Send to document
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void copy()}
-            className="w-fit rounded-md border border-border bg-card px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </div>
-      ) : null}
+      <MarkdownText text={shown} streaming={streaming} className="text-body text-foreground" />
       {preferences.collapseLongMessages && isLong ? (
         <button
           type="button"
@@ -341,6 +443,7 @@ export function AgentFeed({
   turnSnapshots,
   workspaceId = null,
   onTurnReverted,
+  onForkMessage,
   liveCitations = [],
   liveAutoCompact = null,
 }: AgentFeedProps) {
@@ -355,8 +458,6 @@ export function AgentFeed({
     const runId = runIdOfMessage(message);
     if (runId) lastMessageIndexByRun.set(runId, index);
   });
-  const preferences = usePreferences();
-  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const activity = deriveAgentActivity(status, messages);
   const liveMessageId =
     status === 'submitted' || status === 'streaming'
@@ -376,7 +477,7 @@ export function AgentFeed({
         );
   if (visibleMessages.length === 0) {
     return (
-      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
+      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', CANVAS_MAX_WIDTH)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-display text-foreground">What can I help with?</h1>
@@ -415,7 +516,7 @@ export function AgentFeed({
       spacing="default"
       data-no-drag
       aria-label="Agent conversation"
-      className={cn('mx-auto w-full px-6 py-6 sm:px-8', timelineMaxWidth)}
+      className={cn('mx-auto w-full px-6 py-6 sm:px-8', CANVAS_MAX_WIDTH)}
     >
       {visibleMessages.map((message, messageIndex) => {
         const isUser = message.role === 'user';
@@ -457,7 +558,6 @@ export function AgentFeed({
                             key={`${message.id}-text-${index}`}
                             text={part.text}
                             streaming={message.id === liveMessageId}
-                            onSendToDocument={onSendToDocument}
                           />
                         );
                       }
@@ -587,6 +687,25 @@ export function AgentFeed({
                 />
               </div>
             ) : null}
+
+            {!isUser && message.id !== liveMessageId
+              ? (() => {
+                  const forkCut = forkCutFor(message, messages);
+                  return (
+                    <AssistantActions
+                      messageId={message.id}
+                      text={message.parts
+                        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+                        .map((part) => part.text)
+                        .join('\n\n')}
+                      createdAt={createdAtOf(message)}
+                      canFork={Boolean(onForkMessage) && forkCut !== null}
+                      onFork={() => forkCut && onForkMessage?.(forkCut)}
+                      onSendToDocument={chatMode ? onSendToDocument : undefined}
+                    />
+                  );
+                })()
+              : null}
           </Message>
         );
       })}

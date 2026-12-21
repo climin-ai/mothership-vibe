@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -25,8 +25,6 @@ const CHAT_WELCOME_STARTS = [
 export function ChatModeWelcome() {
   const { selectedProvider, createChatSession } = useSessionStore();
   const { openInspector } = useWorkspaceStore();
-  const preferences = usePreferences();
-  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const [creating, setCreating] = useState(false);
 
   async function startChat(prompt?: string): Promise<void> {
@@ -38,7 +36,7 @@ export function ChatModeWelcome() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
+      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', CANVAS_MAX_WIDTH)}>
         <Card>
           <CardContent className="flex flex-col gap-3 p-6">
             <div className="flex flex-col gap-1.5">
