@@ -8,6 +8,8 @@ export interface ShortcutCardProps {
   value?: string;
   icon: ReactNode;
   highlighted?: boolean;
+  /** Optional micro meter: 0–1 fills rendered as thin bars (e.g. usage by day). */
+  meter?: number[] | null;
   ariaLabel: string;
   onClick: (trigger: HTMLButtonElement) => void;
 }
@@ -26,6 +28,7 @@ export function ShortcutCard({
   value,
   icon,
   highlighted = false,
+  meter = null,
   ariaLabel,
   onClick,
 }: ShortcutCardProps) {
@@ -54,6 +57,21 @@ export function ShortcutCard({
           <span className="shrink-0 font-mono text-body tabular-nums text-foreground">{value}</span>
         ) : null}
       </div>
+      {meter && meter.length > 0 ? (
+        <span aria-hidden="true" className="flex h-3 items-end gap-[3px]">
+          {meter.map((fill, index) => (
+            <span
+              key={index}
+              className={cn(
+                'w-2 rounded-[2px] bg-primary',
+                // A zero day still shows its slot, just empty.
+                fill > 0 ? '' : 'bg-muted',
+              )}
+              style={{ height: `${Math.max(12, Math.round(fill * 100))}%` }}
+            />
+          ))}
+        </span>
+      ) : null}
       <span
         className={cn(
           'truncate text-micro',

@@ -577,6 +577,31 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 
 ---
 
+## 6A. Endpoints — Usage (C2)
+
+### 6.18 `GET /api/v1/usage/summary` and `DELETE /api/v1/usage`
+* **Purpose:** Aggregated local token usage over the `runs` table (cockpit **Usage** card + Settings → **Usage**), and the "Clear usage history" reset. No prompt or response text is ever stored or returned — every query reads only counts and token columns.
+* **Auth:** Bearer token, loopback-peer + exact-Host guard (global middleware). **Maps to:** PLAN C2 · `runs`, `sessions` (`kind`), `providers` (name join), `app_settings` (clear marker).
+* **`GET /usage/summary?range=24h|7d|30d|all`** (`range` optional, default `7d`; anything else → `400 VALIDATION_ERROR`). Runs are filtered to `created_at` in `(from, now]` where `from` is the range's start (24h / 7d / 30d ago; `all` has no lower bound) **sharpened by the cleared marker** (below), so a cleared history never reappears.
+* **200 response** (`packages/shared/src/usage.schema.ts` mirrors it):
+```json
+{
+  "range": "7d",
+  "from": "2026-12-14T10:00:00.000Z",
+  "to": "2026-12-21T10:00:00.000Z",
+  "totals": { "runs": 3, "input_tokens": 530, "output_tokens": 270, "cache_read_tokens": 55, "cost": 1.75 },
+  "by_day":  [ { "day": "2026-12-21", "runs": 2, "input_tokens": 130, "output_tokens": 70, "cost": 0.25 } ],
+  "by_provider": [ { "key": "prov_climin", "label": "Climin AI Gateway", "runs": 3, "input_tokens": 530, "output_tokens": 270, "cost": 1.75 } ],
+  "by_model": [ { "key": "climin/code-fast", "label": "climin/code-fast", "runs": 3, "input_tokens": 530, "output_tokens": 270, "cost": 1.75 } ],
+  "by_mode": [ { "key": "code", "label": "code", "runs": 2, "input_tokens": 500, "output_tokens": 250, "cost": 1.75 } ]
+}
+```
+`by_day` buckets on the UTC calendar day (`substr(created_at, 1, 10)`) and omits days with no runs; `by_mode` groups via `sessions.kind` (`code|chat|force`); `by_provider` LEFT JOINs `providers` (runs whose provider was deleted still count, labeled `Unknown provider`). `cost` is `null` unless at least one run in the group carries a priced `cost_usd > 0` — an unpriced deployment reports `null`, never `0`. An empty database returns zero totals with a `null` cost and empty arrays; the UI renders that as `—` / `No usage yet. Start a session to see it here.`, never a fake `0`.
+* **`DELETE /api/v1/usage`** — "Clear usage history" (Settings → Usage → Retention). It does **not** delete run rows (runs are referenced by messages and telemetry); it stamps `app_settings["usage_cleared_at"]` with the current UTC timestamp, and every summary afterwards ignores runs with `created_at` at or before the marker. **200 response:** `{ "cleared": true, "cleared_at": "2026-12-21T10:00:00.000Z" }`. New usage after the marker is counted normally.
+* **Errors:** `400 VALIDATION_ERROR` (unknown range), `503 SERVICE_UNAVAILABLE` (usage service not wired), `401`.
+
+---
+
 ## 7. Endpoints — Chat (SSE), Runs, Approvals
 
 ### 7.1 `POST /api/v1/chat` — streaming agent turn

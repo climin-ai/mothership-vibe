@@ -67,6 +67,8 @@ type Deps struct {
 	Automation *automation.Client
 	// Force serves the Force routes (nil → /force/* return 503).
 	Force *ForceHandler
+	// Usage aggregates token usage (nil → /usage/* return 503).
+	Usage *services.UsageService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -143,6 +145,9 @@ func NewRouter(deps Deps) http.Handler {
 		api.Delete("/attachments/{id}", deleteAttachmentHandler(deps))
 		api.Delete("/sessions/{id}/grants/{grant_id}", deleteSessionGrantHandler(deps))
 		api.Get("/search/messages", searchMessagesHandler(deps))
+
+		api.Get("/usage/summary", usageSummaryHandler(deps))
+		api.Delete("/usage", clearUsageHandler(deps))
 
 		api.Post("/chat", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {

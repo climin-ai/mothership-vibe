@@ -16,6 +16,8 @@ import {
   type SettingsSection,
 } from '@/lib/settings-sections';
 import { notifySettingsChanged } from '@/lib/settings-sync';
+import { SectionHeading as SectionHeadingShared } from '@/components/settings/SectionHeading';
+import { UsageSection } from '@/components/settings/UsageSection';
 import { cn, formatBytes } from '@/lib/utils';
 import {
   getThemePreference,
@@ -1994,20 +1996,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {!showSearchFallback && activeSection === 'usage' ? (
-                <>
-                  <SectionHeading
-                    title="Usage"
-                    description="Local token usage across sessions and providers."
-                  />
-                  <div className="rounded-lg border border-border bg-card p-4">
-                    <p className="font-mono text-title tabular-nums text-foreground">—</p>
-                    <p className="mt-1 text-ui text-muted-foreground">
-                      No usage yet. Start a session to see it here.
-                    </p>
-                  </div>
-                </>
-              ) : null}
+              {!showSearchFallback && activeSection === 'usage' ? <UsageSection /> : null}
 
               {!showSearchFallback && activeSection === 'about' ? (
                 <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
@@ -2164,13 +2153,8 @@ export function SettingsDialog({
   );
 }
 
-function SectionHeading({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <h2 className="text-title font-semibold text-foreground">{title}</h2>
-      <p className="text-ui text-muted-foreground">{description}</p>
-    </div>
-  );
+function SectionHeading(props: { title: string; description: string }) {
+  return <SectionHeadingShared {...props} />;
 }
 
 function PreferenceToggle({

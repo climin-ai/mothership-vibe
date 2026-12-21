@@ -62,12 +62,14 @@ describe('Cockpit C0', () => {
     expect(called).toBe(true);
   });
 
-  it('keeps Vibe disabled with Coming soon and Usage showing em dash', () => {
+  it('keeps Vibe disabled with Coming soon and Usage carding on real data (C2)', () => {
     const page = source('pages/CockpitPage.tsx');
     expect(page).toContain('id="vibe"');
     expect(page).toContain('disabled');
     expect(page).toContain('badge="Coming soon"');
-    expect(page).toContain('value="—"');
+    // C2: the Usage card still defaults to the em dash when the 7-day summary
+    // has no runs, but now renders live tokens + meter on top of real data.
+    expect(page).toContain('const usageValue = usageHasData ? formatCount(usageTotals) : ');
     expect(page).toContain("openSettings(trigger, 'providers')");
     expect(page).toContain("openSettings(trigger, 'appearance')");
     expect(page).toContain("openSettings(trigger, 'usage')");

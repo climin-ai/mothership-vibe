@@ -310,6 +310,7 @@ func run() error {
 		Attachments:         attachmentSvc,
 		Automation:          automationClient,
 		Force:               forceHandler,
+		Usage:               services.NewUsageService(queries),
 	})
 	server := &http.Server{
 		Handler:           router,

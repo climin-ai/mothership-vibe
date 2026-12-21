@@ -18,7 +18,9 @@ import { useCommandStore } from '@/store/command-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useOpenFolder } from '@/hooks/use-open-folder';
-import type { SessionDto } from '@mothership/shared';
+import { api } from '@/lib/api';
+import { formatCount } from '@/lib/utils';
+import type { SessionDto, UsageSummary } from '@mothership/shared';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
@@ -78,6 +80,19 @@ export function CockpitPage() {
   const [startingMode, setStartingMode] = useState<'chat' | 'code' | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
+  // C2: 7-day usage for the Usage shortcut card. A failure (sidecar still
+  // waking) leaves the card on its "No usage yet" fallback — not an error.
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.usage.summary('7d').then((summary) => {
+      if (alive) setUsage(summary);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     setThemePref(getThemePreference());
@@ -110,6 +125,34 @@ export function CockpitPage() {
   const providerStatus = hasProviderKey
     ? `${activeConnected?.name ?? 'Provider'} connected`
     : 'Add your API key';
+
+  // C2: the Usage card shows the 7-day token total and a by-day micro meter;
+  // with no data at all it stays on "—" / "No usage yet" (never a fake 0).
+  const usageTotals = usage
+    ? usage.totals.input_tokens + usage.totals.output_tokens + usage.totals.cache_read_tokens
+    : 0;
+  const usageHasData = Boolean(usage && usage.totals.runs > 0);
+  const usageValue = usageHasData ? formatCount(usageTotals) : '—';
+  const usageStatus = usageHasData
+    ? `${formatCount(usageTotals)} tokens in the last 7 days`
+    : 'No usage yet';
+  // Last 7 UTC days as 0–1 fills, newest last; days with no runs still get
+  // their slot so the meter reads as a week.
+  const usageMeter = (() => {
+    if (!usage || !usageHasData) return null;
+    const byDay = new Map(usage.by_day.map((day) => [day.day, day]));
+    const days: number[] = [];
+    const now = new Date();
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const date = new Date(now);
+      date.setUTCDate(date.getUTCDate() - offset);
+      const key = date.toISOString().slice(0, 10);
+      const entry = byDay.get(key);
+      days.push(entry ? entry.input_tokens + entry.output_tokens : 0);
+    }
+    const max = Math.max(...days, 1);
+    return days.map((tokens) => tokens / max);
+  })();
 
   const startChat = useCallback(async (): Promise<void> => {
     if (startingMode) return;
@@ -313,10 +356,11 @@ export function CockpitPage() {
           <ShortcutCard
             id="usage"
             label="Usage"
-            status="No usage yet"
-            value="—"
+            status={usageStatus}
+            value={usageValue}
+            meter={usageMeter}
             icon={<ChartBar className="h-4 w-4 text-muted-foreground" />}
-            ariaLabel="Open Usage settings — No usage yet"
+            ariaLabel={`Open Usage settings — ${usageStatus}`}
             onClick={(trigger) => openSettings(trigger, 'usage')}
           />
         </section>

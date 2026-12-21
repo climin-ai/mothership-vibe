@@ -141,6 +141,8 @@ Telemetry and execution metrics for every streaming agent turn (`POST /api/v1/ch
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run start timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run completion/update timestamp (UTC). |
 
+**Usage aggregation (C2, docs/API.md §6.18):** `GET /api/v1/usage/summary` aggregates this table (totals, `by_day` on the UTC day of `created_at`, `by_provider` via a LEFT JOIN to `providers`, `by_model`, `by_mode` via `sessions.kind`). It reads only counts and token/cost columns — no prompt or response text. `DELETE /api/v1/usage` never deletes run rows (messages and telemetry reference them); it stamps `app_settings["usage_cleared_at"]` (RFC3339, millisecond layout) and summaries exclude runs with `created_at` at or before the marker. `cost` aggregates to `null` unless at least one run in the group carries `cost_usd > 0`.
+
 ### 2.6 `tool_calls`
 Audit log of every tool invocation during a run — the 7 locked tools plus the 5 Force board/task tools.
 
@@ -308,7 +310,7 @@ Small key-value store for app-level settings that must survive across the SPA an
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
-| `key` | `TEXT` | `PRIMARY KEY` | Setting key (e.g., `shell_enabled`, `shell_timeout_seconds`, `sandbox_mode`, `default_provider_id`). |
+| `key` | `TEXT` | `PRIMARY KEY` | Setting key (e.g., `shell_enabled`, `shell_timeout_seconds`, `sandbox_mode`, `default_provider_id`, `usage_cleared_at`). |
 | `value_json` | `TEXT` | `NOT NULL` | JSON-encoded value (string, number, boolean, object). |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |

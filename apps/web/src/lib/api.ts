@@ -9,6 +9,9 @@ import type {
   ProviderModelOption,
   SessionDto,
   SessionKind,
+  UsageClearResponse,
+  UsageRange,
+  UsageSummary,
   WorkspaceDto,
 } from '@mothership/shared';
 
@@ -932,6 +935,14 @@ export const api = {
   settings: {
     get: () => get<AppSettings>('/settings'),
     update: (input: SettingsPatch) => patch<AppSettings>('/settings', input),
+  },
+
+  usage: {
+    /** Aggregated token usage over the runs table (docs/API.md §6.18). */
+    summary: (range: UsageRange = '7d') =>
+      get<UsageSummary>(`/usage/summary?range=${encodeURIComponent(range)}`),
+    /** "Clear usage history": aggregates ignore runs older than the marker. */
+    clear: () => del<UsageClearResponse>('/usage'),
   },
 
   runs: {
