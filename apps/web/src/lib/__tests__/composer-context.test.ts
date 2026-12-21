@@ -11,8 +11,17 @@ describe('ContextMeter lives in the composer', () => {
     expect(composer).toContain("import { ContextMeter } from '@/components/agents/context-meter';");
     expect(composer).toContain('<ContextMeter');
     expect(composer).toContain('latestRunContext(telemetry)');
-    expect(composer).toContain('tokens: latestContext.tokens');
-    expect(composer).toContain('limit={latestContext.limit}');
+    expect(composer).toContain('tokens: context.tokens');
+    expect(composer).toContain('limit={context.limit}');
+  });
+
+  it('stays visible before the first run via the model catalog fallback', () => {
+    const composer = source('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain("getContextLimit,");
+    expect(composer).toContain('const context = latestContext ?? catalogContext;');
+    expect(composer).toContain(
+      'getContextLimit(selectedProvider.slug, selectedModelId)',
+    );
   });
 
   it('is gone from the main header', () => {

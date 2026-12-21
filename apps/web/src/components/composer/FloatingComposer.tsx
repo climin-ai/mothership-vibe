@@ -21,6 +21,7 @@ import { ArrowUp, ChevronDown, Sparkles, Plus, Stop } from '@neaticons/react';
 import { BorderBeam } from 'border-beam';
 import { MetalFx, useMetalBend } from 'metal-fx';
 import {
+  getContextLimit,
   REASONING_EFFORT_LABELS,
   SESSION_MODE_LABELS,
   type PermissionMode,
@@ -48,6 +49,7 @@ import { shellStateFromCapability } from '@/lib/capabilities';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { ContextMeter } from '@/components/agents/context-meter';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useSessionStore } from '@/store/session-store';
 import { latestRunContext } from '@/lib/utils';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
@@ -252,7 +254,19 @@ export function FloatingComposer({
   force,
 }: FloatingComposerProps) {
   const { telemetry } = useInspectorStore();
+  const { selectedProvider, selectedModelId } = useSessionStore();
   const latestContext = latestRunContext(telemetry);
+  // The meter stays visible before the first run reports telemetry: it falls
+  // back to the model catalog's verified capacity for the selected model.
+  const catalogContext = useMemo(() => {
+    if (latestContext) return null;
+    const limit =
+      selectedProvider && selectedModelId
+        ? getContextLimit(selectedProvider.slug, selectedModelId)
+        : undefined;
+    return limit && limit > 0 ? { tokens: 0, limit } : null;
+  }, [latestContext, selectedProvider, selectedModelId]);
+  const context = latestContext ?? catalogContext;
   const beamTheme = useResolvedTheme();
   const reducedMotion = usePrefersReducedMotion();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -883,12 +897,10 @@ export function FloatingComposer({
           <span className="hidden min-w-2 flex-1 @lg/composer:block" />
 
           <div className="ms-auto flex shrink-0 items-center gap-3">
-            {latestContext ? (
+            {context ? (
               <ContextMeter
-                segments={[
-                  { key: 'conversation', label: 'Conversation', tokens: latestContext.tokens },
-                ]}
-                limit={latestContext.limit}
+                segments={[{ key: 'conversation', label: 'Conversation', tokens: context.tokens }]}
+                limit={context.limit}
               />
             ) : null}
             {forceMode ? (
