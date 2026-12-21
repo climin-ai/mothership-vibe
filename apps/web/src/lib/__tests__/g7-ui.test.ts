@@ -34,7 +34,9 @@ describe('G7.5 snapshot-bound discard changes contract', () => {
     expect(diff).toContain('role="alert"');
     expect(diff).toContain('toast.error(message)');
     expect(diff).toContain('Spinner');
-    expect(diff).toContain('border-error-border bg-error-bg text-error-text');
+    // The destructive confirm is the beUI StatefulButton (variant carries the
+    // same error-bg/error-text tokens).
+    expect(diff).toContain('variant="destructive"');
     expect(diff).toContain('api.workspaces.revert(startedFor, { snapshot_id: snapshotId })');
     expect(diff).toContain('Promise.all([refreshDiff(), refreshFiles(), refreshPlan()])');
     // PR shipping / branch / commit UI was removed from the diff card.

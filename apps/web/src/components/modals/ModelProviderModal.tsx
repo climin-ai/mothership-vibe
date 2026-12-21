@@ -9,6 +9,7 @@ import {
 import { Refresh, Check, Lock, Search, Close } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
+import { StatefulButton } from '@/components/motion/button';
 import {
   REASONING_EFFORTS,
   REASONING_EFFORT_LABELS,
@@ -540,12 +541,15 @@ export function ModelProviderModal() {
                 ) : null}
 
                 <div className="flex items-center gap-2">
-                  <Button type="submit" size="sm" disabled={addingProvider}>
-                    {addingProvider ? (
-                      <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                    ) : null}
-                    <span>{addingProvider ? 'Adding…' : 'Add provider'}</span>
-                  </Button>
+                  <StatefulButton
+                    type="submit"
+                    size="sm"
+                    state={addingProvider ? 'loading' : 'idle'}
+                    disabled={addingProvider}
+                    loadingText="Adding…"
+                  >
+                    Add provider
+                  </StatefulButton>
                   <Button
                     type="button"
                     variant="outline"

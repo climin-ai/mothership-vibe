@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
+import { StatefulButton } from '@/components/motion/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { api, type RevertTurnResult } from '@/lib/api';
@@ -121,16 +121,16 @@ export function RevertTurnDialogBody({
         <Button type="button" variant="outline" disabled={reverting} onClick={onCancel}>
           <span>Cancel</span>
         </Button>
-        <Button
+        <StatefulButton
           type="button"
           variant="destructive"
+          state={reverting ? 'loading' : 'idle'}
           disabled={reverting || alreadyReverted || !info}
-          aria-busy={reverting || undefined}
+          loadingText="Reverting…"
           onClick={onConfirm}
         >
-          {reverting ? <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : null}
-          <span>{reverting ? 'Reverting…' : 'Revert turn'}</span>
-        </Button>
+          Revert turn
+        </StatefulButton>
       </div>
     </>
   );

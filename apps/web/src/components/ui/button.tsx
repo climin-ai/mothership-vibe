@@ -1,10 +1,12 @@
 import * as React from 'react';
 import { Button as ButtonPrimitive } from '@ui-sdk/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { motion, useReducedMotion } from 'motion/react';
 import { cn } from 'cn';
+import { SPRING_PRESS } from '@/lib/ease';
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-ui font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] select-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground aria-busy:cursor-progress aria-invalid:border-destructive aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-ui font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground aria-busy:cursor-progress aria-invalid:border-destructive aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -38,14 +40,36 @@ const buttonVariants = cva(
   },
 );
 
+/** Spring press feedback shared by every button (beUI motion/button pattern). */
+const PRESS_SCALE = { scale: 0.97 } as const;
+
 function Button({
   className,
   variant = 'default',
   size = 'default',
+  disabled,
+  'aria-haspopup': hasPopup,
   ...props
 }: React.ComponentProps<typeof ButtonPrimitive> & VariantProps<typeof buttonVariants>) {
+  const reduce = useReducedMotion() ?? false;
+  // Press feedback is transform/opacity only (DESIGN.md §4), skipped for
+  // disabled controls and menu triggers (a popup opening is feedback enough —
+  // this replaces the old CSS `active:` translate, which never doubled up).
+  const pressable = !disabled && !hasPopup && !reduce;
+
   return (
-    <ButtonPrimitive className={cn(buttonVariants({ variant, size, className }))} {...props} />
+    <ButtonPrimitive
+      className={cn(buttonVariants({ variant, size, className }))}
+      disabled={disabled}
+      aria-haspopup={hasPopup}
+      render={
+        <motion.button
+          whileTap={pressable ? PRESS_SCALE : undefined}
+          transition={SPRING_PRESS}
+        />
+      }
+      {...props}
+    />
   );
 }
 

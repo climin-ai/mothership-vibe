@@ -230,7 +230,9 @@ describe('P2.10 RevertTurnDialog states (DESIGN.md §5.4)', () => {
     expect(html).toContain('−13');
     expect(html).toContain('This cannot be undone.');
     expect(html).toContain('<span>Cancel</span>');
-    expect(html).toContain('<span>Revert turn</span>');
+    // The confirm button is the beUI StatefulButton: the label rides its
+    // sr-only + letter-cascade slots.
+    expect(html).toContain('Revert turn');
     expect(html).not.toContain('role="alert"');
     // Bordered header, scrollable body and sidebar footer per DESIGN.md §5.4.
     expect(html).toContain('border-b border-border px-4 py-3');
@@ -255,7 +257,7 @@ describe('P2.10 RevertTurnDialog states (DESIGN.md §5.4)', () => {
     expect(html).toContain('border-error-border bg-error-bg');
     // Still actionable: Cancel and Revert turn remain rendered.
     expect(html).toContain('<span>Cancel</span>');
-    expect(html).toContain('<span>Revert turn</span>');
+    expect(html).toContain('Revert turn');
   });
 
   it('marks an already reverted turn and disables the confirm button', () => {
@@ -330,7 +332,10 @@ describe('P2.10 RevertTurnDialog wiring', () => {
     expect(dialog).toContain('role="alert"');
     expect(dialog).toContain('rounded-2xl');
     expect(source('components/ui/dialog.tsx')).toContain('shadow-dialog shadow-highlight');
-    expect(dialog).toContain('aria-busy={reverting || undefined}');
+    // The confirm button is the beUI StatefulButton (loading rolls the label
+    // and spins the icon; aria-busy comes from the component).
+    expect(dialog).toContain('state={reverting ? \'loading\' : \'idle\'}');
+    expect(dialog).toContain('loadingText="Reverting…"');
   });
 });
 

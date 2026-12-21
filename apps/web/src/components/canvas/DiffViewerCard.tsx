@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Refresh } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
+import { StatefulButton } from '@/components/motion/button';
 import { FileDiff } from '@/components/agents/file-diff';
 import { languageForPath } from '@/lib/code-language';
 import { parseUnifiedDiff } from '@/lib/parse-unified-diff';
@@ -328,17 +329,16 @@ export function DiffViewerCard() {
             >
               Cancel
             </Button>
-            <Button
+            <StatefulButton
               type="button"
+              variant="destructive"
+              state={reverting ? 'loading' : 'idle'}
               disabled={reverting || Boolean(discardInvalidation) || !discardBinding}
+              loadingText="Discarding…"
               onClick={() => void discardChanges()}
-              className="border-error-border bg-error-bg text-error-text hover:bg-error-border hover:text-error-text"
             >
-              {reverting ? (
-                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-              ) : null}
-              <span>{reverting ? 'Discarding…' : 'Discard changes'}</span>
-            </Button>
+              Discard changes
+            </StatefulButton>
           </div>
         </DialogContent>
       </Dialog>
