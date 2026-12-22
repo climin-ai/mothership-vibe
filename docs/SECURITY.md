@@ -87,3 +87,21 @@ Processes spawned by tools (`rg`, git, sandboxed shell, hooks) get a scrubbed en
 | Live E2E (packaged app: provider encryption, approvals, revert) | `scripts/smoke/packaged_smoke.py`, `phase5_force_smoke.py` |
 
 Audit trail: the MV-001–MV-015 findings and fixes are documented in docs/TESTING.md row 63.
+
+## Planned hardening and release gates
+
+[Phase 8](../PLAN.md) tracks proposed controls from the local `HARDENING.md`. Verify their implementation before claiming coverage. HD-1 through HD-6 cover Git configuration, bounded preview reads, provider redirects, citation links, release origins and workflow permissions. HD-7 reconciles this document against the implementation. HD-9 records review and CI evidence.
+
+HD-8 gates MCP wiring, including any MCP-backed browser implementation. Require app-owned configuration, scrubbed environments, sandbox enforcement, approval checks, bounded results and untrusted metadata handling. Document and test each condition before enabling it.
+
+Phase 9 requires explicit fallback selection and disclosure that a second provider can receive transcript and file content. Phase 11 requires consent for external embedding requests. Phase 14 must isolate browser state and gate actions in Go.
+
+### Planned skills and plugin boundaries
+
+Phase 15 requires a pinned, reviewed snapshot, a scan bound to its digest and explicit permission to activate updates. Go retains policy decisions. Phase 16 evaluates whether a separate sandbox is justified. See [FR-2 and FR-3](../future-requirements.md).
+
+### Phase 9 verification and review controls (planned)
+
+Treat model-generated checks and all evidence as untrusted. Go resolves allowed checks and enforces sandbox, command approvals, resource limits and path restrictions. Use an isolated candidate, exclude protected paths and clean up on stop. Preserve the Captain’s read-only registry. A selected model grants no additional permissions.
+
+A failed mandatory check, unresolved policy block, missing evidence or failed Captain verdict prevents verified status regardless of score. Bind review to the exact selected changes. Stop on stale evidence and never apply, commit, push or write memory as a consequence of a verdict. Retain the original recipient restrictions when falling back and redact sensitive output before display, storage or transfer.

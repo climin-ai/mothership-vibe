@@ -41,7 +41,7 @@ Every choice is a popular, well-documented tool chosen for maximum reuse of the 
 
 Hard boundary rules (`languages.md` §6): only Go writes to SQLite; only Go decides allow, ask or deny; Python reaches files, commands and LLMs only through Go (`call_tool()`, `agent()`); TypeScript talks to Go over HTTP and to Rust only for native actions; Rust holds no business logic; secrets never cross into TypeScript or Python (the master key goes Rust → Go over stdin only); contracts are defined once in `packages/shared`. Exceptions are recorded in `languages.md` §8. The statically checkable rules are enforced by `scripts/check-languages.mjs` (`pnpm check:languages`, also run by `pnpm lint`); the rest stay on the `languages.md` §9 PR checklist.
 
-Unscheduled ideas (RAG, WASM plugin sandbox, built-in skills + HOL Guard) live in `future-requirements.md`, a parking lot with revisit triggers — they are not part of the roadmap until promoted to `PRD.md` + `PLAN.md`.
+[Future requirements](future-requirements.md) records FR-1 through FR-3. See [PLAN.md](PLAN.md) for scheduled work and conditional decisions.
 
 ---
 
@@ -88,8 +88,10 @@ mothership-vibe/
 ├── languages.md                        # Binding language split (ownership + hard boundary rules)
 ├── cockpit.md                          # Binding proposal: Cockpit landing dashboard (C0–C3) — PLAN Phase 7
 ├── vibe.md                             # Binding proposal: Vibe Mode (VB-0…VB-11) — PLAN Phase 7
-├── future-requirements.md              # Parking lot for unscheduled ideas (revisit triggers)
-├── PLAN.md                             # Slice-by-slice roadmap (/next compatible; Phase 7 = C0–C3, VB-0…VB-11)
+├── HARDENING.md                        # Local binding spec for HD and MR (ignored)
+├── advance-features.md                 # Local binding spec for TH, RG, MA, TU and BR (ignored)
+├── future-requirements.md              # Retrieval, skills and plugin decisions
+├── PLAN.md                             # Slice-by-slice roadmap (/next compatible through Phase 16)
 ├── LICENSE                             # MIT
 ├── package.json                        # Root scripts (dev:web, build:web, dev:desktop, lint, format)
 ├── pnpm-workspace.yaml                 # packages/*, apps/web, apps/desktop
@@ -180,7 +182,7 @@ mothership-vibe/
 │   │       │   ├── prompts.go          # Static/dynamic system prompt split, AGENTS.md injection
 │   │       │   ├── prune.go            # Prune bulky old tool outputs before summarization
 │   │       │   ├── compact.go          # /compact continuation summary
-│   │       │   ├── profiles.go         # (planned — VB-0) Chat/Code/Vibe agent profiles; orchestrator takes a profile
+│   │       │   ├── profiles.go         # (VB-0) Chat/Code/Vibe agent profiles; orchestrator takes a profile
 │   │       │   └── stream.go           # AI SDK UI Message Stream SSE emitter + tok/s telemetry (planned chunks: data-summary, data-plan, data-question)
 │   │       ├── tools/
 │   │       │   ├── sandbox.go          # Canonical path-jail, protected paths, denylist
@@ -206,8 +208,8 @@ mothership-vibe/
 │   │       │   ├── pr.go               # GitHub REST PR creation, PR history
 │   │       │   ├── snapshots.go        # Per-turn git tree snapshot + revert (planned VB-6: labels, kinds, restore)
 │   │       │   ├── attachments.go      # Multipart, magic-byte check, caps, session-scoped storage
-│   │       │   ├── usage.go            # (planned — C2) GET /usage/summary aggregation over runs
-│   │       │   ├── plans.go            # (planned — VB-2) approved plans + step progress
+│   │       │   ├── usage.go            # (C2) GET /usage/summary aggregation over runs
+│   │       │   ├── plans.go            # (VB-2) approved plans + step progress
 │   │       │   ├── questions.go        # (planned — VB-11) ask_user question store, pause/resume, answers, decisions log
 │   │       │   ├── preview.go          # (planned — VB-3) detect/start/supervise the app preview server
 │   │       │   ├── safety.go           # (planned — VB-5) secret scan, dependency check, ship findings
@@ -216,7 +218,7 @@ mothership-vibe/
 │   │       │   ├── runtime.go          # Coordinator + worker sessions, run lifecycle
 │   │       │   ├── worktree.go         # Per-worker git worktree + branch vibe/force-<run>/<worker>
 │   │       │   ├── board.go            # board.jsonl append, members.json, mentions, channels
-│   │       │   ├── budgets.go          # worker cap, turn cap, wall-clock, token/cost ceiling
+│   │       │   ├── budgets.go          # worker cap, turn cap and wall-clock limit
 │   │       │   └── apply.go            # Apply selected worker branches as one snapshot
 │   │       ├── automation/
 │   │       │   ├── client.go           # Loopback HTTP client to Python sidecar (timeouts, token)
@@ -267,14 +269,14 @@ mothership-vibe/
 │           │   ├── shortcuts.ts        # DESIGN.md §6.7 keyboard map
 │           │   └── utils.ts            # cn(), formatters
 │           ├── store/
-│           │   ├── app-view-store.tsx  # (planned — C0) view: 'cockpit' | 'workspace'
+│           │   ├── app-view-store.tsx  # (C0) view: 'cockpit' | 'workspace'
 │           │   ├── workspace-store.tsx # Active tabs, inspector tab, overlays, appMode, provider/effort
 │           │   ├── session-store.tsx   # Providers, sessions, streaming, compact handoff
 │           │   ├── inspector-store.tsx # Diff, plan, file tree, telemetry fetches
 │           │   ├── force-store.tsx     # Force run state, roster, board feed, budgets
 │           │   └── command-store.tsx   # Command palette / quick open state
 │           ├── pages/
-│           │   ├── CockpitPage.tsx     # (planned — C0) Cockpit landing dashboard: mode cards + shortcut cards
+│           │   ├── CockpitPage.tsx     # (C0) Cockpit landing dashboard: mode cards + shortcut cards
 │           │   └── WorkspacePage.tsx   # Vibe Shell: floating rail + main panels (header, tabs, canvas, inspector, composer dock, status strip)
 │           └── components/
 │               ├── ui/                 # UI SDK wrappers + Animate UI animated primitives + Neat Icons
@@ -286,7 +288,7 @@ mothership-vibe/
 │               ├── command/
 │               │   ├── CommandPalette.tsx    # Ctrl+K commands / sessions / workspaces
 │               │   └── QuickOpen.tsx         # Ctrl+P files
-│               ├── cockpit/            # (planned — C0/C1) ModeCard.tsx, ShortcutCard.tsx, FolderPicker.tsx
+│               ├── cockpit/            # (C0/C1) ModeCard.tsx, ShortcutCard.tsx, FolderPicker.tsx
 │               ├── canvas/
 │               │   ├── ChatModeWelcome.tsx
 │               │   ├── AgentFeed.tsx
@@ -299,8 +301,8 @@ mothership-vibe/
 │               │   ├── ApprovalCard.tsx
 │               │   ├── DiffViewerCard.tsx
 │               │   ├── ForceSummaryCard.tsx
-│               │   ├── SummaryCard.tsx      # (planned — VB-1) plain-language "What I did" + risk badge
-│               │   ├── PlanCard.tsx         # (planned — VB-2) plan steps, edit, Approve and build / Edit plan / Ask a question / Reject
+│               │   ├── SummaryCard.tsx      # (VB-1) plain-language "What I did" + risk badge
+│               │   ├── PlanCard.tsx         # (VB-2) plan steps, edit, Approve and build / Edit plan / Ask a question / Reject
 │               │   ├── IdeaStart.tsx / PlanProgress.tsx  # (planned — VB-4) interview start + PLAN.md progress
 │               │   └── ShipChecklist.tsx    # (planned — VB-5) "Ready to ship?" findings
 │               ├── composer/
@@ -321,7 +323,7 @@ mothership-vibe/
 │               │   └── SettingsDialog.tsx
 │               └── modals/
 │                   ├── WelcomeTourDialog.tsx
-│                   ├── VibeWelcomeDialog.tsx   # (planned — VB-0/C3) one-time Vibe welcome
+│                   ├── VibeWelcomeDialog.tsx   # (VB-0/C3) one-time Vibe welcome
 │                   ├── ConnectGitHubDialog.tsx # (planned — VB-7) device-code login
 │                   ├── ModelProviderModal.tsx
 │                   ├── RemoveWorkspaceDialog.tsx
@@ -368,9 +370,9 @@ mothership-vibe/
 - **Tool loop:** model emits a tool call → policy check (deployment toggle → permission mode → ruleset → approval gate) → execute → tool result appended → loop (step limit; pruning of bulky old read-only outputs; doom-loop breaker).
 - **Approval gate:** if a call needs approval, the stream emits an `approval-required` event and pauses; the UI shows the `ApprovalCard`; `POST /api/v1/runs/:id/approvals` resumes or denies (denied → `blocked` tool result returned to the model).
 
-### 4.3 Diff → PR flow
+### 4.3 Diff review and separate PR API
 1. `GET /api/v1/workspaces/:id/diff` → Go runs git diff, collapses lockfiles, caps preview at 250 KB, binds a `snapshot_id` (workspace + HEAD + file list + full content hashes).
-2. User reviews; `POST /api/v1/workspaces/:id/pr` revalidates every path and hash (stale/incomplete → `409 CONFLICT`), creates branch `vibe/<slug>`, commits only the snapshot, pushes with the keyring-stored PAT, calls GitHub REST `POST /repos/{owner}/{repo}/pulls`, stores PR history.
+2. The desktop Changes card supports review and discard. A separate API call to `POST /api/v1/workspaces/:id/pr` revalidates every path and hash (stale/incomplete → `409 CONFLICT`), creates branch `vibe/<slug>`, commits only the snapshot, pushes with the keyring-stored PAT, calls GitHub REST `POST /repos/{owner}/{repo}/pulls`, stores PR history.
 3. `POST /api/v1/workspaces/:id/revert` restores the pre-turn snapshot (working tree + index) after confirmation.
 
 ### 4.4 `/next` automation flow
@@ -385,14 +387,14 @@ Workflows are plain Python functions built from `agent()`, `call_tool()`, `paral
 ### 4.5 Force (multi-agent) flow
 > **Implementation (P5.1–P5.5):** `internal/force/runtime.go` implements steps 1–6 (launch → coordinator planning turn → tasks → parallel workers in their worktrees → coordinator summary → finalize), `budgets.go` the budgets + doom-loop breaker, and `internal/httpapi/force.routes.go` step 5 (`POST /force`, `GET /force`, `GET /force/{id}`, `GET /force/{id}/stream` SSE, `POST /force/{id}/message`, `POST /force/{id}/stop`, `DELETE /force/{id}`) and `internal/force/apply.go` step 7 (`GET /force/{id}/diffs`, `POST /force/{id}/apply`; workers' worktree changes are auto-committed to their branches when a worker ends); P5.7 adds the Force UI (`store/force-store.tsx` SSE client, composer `Force` mode + `ForceLaunchRow`, inspector `ForcePanel`, `ForceSummaryCard`, `StopForceDialog`, `ApplyWorkersDialog`, main-header indicator); P5.8 adds step 8 (`GET /force/{id}/board|tasks`, the rail's Forces history list, the read-only reopen of finished runs and `Delete run` → soft-delete + worktree cleanup); P5.9 adds the scripted Phase 5 E2E smoke (`scripts/smoke/phase5_force_smoke.py` + `fake_force_llm.py` + `fake_github.py`, see `docs/TESTING.md`), closing Phase 5; P5.10 adds the **captain** (verifier) role and renames the ranks — **major** (was coordinator), **captain** (verifier), **private-N** (was worker-N) — with the captain's read-only `branch_diff` + `verify_report` tools and `force_runs.verdict` (migration 017).
 
-1. Composer **Force** mode (or `/force <goal>`) → `POST /api/v1/force {workspace_id, goal, workers, budgets}`.
-2. Go validates the workspace is a git repo with a clean tree, creates a `force_run` row, spawns a **Major** session (`major`) which sizes the goal into tasks and spawns N **Private** sessions (`private-1` … `private-N`, 1–8, default 3) plus a **Captain** session (`captain`, verifier).
+1. Composer **Force** mode (or `/force <goal>`) → `POST /api/v1/force {workspace_id, goal, worker_count, budgets}`.
+2. Go validates the workspace is a Git repository with a commit, takes a detached snapshot of eligible changes without moving HEAD or the user index, creates a `force_run` row, spawns a **Major** session (`major`) which sizes the goal into tasks and spawns N **Private** sessions (`private-1` … `private-N`, 1–8, default 3) plus a **Captain** session (`captain`, verifier).
 3. Each private gets its own `git worktree` + branch `vibe/force-<run>/<private-N>` under `VIBE_DATA_DIR/force/<run>/worktrees`; private tools = the 7 locked tools scoped to its worktree + `board_post`, `board_read`, `force_wait`, `task_claim`, `task_complete`.
 4. **Shared board:** append-only `VIBE_DATA_DIR/force/<run>/board.jsonl` (`{seq, agent, text, time}`) + `members.json`; `@name`/`@all` mentions route wake-ups; channel filters `ALL` / `DEFAULT` / `TOPIC`; `force_wait` wakes on `MENTIONS` / `ANYTHING` / `WORKING`.
 5. **Live UI:** `GET /api/v1/force/:id/stream` (SSE) pushes roster status, token usage, board entries and per-worker diff summaries to the Force panel; `POST /api/v1/force/:id/message` and `/stop` steer or stop.
-6. **Budgets:** per-private turn cap (also caps the captain), wall-clock timeout, token/cost ceiling (soft-warn at 80% → hard-stop), per-agent doom-loop breaker.
+6. **Budgets.** Bound turns, parallel workers and wall-clock time. Provider limits can stop a run. Continue resumes the existing roster and worktrees.
 7. **Verification (captain):** after every private finishes (its worktree changes are auto-committed to its branch), the **Captain** runs read-only in the main workspace with `board_post`, `board_read`, `branch_diff` (review diff of one private branch or all of them) and `verify_report` (`pass` | `fail` + summary). `verify_report` records `force_runs.verdict`, posts `VERDICT: PASS|FAIL — <summary>` to the board mentioning `@major`, and emits a `run` event carrying the verdict. A captain failure is recorded on its roster card and does not fail the run.
-8. **Apply:** the major consolidates (reading the captain's report); `POST /api/v1/force/:id/apply {worker_ids}` applies selected **private** branches into the main working tree as one snapshot (never auto-merge; conflicts return a report); the normal diff → PR flow follows. Runs persist in SQLite (`force_runs`, `force_members`, `force_board`, `force_tasks`) and re-open read-only.
+8. **Apply:** the major consolidates (reading the captain's report); `POST /api/v1/force/:id/apply {worker_ids}` applies selected **private** branches into the main working tree as one snapshot (never auto-merge; conflicts return a report); the result is available for review in Changes. Runs persist in SQLite (`force_runs`, `force_members`, `force_board`, `force_tasks`) and re-open read-only.
 
 ### 4.6 Attachments flow
 1. `POST /api/v1/sessions/:id/attachments` (multipart) → Go validates extension + declared MIME + magic bytes, size caps (2 MB text/code, 10 MB image), count (10/message) and quotas; text decoded UTF-8 (binary rejected); images decoded, downscaled to ≤1568 px, EXIF stripped.
@@ -417,15 +419,15 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 
 ---
 
-### 4.9 Cockpit launch → mode start (planned — cockpit.md C0–C3)
+### 4.9 Cockpit launch → mode start (cockpit.md C0–C3)
 1. `App.tsx` reads `app-view-store` (`view: 'cockpit' | 'workspace'`). On launch: Welcome Tour once (first run), then the Cockpit when `openCockpitOnLaunch` is on (default) or no session exists.
-2. The Cockpit fetches `GET /providers` (connected state from `has_api_key`), the theme preference (`lib/theme.ts` → Velvet/Glacier), `GET /usage/summary?range=7d` (C2), `GET /sessions?limit=1` (Continue) and `GET /workspaces?limit=20` (folder step).
+2. The Cockpit fetches `GET /providers` (connected state from `has_api_key`), the theme preference (`lib/theme.ts` → Carbon/Slate), `GET /usage/summary?range=7d` (C2), `GET /sessions?limit=1` (Continue) and `GET /workspaces?limit=20` (folder step).
 3. Chat: `POST /sessions {kind:"chat"}` → open. Code/Vibe: folder step (`pick_folder` → `POST /workspaces` if new) → `POST /sessions {kind:"code"|"vibe", workspace_id}`. No provider key → provider setup first, then the chosen mode.
 4. The view switches to `workspace`; the Cockpit returns via the rail entry / "Go to Cockpit".
 
-### 4.10 Vibe guided build (planned — vibe.md VB-0…VB-11)
-1. VB-0: `POST /sessions {kind:"vibe", workspace_id}` → the orchestrator runs the **Vibe profile** (`internal/agent/profiles.go`): folder jail only, plan approval required, `ask_user` at "Ask a lot", plain-language summaries, checkpoints, commands only with a sandbox layer, Force hidden — all enforced in Go.
-2. VB-2: Plan turns run read-only (every tool call evaluated as `read_only`), end with a structured plan → `data-plan` → `POST /sessions/{id}/plan/approve` stores the plan (`plans` table), switches the session to `build` and injects the approved plan into the dynamic prompt.
+### 4.10 Vibe guided build (VB-0 through VB-2 built, steps 3–6 planned)
+1. VB-0 creates a workspace-bound Vibe session. Go selects its folder-jailed profile and checks plan approval before build turns. VB-1 adds plain-language summaries and risk labels.
+2. VB-2: Plan turns run read-only (every tool call evaluated as `read_only`), end with a structured plan → `data-plan` and a stored proposal. `POST /sessions/{id}/plan/approve` approves it, switches the session to `build` and injects the approved plan into the dynamic prompt.
 3. VB-11: `ask_user` pauses the run on a `questions` row, emits `data-question`, and resumes on `POST /questions/{id}/answer` (or marks it skipped/expired); answers feed the per-session decisions log.
 4. VB-3: `POST /workspaces/{id}/preview/start` detects and starts the app (sandboxed, loopback, process-group kill), streams logs, and the inspector renders the iframe; "Fix this error" sends the log tail as a normal prompt.
 5. VB-5/VB-7: `GET /workspaces/{id}/ship-review` runs the secret/dependency/audit checks (Go decides `blocked`); `POST /workspaces/{id}/github/device` + poll drives device login; `Save and share` wraps `pr.go`; zip export writes tracked files.
@@ -501,7 +503,6 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_FORCE_MAX_WORKERS` | Rust | `8` | Upper bound on parallel Force workers |
 | `VIBE_FORCE_DEFAULT_WORKERS` | Rust | `3` | Default worker count in the composer |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Rust | `1800` | Force run wall-clock timeout |
-| `VIBE_FORCE_TOKEN_CEILING` | Rust | `2000000` | Per-run token ceiling (soft-warn 80% → hard-stop) |
 | `VIBE_DEFAULT_PROVIDER_URL` | Rust | `https://api.climin.ai/v1` | First-boot default provider base URL (Climin AI Gateway) |
 | `VIBE_DEFAULT_MODEL` | Rust | `climin/code-fast` | First-boot default model id (Climin Code Fast profile) |
 | `VIBE_LOG_LEVEL` | Rust | `info` | `debug` \| `info` \| `warn` \| `error` |
@@ -558,19 +559,22 @@ Rules: env is parsed and validated at startup (Go `config`, Python `pydantic-set
 
 ---
 
-## 10. Planned Architecture — Cockpit & Vibe Mode (`cockpit.md`, `vibe.md` — not yet built)
+## 10. Cockpit and Vibe delivery
 
-The specs in [cockpit.md](cockpit.md) and [vibe.md](vibe.md) are binding for PLAN Phase 7. This section records the architectural additions they imply; nothing here exists until its slice is checked off.
+The [Cockpit](cockpit.md) and [Vibe](vibe.md) specs govern Phase 7. See §4.9–4.10 for the flow. The Cockpit, three profiles, folder consent, summaries and plan approvals are implemented through VB-2. [API §§6.18–6.20](docs/API.md) and [database §§2.3, 2.5 and 2.16](docs/DATABASE.md) describe the current contracts.
 
-| Area | Planned addition | Spec |
-| :--- | :--- | :--- |
-| Session kinds | `sessions.kind` gains `vibe` via a table-rebuild migration (`CHECK` change; `PRAGMA foreign_key_check`; idempotent); `SESSION_KINDS` in `packages/shared` gains `vibe` | vibe.md VB-0 |
-| Agent profiles | `internal/agent/profiles.go`: Chat / Code / Vibe profiles (prompt block, tool set, permission mode, allowed modes, ask level, summary style, step limits); the orchestrator takes a profile — no mode-name branching elsewhere | vibe.md VB-0 |
-| Tools | 8th tool `ask_user` (`internal/tools/ask_user.go`, `packages/shared` schema); updates every 7-tool statement when built | vibe.md VB-11 |
-| Stream chunks | `data-summary` (VB-1), `data-plan` (VB-2), `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape as `data-run`/`data-telemetry`/`data-approval` | vibe.md VB-1/2/8/11 |
-| Tables (new) | `plans` (id, session_id, version, status, json, created_at); `questions` (id, session_id, run_id, tool_call_id, payload, status pending/answered/skipped/expired, answer, created_at, answered_at); `turn_snapshots.label` + `kind` (`auto`/`manual`/`plan_step`) | vibe.md VB-2/6/11 |
-| Services (Go) | `usage.go` (`GET /usage/summary`, `DELETE /usage`, retention over `runs` — no new `runs` columns needed), `plans.go`, `questions.go`, `preview.go` (detect/start/supervise preview; sandbox loopback test first), `safety.go` (secret scan, dependency check, audit findings), `github_login.go` (device flow, token encrypted like provider keys) | cockpit.md C2; vibe.md VB-2/3/5/7/11 |
-| API routes | `GET /api/v1/usage/summary?range=24h|7d|30d|all`, `DELETE /api/v1/usage`, `POST /api/v1/sessions/{id}/plan/approve`, `POST /api/v1/questions/{id}/answer`, preview start/stop/logs, `GET /workspaces/{id}/ship-review`, GitHub device login routes, `GET /sessions/{id}/checkpoints` + restore, `POST /sessions/{id}/convert` (vibe → code) | docs/API.md §15 (planned) |
-| Settings | `app_settings`: usage retention, ask level (Code mode; Vibe fixed "Ask a lot"), per-run question cap, per-session budget; preference `openCockpitOnLaunch` in `mothership.preferences` | cockpit.md C1/C2; vibe.md VB-8/11 |
-| CSP | VB-3 adds `frame-src http://127.0.0.1:*` for the preview iframe (iframe `sandbox`, loopback only) | vibe.md VB-3 |
-| UI | `app-view-store`, `CockpitPage` + `components/cockpit/`, `SummaryCard`, `PlanCard`, `QuestionCard`, `TimelinePanel`, `PreviewPanel`, `ShipChecklist`, `IdeaStart`, `PlanProgress`, `VibeWelcomeDialog`, `ConnectGitHubDialog`, `glossary.ts`, Settings → Usage / Vibe sections | cockpit.md C0–C3; vibe.md VB-0…VB-11 |
+VB-11 questions, VB-8 budget events, VB-3 preview, VB-6 timeline and the other unchecked Vibe slices remain proposed. Update the tool registry, contracts and lock statements together when adding a tool. Review preview isolation and CSP before enabling the preview panel.
+
+## 11. Planned boundaries for Phases 8–16
+
+[PLAN.md](PLAN.md) tracks delivery. The local `HARDENING.md` governs HD and MR. The local `advance-features.md` governs TH, RG, MA, TU and BR.
+
+Go retains model routing, retrieval, policy, persistence and workflow checkpoints. Python receives approved content through Go and returns structured parser or workflow results. React renders validated themes, role state, citations and approval controls. Rust owns native preview windows. The planned terminal client uses the existing loopback API and never opens SQLite. Resolve the terminal client language exception in `languages.md` before implementing it. Browser automation must pass the same Go approval checks as other tools. Record the selected runtime and tool boundary before wiring it.
+
+For FR-3, Python coordinates scanning through the existing automation boundary. Go owns admission, network requests, skill routing and grants. TypeScript displays provenance and approval state. For FR-2, WS-1 evaluates alternatives without adding a runtime. See [future requirements](future-requirements.md).
+
+### 11.1 Planned Phase 9 execution
+
+The Go agent loop remains the only execution engine. Resolve opt-in Code assignments, freeze a Brief with acceptance criteria and dispatch to the Executor. For an explicit Force run, reuse §4.5’s roster and board. The Captain retains read-only tools. An isolated verification service uses existing Go approvals to run checks against the selected candidate. An independent Judge assesses evidence in a fresh context and Go validates the verdict.
+
+Correlate every stage by turn, Brief revision, candidate digest and attempt. A correction consumes one persisted round across the whole turn. A provider fallback retries a single model call. Neither path can repeat a side effect implicitly. Review reports reuse existing diff and Apply controls. Phase 12 connects optional lesson proposals to its single approval and storage path.

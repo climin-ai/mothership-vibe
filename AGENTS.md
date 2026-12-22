@@ -6,19 +6,24 @@
 3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 locked tools, diff/PR, Force runtime.
 4. Automation: Python FastAPI sidecar (`apps/automation-py`) — `/next` PLAN.md slices and workflows.
 5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`, with icons only from **Neat Icons** (`@neaticons/react`), brand logos from **SVGL**, and animation/animated components from **Animate UI** (`@animate-ui/react` over Motion).
-6. Modes: **Chat Mode** and **Code Mode** ship today; **Vibe Mode** (a third, guided mode for vibe coders) and the **Cockpit** landing dashboard are specified proposals in `vibe.md` and `cockpit.md` and scheduled in `PLAN.md` Phase 7 — nothing in them is built until its `PLAN.md` slice is checked off.
+6. Modes: Chat, Code and Vibe share one engine. See PLAN.md Phase 7 for completed Cockpit and Vibe work and remaining slices.
 
 ## Source of truth — read before changing anything (priority order)
 1. `languages.md` — **binding** language ownership and hard boundary rules; read it before adding or moving code.
 2. `PRD.md` — product scope, features, flows, decisions.
 3. `cockpit.md` — **binding spec** for the Cockpit landing dashboard (three mode cards, three settings shortcut cards, usage tracking, build order C0–C3); read it before any Cockpit or usage work.
 4. `vibe.md` — **binding spec** for Vibe Mode (third session kind, profiles, VB-0…VB-11, build order); read it before any Vibe-mode work.
-5. `DESIGN.md` — UI tokens, components, layouts, accessibility.
-6. `ARCHITECTURE.md` — stack, folder structure, data flows, env vars.
-7. `docs/DATABASE.md` — SQLite schema, indexes, migrations.
-8. `docs/API.md` — REST/SSE contracts, error format, versioning.
-9. `PLAN.md` — slice roadmap; `/next` runs the first unchecked slice. Phase 7 carries the C0–C3 and VB-0…VB-11 slices derived from `cockpit.md` and `vibe.md`.
-10. `future-requirements.md` — parking lot for unscheduled ideas with revisit triggers; **not a roadmap** — nothing there is built until it is promoted to `PRD.md` + `PLAN.md` (see its "How to promote an item").
+5. Local planning specifications
+   - `HARDENING.md` governs Phase 8 security work, HD-8 and Phase 9 Model Orchestration, Verification & Evaluation.
+   - `advance-features.md` governs Phases 10–14 covering themes, document search, Force workflows, the terminal client and browser support.
+
+   Both files are binding local sources of truth, intentionally Git-ignored. Keep their task IDs, design requirements and acceptance criteria synchronized with the tracked [roadmap](PLAN.md). A fresh clone can use the tracked slices for scope and verification. Obtain the relevant local spec before resolving an unspecified design choice. PLAN.md owns order and completion. Existing language boundaries, approvals and tool limits apply throughout.
+6. `DESIGN.md` — UI tokens, components, layouts, accessibility.
+7. `ARCHITECTURE.md` — stack, folder structure, data flows, env vars.
+8. `docs/DATABASE.md` — SQLite schema, indexes, migrations.
+9. `docs/API.md` — REST/SSE contracts, error format, versioning.
+10. `PLAN.md` — slice roadmap; `/next` runs the first unchecked slice. Phase 7 carries the C0–C3 and VB-0…VB-11 slices derived from `cockpit.md` and `vibe.md`.
+11. `future-requirements.md` — requirements and decision record for document retrieval (Phase 11), skills (Phase 15) and plugin isolation (Phase 16).
 
 ## DO rules
 - Follow the folder structure in `ARCHITECTURE.md` §3 exactly. Put new code in its existing package/module.
@@ -44,8 +49,8 @@
 
 ## DO NOT rules
 - Do not break a `languages.md` §6 hard boundary rule: only Go writes to SQLite; only Go decides allow, ask or deny; Python reaches files, commands and LLMs only through Go (`call_tool()`, `agent()`); TypeScript talks to Go over HTTP and to Rust only for native actions; Rust holds no business logic; secrets never cross into TypeScript or Python; contracts are defined once in `packages/shared`. If a rule must be bent, record the exception in `languages.md` §8 in the same change and explain why.
-- Do not implement items from `future-requirements.md` — it is a parking lot, not a roadmap. Build an item only after its revisit trigger is met and it has been promoted to `PRD.md` + `PLAN.md` slices.
-- Do not build Vibe Mode features before VB-0 (the `vibe` session kind, `internal/agent/profiles.go`, migration and enforcement) exists, and do not enable the Cockpit's Vibe card before VB-0 — it stays disabled with a "Coming soon" label until then (cockpit.md §4, §12 C3).
+- Use only promoted PRD and PLAN slices for future requirements. Unresolved options, runtime integrations and WS-2 through WS-4 require separate approval before implementation.
+- Preserve the VB-0 session and profile guards and C3 launch checks. Phase 9 model roles are opt-in for Code and explicitly launched Force runs. Keep Chat and Vibe unchanged. Reuse the Phase 5 roster and Apply, and the Phase 12 memory approval path. Go enforces mandatory checks and correction limits.
 - Do not implement Cockpit or Vibe features out of the documented order or without a `PLAN.md` Phase 7 slice; do not change Code Mode or Chat Mode defaults, permissions or tool sets to suit Vibe coders.
 - Do not let TypeScript compute usage totals, costs or risk decisions, and do not add an eighth locked tool (`ask_user`, VB-11) without updating the 7-tool lock statements in `PRD.md`, `README.md`, `docs/API.md`, `AGENTS.md`, `packages/shared` and the Go registry in the same change.
 - Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
@@ -66,4 +71,4 @@
 3. **Explain.** Finish with a short summary: what changed, which files, what was verified, and anything left open.
 
 ## Conflict rule
-If a request conflicts with `languages.md`, `PRD.md`, `cockpit.md`, `vibe.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md` or `docs/API.md` — or would require violating a DO NOT rule — **stop and ask the user before proceeding**. Never silently override a source-of-truth file. A request to build something from `future-requirements.md` is not a conflict: first promote it to `PRD.md` + `PLAN.md` slices per that file's "How to promote an item", or ask the user to confirm the promotion.
+If a request conflicts with `HARDENING.md`, `advance-features.md`, `future-requirements.md`, `languages.md`, `PRD.md`, `cockpit.md`, `vibe.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md` or `docs/API.md` — or would require violating a DO NOT rule — **stop and ask the user before proceeding**. Never silently override a source-of-truth file. For a new requirement, follow “How to promote an item” in `future-requirements.md`. Reuse an existing slice when one already covers it.

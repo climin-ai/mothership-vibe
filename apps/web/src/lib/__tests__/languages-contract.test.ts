@@ -66,6 +66,42 @@ describe('languages.md enforcement', () => {
     }
   });
 
+  it('maps promoted requirements to unique roadmap tasks', () => {
+    const plan = read('PLAN.md');
+    const ids = [...plan.matchAll(/^- \[[ xX]\] \*\*([\w.-]+) — /gm)].map((match) => match[1]);
+    expect(ids.length).toBe(plan.match(/^- \[[ xX]\] /gm)?.length);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const [prefix, count] of [['RG', 8], ['SK', 7], ['WS', 1]] as const) {
+      for (let i = 1; i <= count; i++) expect(ids).toContain(`${prefix}-${i}`);
+    }
+    for (const id of ['WS-2', 'WS-3', 'WS-4']) {
+      expect(plan).toContain(id);
+      if (plan.includes(`| ${id} |`)) expect(ids).not.toContain(id);
+    }
+  });
+
+  it('orders Phase 9 handoffs without duplicating Force or memory tasks', () => {
+    const plan = read('PLAN.md');
+    const phase = plan.split('## Phase 9 —')[1]?.split('## Phase 10 —')[0] ?? '';
+    const tasks = [...plan.matchAll(/^- \[[ xX]\] \*\*([\w.-]+) — .*?\*\* · Deps: (.+)$/gm)];
+    const ids = tasks.map((match) => match[1]);
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16]) {
+      expect(phase).toContain(`**MR-${n} —`);
+    }
+    for (const [index, task] of tasks.entries()) {
+      if (!/^(MR|MA)-/.test(task[1])) continue;
+      for (const dep of task[2].split(', ')) {
+        if (dep !== 'none') expect(ids.slice(0, index)).toContain(dep);
+      }
+    }
+    const deps = new Map(tasks.map((task) => [task[1], task[2].split(', ')]));
+    expect(deps.get('MR-7')).toContain('P5.10');
+    expect(deps.get('MR-11')).toContain('MR-12');
+    expect(deps.get('MR-15')).toContain('MR-16');
+    expect(deps.get('MA-3')).toEqual(expect.arrayContaining(['MA-2', 'MR-15']));
+    expect(phase).not.toMatch(/^- \[.\] \*\*(P5\.|MA-)/m);
+  });
+
   it('passes on this repository', () => {
     const result = runChecker(repoRoot);
     expect(result.stderr).toBe('');
@@ -96,8 +132,7 @@ describe('languages.md enforcement', () => {
     expect(agents).toContain("Chat Mode and Code Mode keep today's defaults");
     expect(agents).toContain('the Cockpit starts things and decides nothing');
     expect(agents).toContain('`cost` is `null` unless pricing is known');
-    expect(agents).toContain('Do not build Vibe Mode features before VB-0');
-    expect(agents).toContain('"Coming soon" label until then');
+    expect(agents).toContain('Preserve the VB-0 session and profile guards and C3 launch checks');
     expect(agents).toContain('do not add an eighth locked tool');
     expect(agents).toContain('`ask_user`');
 

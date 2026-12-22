@@ -67,3 +67,7 @@ audit/
 
 # Local architecture comparison report
 docs/architecture_comparison_report.md
+
+# Local planning specifications
+/advance-features.md
+/HARDENING.md

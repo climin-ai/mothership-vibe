@@ -1,10 +1,10 @@
 # PLAN.md — Mothership Vibe implementation roadmap
 
-Checkbox slices in order; `/next` executes the first unchecked task. Each task is sized for **1–2 hours** and lists what to build, the files it touches and how to verify it. `Deps:` names the tasks that must be done first. Phases are **vertical slices** — the app runs and does something useful after every phase.
+Checkbox slices in order; `/next` executes the first unchecked task. Each task targets **1–2 hours** (split larger integrations before starting) and lists what to build, the files it touches and how to verify it. `Deps:` names the tasks that must be done first. Phases are **vertical slices** — the app runs and does something useful after every phase.
 
 Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
-**Rules for every slice:** read [languages.md](languages.md) before adding or moving code — it is binding (Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels) and `pnpm lint` runs `scripts/check-languages.mjs`, which enforces its §6 hard boundary rules. Phase 7 slices come from the binding proposals [cockpit.md](cockpit.md) (build order C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11): read the matching section before building and keep these slices in sync with those files. Unscheduled ideas live in [future-requirements.md](future-requirements.md), a parking lot — an item there becomes a slice here only after it is promoted (see that file's "How to promote an item").
+**Rules for every slice.** Follow [language boundaries](languages.md) and run `pnpm lint` after code changes. [Cockpit](cockpit.md) and [Vibe](vibe.md) govern Phase 7. Local `HARDENING.md` and `advance-features.md` govern Phases 8–14. [Future requirements](future-requirements.md) maps FR-1 to Phase 11, FR-3 to Phase 15 and FR-2 to Phase 16. This file alone owns execution order and completion. Keep deferred decisions out of the checkbox queue.
 
 ---
 
@@ -235,16 +235,16 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 ## Phase 5 — Multi-agent Force
 
-*Goal: launch a Force (Coordinator + Workers in isolated worktrees), watch it live, steer/stop it, review and apply selected workers.*
+*Goal: launch a Force (Major, Captain and Privates in isolated worktrees), watch it live, steer/stop it, review and apply selected workers.*
 
 - [x] **P5.1 — Force schema + migrations** · Deps: P1.2
   - Build: migration `010` — `force_runs`, `force_members`, `force_board`, `force_tasks` + session/run/tool_calls extensions (`force_run_id`, `force_role`, `branch_name`, `worktree_path`, Force tool names, `approval_status`, `sandbox_layer`).
   - Files: `internal/db/migrations.go`, `internal/db/queries.go`, `packages/shared/src/force.schema.ts`.
   - Verify: migrations idempotent; `foreign_key_check` clean; CHECK constraints reject bad roles.
 - [x] **P5.2 — Worktree manager** · Deps: P5.1
-  - Build: create/remove per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under `VIBE_DATA_DIR/force/<run>/worktrees`; dirty-tree / non-git guard; cleanup on finish.
+  - Build: create/remove per-worker `git worktree` + branch `vibe/force-<run>/<worker>` under `VIBE_DATA_DIR/force/<run>/worktrees`; repository eligibility checks; cleanup on finish.
   - Files: `internal/force/worktree.go`, `internal/services/git.go`, tests.
-  - Verify: unit test creates 3 worktrees on a temp repo; dirty tree → 422; cleanup removes dirs, keeps branches.
+  - Verify: unit test creates 3 worktrees on a temp repo; invalid repository → 422, dirty launch covered by P6.8; cleanup removes dirs, keeps branches.
 - [x] **P5.3 — Board service + Force tools** · Deps: P5.1
   - Build: append-only `board.jsonl` + `members.json` mirror and `force_board` rows; `@name`/`@all` mentions, channels `ALL|DEFAULT|TOPIC`; tools `board_post`, `board_read`, `force_wait` (MENTIONS/ANYTHING/WORKING), `task_claim`, `task_complete`.
   - Files: `internal/force/board.go`, `internal/tools/force_tools.go`, tests.
@@ -318,7 +318,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
   - Verify: fresh download → install on Debian/Ubuntu, Fedora and Arch/CachyOS → run the packaged E2E checklist. Done: every manifest bumped `0.1.0-rc.3` → `0.1.0` (workflow's validate-version confirmed parity), tag `v0.1.0` pushed → the reusable workflow built and published the release with all five assets; fresh download verifies against `SHA256SUMS` (all OK) and the detached PGP signature (`Mothership Vibe Release <releases@climin.ai>`, Good); the workflow's container smokes install the packages on ubuntu 22.04/24.04, fedora and archlinux; on the real Arch/CachyOS machine the package is installed (`pacman -Q mothership-vibe` → 0.1.0-1) and the **full packaged E2E checklist passed against the freshly downloaded release assets** (`packaged_smoke.py` on the downloaded `.pkg.tar.zst`: provider encryption → open folder → chat turn → shell enable → Approve → revert → Deny → `/next` → restart persistence; `phase5_force_smoke.py --app-bin` on the same download: Force launch → board → message → verdict PASS → apply → PR #42 → read-only relaunch → Stop force). The release binary reports `mothership-vibe 0.1.0`.
 
 - [x] **P6.8 — Continuous work: dirty-tree launch, no token limit, Continue (post-release fix)** · Deps: P6.7
-  - Build: Force launches checkpoint a dirty working tree into one local commit instead of refusing (the model/prompt decides when to commit during the run); remove the app-side token ceiling entirely (launch field, settings key, UI readout, migration `019` → `token_ceiling` always 0 = unlimited); map the provider's own account limits (HTTP 429/402, quota/usage-limit bodies) to a `PROVIDER_LIMIT` stop; `POST /force/{id}/continue` + panel `Continue` button resumes a stopped/failed run with the same roster, branches, worktrees and tasks; enable the beUI MessageScroller navigation rail (jump points) on the canvas.
+  - Build: Force launches use a detached snapshot of eligible changes via a temporary index, preserving the original branch and staging area; remove the app-side token ceiling entirely (launch field, settings key, UI readout, migration `019` → `token_ceiling` always 0 = unlimited); map the provider's own account limits (HTTP 429/402, quota/usage-limit bodies) to a `PROVIDER_LIMIT` stop; `POST /force/{id}/continue` + panel `Continue` button resumes a stopped/failed run with the same roster, branches, worktrees and tasks; enable the beUI MessageScroller navigation rail (jump points) on the canvas.
   - Files: `apps/server-go/internal/{force,agent,services,db,httpapi}/**`, `apps/web/src/**`, `packages/shared/src/force.schema.ts`.
   - Verify: `go test ./...` 12 packages, `pnpm test:web` 692/692, shared 40/40, tsc/lint/build green; live packaged E2E (dirty-tree launch, full Force checklist on the rebuilt package). See docs/TESTING.md rows 87–88.
 
@@ -332,7 +332,7 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 *Goal: the Cockpit is the first screen and starts Chat, Code or Vibe in two clicks; Vibe mode guides vibe coders from idea to plan to a working app with plain words, required plan approval, questions and easy undo. Detailed specs and acceptance criteria: [cockpit.md](cockpit.md) (C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11).*
 
-> **Order is binding:** follow the dependency lines below (`cockpit.md` §12 and `vibe.md` §3). Code Mode and Chat Mode keep today's defaults; Vibe mode is a profile of the same agent engine, not a fork. Do not enable the Vibe card before VB-0. All decisions (allow / ask / deny / block shipping) stay in Go (`languages.md`).
+> **Order is binding:** follow the dependency lines below (`cockpit.md` §12 and `vibe.md` §3). Code Mode and Chat Mode keep today's defaults; Vibe mode is a profile of the same agent engine, not a fork. C3 enables the Vibe card on the VB-0 profile. All decisions (allow / ask / deny / block shipping) stay in Go (`languages.md`).
 
 - [x] **C0 — Cockpit shell + Chat, Providers and Appearance cards** · Deps: none
   - Build: `view: 'cockpit' | 'workspace'` store rendered by `App.tsx`; `CockpitPage` with three big mode cards (Chat ready; Code/Vibe per C1/VB-0) and three small status cards (Providers: connected / add key; Appearance: theme + palette name; Usage per C2); `openSettings(trigger?, section?)` with one shared `SETTINGS_SECTIONS` constant; Cockpit entry in the rail and "Go to Cockpit" in the Ctrl+K palette; keys 1/2/3; no provider key → start leads to provider setup first.
@@ -402,6 +402,335 @@ Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
 ---
 
+## Roadmap rules for Phases 8–16
+
+The local specs below govern design and acceptance. This tracked queue carries the implementation scope for fresh clones. Read the relevant local section when available and resolve missing design decisions before implementing them. Existing language, approval, secret and tool boundaries still apply. Each slice includes its tests and matching contract updates. Go paths below are relative to `apps/server-go/internal`, web paths to `apps/web/src`.
+
+**HD-8 · MCP release gate.** Before any MCP wiring, document the security model, require app-level configuration, scrub child environments, sandbox or block execution, enforce per-call approvals and grants, limit result size and treat metadata as untrusted. Record evidence in `docs/SECURITY.md` and `docs/TESTING.md`. This gate also applies if BR-3 uses MCP.
+
+## Phase 8 — Security hardening
+
+Source: `HARDENING.md Part A`.
+
+- [ ] **HD-1 — Isolate Git operations from repository hooks** · Deps: none
+  - Build: Set hooksPath to /dev/null and fsmonitor to false on every Git invocation, including stdin and Force paths. Preserve existing authentication settings.
+  - Files: Go services/git.go, Force and tools Git callers, internal/securitytest, docs/TESTING.md.
+  - Verify: MV-016 and MV-017 exercise both helpers with harmless local fixtures. Neither callback runs and ordinary Git operations succeed.
+- [ ] **HD-2 — Bound Files preview reads** · Deps: none
+  - Build: Read at most the 2 MiB preview limit plus one byte after path validation. Preserve truncation and binary handling.
+  - Files: Go httpapi/workspaces.files.routes.go and handler tests.
+  - Verify: Preview a sparse 3 GiB file with less than 16 MiB allocated. Check exact-limit and protected files.
+- [ ] **HD-3 — Reject provider redirects** · Deps: none
+  - Build: Apply a shared no-redirect policy to both protocols and model discovery. Return a clear error without credentials.
+  - Files: Go agent/{llm,messages_client}.go, services/providers.go and tests.
+  - Verify: A local 307 fixture receives one request and its destination receives none. Check direct streaming still works.
+- [ ] **HD-4 — Validate citation links** · Deps: none
+  - Build: Keep only absolute HTTP(S) URLs and cap citation fields in Go. Render other sources as plain text in React.
+  - Files: Go agent/stream.go, messages_client.go, web components/agents/citations.tsx and tests.
+  - Verify: Cover missing, relative and unsupported URLs, long titles and valid links in Go and Vitest.
+- [ ] **HD-5 — Enforce debug-only origins** · Deps: none
+  - Build: Remove inherited VIBE_DEV_ORIGINS from the release sidecar environment and keep the debug opt-in.
+  - Files: desktop/src-tauri/src/supervisor.rs, Go httpapi/router_test.go, docs/ENVIRONMENT.md.
+  - Verify: Launch release with the variable set and confirm dev origins fail while desktop requests and debug opt-in work.
+- [ ] **HD-6 — Limit release workflow permissions** · Deps: none
+  - Build: Pin the reusable workflow to a reviewed SHA, default to read access and scope write access to publishing. Configure dependency updates and document upstream branch and tag protections.
+  - Files: .github/workflows/release.yml, dependency update configuration, docs/SECURITY.md.
+  - Verify: Review effective permissions and pin, verify upstream protections and run the release build without publishing.
+- [ ] **HD-7 — Reconcile security documentation** · Deps: HD-1, HD-2, HD-3, HD-4, HD-5, HD-6
+  - Build: Describe verified preview, Force cleanup, provider, citation, MCP and origin behavior. Correct stale checkpoint comments and flag future transcript sharing.
+  - Files: docs/SECURITY.md, Go force/runtime.go.
+  - Verify: Trace each claim to a test or caller and distinguish proposed controls from deployed ones.
+- [ ] **HD-9 — Close review and CI coverage gaps** · Deps: HD-3
+  - Build: Run the Go suite on the declared toolchain. Check worktree cleanup ownership and containment, provider parity and dependency changes since v0.2.1. Add path resolution fuzz coverage and CI checks for Go, Cargo, pnpm and Python.
+  - Files: .github/workflows/, Go force/worktree_gc.go, agent/llm.go, tools tests, docs/TESTING.md.
+  - Verify: Record all four scanner results, review outcomes and Go test results. Confirm path containment on symlink, Unicode and traversal fixtures.
+
+**Phase 8 acceptance.** Record regression evidence and documentation for each control. HD-8 remains a separate prerequisite for MCP.
+
+## Phase 9 — Model Orchestration, Verification & Evaluation
+
+Source: local `HARDENING.md` Part B and [PRD V2.15](PRD.md). All slices below are planned. Roles are opt-in for Code, including explicitly launched Force runs. Keep Chat, Vibe and roles-off behavior unchanged. Follow document order. MR-12 defines what to test before MR-11 runs checks. MR-8 through MR-10 stay deferred.
+
+### 9A · Configure and route model calls
+
+- [ ] **MR-1 — Store role assignments and enforce eligibility** · Deps: HD-3
+  - Build: Define Orchestrator, Executor, Verifier, Judge, Memory and Fallback slots. Store defaults and per-session overrides. Allow shared model IDs with independent contexts. Go validates allowed_roles, keeps the Executor as the session model and clears incompatible assignments on conversion.
+  - Files: Go db/, agent/profiles.go, services/sessions.go, httpapi/, packages/shared, docs/API.md and docs/DATABASE.md.
+  - Verify: Round-trip and fork Code settings. Reject incomplete assignments and Chat or Vibe overrides with 422. Ignore stale disallowed settings and preserve legacy sessions.
+- [ ] **MR-2 — Recover a failed provider call** · Deps: MR-1
+  - Build: Limit fallback to an explicitly selected compatible model. Discard partial output, emit data-fallback and use a five-minute provider breaker. Retry only the failed model call within its original role and permissions.
+  - Files: Go agent/roles.go, provider clients, shared events, docs/API.md and docs/SECURITY.md.
+  - Verify: Cover exhausted retries, throttling, outages and context limits. Skip auth failures, denied actions, refusals, incompatible inputs and cancellation. Test one-hop recovery, breaker expiry and zero tool replays.
+- [ ] **MR-3 — Produce a validated planning Brief** · Deps: MR-1, MR-2
+  - Build: Use a read-only Orchestrator with up to six turns. Preserve follow-up context and optional Brief review. Pause for questions, allow one format repair and disclose raw-prompt fallback. Support /direct for one turn.
+  - Files: Go agent/roles.go, httpapi/chat.routes.go, packages/shared and docs/API.md.
+  - Verify: Enforce 16 KiB, 20 steps and 30 files. Reject unknown fields, exclude protected paths and prove a Brief cannot change permissions. Exercise questions, edits, bypass and invalid output.
+- [ ] **MR-4 — Hand off to the existing execution loop** · Deps: MR-3
+  - Build: Deliver the original request verbatim with the validated Brief as guidance. Use the existing tools, snapshot and approval flow. Emit role-start and role-end, return a change summary and preserve the last Brief and report for follow-ups.
+  - Files: Go agent/{roles,orchestrator}.go, httpapi/chat.routes.go, packages/shared and docs/API.md.
+  - Verify: The original request takes precedence on conflict. Approvals still pause, cancellation stops the turn and no second planner review or retry loop runs here.
+- [ ] **MR-5 — Configure roles in the composer** · Deps: MR-4
+  - Build: Add Settings defaults, per-session presets, keyboard-accessible selectors, optional Brief approval, role labels and fallback notices. Explain provider data sharing, model compatibility, estimated cost when known and configurable correction limits. Hide unavailable capabilities.
+  - Files: Web settings, composer and canvas components, session store, DESIGN.md.
+  - Verify: Exercise one shared model and distinct providers, warnings, explicit consent and keyboard navigation. Snapshot unchanged Chat, Vibe and single-model views.
+- [ ] **MR-6 — Reconcile usage by role and attempt** · Deps: MR-5, C2
+  - Build: Link each model call to its parent turn, logical role, attempt and fallback origin. Aggregate in Go and extend existing Cockpit usage with by_role. Preserve unknown cost as null.
+  - Files: Go db/ and usage services, packages/shared, web Cockpit, cockpit.md, docs/API.md and docs/DATABASE.md.
+  - Verify: Include failed calls with reported usage, corrections and fallbacks exactly once. Reconcile provider, role and total views. Store no prompt, response or tool output in usage.
+
+### 9B · Execute and verify against the original objective
+
+- [ ] **MR-7 — Map Code model assignments onto Force ranks** · Deps: MR-6, P5.10
+  - Build: On explicit Force launch, pass the Brief to the Major, route Privates to the Executor model and assign the Verifier model to the read-only Captain. Reuse Phase 5 scheduling, worktrees, board, budgets, verdict and Apply. Keep ordinary Code turns single-worker.
+  - Files: Go force/runtime.go, httpapi/force.routes.go, shared Force contracts, ForcePanel.tsx and Phase 5 smoke fixtures.
+  - Verify: Two Privates use separate existing worktrees. Confirm one task board, one Captain verdict and no nested Force launch. Stop and Continue preserve assignments and pending approvals. No automatic Apply.
+- [ ] **MR-12 — Generate evaluation criteria before execution** · Deps: MR-3, MR-4
+  - Build: Extend the same Brief with stable criterion IDs, expected behavior, required flags, check types and evidence requirements for correctness, edge cases and regressions. Freeze the approved version before dispatch. Let Go map declarative checks to permitted runners.
+  - Files: Shared Brief schema, Go agent/roles.go, evaluation validation tests, Brief card and docs/API.md.
+  - Verify: A login fixture covers success, invalid credentials, empty inputs and regressions. Reject arbitrary commands and duplicate IDs. A changed objective requires a new version and invalidates prior evidence.
+- [ ] **MR-11 — Verify a specific candidate independently** · Deps: MR-7, MR-12
+  - Build: In a separate context, request approved unit, integration, lint, type, build and E2E checks on the exact candidate. For Force use a disposable combined snapshot of selected branches. Go invokes existing sandbox and approval paths. Record bounded evidence, exit status and candidate identity. Keep the Captain read-only.
+  - Files: Go agent/verification.go, force/ candidate preparation, existing tools and policy adapters, shared evidence types and docs/SECURITY.md.
+  - Verify: Catch an integration failure across individually passing branches. Check failure, unavailable runner, denied command, timeout, cancellation and cleanup. No workspace mutation. Browser checks remain unavailable until BR-4.
+- [ ] **MR-13 — Judge objective coverage independently** · Deps: MR-11
+  - Build: Give a separate read-only Judge the original request, frozen criteria, candidate diff and evidence. Require per-criterion findings and evidence references. Go validates coverage and derives the verdict. Display optional advisory scores only for supported assessments.
+  - Files: Go agent/evaluation.go, packages/shared, HTTP stream adapters and docs/API.md.
+  - Verify: Catch a missing requirement despite green tests. Reject invented evidence, outdated results and malformed assessments. A high score cannot pass a required failure, blocked check or policy violation.
+- [ ] **MR-14 — Route bounded corrections to the responsible worker** · Deps: MR-13
+  - Build: Track one shared correction budget per parent turn, default two retries after the initial attempt, configurable down to zero. Route actionable findings to the original Executor or owning Private. Reverify the changed candidate and rejudge against the same criteria. Persist remaining attempts across restarts.
+  - Files: Go agent/roles.go, force/runtime.go, db/ run state, shared progress events and docs/DATABASE.md.
+  - Verify: Exercise fail then pass, repeated failure, no progress, restart and concurrent findings. Stop on cancellation, exhausted budgets, missing approvals or unsafe actions. No replay of prior side effects or provider fallback on test failures.
+
+### 9C · Human review and lessons
+
+- [ ] **MR-16 — Present the final report for human review** · Deps: MR-14, P5.6
+  - Build: Show the candidate diff, each criterion and evidence, missing checks, Judge findings, corrections, fallback calls and usage. Offer request changes or accept. Force retains its existing explicit Apply action and conflict checks. A changed selection or diff invalidates the verdict.
+  - Files: Web canvas and Force panel, Go report service, shared report types, DESIGN.md, docs/API.md and docs/TESTING.md.
+  - Verify: Reopen a report after restart. Exercise pass, failed and incomplete states, keyboard review and stale candidates. Acceptance never commits, pushes or applies automatically.
+- [ ] **MR-15 — Propose reusable lessons from reviewed outcomes** · Deps: MR-16
+  - Build: The optional Memory model derives a short root cause, proven fix and prevention rule from reviewed, redacted evidence. Emit a proposal only. Test the handoff against an in-memory receiver and keep persistence unavailable until MA-2 and MA-3 are integrated.
+  - Files: Go agent/lessons.go, shared proposal schema, web report action and docs/SECURITY.md.
+  - Verify: Check reviewed fixes, rejected findings, no useful lesson, secret filtering and cancellation. No model writes files. The Phase 12 integration test proves approved lessons reach the next session.
+
+**Phase 9 acceptance.** Exercise both a Code turn and an explicit two-Private Force run with two opted-in providers and an unavailable endpoint. Demonstrate fallback, a failing check, bounded correction, independent reassessment, human review and a lesson proposal. Confirm roles-off parity, exact usage and no implicit Apply. Phase 12 owns the durable memory round trip.
+
+## Phase 10 — Custom themes
+
+Source: `advance-features.md §3`.
+
+- [ ] **TH-1 — Theme schema, derivation and apply** · Deps: none
+  - Build: `theme.schema.ts` (seeds, wallpapers, limits); `deriveTokens(seed, mode)` building every token for both modes; apply and remove through CSS custom properties; contrast fixer using the existing helpers; built-in themes expressed as read-only themes without changing their rendered values.
+  - Files: `packages/shared/src/theme.schema.ts`, `apps/web/src/lib/theme-derive.ts`, `apps/web/src/lib/theme.ts`, `apps/web/src/lib/theme-contrast.ts`, `apps/web/src/lib/__tests__/theme-derive.test.ts`.
+  - Verify: for random seeds, every token exists in both modes and every `DESIGN.md` §2.7 pair meets its threshold; built-in themes render exactly as before; schema rejects bad colours and oversized files.
+- [ ] **TH-2 — Theme storage and one-click apply** · Deps: TH-1
+  - Build: `themes` table; routes to list, get, create, update, delete and activate; Settings → Appearance lists built-in and saved themes with one-click apply; `localStorage` cache and `/theme.js` extension for no-flash launch; fall back to built-in palettes if a theme fails validation.
+  - Files: `apps/server-go/internal/db/migrations.go`, `apps/server-go/internal/services/themes.go`, `apps/server-go/internal/httpapi/themes.routes.go`, `apps/web/src/components/settings/AppearanceSection.tsx`, `apps/web/src/lib/theme-bootstrap.ts`, `docs/API.md`, `docs/DATABASE.md`.
+  - Verify: a saved theme applies on the next launch before first paint; a corrupt stored theme falls back safely; Go and web tests.
+- [ ] **TH-3 — `/theme` generator** · Deps: TH-2
+  - Build: `/theme` slash entry; prompt and image input panel; tool-less structured-output turn; Go validation; contrast fixing; live preview with Apply, Tweak, Regenerate, Save, Export and Cancel; vision-gating message.
+  - Files: `apps/web/src/lib/composer-menus.ts`, `apps/web/src/components/theme/ThemeStudio.tsx`, `apps/server-go/internal/services/themegen.go`, `apps/server-go/internal/httpapi/themes.routes.go`, `apps/server-go/internal/agent/prompts.go`.
+  - Verify: a text prompt and a screenshot each produce a valid theme; invalid model output is retried once then reported; Cancel restores the previous theme; no provider key or private data goes into the prompt.
+- [ ] **TH-4 — Syntax tokens and highlighter** · Deps: TH-1
+  - Build: `--syntax-*` tokens in both built-in themes; wire CSS-variable syntax theme into Shiki (`agent-code.tsx`); contrast tests.
+  - Files: `apps/web/src/index.css`, `apps/web/src/components/agents/agent-code.tsx`, `apps/web/src/lib/__tests__/theme-tokens.test.ts`.
+  - Verify: built-in themes look unchanged; a custom theme changes code colours; every syntax colour meets contrast on the code background.
+- [ ] **TH-5 — Wallpapers for Home and empty chat** · Deps: TH-2, C0
+  - Build: `gradient` and `image` wallpaper types; Home (Cockpit) and empty-chat placement behind content; scrim control; image import with size, type and dimension checks and metadata stripping; assets stored by Go and delivered as blob URLs.
+  - Files: `apps/web/src/components/theme/Wallpaper.tsx`, `apps/web/src/pages/CockpitPage.tsx`, `apps/web/src/components/canvas/ChatModeWelcome.tsx`, `apps/server-go/internal/services/themes.go`, `DESIGN.md`.
+  - Verify: wallpapers appear only on the allowed surfaces; text contrast holds with the scrim; an oversized or wrong-type image is rejected.
+- [ ] **TH-6 — Animated presets and motion guards** · Deps: TH-5
+  - Build: bundled animated presets with bounded parameters; pause on hidden or unfocused window; stop under reduced motion; frame cap; "Wallpaper motion" toggle; `DESIGN.md` motion exception.
+  - Files: `apps/web/src/components/theme/presets/`, `apps/web/src/components/theme/Wallpaper.tsx`, `DESIGN.md`.
+  - Verify: animation stops when hidden and under reduced motion; CPU use stays within an agreed budget on a reference machine; a theme cannot reference a preset that does not exist.
+- [ ] **TH-7 — Import, export and sharing** · Deps: TH-2
+  - Build: `.vibetheme` export and import with full validation; duplicate id handling; preview before import; never load remote URLs.
+  - Files: `apps/web/src/components/theme/ThemeImportDialog.tsx`, `apps/server-go/internal/services/themes.go`, `packages/shared/src/theme.schema.ts`.
+  - Verify: a malformed or oversized file is rejected with a clear message; export then import reproduces the theme; a theme with a remote URL is rejected.
+
+**Phase 10 acceptance.** Round-trip a validated pack and restore built-ins. Check contrast in both modes and reduced motion.
+
+## Phase 11 — Document retrieval
+
+Source: `advance-features.md §2`.
+
+- [ ] **RG-1 — Document index core** · Deps: none
+  - Build: migration for `doc_sources`, `doc_files`, `doc_chunks`, `doc_chunks_fts` (with sync triggers like `messages_fts`); scanner under the folder jail with default excludes; Markdown and text chunker (split on headings, about 500 tokens with small overlap, line ranges kept); per-workspace opt-in; index job with status and progress; caps.
+  - Files: `apps/server-go/internal/db/migrations.go`, `apps/server-go/internal/services/docindex.go`, `apps/server-go/internal/httpapi/docs.routes.go`, `packages/shared/src/docs.schema.ts`, `docs/DATABASE.md`, `docs/API.md`.
+  - Verify: indexing a sample folder produces chunks with correct line ranges; excluded paths and symlinks outside the folder are skipped; a second run changes nothing; removing the workspace removes the index; Go tests.
+- [ ] **RG-2 — `search_docs` tool with keyword search and citations** · Deps: RG-1
+  - Build: `search_docs` tool (read-only) over FTS5 with `bm25()`; result shape with file, heading, lines; prompt rules (answer only from chunks, cite, say when nothing found, chunks are untrusted); tool registered for Code and Vibe sessions (the tool count changes, so update the tool-lock statements).
+  - Files: `apps/server-go/internal/tools/search_docs.go`, `apps/server-go/internal/agent/prompts.go`, `apps/server-go/internal/policy/`, `packages/shared/src/tools.schema.ts`, docs.
+  - Verify: a question about a known passage returns the right chunk; the tool is allowed in read-only mode; a planted instruction inside a document does not change agent behaviour in a test; Go tests with the fake LLM server.
+- [ ] **RG-3 — Documents panel, citation chips, "Analyse this folder"** · Deps: RG-2
+  - Build: Documents panel (status, rules, re-index, clear); citation chips opening the file at lines; "Analyse this folder" read-only turn.
+  - Files: `apps/web/src/components/inspector/DocumentsPanel.tsx`, `apps/web/src/components/canvas/CitationChip.tsx`, `apps/web/src/components/canvas/WorkspaceDetails.tsx`, `apps/web/src/lib/composer-menus.ts`.
+  - Verify: chips open the correct lines; the panel reflects real status; the analysis turn makes no file changes.
+- [ ] **RG-4 — Embeddings** · Deps: RG-1
+  - Build: embedding provider setting (OpenAI-compatible `/embeddings` endpoint, or a local model); consent screen before any remote embedding; `doc_chunk_vectors` table; batch embedding with rate and retry handling; brute-force cosine search in Go with a chunk cap; store the model id and dimension and re-embed when they change.
+  - Files: `apps/server-go/internal/services/embeddings.go`, `apps/server-go/internal/db/migrations.go`, `apps/web/src/components/settings/SettingsDialog.tsx`, docs.
+  - Verify: nothing is sent remotely before consent; changing the embedding model triggers re-embedding; vector search returns the expected nearest chunks on a fixture; the API key is never logged.
+- [ ] **RG-5 — Hybrid fusion and rerank** · Deps: RG-2, RG-4
+  - Build: Reciprocal Rank Fusion of keyword and vector lists; model rerank of the top 20; setting to turn rerank off; fall back to keyword only when no embeddings exist.
+  - Files: `apps/server-go/internal/services/docsearch.go`, `apps/server-go/internal/tools/search_docs.go`.
+  - Verify: compare hybrid and keyword ranking on a small local fixture and confirm keyword fallback with no vectors. RG-8 owns the corpus-wide recall check.
+- [ ] **RG-6 — Document parsers (Python)** · Deps: RG-1, P4.1
+  - Build: sidecar endpoint (for example `/ingest/parse`) that returns text and structure for PDF, docx and html using lightweight libraries; Go calls it, never the UI; size and time limits; parser errors are recorded on the file row.
+  - Files: `apps/automation-py/vibe_automation/ingest.py`, `apps/automation-py/requirements.txt`, `apps/server-go/internal/services/docindex.go`, `apps/automation-py/tests/`.
+  - Verify: sample PDF, docx and html fixtures parse to chunks with headings; a corrupt file is skipped with a recorded reason; the packaged binary size stays within an agreed budget.
+- [ ] **RG-7 — Incremental indexing** · Deps: RG-1
+  - Build: file watcher (verify the library choice) plus content hashes so only changed files are re-chunked and re-embedded; debounce; handle renames and deletes.
+  - Files: `apps/server-go/internal/services/docindex.go`.
+  - Verify: editing one file re-processes only that file; deleting a file removes its chunks; a burst of edits is debounced.
+- [ ] **RG-8 — Retrieval evaluations** · Deps: RG-5
+  - Build: a small fixture corpus with golden questions and expected sources; a script that reports recall@k and MRR for keyword, vector and hybrid; optional groundedness check using a judge model (off by default).
+  - Files: `scripts/eval/rag_eval.py`, `scripts/eval/fixtures/`, `docs/TESTING.md`.
+  - Verify: the script runs offline for the keyword path; results are reproducible. Compare hybrid recall@5 with the keyword baseline and fail the check on regression.
+
+**Phase 11 acceptance.** Demonstrate scoped, cited retrieval, deletion and offline keyword fallback. Require consent before sending document text for embeddings.
+
+## Phase 12 — Multi-agent workflows
+
+Source: `advance-features.md §1`. Phase 5 owns worker execution. Phase 9 owns evaluation and correction. This phase owns handoff, durable memory, resumable Python workflows and the supervision timeline.
+
+- [ ] **MA-1 — Human handoff for Force** · Deps: VB-11, P5.10, MR-14
+  - Build: board entry kind `needs_human` (migration, next free number); tool or board helper for privates to post a question with options; the major converts pending `needs_human` entries into one `ask_user` call; run state `waiting_user`; answer posted back to the board and delivered to the blocked member; route MR-14 exhaustion to `needs_human` without adding a second retry counter; desktop notification when unfocused; budget-about-to-run-out escalation; per-run cap on questions.
+  - Files: `apps/server-go/internal/force/{board,runtime}.go`, `apps/server-go/internal/tools/force_tools.go`, `apps/server-go/internal/agent/prompts.go`, `apps/server-go/internal/db/migrations.go`, `packages/shared/src/force.schema.ts`, `apps/web/src/components/inspector/ForcePanel.tsx`, `apps/web/src/lib/force-ui.ts`, `scripts/smoke/phase5_force_smoke.py`, docs.
+  - Verify: a worker that posts `needs_human` causes one question card, the run shows `waiting_user`, the answer reaches the worker and the run completes; stop during the wait expires the question; app restart keeps the pending question; a private cannot call `ask_user` directly; Go tests with the fake LLM server and the Phase 5 smoke test pass.
+- [ ] **MA-2 — Project memory (`MEMORY.md`)** · Deps: none
+  - Build: read `MEMORY.md` from the workspace root into the dynamic prompt block (size-capped); "Remember this" action on a message that proposes a short memory line; Go writes `MEMORY.md` only after the user approves a diff; secret scan on proposed lines; memory view in the inspector with edit and delete.
+  - Files: `apps/server-go/internal/agent/prompts.go`, `apps/server-go/internal/services/memory.go`, `apps/server-go/internal/httpapi/memory.routes.go`, `packages/shared/src/memory.schema.ts`, `apps/web/src/components/inspector/MemoryPanel.tsx`, docs.
+  - Verify: an approved line appears in `MEMORY.md` and in the next session's prompt; rejecting writes nothing; a line containing a test API key is refused; the file respects the folder jail and the size cap.
+- [ ] **MA-3 — Memory consolidation and search** · Deps: MA-2, RG-2, MR-15
+  - Build: Connect MR-15 proposals to MA-2 review and storage. Use a Python workflow that proposes a deduplicated `MEMORY.md`; Go shows the diff for approval; `MEMORY.md` content included in the doc index so `search_docs` can find it.
+  - Files: `apps/automation-py/vibe_automation/workflows/consolidate_memory.py`, `apps/server-go/internal/services/memory.go`, `apps/web/src/components/inspector/MemoryPanel.tsx`.
+  - Verify: consolidation never writes without approval; the diff shows removed and merged lines; search finds a memory line. Confirm an accepted MR-15 fix appears once in the next session and a rejected proposal never enters memory.
+- [ ] **MA-4 — Resumable Python workflows** · Deps: P4.3, VB-11
+  - Build: `workflow_runs` and `workflow_checkpoints` tables; sidecar posts a checkpoint after each step through a Go route; resume from the last checkpoint after restart; `idempotent` flag per step; approval-gate step helper that calls `ask_user` through Go.
+  - Files: `apps/automation-py/vibe_automation/{app,registry}.py`, `apps/automation-py/vibe_automation/workflows/`, `apps/server-go/internal/services/automation.go`, `apps/server-go/internal/httpapi/automation.routes.go`, `apps/server-go/internal/db/migrations.go`, `docs/API.md`, `docs/DATABASE.md`.
+  - Verify: killing the sidecar mid-workflow and restarting resumes after the last checkpoint; a non-idempotent step is not repeated without confirmation; an approval gate pauses and resumes.
+- [ ] **MA-5 — Supervision timeline** · Deps: MA-1
+  - Build: Force panel timeline of board entries, handoffs, verdicts and budget use; "redirect with a note" to a member; Markdown export of the board and timeline.
+  - Files: `apps/web/src/components/inspector/ForcePanel.tsx`, `apps/web/src/lib/force-ui.ts`, `apps/server-go/internal/httpapi/force.routes.go`.
+  - Verify: the timeline matches the board; a redirect note reaches the member; export contains no secrets.
+
+**Phase 12 acceptance.** Exercise a human handoff, approved memory update, interrupted workflow and redacted supervision export.
+
+## Phase 13 — Terminal client
+
+Source: `advance-features.md §4`.
+
+- [ ] **TU-1 — Sidecar client & discovery (Phase 1: Plumbing)** · Deps: none
+  - Build: Go HTTP + SSE client package (`internal/tuiclient/`) covering health, workspaces, sessions (list/create/get/rename/delete), chat turn SSE stream parser (text deltas, reasoning deltas, tool calls/results, `data-approval`, `data-telemetry`, `data-compact`, `data-citation`, errors), `POST /runs/{id}/approvals`, providers/models, and usage summary; `vibe-tui` CLI skeleton (`cmd/vibe-tui/main.go`) supporting `--workspace`, `--mode`, `--attach`, `--standalone`, and `--print` (one-shot non-interactive output for scripts/CI).
+  - Standalone launcher: spawns sibling `vibe-server` with random loopback port + generated token + stdin bootstrap/liveness pipe (mirroring `apps/desktop/src-tauri/src/supervisor.rs`).
+  - Files: `apps/server-go/cmd/vibe-tui/main.go`, `apps/server-go/internal/tuiclient/{client,sse,launcher}.go`, `apps/server-go/internal/tuiclient/*_test.go`, `docs/ENVIRONMENT.md`.
+  - Verify: unit tests against `httptest` fake server parse every SSE chunk type cleanly; cancelling context stops a run; token never appears in argv or logs; `--standalone` cleanly terminates `vibe-server` on exit and `SIGTERM`.
+- [ ] **TU-2 — Core Bubble Tea chat shell (Phase 2: Usable MVP)** · Deps: TU-1
+  - Build: add Charm deps (`bubbletea`, `bubbles`, `lipgloss`, `huh` — confirm versions before adding to `go.mod`); root Bubble Tea `Model`/`Update`/`View` loop; adaptive Carbon/Slate + `NO_COLOR` theme palette; scrollable transcript viewport (`bubbles/viewport`) with streaming Markdown rendering; multi-line composer (`bubbles/textarea`) with submit/stop (`Enter` / `Ctrl+C` / `Esc`); top status bar (mode, workspace, provider/model, context `%` meter, live elapsed/streaming indicator); clean session picker & creation (`huh` or list overlay) for `chat`, `code`, and `vibe` sessions.
+  - Files: `apps/server-go/go.mod`, `apps/server-go/go.sum`, `apps/server-go/internal/tui/{app,theme,header,transcript,composer,sessions}.go`, `apps/server-go/internal/tui/*_test.go`.
+  - Verify: interactive Bubble Tea tests via `teatest` (or direct `Update()` state-machine tests) cover streaming text append, scroll lock/follow-bottom, resize reflow, `NO_COLOR`, and clean raw-mode teardown; manual run in real terminal against local `vibe-server`.
+- [ ] **TU-3 — Tool cards, approvals & slash commands (Phase 3: Full Agent Loop)** · Deps: TU-2
+  - Build: collapsible tool-call cards (status dot, tool name, compact summary, expandable output); inline approval prompt card (`a` approve, `d` deny, `r` toggle remember-for-session, `Enter` confirm) posting to `/runs/{id}/approvals`; slash command autocomplete (`/compact`, `/clear`, `/diff`, `/model`, `/mode`, `/provider`, `/usage`, `/quit`, `/help`); `@path` fuzzy workspace file mention picker via `GET /workspaces/{id}/files`; desktop bell / OSC 9 notification when waiting for approval.
+  - Files: `apps/server-go/internal/tui/{tools,approval,commands,mentions,overlays}.go`, `apps/server-go/internal/tui/*_test.go`.
+  - Verify: blocked tool pauses stream until operator presses `a` or `d`, resuming or rendering `BLOCKED` cleanly; `/compact` switches to continuation session; `/model` updates session provider/model; all keyboard bindings work without mouse.
+- [ ] **TU-4 — Diff viewer, undo & Force monitor (Phase 4: Power Workflows)** · Deps: TU-3
+  - Build: side-by-side / unified colored diff view (`git_diff` + turn snapshots) with `Ctrl+D` toggle and revert confirmation dialog; Force run monitor pane (live SSE roster statuses, budget meter, board feed with channel filter `ALL`/`DEFAULT`/`TOPIC`, `Stop` / `StopMember`, post board message).
+  - Files: `apps/server-go/internal/tui/{diff,force,help}.go`, `apps/server-go/internal/tui/*_test.go`.
+  - Verify: reverting a turn calls the Go snapshot revert API only after explicit confirmation; Force pane reflects live worker transitions and stops cleanly on `Ctrl+C` without killing the background run unless confirmed.
+- [ ] **TU-5 — Packaging, headless keyring & release polish (Phase 5: Ship)** · Deps: TU-4
+  - Build: build `vibe-tui` binary alongside `vibe-server` in release workflow; read OS keyring master key safely when running standalone (or prompt clearly in headless SSH sessions with no Secret Service daemon, failing closed on secrets); `--version` matching `vibe-server`; shell-safe `--json` output mode for `--print`.
+  - Files: `scripts/build-release.*` (verify exact release scripts), `apps/server-go/cmd/vibe-tui/main.go`, `docs/SETUP.md`, `README.md`.
+  - Verify: binary builds with `CGO_ENABLED=0` and passes `gofmt -l . && go test ./...`; runs cleanly inside `tmux` and over SSH with `TERM=xterm-256color`; `pnpm check:languages` passes.
+
+**Phase 13 acceptance.** Verify attached and standalone sessions with identical Go policy decisions. Get approval for new dependencies before TU-2.
+
+## Phase 14 — Preview and browser support
+
+Source: `advance-features.md §5`.
+
+- [ ] **BR-1 — Human visual preview window (Phase 1: Preview MVP)** · Deps: VB-3
+  - Build: Reuse the VB-3 server lifecycle and logs. Add only the separate window via Rust Tauri command `open_preview_window(url, title)` spawning a separate native `WebviewWindow` (no `add_child` embedded webview on Linux); strict URL validation in Rust/Go (`http://127.0.0.1:*`, `http://localhost:*`, or `https://*`; rejects `file://`, `data:`, `javascript:`); Preview button in workspace/inspector toolbar + Vibe Mode preview hook; handles WebKitGTK `WEBKIT_DISABLE_DMABUF_RENDERER` gracefully if configured.
+  - Files: `apps/desktop/src-tauri/src/{main,preview}.rs` (verify command registration), `apps/web/src/lib/desktop.ts`, `apps/web/src/components/inspector/`, `docs/API.md`.
+  - Verify: clicking Preview opens a separate native window pointed at a local dev server; `file://` and `javascript:` URLs are refused; closing the main app closes preview windows cleanly; no layout desync under Wayland/X11.
+- [ ] **BR-2 — Browser detector & lifecycle manager (Phase 2: Runtime)** · Deps: none
+  - Build: `apps/server-go/internal/browser/launcher.go` detecting system `chromium`, `google-chrome`, `chromium-browser`, or `brave-browser`; Settings → Browser status readout (detected path/version or `"Not installed"` + clear optional download action for Chromium into `VIBE_DATA_DIR/browser/` with missing Linux host-lib check); launch with ephemeral `--user-data-dir`, `--no-first-run`, `--remote-debugging-port=0`, loopback bind only, clean process-group shutdown and idle timeout reaper.
+  - Files: `apps/server-go/internal/browser/{launcher,detect}.go`, `apps/server-go/internal/httpapi/browser.routes.go`, `apps/web/src/components/settings/SettingsDialog.tsx`, `docs/ENVIRONMENT.md`, `docs/API.md`.
+  - Verify: Go unit tests verify flag sanitization, ephemeral dir cleanup on crash/exit, and idle reap; Settings shows real detection status without bundling Chromium.
+- [ ] **BR-3 — CDP client, indexed DOM & Go approval gate (Phase 3: Core Automation)** · Deps: BR-2
+  - Build: minimal Go CDP client (WebSocket + JSON-RPC over loopback) — evaluate `chromedp` vs small custom CDP client before adding deps; core actions (`navigate`, `snapshot` returning compact numbered interactive elements + visible text, `click`, `fill`, `select`, `press_key`, `wait_for`, `console_logs`, `network_errors`, `close`); CDP request-level SSRF + scheme guard; Go policy engine gating (origin allowlist, read-only browsing vs mutating clicks/submits, approval cards with session origin grants); untrusted-data framing matching `web_fetch.go`.
+  - Confirm the V2.20 scope in `PRD.md` and decide whether to expose via `internal/mcp/` (keeps 7-tool lock) or formally add browser tool(s) across `PRD.md`, `README.md`, `docs/API.md`, `AGENTS.md`, `packages/shared`, and `registry.go`.
+  - Files: `apps/server-go/internal/browser/{cdp,snapshot,guard}.go`, `apps/server-go/internal/policy/`, `apps/server-go/internal/mcp/` (if MCP-backed) or `apps/server-go/internal/tools/`, `packages/shared/src/`, docs.
+  - Verify: Go tests against a local `httptest` SPA verify snapshot indexing, click/fill/console capture, SSRF blocking (`169.254.169.254`, `file://`, private IPs unless allowlisted localhost), approval-card pause/resume, and prompt-injection framing.
+- [ ] **BR-4 — Visual screenshots & UI audit flow (Phase 4: Vision Verification)** · Deps: BR-3
+  - Build: `screenshot` action (viewport / full-page / element bounding box, PNG/WebP size-capped, stored as session attachment blob, never leaked into logs); vision-gating check (falls back to DOM snapshot + clear note when selected model lacks vision support); compact browser-step card in `AgentFeed.tsx` showing URL, action, status, and collapsible screenshot thumbnail.
+  - Files: `apps/server-go/internal/browser/screenshot.go`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/lib/tool-cards.ts` (verify path).
+  - Verify: vision-capable model receives screenshot + indexed DOM and identifies a visual regression on a fixture page; non-vision model skips image payload gracefully; screenshots clean up with session deletion.
+
+**Phase 14 acceptance.** Keep preview separate from automation. Confirm the runtime choice before BR-2 and tool exposure before BR-3. Verify isolation, approval and cleanup.
+
+## Phase 15 — Offline skills (FR-3)
+
+[FR-3](future-requirements.md#fr-3--built-in-open-source-skills) covers trust, provenance and compatibility. This phase delivers the skills portion of V2.2 independently of MCP. The existing developer CLI is a reference, not an installed app feature. Confirm new dependencies and licensing before adoption.
+
+- [ ] **SK-1 — Load skill metadata and requirements** · Deps: none
+  - Build: Define shared metadata for source, pinned revision, license, trust tier, digest and required capabilities. Discover app and user skill roots in Go. Load references only on demand and leave user additions disabled.
+  - Files: `packages/shared/src/`, Go `internal/services/skills.go`, `docs/API.md`.
+  - Verify: Reject malformed or out-of-root references. Missing capabilities mark the skill unavailable. Discovery executes no scripts.
+- [ ] **SK-2 — Review and prepare offline snapshots** · Deps: SK-1
+  - Build: Check the exact revision, license and redistribution terms for each candidate. Preserve notices, record modifications and exclude paid content, telemetry, live integrations and automatic scripts. Build reproducibly from locked sources.
+  - Files: `packaging/`, `scripts/`, `THIRD_PARTY_NOTICES.md`.
+  - Verify: Rebuild a fixture twice and compare digests. Unverified repositories and unlicensed content remain outside the bundle.
+- [ ] **SK-3 — Scan snapshots before admission** · Deps: SK-2
+  - Build: Check skill contents locally against the packaging rules. CI and Python automation report findings in the same format. Go checks the digest and report before admission for every trust tier.
+  - Files: `apps/automation-py/vibe_automation/workflows/`, Go `internal/services/`, `.github/workflows/`, `docs/SECURITY.md`.
+  - Verify: Use clean and rejected fixtures for both bundled tiers. Missing, invalid or mismatched reports prevent activation.
+- [ ] **SK-4 — Route eligible skills offline** · Deps: SK-3
+  - Build: Choose a Go ranker or approved standalone equivalent for hey-hi-hello. Select at most three compatible, enabled, admitted skills before each turn. Keep instructions untrusted and scripts behind existing sandboxed command approvals.
+  - Files: Go `internal/agent/`, `internal/services/`, `languages.md`.
+  - Verify: Check deterministic ranking, no-match behavior and a no-Node environment with shell access off. Skills cannot grant tools or permissions.
+- [ ] **SK-5 — Manage skills in Settings** · Deps: SK-4
+  - Build: Show source, revision, license, trust, scan result and unmet requirements. Persist per-skill choices through Go and require explicit approval for user additions.
+  - Files: Web `components/settings/`, Go `internal/httpapi/`, `packages/shared/`, `docs/API.md`, `DESIGN.md`.
+  - Verify: Test keyboard use, unavailable dependencies, rejected scans, empty state, retry and persistence across restart.
+- [ ] **SK-6 — Review signed updates** · Deps: SK-5
+  - Build: Define signing ownership and an opt-in update check. Fetch through Go, coordinate verification in Python and reuse SK-3. Show changes and request approval before replacing a pin.
+  - Files: Go `internal/services/`, Python workflows, web Settings, `packaging/`, `docs/SECURITY.md`.
+  - Verify: Invalid signatures, denied updates and interrupted installs retain the previous snapshot. Accepted revisions are rescanned and work offline.
+- [ ] **SK-7 — Detect changes after installation** · Deps: SK-6
+  - Build: Compare installed inventory against admitted digests. Suspend changed entries in Go and expose review, rescan and restore actions.
+  - Files: Go skill services, Python inventory workflow, web Settings.
+  - Verify: Edit a fixture after installation. It leaves routing immediately on detection and requires review before reuse.
+**Phase 15 acceptance.** A fresh offline profile can discover approved bundles, route at most three and review provenance. Changed or rejected content cannot silently activate.
+
+## Phase 16 — Third-party plugin isolation (FR-2)
+
+- [ ] **WS-1 — Compare plugin isolation options** · Deps: SK-7
+  - Build: Compare documented marketplace requirements with the delivered skills system and sandboxed MCP design. Identify specific capability, resource or portability gaps. Record a defer decision if evidence is insufficient.
+  - Files: [FR-2](future-requirements.md#fr-2--webassembly-sandbox-for-third-party-plugins), `docs/MCP.md`, `docs/SECURITY.md`, `PRD.md`.
+  - Verify: Document the decision against representative workloads, including file, command and network access. No runtime is installed by this evaluation.
+
+**Conditional slices.** Promote these in order only after WS-1 documents an unmet need, marketplace scope is approved and a runtime dependency is authorized. Until then they stay outside `/next`.
+
+| ID | Dependency | Work and ownership | Acceptance |
+| --- | --- | --- | --- |
+| WS-2 | WS-1 | Go plugin service and shared manifests for signed bundles, declared capabilities and installation consent | Unknown signers, altered bundles and declined capabilities leave nothing enabled |
+| WS-3 | WS-2 | Embed the selected no-cgo runtime in Go with explicit host functions and per-call memory, CPU and time limits | A missing grant denies access. Exhausted budgets stop only the plugin |
+| WS-4 | WS-3 | Reuse Go policy, approvals and audit records for file, command and network access. Show grants and revocation in Settings | Allow, deny, revoke and restart tests agree with built-in tool behavior |
+
+**Phase 16 acceptance.** Record the WS-1 decision. If implementation is approved, publish the WS-2 through WS-4 evidence before shipping plugins.
+
+## Deferred work outside the automation queue
+
+| ID | Scope | Revisit after |
+| --- | --- | --- |
+| MR-8 | Chat fallback only | MR-6 and approval of transcript sharing UX |
+| MR-9 | Vibe fallback only | MR-8 and explicit opt-in design |
+| MR-10 | Vibe planning and execution | MR-9 and integration with the existing VB-2 gate |
+| MA-6 | Narrator and Monitor | MA-5 and Force V2 prioritization |
+| TU-6 | Remote attach and handoff | TU-5 and secure transport review |
+| BR-5 | Optional Lightpanda backend | BR-3 and a verified compatibility case |
+
+---
+
 ## Critical path & dependency summary
 
 ```text
@@ -419,18 +748,24 @@ P3.10 → P6.2 ; P4.5 + P5.7 → P6.3 → P6.4/P6.5 → P6.6 → P6.7
 # Phase 7 (cockpit.md C0–C3, vibe.md VB-0…VB-11)
 C0 → C1 → C2 ; C0 → VB-0 → C3 (needs C2) ; VB-0 → VB-1/VB-2/VB-11/VB-6/VB-3/VB-8/VB-5/VB-9
 VB-11 + VB-2 + VB-6 → VB-4 ; VB-5 → VB-7 ; VB-3 → VB-10
+HD-3 → MR-1 → MR-2 → MR-3 → MR-4 → MR-5 → MR-6 (also C2) → MR-7 (also P5.10)
+MR-4 → MR-12 ; MR-7 + MR-12 → MR-11 → MR-13 → MR-14 → MR-16 → MR-15
+MR-15 + MA-2 + RG-2 → MA-3
+C0 + TH-2 → TH-5 → TH-6
+VB-11 + P5.10 → MA-1 → MA-5
+TU-1 → TU-2 → TU-3 → TU-4 → TU-5 ; VB-3 → BR-1 ; BR-2 → BR-3 → BR-4
+SK-1 → SK-2 → SK-3 → SK-4 → SK-5 → SK-6 → SK-7 → WS-1
 ```
 
 **Parallelizable:** Phase 4 (Python) can run alongside Phase 2/3 once P0.4 exists; Phase 5 backend (P5.1–P5.6) can start after P1.2 while Phase 3 UI is in flight; Phase 6.4 (release workflow) is independent of P6.5.
 
 ## Post-v1 backlog (from `docs/ADOPTION.md` §2 and PRD §5.2–5.3)
 
-The Cockpit landing dashboard and Vibe mode are **scheduled** in Phase 7 above (specs: [cockpit.md](cockpit.md), [vibe.md](vibe.md)). Unscheduled ideas with revisit triggers (RAG, WASM plugin sandbox, built-in skills + HOL Guard) are in [future-requirements.md](future-requirements.md) — promote an item to PRD §5 + slices here before building it.
+Unscheduled candidates stay outside `/next` until promoted to a numbered slice.
 
-- [ ] Force V2: Narrator + Monitor roles, battle mode (A/B model arms), multi-machine remote boards
-- [ ] Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
-- [ ] MCP client + skills (`SKILL.md` progressive disclosure) — repo already ships `hey-hi-hello` as a project-native skill at `.claude/skills/hey-hi-hello/` (reference implementation)
-- [ ] Local network proxy with domain allowlist + credential brokering
-- [ ] Guardian-style auto-approval reviewer
-- [ ] `models.dev` catalog; LSP client tool; scheduled automations; auto-update
-- [ ] Cross-session memory (`MEMORY.md` injection, consolidation)
+- Force V2: battle mode (A/B model arms), multi-machine remote boards
+- Subagent tool for single-agent mode (spawn child session with inherit/branch/share workspace)
+- MCP transport and tool integration remain gated by HD-8. See [MCP scope](docs/MCP.md).
+- Local network proxy with domain allowlist + credential brokering
+- Guardian-style auto-approval reviewer
+- `models.dev` catalog; LSP client tool; scheduled automations; auto-update

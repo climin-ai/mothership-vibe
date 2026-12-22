@@ -100,7 +100,7 @@ Each small card is a live status card that opens a place in Settings.
 | Card | Shows | Opens |
 | :--- | :--- | :--- |
 | **Providers** | Connected state, for example "Climin AI connected" or "Add your API key". Highlighted while no provider has a key | Settings, Providers section |
-| **Appearance** | Current theme: Dark, Light or System, with the palette name (Velvet or Glacier) | Settings, Appearance section |
+| **Appearance** | Current theme: Dark, Light or System, with the palette name (Carbon or Slate) | Settings, Appearance section |
 | **Usage** | Tokens used in the last 7 days with a small meter. Shows `—` when there is no data, never `0` | Settings, Usage section (new) |
 
 The set of three is fixed for now. Making the shortcuts user-configurable is a later idea (section 13).
@@ -170,7 +170,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 - **Usage section in Settings:** range selector, totals, a per-day chart, and breakdowns by provider, model and mode. Charts need a text alternative or table for screen readers.
 - **Empty state:** "No usage yet. Start a session to see it here."
 
-**Privacy and retention:** usage data stays on the machine. Add a retention setting and a "Clear usage history" action. Prompt and response text are never copied into usage data.
+**Privacy and retention.** Usage aggregates stay local and contain no prompt or response text. Clear usage history updates the `usage_cleared_at` marker without deleting runs. A configurable retention period remains an open design question.
 
 **Ownership:** Go aggregates and serves the numbers. TypeScript renders them. This is the first slice of the PRD's L8 usage dashboard, so promote L8 partly into scope.
 
@@ -178,7 +178,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 
 ## 9. Design and accessibility
 
-- Follow `DESIGN.md`: Velvet and Glacier tokens, one primary accent, Inter and JetBrains Mono, and the existing card, border and shadow styles. Check `DESIGN.md` for the exact card tokens before building.
+- Follow `DESIGN.md`: Carbon and Slate tokens, one primary accent, DM Sans and JetBrains Mono, and the existing card, border and shadow styles. Check `DESIGN.md` for the exact card tokens before building.
 - Cards are real buttons or links with visible focus rings and clear accessible names, for example "Start Code mode".
 - Keyboard: Tab order, keys 1 to 3, Enter and Space to activate.
 - Motion is limited to transform and opacity, and respects reduced motion.
@@ -248,7 +248,7 @@ Checked against the repo; the build steps in section 7 and the build order in se
 
 - **`runs` fields** (`apps/server-go/internal/db/migrations.go` `006_create_runs` + `010`): `session_id`, `provider_id`, `model_id`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`, `context_limit`, `tokens_per_sec`, `cost_usd`, `duration_ms`, `error_code`, `created_at`. There is no `kind`/`mode` column on `runs`; `by_mode` joins `runs.session_id → sessions.kind` (`code`/`chat`/`force`/`vibe`). `cost_usd` is recorded as `0.0` today (no price table), so `GET /api/v1/usage/summary` must return `cost: null` until pricing exists (V2.6). **No new `runs` columns are needed for C2.**
 - **Telemetry recording:** `POST /chat` writes the `runs` row (`CreateRun` → `FinishRun` in `internal/httpapi/chat.routes.go`) and emits `data-run` and `data-telemetry` chunks (`internal/agent/stream.go`: `DataRun`, `DataTelemetry`, `DataApproval`). Force worker runs use the same table.
-- **Theme preference** (`apps/web/src/lib/theme.ts`): `getThemePreference()` → `'dark' | 'light' | 'system'` (localStorage key `mothership.appearance`); `resolveTheme(preference, prefersDark)` → `'dark' | 'light'`. The palette name follows the resolved theme: `dark` → **Velvet**, `light` → **Glacier** (DESIGN.md §2.2/§2.3).
+- **Theme preference** (`apps/web/src/lib/theme.ts`): `getThemePreference()` → `'dark' | 'light' | 'system'` (localStorage key `mothership.appearance`); `resolveTheme(preference, prefersDark)` → `'dark' | 'light'`. The palette name follows the resolved theme: `dark` → **Carbon**, `light` → **Slate** (DESIGN.md §2.2/§2.3).
 - **Providers API** (`GET /api/v1/providers`): each item exposes `id`, `name`, `has_api_key` (boolean — never the key), `is_default`, `default_model`. "Connected" = at least one active provider with `has_api_key: true`; the selected provider comes from the session store (`selectedProvider`).
 - **Workspaces / sessions lists:** `GET /api/v1/workspaces` is cursor-paginated, newest `updated_at` first (`ORDER BY updated_at DESC, id DESC`); `GET /api/v1/sessions` is newest `last_activity_at` first, with `kind` and `q` filters. The "Continue" link takes the first item of `GET /sessions?limit=1`; the folder step takes `GET /workspaces?limit=20`.
 - **`openSettings`** (`apps/web/src/store/workspace-store.tsx`): originally `openSettings(trigger?)` took no section; C0 added the optional `section` argument and one shared `SETTINGS_SECTIONS` constant used by the rail, the search and the section ids (shipped).
@@ -266,7 +266,7 @@ Checked against the repo; the build steps in section 7 and the build order in se
 | Usage numbers are wrong or incomplete | Show `—` when unknown, label cost as unavailable, and test the aggregation against seeded data |
 | Extra screen before work annoys power users | "Open Cockpit on launch" preference and the Continue link |
 | Vibe card looks live without the guided flow | C3 pins the card, one-time welcome and consent-only `git init` offer with tests; Go enforces the session kind and plan gate |
-| Usage data grows without limit | Retention setting and clear action |
+| Usage data grows without limit | Clear action resets totals. Evaluate storage retention separately |
 | Settings dialog changes break the shortcuts | Section ids come from one shared constant, with a test |
 
 ---
@@ -288,3 +288,7 @@ Checked against the repo; the build steps in section 7 and the build order in se
 - `docs/API.md`: add `GET /api/v1/usage/summary`.
 - `docs/DATABASE.md`: document any new `runs` fields and the retention setting.
 - `vibe.md`: VB-0 now uses the Cockpit as the mode picker (updated).
+
+### Planned Phase 9 usage extension
+
+MR-6 extends C2 with a per-role breakdown. Reuse the existing range selector and reset marker. Go counts model calls once, including reported usage for retries and fallback, and returns null for unknown costs. Keep transcripts, criteria and evidence out of the aggregation.

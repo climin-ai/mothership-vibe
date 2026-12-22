@@ -22,7 +22,6 @@ The complete environment-variable reference (mirrors `ARCHITECTURE.md` §6.2). R
 | `VIBE_FORCE_MAX_WORKERS` | `8` | Upper bound on parallel Force workers |
 | `VIBE_FORCE_DEFAULT_WORKERS` | `3` | Default worker count in the composer |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | `1800` | Force run wall-clock timeout |
-| `VIBE_FORCE_TOKEN_CEILING` | `2000000` | Per-run token ceiling (soft-warn at 80%, hard stop at 100%) |
 | `VIBE_DEFAULT_PROVIDER_URL` | `https://api.climin.ai/v1` | First-boot default provider base URL (Climin AI Gateway; seeded once, existing providers survive) |
 | `VIBE_DEFAULT_MODEL` | `climin/code-fast` | First-boot default model id |
 | `VIBE_KEYRING_SERVICE` | `ai.climin.mothership-vibe` | OS keyring service name for the master key |

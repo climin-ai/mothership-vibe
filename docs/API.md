@@ -583,26 +583,6 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **201 response:** the new `SessionDTO` (§6.1), e.g. `{ "id": "sess_...", "parent_session_id": "sess_...", "title": "Fix retry logic (fork)", "...": "SessionDTO §6.1" }`.
 * **Errors:** `400 VALIDATION_ERROR` (both or neither of `message_id`/`message_index`, malformed body, unknown field), `404` (unknown session, `message_id` not in this session, `message_index` out of range), `401`.
 
-### 6.19 Vibe Mode: `POST /api/v1/sessions/{id}/plan/approve` and `POST /api/v1/sessions/{id}/convert` (VB-0)
-* **Purpose:** The Vibe plan gate and the "Open in Code mode" escape hatch (vibe.md VB-0). The `vibe` session kind (migration `021`) is folder-jailed and plan-gated: §7.1 refuses `mode: "build"` turns with `409 CONFLICT` ("Approve a plan before building (Vibe mode)") until the plan is approved, and every vibe turn is forced to `permission_mode: folder_jail` whatever the request says. Commands run only when a sandbox layer is active — without one the vibe profile turns shell execution off for the run. The agent profile (`internal/agent/profiles.go`) carries the tool set, allowed modes/permissions, ask level (`ask_a_lot`) and summary style (`plain`); nothing else in the loop branches on kind names.
-* **`POST /sessions/{id}/plan/approve`** — stamps `sessions.plan_approved_at` (migration `021`) and returns the updated `SessionDTO`. Idempotent (a second call returns the session unchanged). VB-2 extends this route with plan storage and versions. **Errors:** `400` (not a vibe session), `404`, `401`.
-* **`POST /sessions/{id}/convert`** — "Open in Code mode": turns the `vibe` session into a `code` session in the same workspace, `mode: build`, keeping every message, checkpoint (`turn_snapshots`) and run row. The reverse is not allowed. **200 response:** the updated `SessionDTO`. **Errors:** `400` (not a vibe session), `404`, `401`.
-* **`PATCH /sessions/{id}` on a vibe session** — modes are restricted to `plan`/`build`/`ask` and `permission_mode` to `folder_jail` (`400 VALIDATION_ERROR` otherwise); create-time rules are the same (§6.2).
-
-### 6.20 Vibe plans (VB-2)
-* **Purpose:** The structured plan flow — a Vibe plan-mode turn proposes `{ goal, steps[{id,title,detail,files[],risk}], assumptions[], questions[] }` (Go-validated; the model gets exactly one corrective retry on an invalid block); the user approves before any code is written.
-* **Plan mode is read-only:** while the composer mode is `plan`, every tool call evaluates as `read_only` (VB-2) — writes and shell come back as the normal `POLICY_BLOCKED` result, so nothing on disk changes before approval.
-* **`GET /sessions/{id}/plan`** — the session's newest plan (any status), or `null`. **200:** `PlanDTO` `{ id, session_id, version, status: proposed|approved|rejected, goal, steps[], assumptions?, questions?, done_steps[], created_at, updated_at }` (`packages/shared/src/plan.schema.ts`).
-* **`POST /sessions/{id}/plan/approve`** — body (optional) `{ "plan_id": "plan_..." }` (default: the newest proposed plan). Marks the plan `approved`, stamps `sessions.plan_approved_at` (§6.19's build gate) and switches the session mode to `build`. **200:** `{ "plan": <PlanDTO>, "session": <SessionDTO> }`. **Errors:** `400`, `404`, `409` (already approved/rejected), `401`.
-* **`POST /sessions/{id}/plan/reject`** — body optional like approve. Marks the plan `rejected`; nothing on disk ever changed (plan mode is read-only). **200:** `<PlanDTO>`.
-* **`PATCH /sessions/{id}/plan`** — "Edit plan": body `{ "plan_id": "...", "steps": [...], "assumptions"?, "questions"? }`; saves the edited steps as a **new version** (proposed again; the proposal history stays). **200:** the new `<PlanDTO>`.
-* **`POST /sessions/{id}/plan/progress`** — body `{ "plan_id": "...", "done": ["s1", ...] }` on an approved plan; unknown step ids are dropped. **200:** the updated `<PlanDTO>`. The approved plan (with done marks) is injected into the dynamic prompt so build turns follow it step by step.
-* **Stream:** the plan proposal travels as a `data-plan` chunk (§7.1) and persists as a `data-plan` part on the turn's last assistant message.
-
----
-
-## 6A. Endpoints — Usage (C2)
-
 ### 6.18 `GET /api/v1/usage/summary` and `DELETE /api/v1/usage`
 * **Purpose:** Aggregated local token usage over the `runs` table (cockpit **Usage** card + Settings → **Usage**), and the "Clear usage history" reset. No prompt or response text is ever stored or returned — every query reads only counts and token columns.
 * **Auth:** Bearer token, loopback-peer + exact-Host guard (global middleware). **Maps to:** PLAN C2 · `runs`, `sessions` (`kind`), `providers` (name join), `app_settings` (clear marker).
@@ -623,6 +603,24 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 `by_day` buckets on the UTC calendar day (`substr(created_at, 1, 10)`) and omits days with no runs; `by_mode` groups via `sessions.kind` (`code|chat|force|vibe`); `by_provider` LEFT JOINs `providers` (runs whose provider was deleted still count, labeled `Unknown provider`). `cost` is `null` unless at least one run in the group carries a priced `cost_usd > 0` — an unpriced deployment reports `null`, never `0`. An empty database returns zero totals with a `null` cost and empty arrays; the UI renders that as `—` / `No usage yet. Start a session to see it here.`, never a fake `0`.
 * **`DELETE /api/v1/usage`** — "Clear usage history" (Settings → Usage → Retention). It does **not** delete run rows (runs are referenced by messages and telemetry); it stamps `app_settings["usage_cleared_at"]` with the current UTC timestamp, and every summary afterwards ignores runs with `created_at` at or before the marker. **200 response:** `{ "cleared": true, "cleared_at": "2026-12-21T10:00:00.000Z" }`. New usage after the marker is counted normally.
 * **Errors:** `400 VALIDATION_ERROR` (unknown range), `503 SERVICE_UNAVAILABLE` (usage service not wired), `401`.
+
+---
+
+### 6.19 Vibe Mode: `POST /api/v1/sessions/{id}/plan/approve` and `POST /api/v1/sessions/{id}/convert` (VB-0)
+* **Purpose:** The Vibe plan gate and the "Open in Code mode" escape hatch (vibe.md VB-0). The `vibe` session kind (migration `021`) is folder-jailed and plan-gated: §7.1 refuses `mode: "build"` turns with `409 CONFLICT` ("Approve a plan before building (Vibe mode)") until the plan is approved, and every vibe turn is forced to `permission_mode: folder_jail` whatever the request says. Commands run only when a sandbox layer is active — without one the vibe profile turns shell execution off for the run. The agent profile (`internal/agent/profiles.go`) carries the tool set, allowed modes/permissions, ask level (`ask_a_lot`) and summary style (`plain`); nothing else in the loop branches on kind names.
+* **Plan approval** — see §6.20 for the request, response and session transition.
+* **`POST /sessions/{id}/convert`** — "Open in Code mode": turns the `vibe` session into a `code` session in the same workspace, `mode: build`, keeping every message, checkpoint (`turn_snapshots`) and run row. The reverse is not allowed. **200 response:** the updated `SessionDTO`. **Errors:** `400` (not a vibe session), `404`, `401`.
+* **`PATCH /sessions/{id}` on a vibe session** — modes are restricted to `plan`/`build`/`ask` and `permission_mode` to `folder_jail` (`400 VALIDATION_ERROR` otherwise); create-time rules are the same (§6.2).
+
+### 6.20 Vibe plans (VB-2)
+* **Purpose:** The structured plan flow — a Vibe plan-mode turn proposes `{ goal, steps[{id,title,detail,files[],risk}], assumptions[], questions[] }` (Go-validated; the model gets exactly one corrective retry on an invalid block); the user approves before any code is written.
+* **Plan mode is read-only:** while the composer mode is `plan`, every tool call evaluates as `read_only` (VB-2) — writes and shell come back as the normal `POLICY_BLOCKED` result, so nothing on disk changes before approval.
+* **`GET /sessions/{id}/plan`** — the session's newest plan (any status), or `null`. **200:** `PlanDTO` `{ id, session_id, version, status: proposed|approved|rejected, goal, steps[], assumptions?, questions?, done_steps[], created_at, updated_at }` (`packages/shared/src/plan.schema.ts`).
+* **`POST /sessions/{id}/plan/approve`** — body (optional) `{ "plan_id": "plan_..." }` (default: the newest proposed plan). Marks the plan `approved`, stamps `sessions.plan_approved_at` (§6.19's build gate) and switches the session mode to `build`. **200:** `{ "plan": <PlanDTO>, "session": <SessionDTO> }`. **Errors:** `400`, `404`, `409` (already approved/rejected), `401`.
+* **`POST /sessions/{id}/plan/reject`** — body optional like approve. Marks the plan `rejected`; nothing on disk ever changed (plan mode is read-only). **200:** `<PlanDTO>`.
+* **`PATCH /sessions/{id}/plan`** — "Edit plan": body `{ "plan_id": "...", "steps": [...], "assumptions"?, "questions"? }`; saves the edited steps as a **new version** (proposed again; the proposal history stays). **200:** the new `<PlanDTO>`.
+* **`POST /sessions/{id}/plan/progress`** — body `{ "plan_id": "...", "done": ["s1", ...] }` on an approved plan; unknown step ids are dropped. **200:** the updated `<PlanDTO>`. The approved plan (with done marks) is injected into the dynamic prompt so build turns follow it step by step.
+* **Stream:** the plan proposal travels as a `data-plan` chunk (§7.1) and persists as a `data-plan` part on the turn's last assistant message.
 
 ---
 
@@ -779,8 +777,8 @@ Workflow primitives (`agent()`, `call_tool()`) never reach files, commands or LL
   "created_at": "2026-12-19T12:00:00.000Z"
 }
 ```
-* **Errors:** `400` (bad worker_count/budgets), `404` (workspace/provider), `409 CONFLICT` (an active Force run exists for this workspace), `422 UNPROCESSABLE` (workspace is not a git repo, or the checkpoint commit of the dirty working tree failed), `429` (§6), `401`.
-* **Implementation note (continuous work):** a dirty working tree is NOT refused — the launch first commits staged, unstaged and untracked changes to the local HEAD as one checkpoint commit (author "Mothership Vibe <vibe@localhost>", message starting `Force checkpoint:`), never pushed, so every worktree starts from all of the user's current work. `git reset --soft HEAD^` (or the app's revert) undoes it.
+* **Errors:** `400` (bad worker_count/budgets), `404` (workspace/provider), `409 CONFLICT` (an active Force run exists for this workspace), `422 UNPROCESSABLE` (invalid repository, missing initial commit or detached snapshot failure), `429` (§6), `401`.
+* **Continuous work.** Force uses a temporary Git index to snapshot eligible staged, unstaged and untracked work into a detached base commit. Protected paths are excluded. Launch preserves the workspace branch and staging area. Apply still requires a clean workspace (§9.7).
 
 ### 9.2 `GET /api/v1/force`
 * **Purpose:** Force run history for a workspace (Force panel history / sidebar).
@@ -1037,7 +1035,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 
 ## 15. Planned endpoints — remaining Vibe Mode (`vibe.md` — not yet implemented)
 
-These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13, §6.19–§6.20, §6A); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
+These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13, §6.18–§6.20); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
 
 ### 15.1 `POST /api/v1/questions/{id}/answer` (vibe.md VB-11)
 * **Purpose:** Answer (or skip) a pending `ask_user` question; resumes the paused run. **Body:** `{ "answers": [{ "id": "q1", "selected": ["SQLite (Recommended)"], "other": null, "delegated": false }] }` or `{ "skipped": true }`. Go validates chosen labels against the stored payload (free text length cap). **200:** `{ "question_id", "status": "answered" | "skipped", "answers": [...] }`. **Errors:** `400`, `404`, `409` (already answered / expired), `422` (unknown option), `401`.
@@ -1060,3 +1058,12 @@ These routes are specified by the binding proposal [vibe.md](../vibe.md) and sch
 * `data-question` — `{ "question_id": "q_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }` (VB-11); the run pauses in `waiting_user` until §15.1.
 * Budget chunks — `data-budget` warning at 80% and stop at 100% (VB-8).
 * 8th tool `ask_user` — schema in `packages/shared/src/tools.schema.ts`; result `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }], "skipped": false }` (VB-11). When it ships, every "7 locked tools" statement becomes "7 + `ask_user`".
+
+## 16. Proposed Phase 9 contract
+
+These additions are planned. The live request and stream contracts above remain unchanged. Define schemas in `packages/shared` with the implementing slice.
+
+- MR-1 adds `model_roles` on session create and update, `allowed_roles` on the response and validated per-turn overrides including `skip_planner`. Unsupported profiles reject assignments with 422. MR-7 reuses the existing Force launch and Apply routes.
+- MR-2 through MR-5 add `role-start`, `data-brief`, `data-fallback` and `role-end`. MR-12 adds stable criteria IDs to that Brief. MR-6 adds `by_role` to §6.18.
+- MR-11 through MR-16 add `data-verification`, `data-evaluation`, `data-correction`, `data-review` and `data-lesson`. Include stable event IDs, run and attempt, Brief revision and candidate digest where applicable. Results reference bounded, redacted evidence. Reject stale review actions after a candidate changes. A lesson event carries a proposal only.
+- Reconnection replays display records without issuing commands. Reuse existing approval, cancellation and Force board contracts. No new agent tools are required.

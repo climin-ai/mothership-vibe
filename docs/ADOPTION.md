@@ -1,5 +1,7 @@
 # Adoption Plan — lessons from the five-agent landscape analysis
 
+Historical comparison. For delivery status use [PLAN.md](../PLAN.md). Skills are scheduled separately from MCP in Phase 15.
+
 Source: `~/rea.md` (static analysis of five anonymized AI coding agents: One = Electron + QEMU microVM, Two = AOT Bun CLI, Three = Rust core + Electron shell, Four = Effect-TS plugin server + thin Electron shell, Five = Go backend + Electron hub).
 
 Filter: Mothership Vibe is a single-user Linux desktop app — Tauri 2 (Rust) + Go API sidecar + Python automation sidecar + React/shadcn/@ai-sdk/react. We adopt only what earns its complexity for that shape.

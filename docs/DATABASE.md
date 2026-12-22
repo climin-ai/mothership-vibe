@@ -823,11 +823,13 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 015 | `create_messages_fts` | §2.17 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
 | 016 | `create_force_tables` (P5.1) | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes (`idx_force_*`); then table rebuilds (`Rebuild: true`): `sessions` gains `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))`; `runs` gains `force_run_id` + `idx_runs_force_run`. The Force tool names, `approval_status` and `sandbox_layer` already shipped in 007, so `tool_calls` is not rebuilt |
 | 017 | `force_ranks_and_verifier` (P5.10) | Force ranks + captain verifier: `force_runs.verdict` (`pass`/`fail`, `NULL` until reported); table rebuilds (`Rebuild: true`) of `force_members` (roles `major`/`captain`/`private`, `CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`, rows migrated `coordinator`→`major`, `worker-N`→`private-N`), `sessions` (`force_role` CHECK widened to the new ranks; titles `Coordinator`→`Major`, `worker-N`→`private-N`; session indexes recreated) and `tool_calls` (accepts the captain's `branch_diff` and `verify_report` tools); `force_board` agent/mentions rewritten to the new handles for existing runs |
-| 021 | `vibe_session_kind` (VB-0) | Table rebuild (`Rebuild: true`) of `sessions` widening `kind IN ('code','chat','force','vibe')` and adding `plan_approved_at` (the Vibe plan gate); straight pass-through copy, session indexes recreated |
+| 018 | `approval_grants_hooks_tool` | Rebuild approval grants to allow the hooks tool. |
+| 019 | `force_runs_unlimited_tokens` | Rebuild Force runs and set token ceilings to zero for unlimited usage. |
+| 020 | `provider_protocol_and_cache_creation` | Add provider protocol and cache creation tokens. |
+| 021 | `vibe_session_kind` | Rebuild sessions for the Vibe kind and plan approval timestamp (§2.3). |
 | 022 | `create_plans` (VB-2) | `plans` table (§2.16: session_id/version/status/plan_json/done_steps) + `idx_plans_session` |
 | 023 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
 | 024 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
-| 025 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -883,34 +885,19 @@ VALUES
 
 ---
 
-## 8. Planned schema — Cockpit & Vibe Mode (`cockpit.md`, `vibe.md` — not yet built)
+## 8. Cockpit and Vibe schema
 
-Specified by the binding proposals [cockpit.md](../cockpit.md) and [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7. Nothing in this section exists until its slice is checked off; the migration numbers above are reserved for it.
+### 8.1 Usage
 
-### 8.1 Usage summary over `runs` (cockpit.md C2) — no new columns
+See §2.5 and §2.15. Clearing usage sets `usage_cleared_at` in app settings. It preserves run rows, messages and tool history. No retention-period migration has shipped.
 
-`GET /api/v1/usage/summary` aggregates the existing `runs` table (§2.5): `session_id`, `provider_id`, `model_id`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`, `context_limit`, `tokens_per_sec`, `cost_usd`, `duration_ms`, `error_code`, `created_at`. `by_mode` joins `runs.session_id → sessions.kind`. `runs.cost_usd` is `0.0` today (no price table), so the endpoint returns `cost: null` until pricing exists (PRD V2.6). **No new `runs` columns are required for C2.**
+### 8.2 Session profiles
 
-- **Retention:** `app_settings` key `usage_retention_days` (integer, `0` = keep forever; suggested default 90) — added by the planned `seed_usage_settings` migration.
-- **Clear history:** `DELETE /api/v1/usage` deletes `runs` rows (their `tool_calls` cascade via `ON DELETE CASCADE`) older than the retention window or all rows; `sessions.total_tokens` is left untouched (it is a lifetime counter, not derived from `runs`). Prompt/response text lives in `messages`, never in `runs`, so clearing usage never touches conversations.
-- **Indexes:** `idx_runs_session_created` already serves per-session lookups; C2 adds `idx_runs_created ON runs(created_at)` for range scans and `idx_runs_provider ON runs(provider_id)` for `by_provider` when the dataset grows.
+Migration 021 is documented in §2.3. Go applies the matching profile.
 
-### 8.2 `sessions.kind` gains `vibe` (vibe.md VB-0)
+### 8.3 Plans
 
-`vibe` is a fourth `kind` value beside `code`, `chat` and `force` (a third *mode* for users: Chat, Code, Vibe). SQLite cannot alter a `CHECK` constraint, so the migration rebuilds the table following the §7 pattern (`PRAGMA foreign_keys=OFF` outside the transaction → `sessions_new` with `kind IN ('code','chat','force','vibe')` → copy → drop → rename → recreate `idx_sessions_workspace_active`, `idx_sessions_kind_activity`, `idx_sessions_title`, `idx_sessions_parent` → `PRAGMA foreign_key_check` → `PRAGMA foreign_keys=ON`). `vibe` needs a `workspace_id` like `code`; the `force` rule is unchanged. The `mode` CHECK is unchanged (`build`, `plan`, `next`, `ask`, `chat`, `force`) — Vibe's guided flow sets `plan` and `build` itself (vibe.md VB-0 §3). The migration must be safe to run twice and is tested on a database already holding code, chat and force sessions.
-
-### 8.3 `plans` (vibe.md VB-2)
-
-| Column | Type | Constraints / Default | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `TEXT` | `PRIMARY KEY` | Plan ID (`plan_…`). |
-| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Session that produced the plan. |
-| `version` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK (version >= 1)` | Bumped when the user edits and re-approves. |
-| `status` | `TEXT` | `NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected','superseded'))` | Lifecycle state. |
-| `json` | `TEXT` | `NOT NULL` | Validated plan: `{ goal, steps: [{ id, title, detail, files[], risk }], assumptions[], questions[] }`. |
-| `created_at` / `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))` | Timestamps (UTC). |
-
-Index: `idx_plans_session_created ON plans(session_id, created_at DESC)`.
+Migration 022 is documented in §2.16. See [API §6.20](API.md) for proposals, edits, approval and progress. Sections 8.4–8.6 below are proposals.
 
 ### 8.4 `questions` (vibe.md VB-11)
 
@@ -935,9 +922,14 @@ Add `label TEXT DEFAULT NULL` (human name: plan step, first prompt line or model
 
 | Key (`app_settings`) | Default | Spec |
 | :--- | :--- | :--- |
-| `usage_retention_days` | `90` (`0` = keep forever) | cockpit.md C2 |
 | `ask_level` | `balanced` for Code mode; Vibe fixed `ask_a_lot` | vibe.md VB-11 |
 | `question_max_per_run` | `5` | vibe.md VB-11 |
 | `session_token_budget` | `0` (off) | vibe.md VB-8 |
 
 "Open Cockpit on launch" is a UI preference in `localStorage` (`mothership.preferences`), not an `app_settings` row.
+
+## 9. Proposed Phase 9 storage
+
+No migration is reserved by this plan. MR-1 adds nullable `sessions.model_roles_json` and defaults in `app_settings`. Keep Executor IDs in existing provider and model fields. Store references only.
+
+MR-6 links a call to its logical role, parent turn, attempt and fallback origin. Count chargeable calls once even if the parent summarizes them. Use the existing usage-clear marker. Keep redacted Brief revisions, candidate digests, evidence references and human review records separate from usage aggregates. MR-14 persists the remaining correction budget and atomically reserves each round. Reuse existing Force member and task IDs. MR-15 needs no second memory table. MA-2 and MA-3 own durable lessons.

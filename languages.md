@@ -50,7 +50,7 @@
 | SQLite (the only writer) | One owner avoids corruption and keeps migrations consistent | `internal/db/` with pure-Go driver, WAL, FTS5 |
 | Secrets encryption | Keys are encrypted at rest and never returned by the API | `internal/secrets/`: AES-256-GCM using the key Rust passes in |
 | Snapshots, diff, PR shipping | Git work is simple to drive from Go and must be consistent | `internal/services/`: git tree snapshots, revert, commit, push, GitHub REST |
-| Force runtime (Coordinator, Workers, board, worktrees, budgets) | One goroutine per worker maps naturally to the design | `internal/force/` (built, P5.1–P5.9): per-worker goroutines, shared budgets meter, worktrees under `VIBE_DATA_DIR/force/<run>/worktrees` |
+| Force runtime | Built through P5.10 with continuous work in P6.8 |
 | MCP client and LSP client | Long-lived JSON-RPC subprocesses are easy to supervise in Go | `internal/mcp/`, `internal/lsp/` (planned) |
 | Scheduler and trigger table | Scheduled jobs must survive a Python crash | Go owns the schedule table and fires triggers to Python (V2.8) |
 
@@ -145,7 +145,8 @@ An exception needs a short note in the PR: what rule is bent, why there is no al
 | TypeScript UI and shared contracts | Built, in progress |
 | Python automation sidecar | Done (P4.1–P4.6; Phase 4 DoD met) |
 | Force runtime | Built (P5.1–P5.9) |
-| Cockpit landing dashboard (cockpit.md C0–C3) | Planned (Phase 7) |
-| Vibe Mode (vibe.md VB-0…VB-11) | Planned (Phase 7) |
-| MCP and LSP clients | Planned (V2) |
+| Cockpit landing dashboard (cockpit.md C0–C3) | Built |
+| Vibe Mode (vibe.md VB-0…VB-11) | VB-0 through VB-2 built, VB-3 through VB-11 planned |
+| MCP and LSP clients | MCP package exists, runtime wiring gated by HD-8. LSP planned |
+| Skills and plugins | Developer router vendored. App skills planned in Phase 15. Phase 16 evaluates plugin isolation |
 | Rust sandbox helper | Optional, later |

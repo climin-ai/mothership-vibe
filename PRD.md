@@ -60,8 +60,8 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 - **G1 — Local-folder-first:** open any directory on the machine as a workspace in ≤ 2 clicks; no clone-into-app flow required.
 - **G2 — Trustworthy agent:** 7 locked tools with the same safety contracts as Mothership Code, plus desktop-grade containment (permission ruleset, kernel sandbox for shell, env scrubbing, per-turn snapshot + revert).
 - **G3 — Multi-agent force:** one user prompt can launch a major + N privates executing in parallel in isolated git worktrees with a shared append-only board, and a captain verifier that posts a pass/fail report before the human reviews; the human sees live progress and can message/stop any agent.
-- **G4 — Original desktop design system:** the **Vibe Shell** per DESIGN.md ("Sleek Pro" — Velvet dark and Glacier light palettes, one primary accent, keyboard-first command palette) designed from scratch for this desktop app and rendered natively via Tauri/WebKitGTK on **UI SDK** (`@ui-sdk/react`) components. No Mothership Code visual design is reused.
-- **G5 — One-click shipping:** review a snapshot-bound diff, commit to a branch, push, open a GitHub PR.
+- **G4 — Original desktop design system:** the **Vibe Shell** per DESIGN.md ("Sleek Pro" — Carbon dark and Slate light palettes, one primary accent, keyboard-first command palette) designed from scratch for this desktop app and rendered natively via Tauri/WebKitGTK on **UI SDK** (`@ui-sdk/react`) components. No Mothership Code visual design is reused.
+- **G5 — Review changes:** inspect a snapshot-bound diff and decide whether to keep or revert the changes. PR creation remains available through the Go API.
 - **G6 — Automation:** `/next` executes the next unchecked `PLAN.md` slice via the Python automation sidecar.
 - **G7 — No accounts, no telemetry:** single-user desktop app; secrets encrypted at rest, master key in the OS keyring; no data leaves the machine except model API calls and explicit `web_fetch`/git push.
 
@@ -116,7 +116,7 @@ None of them give a Linux developer a **native, local-folder-first desktop agent
 
 #### B. Workspaces (local folders)
 - B1. "Open Folder" via native picker → registered as a workspace (absolute path, must be an existing directory); workspace switcher at the top of the rail panel and the workspace list below it.
-- B2. Workspace details: path, git branch, changed-file count, `PLAN.md` slice queue, PR history.
+- B2. Workspace details include the path, Git branch, changed-file count and `PLAN.md` slice queue.
 - B3. Remove workspace from the app (does not delete files).
 
 #### C. Agent core (single agent)
@@ -143,8 +143,8 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 - D4. **Private tools:** the same 7 tools scoped to the private's worktree + board messaging tools (`board_post`, `board_read`, `force_wait`) + task lifecycle (`task_claim`, `task_complete`).
 - D4a. **Captain verification:** after the privates finish (and before the major consolidates), the captain runs read-only in the main workspace with `board_post`, `board_read`, `branch_diff` (the review diff of one private branch, or of every private branch) and `verify_report` (verdict `pass` | `fail` + summary). `verify_report` stores the run's `verdict` and posts the pass/fail report to the board mentioning `@major`; a captain failure is recorded on its roster card and does not fail the run.
 - D5. **Live force panel** in the UI: roster with status (idle/working/waiting/done/failed), role badges (Major, Captain, Private), per-agent token usage, board feed with `@mention` graph, the captain's verdict, per-private diff summary, stop/steer controls (message an agent, stop an agent, stop the force).
-- D6. **Budgets & guardrails:** per-private turn cap (also caps the captain), force wall-clock timeout, max parallel privates, per-force token/cost ceiling (soft-warn → hard-stop); doom-loop breaker per agent.
-- D7. **Merge & review:** when privates finish and the captain has verified their branches, the major produces a combined summary; the UI shows a per-private diff + a merged-candidate diff; user can **apply selected private branches** into the main working tree (as one snapshot) and then use the normal diff → PR flow. Nothing merges automatically.
+- D6. **Budgets and guardrails.** Enforce worker count, turn and wall-clock limits and the loop breaker. Provider quota exhaustion stops a run with `PROVIDER_LIMIT`. Continue reuses the existing worktrees.
+- D7. **Merge & review:** when privates finish and the captain has verified their branches, the major produces a combined summary; the UI shows a per-private diff + a merged-candidate diff; user can **apply selected private branches** into the main working tree (as one snapshot) and then review the resulting diff. Nothing merges automatically.
 - D8. **Persistence:** force runs, members, board entries and member transcripts stored in SQLite; a finished force can be re-opened read-only.
 
 #### E. Permissions, safety & policy
@@ -155,20 +155,20 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 - E5. Secrets: provider keys and GitHub PAT encrypted at rest (AES-256-GCM); master key in the OS keyring, created on first boot; never exposed to tools.
 
 #### F. Providers & models
-- F1. Provider manager: **Climin AI Gateway ships as the default provider** (preset `https://api.climin.ai/v1`, key format `clm_live_…`, profiles `climin/code-fast` default / `climin/code-balanced` / `climin/code-reasoning`) plus Fireworks Nexus and custom OpenAI-compatible base URL/key presets; live `/models` fetch with safe fallback.
-- F2. Model + reasoning-effort selector; vision capability flag per model (unknown → vision off).
+- F1. Provider manager with Climin AI Gateway as the default, Fireworks Nexus, 25 presets and custom provider setup. Support credential replacement and removal, live discovery, catalog refresh and pricing filters.
+- F2. Start with provider-default reasoning, offer advertised levels and show supported inputs and a context meter when the catalog supplies the data.
 
 #### G. Modes & UI (Code Mode + Chat Mode + Vibe Mode) + the Cockpit
-- G1. **Vibe Shell** per DESIGN.md: two floating rounded panels — the rail panel (Vibe glyph, workspace switcher, search/palette trigger, count-badged nav for Sessions/Chat/Forces/Automations, workspaces with collapsible session trees and live search, usage card, Settings, provider card) and the main panel (main header with breadcrumb, streaming `tok/s` waveform, Force indicator, context ring, API health dot, window controls; session tab strip; full-width agent canvas with activity strip; unified right inspector with tabs Context, Files, Document, Force; floating composer dock; bottom status strip) — plus the `Ctrl+K` command palette overlay. **The Cockpit** ([cockpit.md](cockpit.md), planned — PLAN Phase 7 C0–C3) is the default landing screen inside the main panel: three big cards start **Chat**, **Code** or **Vibe**, and three small status cards open Settings → Providers, Appearance and Usage (usage summary from `GET /api/v1/usage/summary`; the first slice of L8). A "Cockpit" rail entry and "Go to Cockpit" palette command return to it; "Open Cockpit on launch" (default on) can be turned off to reopen the last session.
-- G2. **Three modes** — **Code Mode** (workspace, 7 tools, diff/PR), **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, Markdown export), and **Vibe Mode** ([vibe.md](vibe.md) VB-0, planned — a guided profile of the same agent engine: folder jail only, required plan approval, plain-language summaries, `ask_user` questions, automatic checkpoints, preview, safety review before shipping). Code and Chat defaults never change for Vibe coders.
+- G1. **Vibe Shell** per DESIGN.md. A full-height sidebar and main canvas share a hairline divider. The composer shows context usage beside Send or Stop.
+- G2. **Three modes** share the engine. Code uses workspace tools, Chat is repo-free, and [Vibe](vibe.md) requires a workspace, folder jail and an approved plan before building. VB-3 through VB-11 remain planned.
 - G3. Composer modes: Build, Plan, Run /next, Ask, **Force**; slash commands, `@file` mentions, `#skills` placeholder (V2), `!shell`.
-- G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": Velvet dark + Glacier light palettes, Inter + JetBrains Mono, one primary accent, Neat Icons icons, SVGL brand logos, Animate UI motion).
+- G4. All interactive components built on UI SDK primitives, styled to DESIGN.md ("Sleek Pro": Carbon dark + Slate light palettes, DM Sans + JetBrains Mono, one primary accent, Neat Icons icons, SVGL brand logos, Animate UI motion).
 - G5. Welcome tour (desktop copy) + Settings (provider, shell toggle, timeout, extended paths, keyring status).
 - G6. Keyboard-first command surface: `Ctrl+K` command palette (commands, sessions, workspaces), `Ctrl+P` quick open (files), plus the DESIGN.md §6.7 shortcut map.
 
 #### H. Diff & PR shipping
 - H1. Snapshot-bound diff review (`GET /workspaces/:id/diff`, 250 KB preview cap, lockfile collapse, full-hash snapshot binding).
-- H2. Commit to a feature branch, push using keyring-stored PAT, create GitHub PR via REST, show PR history.
+- H2. The Go API supports snapshot-bound branch creation, commit, push, GitHub PR creation and history. The desktop Changes card focuses on review and discard.
 
 #### I. Python automation sidecar (`/next`)
 - I1. FastAPI sidecar on loopback with bearer token; workflow primitives (`agent`, `parallel`, `pipeline`, `phase`, `log`, `call_tool`).
@@ -182,10 +182,10 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 
 ### 5.2 V2 — Should-have
 
-> Unscheduled ideas with revisit triggers (RAG over project documents, WASM plugin sandbox, built-in skills + HOL Guard) live in [future-requirements.md](future-requirements.md). They are a parking lot, not commitments: an item becomes a PRD entry and `PLAN.md` slices only when its trigger is met (see that file's "How to promote an item").
+> [Future requirements](future-requirements.md) records the design decisions for FR-1 through FR-3. [PLAN.md](PLAN.md) owns the only task queue.
 
 - V2.1 **Force upgrades:** Narrator (live overview writer) + Monitor (stall detector) roles; multi-machine remote boards; battle mode (A/B model arms in isolated worktrees); configurable worker strategies per force.
-- V2.2 **MCP client** (stdio + Streamable HTTP, OAuth) and **skills** (`SKILL.md` progressive disclosure, `references/`/`scripts/`). Note: the repo already ships one project-native skill — `hey-hi-hello` at `.claude/skills/hey-hi-hello/` (offline vendored CLI) — which serves as the reference shape for in-app skills.
+- V2.2 **Extensibility.** Phase 15 covers skills under V2.21. The MCP package exists, but runtime integration remains gated by HD-8. See [MCP](docs/MCP.md).
 - V2.3 **Subagent tool** for the single-agent mode (spawn child session with `inherit | branch | share` workspace, `send_message`, wait) — distinct from force.
 - V2.4 **Local network proxy** with domain allowlist + credential brokering for sandboxed `run_command`.
 - V2.5 **Guardian-style auto-approval reviewer** (deterministic vetting + LLM judge) to reduce approval fatigue.
@@ -196,15 +196,26 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 - V2.10 **Auto-update** (Tauri updater against GitHub Releases).
 - V2.11 **`apply_patch` / `update_plan` tools** (if the 7-tool lock is relaxed) + **`ask_user`** interactive question tool (specified as [vibe.md](vibe.md) VB-11 — the eighth locked tool; updates the 7-tool statements when built).
 - V2.12 **Session import** from other agents / Markdown transcripts.
-- V2.13 **Vibe Mode & the Cockpit** (specified proposals, scheduled in `PLAN.md` Phase 7): the Cockpit landing dashboard ([cockpit.md](cockpit.md) C0–C3) and Vibe Mode ([vibe.md](vibe.md) VB-0…VB-11) — the third session kind and guided profile (VB-0), plain-language summaries and risk labels (VB-1), enforced Plan mode with approval (VB-2), run & preview (VB-3), idea-to-plan interview (VB-4), safety review before shipping (VB-5), undo timeline (VB-6), easy shipping via GitHub device login (VB-7), cost & loop control (VB-8), explain mode (VB-9), screenshot-to-UI (VB-10) and `ask_user` questions (VB-11).
+- V2.13 **Vibe Mode & the Cockpit** (C0–C3 and VB-0–VB-2 built, remaining slices in Phase 7): the Cockpit landing dashboard ([cockpit.md](cockpit.md) C0–C3) and Vibe Mode ([vibe.md](vibe.md) VB-0…VB-11) — the third session kind and guided profile (VB-0), plain-language summaries and risk labels (VB-1), enforced Plan mode with approval (VB-2), run & preview (VB-3), idea-to-plan interview (VB-4), safety review before shipping (VB-5), undo timeline (VB-6), easy shipping via GitHub device login (VB-7), cost & loop control (VB-8), explain mode (VB-9), screenshot-to-UI (VB-10) and `ask_user` questions (VB-11).
+- V2.14 **Hardening (Phase 8).** Apply HD-1 through HD-7 and HD-9 to Git, previews, provider requests, citations, release controls, documentation and CI. HD-8 gates all MCP wiring.
+- V2.15 **Model Orchestration, Verification & Evaluation (Phase 9).** Opt-in Code sessions can plan, execute, independently verify and judge the result, then offer a reviewed lesson. Models can share roles with separate contexts. Explicit Force runs reuse the Major, Privates and Captain. Freeze criteria before execution, allow up to two automatic corrections, report evidence for human review and disclose fallback providers. Keep single-model defaults. Phase 12 handles lesson approval and storage.
+- V2.16 **Themes (Phase 10).** Generate, validate and share accessible themes while retaining the built-ins and reduced-motion controls.
+- V2.17 **Document search (Phase 11, FR-1).** Index approved project documents locally, cite passages and support optional hybrid retrieval with explicit consent for remote processing.
+- V2.18 **Force workflows (Phase 12, V2.9).** Request human input, propose memory edits for approval, resume checkpointed work and supervise runs. Narrator and Monitor remain deferred.
+- V2.19 **Terminal client (Phase 13).** Use the same sidecar contracts and permissions for interactive and noninteractive work. Remote handoff remains deferred.
+- V2.20 **Browser support (Phase 14).** Separate human preview from approved browser actions and screenshot verification. Runtime and tool integration require a decision before implementation.
+
+The binding local specs are `HARDENING.md` and `advance-features.md`. See [PLAN.md](PLAN.md) for dependencies and delivery status. These entries do not change current API contracts or authorize dependencies.
+- V2.21 **Offline skills (FR-3).** Load reviewed, pinned bundles with license notices and requirement checks. Go routes up to three eligible skills per turn without requiring Node. Scan first-party and third-party content equally. Updates require a fresh scan and user approval.
+- V2.22 **Plugin isolation decision (FR-2).** Compare the marketplace use case with skills and sandboxed MCP. Only approve a WASM implementation when explicit capabilities, bounded execution or portability justify another runtime.
 
 ### 5.3 Later — Nice-to-have
 
-- L1. Browser automation / computer-use (OS actuation) for verification flows.
+- L1. General OS actuation remains deferred. Browser-only verification moved to V2.20.
 - L2. Voice input / narration, generative UI widgets, artifact review workflows.
 - L3. Team/remote collaboration RPCs, shared boards across machines, participant presence.
 - L4. Windows/macOS builds.
-- L5. Plugin marketplace (`.mcpb`/DXT-style signed bundles) and sidecar UI panes.
+- L5. Marketplace distribution and plugin UI remain deferred. V2.22 covers the isolation decision only.
 - L6. Multi-provider native SDKs (Anthropic Messages, Bedrock, Vertex) beyond OpenAI-compatible.
 - L7. Code mode / JS REPL programmatic tool calling (V8 isolate).
 - L8. Usage dashboard & cost analytics across sessions/forces — **partly promoted**: the usage summary endpoint (`GET /api/v1/usage/summary`, ranges 24h/7d/30d/all, `cost: null` until pricing exists), the Cockpit Usage card and Settings → Usage section are [cockpit.md](cockpit.md) C2; the fuller analytics dashboard remains Later.
@@ -239,7 +250,7 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 - As Lena, I want a live force panel showing each agent's status, tokens used and board messages, so that I can see who is doing what and steer or stop any agent.
 - As Lena, I want privates to post updates and `@mention` each other on a shared board, so that the major can hand off and consolidate work, and a captain to verify each private's branch and post a pass/fail report before I review.
 - As Lena, I want a per-worker diff and a merged-candidate diff with explicit "apply selected workers", so that I decide what lands and nothing merges automatically.
-- As Arun, I want force budgets (worker count, turn cap, wall-clock timeout, token/cost ceiling), so that a force cannot run away with time or money.
+- As Arun, I want limits on workers, turns and elapsed time so I can bound a Force run.
 - As Maya, I want a completed force re-openable read-only with its board and transcripts, so that I can review what happened later.
 
 ### Diff, PR & automation
@@ -283,11 +294,11 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 4. User approves (optionally "remember for session") or denies; on deny the tool returns a `blocked` result to the model so it can self-correct.
 5. Tool runs (in sandbox layers when enabled) with timeout + output caps; result streams back into the agent loop.
 
-### Flow 3 — Diff review → PR
-1. Agent finishes edits; `Changed files` card shows the unified diff; the UI fetches a snapshot-bound review (lockfile collapse, 250 KB cap).
-2. User reviews, optionally discards or reverts the turn (git snapshot revert).
-3. User clicks **Commit & Open PR**; server revalidates every path and hash against the snapshot; on mismatch → 409 and a fresh review.
-4. Server creates `vibe/<slug>` branch, commits only the snapshot, pushes with the keyring PAT, calls GitHub REST to open the PR, returns the PR URL; history recorded.
+### Flow 3 — Review changes
+
+1. The Changes card shows the workspace diff. Refresh it after external edits.
+2. Keep the edits, discard changes or revert a specific turn after confirmation.
+3. Publishing is separate. The [Go API](docs/API.md) retains snapshot-bound PR creation and history. The card has no publishing controls.
 
 ### Flow 4 — `/next` PLAN.md slice
 1. User switches composer to **Run /next** (Code Mode, workspace has `PLAN.md`).
@@ -301,9 +312,9 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 2. Go creates a force run: a **Major** session sizes the goal into tasks; it spawns N **Private** sessions, each with its own `git worktree` + branch under the XDG state dir, plus one **Captain** session.
 3. Privates run the agent loop with the 7 tools scoped to their worktree, plus `board_post` / `board_read` / `force_wait` / `task_claim` / `task_complete`; the shared `board.jsonl` records every message; `@mentions` route to the named agent.
 4. The Force panel shows live roster (status, tokens, current tool), board feed, and per-private diff summary; user can message an agent, stop an agent, or stop the force.
-5. Budgets enforce per-private turn cap, wall-clock timeout and token/cost ceiling (soft warning then hard stop).
+5. Runtime budgets bound turns and elapsed time. Token usage is tracked without an app-side ceiling.
 6. When privates finish, the **Captain** reviews their branches read-only (`branch_diff`), posts findings and records a pass/fail verdict (`verify_report`) on the board; then the Major consolidates a summary. The UI presents the captain's verdict, per-private diffs and a merged-candidate diff.
-7. User selects privates to apply → Go applies those branches into the main working tree as a single snapshot → normal Flow 3 diff → PR.
+7. User selects privates to apply → Go applies those branches into the main working tree as a single snapshot → review changes in Flow 3.
 8. The run (members, board, transcripts) is persisted and re-openable read-only.
 
 ### Flow 6 — Chat Mode (no repo)
@@ -317,14 +328,14 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 
 ---
 
-### Flow 8 — Cockpit launch → mode start (cockpit.md C0–C3, planned)
+### Flow 8 — Cockpit launch → mode start (cockpit.md C0–C3, built)
 1. User launches the app. First run: the Welcome Tour appears once, then the Cockpit.
 2. Cockpit: three big cards (Chat / Code / Vibe) and three small status cards (Providers / Appearance / Usage).
-3. User presses `1`/`2`/`3` or clicks Start. Chat creates a chat session and opens it. Code (and Vibe once VB-0 ships) opens the folder step (recent workspaces + `Open folder…`); choosing a folder creates the session.
+3. User presses `1`/`2`/`3` or clicks Start. Chat creates a chat session and opens it. Code and Vibe open the folder step (recent workspaces + `Open folder…`); choosing a folder creates the session.
 4. With no provider key, Start leads to provider setup first, then continues into the chosen mode.
 5. The small cards open Settings on Providers / Appearance / Usage. The app shows the normal workspace; the Cockpit returns via the rail entry or "Go to Cockpit".
 
-### Flow 9 — Vibe guided build (vibe.md VB-0…VB-11, planned)
+### Flow 9 — Vibe guided build (vibe.md, VB-0 through VB-2 built, remaining steps planned)
 1. User starts Vibe from the Cockpit and picks a folder (a non-git folder offers `git init` with consent). A one-time Vibe welcome explains what it will and will not touch and that everything can be undone.
 2. The agent interviews the user with up to five `ask_user` questions (quick-reply options) and writes `PLAN.md` in the `/next` format.
 3. The agent investigates in Plan mode (read-only enforced in Go) and shows a Plan card: goal, steps, files likely to change, risks. The user approves, edits or rejects; nothing is written before approval.
@@ -371,9 +382,9 @@ The team follows a Force rank structure: the **major** (coordinator) plans and c
 | **Go re-implementation of the AI SDK UI Message Stream protocol** breaks `useChat` | Medium | High | Dedicated slice with golden-stream tests; fallback: thin custom SSE + hooks |
 | **Kernel sandbox availability varies** (bwrap/Landlock/seccomp on user kernels) | Medium | Medium | Detect capabilities at startup, report which layer engaged, degrade gracefully to ruleset + denylist with a visible warning |
 | **Agent running shell as the desktop user** can still harm data | Medium | High | Shell off by default; sandbox layers; per-turn snapshots + revert; approvals; env scrubbing |
-| **Multi-agent cost runaway** | Medium | Medium | Budgets (turn cap, wall-clock, token/cost ceiling) with soft-warn → hard-stop; per-agent usage in the panel |
+| **Multi-agent cost runaway** | Medium | High | Limit turns, concurrency and elapsed time. Display usage and provider limits. |
 | **Three runtimes (Rust/Go/Python) increase build complexity** | Medium | Medium | Each in its own app dir with own toolchain; CI builds all three; sidecar health checks |
-| **Git worktree edge cases** (dirty main tree, nested worktrees, submodules) | Medium | Medium | Detect and block force start on dirty/unsupported repos with a clear message; worktrees live outside the workspace |
+| **Git worktree edge cases** | Medium | Medium | Snapshot eligible local changes without moving HEAD. Check conflicts and require a clean tree before apply. |
 | **Python sidecar size** (~15–30 MB PyInstaller) | Low | Low | Accepted cost; ship as one binary |
 
 ### Assumptions

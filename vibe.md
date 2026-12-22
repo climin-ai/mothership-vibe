@@ -1,7 +1,7 @@
 # vibe.md — Building Mothership Vibe for Vibe Coders
 
 **Status:** Proposal (binding spec) — shipped: Cockpit C0–C3 and Vibe mode VB-0…VB-2 are built (see `PLAN.md` Phase 7); remaining Vibe features VB-3…VB-11 are tracked below and in `PLAN.md`.
-**Related docs:** `PRD.md`, `ARCHITECTURE.md`, `PLAN.md`, `languages.md` (who owns what), `future-requirements.md` (RAG, skills, HOL Guard), `cockpit.md` (the landing dashboard where users pick a mode).
+**Related docs:** `PRD.md`, `ARCHITECTURE.md`, `PLAN.md`, `languages.md` (who owns what), `future-requirements.md` (RAG, skills), `cockpit.md` (the landing dashboard where users pick a mode).
 
 **How to read this file:** every feature (VB-0 to VB-11) has the same parts: goal, what the user sees, how to build it, data and API changes, and acceptance criteria. File and folder names follow the current repo layout. Where I have not checked that something exists, it says "verify".
 
@@ -268,10 +268,10 @@ Size key: S = small, M = medium, L = large.
 
 **How to build it**
 1. **Secret scan (Go).** A new service (for example `internal/services/safety.go`) scans changed files for API keys, tokens, private keys and passwords, using patterns plus an entropy check. Run it on the diff being committed. Never print the secret itself, only the file, line and type.
-2. **Dependency check.** When `package.json`, `requirements.txt` or lockfiles change, list the new packages and flag known-bad or suspicious ones. Use HOL Guard's scanner here when FR-3 in `future-requirements.md` is built. Until then, list new dependencies for the user to confirm.
+2. **Dependency check.** When `package.json`, `requirements.txt` or lockfiles change, list the new packages and flag known-bad or suspicious ones. Ask the user to confirm new dependencies.
 3. **Security audit pass.** Run the security-audit skill as a read-only review turn (Plan-style permissions) that returns findings in a fixed shape: `{ severity, file, line, title, plain_explanation, suggested_fix }`.
 4. **Ship checklist UI.** Show findings grouped by severity. Each finding has a "Fix it" button that sends it to the agent. High-severity secrets block the Commit button unless Sam overrides with a typed confirmation.
-5. **Decision point.** Go decides whether shipping is blocked (`languages.md` rule 2). HOL Guard and the skill only add findings.
+5. **Decision point.** Go decides whether shipping is blocked (`languages.md` rule 2). Dependency checks and the review skill supply findings.
 
 **Existing protections to build on:** `.env` guards in the ruleset and the blocked `.env*` writes in the file tools.
 

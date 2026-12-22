@@ -1,18 +1,20 @@
 # future-requirements.md — Mothership Vibe
 
-**Status:** Parking lot for ideas that are not scheduled yet. Each item has a trigger that says when to revisit it. When a trigger is met, turn the item into PRD entries and `PLAN.md` slices.
+**Status:** Requirements and decision record. [PLAN.md](PLAN.md) is the only execution queue. [PRD.md](PRD.md) owns scope and [languages.md](languages.md) owns implementation boundaries.
 
-**Related docs:** `PRD.md` (V2 and Later lists), `ARCHITECTURE.md`, `languages.md` (language ownership rules).
+| Requirement | Delivery | Decision |
+| --- | --- | --- |
+| FR-1 · Document retrieval | Phase 11 · RG-1–RG-8 | Reuse the document index and search tasks. MA-3 owns approved memory consolidation |
+| FR-2 · Plugin isolation | Phase 16 · WS-1 | Compare alternatives first. WS-2–WS-4 require a documented need and approval |
+| FR-3 · Built-in skills | Phase 15 · SK-1–SK-7 | Offline skills can ship independently of MCP. |
 
-> **Not in this parking lot:** the Cockpit landing dashboard and Vibe Mode are **scheduled proposals**, not unscheduled ideas — they live in [cockpit.md](cockpit.md) (C0–C3) and [vibe.md](vibe.md) (VB-0…VB-11) and are tracked as `PLAN.md` Phase 7. Items below stay parked until their revisit trigger is met.
-
----
+The repository’s offline developer router is already vendored. App-level skill loading and a WASM runtime are proposals.
 
 ## FR-1 — RAG over project documents
 
-**Status:** Not scheduled.
-**Revisit when:** keyword search over documents starts missing relevant passages, or the document-analysis ("analyse this folder and recommend") mode is being built.
-**Related PRD items:** V2.9 cross-session memory; the document-analysis idea (not yet in the PRD).
+**Status:** Scheduled under PRD V2.17. The document-analysis workflow is the original promotion trigger.
+
+**Related PRD items:** V2.17 document search and V2.9 project memory.
 
 ### What it is
 
@@ -34,22 +36,16 @@ RAG (Retrieval-Augmented Generation) finds the few relevant pieces of the user's
 5. **Answer:** put the top chunks into the prompt with file names so the model answers from them and cites its sources.
 6. **Stay fresh:** a file watcher re-embeds only files whose content hash changed.
 
-### Staged plan
+### Delivery
 
-| Stage | Scope | Notes |
-| :--- | :--- | :--- |
-| 0 | FTS5 keyword search over document files, no embeddings | Cheapest step; gives much of the value |
-| 1 | Chunking and embedding in Python, storage in SQLite, new read-only `search_docs` tool | Tool goes through the normal policy engine |
-| 2 | Hybrid search, reranking, citations in the UI | Show file and chunk for every answer |
-| 3 | Incremental indexing with a file watcher and content hashes | Only changed files are re-embedded |
-| 4 | Optional: retrieval over past sessions and memory | Ties into V2.9 |
+Follow Phase 11 in [PLAN.md](PLAN.md). The local `advance-features.md` §2 holds the detailed retrieval design. Past-session retrieval remains an open question beyond MA-3.
 
 ### Ownership (per `languages.md`)
 
 | Part | Language | Reason |
 | :--- | :--- | :--- |
-| Parsing documents, chunking, calling the embedding model | Python | Best library ecosystem for document handling |
-| Storing and querying the index, the `search_docs` tool, policy checks | Go | Go is the only database writer and the only policy decision point |
+| Parsing approved document content supplied by Go | Python | Best library ecosystem for document handling |
+| Chunking, embedding requests, index storage and queries, `search_docs`, policy checks | Go | Go is the only database writer and the only policy decision point |
 | Citations and index status in the UI | TypeScript | UI rendering |
 
 ### Design rules
@@ -86,7 +82,7 @@ RAG (Retrieval-Augmented Generation) finds the few relevant pieces of the user's
 
 ## FR-2 — WebAssembly sandbox for third-party plugins
 
-**Status:** Not scheduled.
+**Status:** WS-1 schedules the comparison under PRD V2.22. WASM adoption remains conditional.
 **Revisit when:** the plugin marketplace (L5 in the PRD) is planned and third-party plugins need sandboxed execution.
 
 ### What it is
@@ -102,13 +98,13 @@ WebAssembly (WASM) is a sandboxed runtime. It is not a language the app is writt
 ### Sketch
 
 - The Go sidecar embeds a pure-Go WASM runtime such as wazero. This keeps the no-cgo approach used for SQLite.
-- Plugins get only explicit capabilities through host functions. Each one goes through the normal policy engine, in line with `languages.md` rule 3.
+- Plugins get only explicit capabilities through host functions. Each one goes through the normal policy engine, in line with `languages.md` rule 2.
 - Enforce limits on memory, CPU time and run time for every call.
 - Distribute plugins as signed bundles, and show the requested capabilities to the user before installing.
 
 ### Check first
 
-MCP servers (V2.2) run as subprocesses and can be sandboxed with bwrap. Together with skills, this may be enough, and WASM may not be needed. Only adopt WASM if that setup cannot give third-party plugins the isolation and portability the marketplace requires.
+The proposed MCP integration includes sandboxed subprocesses. Verify that design before relying on it. Together with skills, this may be enough, and WASM may not be needed. Only adopt WASM if that setup cannot give third-party plugins the isolation and portability the marketplace requires.
 
 ### Acceptance criteria
 
@@ -118,17 +114,17 @@ MCP servers (V2.2) run as subprocesses and can be sandboxed with bwrap. Together
 
 ---
 
-## FR-3 — Built-in open-source skills, protected by HOL Guard
+## FR-3 — Built-in open-source skills
 
-**Status:** Not scheduled. Depends on the skills system (V2.2).
-**Revisit when:** the skills loader (V2.2) is being built.
+**Status:** Phase 15 delivers the skills portion of V2.2 under PRD V2.21.
+**Entry point:** SK-1 defines the loader. MCP is separately gated by HD-8.
 **Related PRD items:** V2.2 (MCP client and skills), V2.3 (subagent tool), L5 (plugin marketplace), FR-2.
 
 ### Goal
 
 Ship a curated set of popular open-source skills inside the app so users can use them with nothing to install. The Python automation sidecar keeps them updated, and a security layer vets every skill before it can be used.
 
-### Candidate skills (licenses checked on GitHub)
+### Candidate skills (verify licensing at each pinned revision)
 
 | Skill | Repo | License | Notes |
 | :--- | :--- | :--- | :--- |
@@ -150,12 +146,12 @@ Ship a curated set of popular open-source skills inside the app so users can use
 ### Delivery model
 
 - Bundle a reviewed snapshot of each skill in every release, so it works offline.
-- Add an update channel: the Python automation checks a signed index, scans new versions, and asks the user to approve updates.
+- Add an update channel: Go retrieves the signed index, Python coordinates scans, and Go requires approval before activating a new version.
 - Pin every skill to a commit hash. Never track `main`.
 
 ### Protection rules
 
-- Every skill is scanned before it is admitted and again on every update (see HOL Guard below).
+- Every skill is scanned before it is admitted and again on every update.
 - Strip or disable telemetry, network calls, live modes and install scripts.
 - Skill scripts run only through `run_command` inside the sandbox, under the normal approvals.
 - Skills cannot widen permissions or change policy.
@@ -187,36 +183,6 @@ These skills were written for agents with more tools than ours. Add a `requires`
 | Third-party bundled | UI UX Pro Max, Superpowers, Impeccable | Pinned, scanned, telemetry and live modes stripped |
 | User-added | Skills the user adds themselves | Off by default, scanned, and need explicit approval |
 
-### HOL Guard (planned protection layer)
-
-**What it is** (from HOL's published README and architecture page, cached October 2026; re-verify before relying on it):
-- An open-source (Apache-2.0), local-first "antivirus for AI agents".
-- It reviews agent actions (shell commands, file access, package installs, MCP calls, prompts, tool results) and inventories skills, plugins and agent config, flagging new or changed ones.
-- The CLI is Python (`pipx install hol-guard`, Python 3.10+). A Rust native runtime makes the decisions. It keeps a local SQLite store and runs a local daemon on 127.0.0.1. Cloud sync is optional.
-- A separate `plugin-scanner` CLI checks packages (manifests, secrets, MCP config, skills, lockfiles, GitHub Actions permissions) and outputs text, JSON, Markdown or SARIF.
-
-**How we would use it, in stages**
-
-| Stage | Use | Notes |
-| :--- | :--- | :--- |
-| 1 | Scan each skill snapshot with `plugin-scanner`, in CI and in the Python update flow, before it is admitted | Lowest risk. JSON or SARIF output feeds the admit-or-reject decision |
-| 2 | Inventory and diff skills on disk to detect changes after install | Complements commit-hash pinning |
-| 3 | Screen skill text and tool results for prompt injection | Check what works outside its supported agent harnesses |
-| 4 | Runtime guard for tool calls | Overlaps our policy engine and sandbox. Evaluate only after stages 1 to 3 |
-
-**Ownership (per `languages.md`):** Python runs the scans and the update flow. Go ingests the verdicts and enforces them. TypeScript shows scan results in the Skills screen.
-
-**Important rule:** Go stays the only decision point (`languages.md` rule 2). Guard's output is advisory input to Go's policy engine, not a second decision-maker. If stage 4 is adopted, update `languages.md` and record the exception.
-
-**Cautions**
-- Guard's published integrations hook into other agents (Codex, Claude Code, Cursor, OpenCode and others). Mothership Vibe is its own agent, so those hooks will not attach by themselves. The scanner and CLI are the easiest fit.
-- HOL's pages do not document a stable public API or SDK for third-party apps. Check the daemon's HTTP interface and the database schema in the repo before relying on them.
-- Guard keeps its own state in `~/.hol-guard` (config and `guard.db`). Decide whether to isolate it with its home override so it does not mix with a user's separate Guard install.
-- Keep the optional Guard Cloud off. Its `supply-chain sync` pulls advisory data over the network, so decide whether that is allowed.
-- Guard fails closed if its native runtime is missing. Bundle the correct per-platform packages.
-- It adds Python 3.10+ and a Rust binary to packaging. Check the size impact.
-- Guard is one layer. It does not replace review, pinning or the sandbox.
-
 ### Acceptance criteria
 
 - A skill with a planted known-bad pattern is rejected before it can be enabled.
@@ -230,14 +196,16 @@ These skills were written for agents with more tools than ours. Add a `requires`
 ### Open questions
 
 - Which exact repos for Unslop and security audit?
-- Is `plugin-scanner` enough, or do we also want the runtime guard?
-- Isolated Guard home or shared with the user's own install?
 - How are updates signed, and who holds the key?
 - Which skills are on by default?
 - Port the router to Go, or ship it as a sidecar binary?
 - Should users be able to add their own skills (the user-added tier)?
 
 ---
+
+## Parking lot for ideas that are not scheduled yet
+
+Open decisions include unresolved skill sources and general marketplace distribution. No open question authorizes installation or activation.
 
 ## How to promote an item
 

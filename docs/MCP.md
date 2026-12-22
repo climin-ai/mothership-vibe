@@ -1,7 +1,7 @@
 # MCP.md — Model Context Protocol in Mothership Vibe
 
 * **Product:** Mothership Vibe — Linux desktop AI coding agent with a multi-agent Force
-* **Status:** **Planned — V2.2** ([PRD.md](../PRD.md) §5.2 V2.2, [PLAN.md](../PLAN.md) post-v1 backlog, [docs/ADOPTION.md](ADOPTION.md) §2). The v1 agent has exactly the **7 locked tools** (`list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch`) and **no MCP client yet**. This document is the contract to build against; it does not describe running v1 code.
+* **Status:** The Go package at `apps/server-go/internal/mcp/` contains client and config code with tests. Agent integration is still planned under V2.2 and gated by [HD-8](../PLAN.md). The following design describes intended behavior.
 * **Sources of truth:** `PRD.md`, `ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/SECURITY.md`. Adding MCP requires updating `DATABASE.md` (migration) and `API.md` (endpoints) in the same change — see §8.
 
 ---
@@ -346,7 +346,7 @@ Per [AGENTS.md](../AGENTS.md), a feature change updates its source-of-truth file
 | `docs/DATABASE.md` | Migration `016_add_mcp_tool_names` — rebuild `tool_calls` CHECK to allow `mcp__*` tool names; optional `mcp_servers` table only if server state is persisted (config stays file-based). |
 | `docs/API.md` | `GET /api/v1/mcp/servers`, `POST /api/v1/mcp/servers/{name}/test`, `POST /api/v1/mcp/servers/{name}/oauth/start`, `POST /api/v1/mcp/servers/{name}/oauth/callback`, `PATCH /api/v1/mcp/servers/{name}` (enable / read_only). |
 | `docs/SECURITY.md` | Sandbox + env scrubbing + approval contract for MCP tools (mirrors §3). |
-| `PLAN.md` | Post-v1 backlog: MCP client + skills — expand into `P…` tasks (config loader → stdio transport → http/OAuth → tool bridge → Settings UI → approval integration → tests). |
+| `PLAN.md` | HD-8 gates MCP runtime integration. SK-1 through SK-7 cover skills independently. |
 
 ---
 

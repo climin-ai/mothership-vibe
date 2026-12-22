@@ -110,15 +110,15 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 
 ## Key Features
 
-- **Local-folder workspaces** — native folder picker opens any directory; tabs, git branch, changed-file count, `PLAN.md` queue and PR history per workspace.
-- **Three modes** — **Code Mode** (workspace + 7 tools + diff/PR), **Chat Mode** (repo-free, `web_fetch` only, Document Canvas, `.md` export) and **Vibe Mode** (planned — [vibe.md](vibe.md): guided idea → plan → build → preview → ship flow for vibe coders with plain-language summaries, `ask_user` questions, automatic checkpoints and a safety review; Code and Chat defaults never change).
-- **Cockpit landing dashboard** (planned — [cockpit.md](cockpit.md)) — the first screen: three big cards start Chat, Code or Vibe; three small status cards open Settings → Providers, Appearance and Usage (local usage summary from `GET /api/v1/usage/summary`).
+- **Local-folder workspaces** — open a folder, switch sessions in the sidebar, review changes and follow the `PLAN.md` queue.
+- **Three modes** — Code works in a local folder, Chat works without a repository, and [Vibe](vibe.md) adds plain-language summaries and plan approval. Guided interviews, automatic checkpoints and shipping checks remain planned.
+- **Cockpit landing dashboard** ([cockpit.md](cockpit.md)) — the first screen: three big cards start Chat, Code or Vibe; three small status cards open Settings → Providers, Appearance and Usage (local usage summary from `GET /api/v1/usage/summary`).
 - **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded). (`ask_user` — [vibe.md](vibe.md) VB-11 — is planned as the eighth tool.)
 - **Multi-agent Force** — Major (planner), Captain (verifier) and Privates (1–8) in isolated `git worktree`s (`vibe/force-<run>/<private-N>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, the captain's `verify_report` pass/fail verdict, per-private diffs, explicit "apply selected privates".
-- **AI providers — Climin AI Gateway is the default** (`https://api.climin.ai/v1`, `clm_live_…` key, profiles `climin/code-fast` · `climin/code-balanced` · `climin/code-reasoning`); Fireworks Nexus and any custom OpenAI-compatible base URL/key are also supported; live `/models` fetch; reasoning effort; vision gating per model.
+- **AI providers** — Climin AI Gateway is the default. Choose from 25 [provider presets](providors.md) or connect a custom endpoint. Refresh live models, filter by pricing and view available reasoning levels, input types and context limits.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
 - **Python automation sidecar** — `/next` runs the first unchecked `PLAN.md` slice via workflow primitives (`agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`).
-- **Sleek Pro desktop UI on UI SDK** — an original design system built for the desktop: Carbon (dark) and Slate (light) palettes — `#121314` canvas with `#1E2022` sidebar/chat box, `#F2F5F7` canvas with `#E6EBEF` sidebar/chat box, deep-blue primary `#0047AB`, orange companion `#E66A3B`, color-card emerald/crimson/yellow code and diff colours — subtle spotlight/mesh gradients, DM Sans + JetBrains Mono, [Animate UI](https://animate-ui.com/) motion, Neat Icons, SVGL brand logos, agent UI components sourced from Affect UI, motion recipes from Transitions.dev, optional Astryx / Aceternity UI components when required — all restyled to the design system, shadcn/ui wrappers over [UI SDK](https://ui-sdk.dev/) primitives, and the keyboard-first Vibe Shell (floating rail panel with badge-rich nav, main header, session tabs, agent canvas, unified inspector, composer dock, `Ctrl+K` command palette).
+- **Sleek Pro desktop UI** — Carbon and Slate palettes, DM Sans and JetBrains Mono, Neat Icons and a keyboard-first workspace. The sidebar, canvas, inspector and composer use [UI SDK](https://ui-sdk.dev/) and [Animate UI](https://animate-ui.com/) components.
 
 ### How a turn flows
 
@@ -168,7 +168,9 @@ flowchart LR
 | **Host Tools** | `git`, `ripgrep`, `bubblewrap` + Landlock + seccomp | Worktrees, diffs, search, kernel-level command containment |
 | **Packaging** | `nfpm` (one manifest) → `.deb`, `.rpm`, `.pkg.tar.zst`; shared `zvirox/release-workflows` | Three native Linux packages per release (no AppImage/Flatpak/tarball/AUR) |
 
-> **Project status:** Phases 0–3 are complete (Tauri shell, Go API + agent + tools + policy + diff/PR + snapshots + attachments + FTS/context tools, web Vibe Shell); Phase 4 (Python automation sidecar) is under way; Phase 7 (the Cockpit landing dashboard and Vibe Mode — [cockpit.md](cockpit.md), [vibe.md](vibe.md)) is scheduled as post-v1 slices. Remaining work is tracked as checkbox slices in [PLAN.md](PLAN.md).
+> **Roadmap** · [PLAN.md](PLAN.md) tracks delivery through Phase 16. Phase 9 proposes model orchestration, independent verification and evaluation for Code and Force. [Future requirements](future-requirements.md) covers retrieval, offline skills and plugin isolation. The detailed hardening and advanced feature specs are local and Git-ignored.
+
+> **Project status** · Phases 0–6 are complete. Phase 7 has delivered the Cockpit, Vibe profile, summaries and plan approval. The next open slice is VB-11, interactive questions.
 
 ---
 
@@ -194,7 +196,7 @@ flowchart LR
    ```bash
    pnpm test:web && pnpm typecheck && pnpm lint
    ```
-5. **Read the docs** before changing code — start with [AGENTS.md](AGENTS.md) and the binding [languages.md](languages.md), then [PRD.md](PRD.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Unscheduled ideas live in [future-requirements.md](future-requirements.md) (a parking lot, not a roadmap).
+5. **Read the docs** — start with [AGENTS.md](AGENTS.md), [language boundaries](languages.md), [product scope](PRD.md) and [architecture](ARCHITECTURE.md).
 
 ---
 
@@ -220,7 +222,6 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 | `VIBE_FORCE_MAX_WORKERS` | Upper bound on parallel Force privates | `8` |
 | `VIBE_FORCE_DEFAULT_WORKERS` | Default private count in the composer | `3` |
 | `VIBE_FORCE_WALL_CLOCK_SECONDS` | Force run wall-clock timeout | `1800` |
-| `VIBE_FORCE_TOKEN_CEILING` | Per-run token ceiling (soft-warn 80% → hard-stop) | `2000000` |
 | `VIBE_DEFAULT_PROVIDER_URL` | First-boot default provider base URL (Climin AI Gateway) | `https://api.climin.ai/v1` |
 | `VIBE_DEFAULT_MODEL` | First-boot default model id (Climin Code Fast) | `climin/code-fast` |
 | `VIBE_LOG_LEVEL` | Log verbosity: `debug`, `info`, `warn`, `error` | `info` |
@@ -236,7 +237,7 @@ All `VIBE_*` variables are **set by the Rust shell at launch** (or overridden in
 ```text
 mothership-vibe/
 ├── PRD.md / DESIGN.md / ARCHITECTURE.md / AGENTS.md / PLAN.md   # Source-of-truth docs
-├── languages.md / future-requirements.md   # Binding language split · unscheduled-ideas parking lot
+├── languages.md / future-requirements.md   # Binding language split · feature decisions
 ├── cockpit.md / vibe.md                    # Binding proposals: Cockpit landing dashboard · Vibe Mode (PLAN Phase 7)
 ├── docs/                         # API.md · DATABASE.md · ADOPTION.md · SETUP.md · MCP.md · INTEGRATIONS.md · TESTING.md
 ├── .claude/skills/hey-hi-hello/  # Project-native skill: offline skill router (SKILL.md + vendored dist/ CLI)
@@ -311,7 +312,7 @@ A multi-agent run: one Major splits the goal into tasks, N Privates execute in p
 
 1. Read [AGENTS.md](AGENTS.md) — it lists the source-of-truth files in priority order and the DO / DO NOT rules.
 2. Check [languages.md](languages.md) before adding or moving code — it is binding: Rust handles the OS, Go handles the brain, Python handles scripting and analysis, TypeScript handles pixels. `pnpm lint` runs `scripts/check-languages.mjs`, which enforces the §6 hard boundary rules. Cockpit and Vibe-mode work follows the binding specs in [cockpit.md](cockpit.md) and [vibe.md](vibe.md) in their documented build order (PLAN Phase 7).
-3. Check [PLAN.md](PLAN.md) for the next unchecked slice; pick one and open an issue or draft PR if you want to discuss it first. [future-requirements.md](future-requirements.md) is a parking lot, not a roadmap — promote an item to `PRD.md` + `PLAN.md` before building it.
+3. Check [PLAN.md](PLAN.md) for existing slices before opening an issue or draft PR. Follow the [promotion process](future-requirements.md#how-to-promote-an-item) for new requirements.
 4. Keep changes small and focused; add tests for behavior you change; run `pnpm test:web`, `pnpm typecheck` and `pnpm lint` before opening a PR.
 5. If a change touches the database schema, API contract, UI tokens, product scope or a language boundary, update `docs/DATABASE.md`, `docs/API.md`, `DESIGN.md`, `PRD.md` or `languages.md` (§8 for exceptions) in the same PR.
 6. Never commit secrets, tokens, `.env` files or build output.

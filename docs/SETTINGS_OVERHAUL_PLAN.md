@@ -1,5 +1,7 @@
 # Settings Overhaul & beUI Motion/Blocks Replacement Plan
 
+**Historical design record.** Commit `cdd9ef9` delivered S0–S5. Provider setup changed again in `af0578c`. Use [DESIGN.md](../DESIGN.md) for current behavior and [PLAN.md](../PLAN.md) for outstanding work.
+
 *Created:* 2026-12-21  
 *Source evidence:* Visual audit of 12 dark-mode Settings screenshots (`Screenshot_20261221_172229.png`–`172335.png`), full code review of `apps/web/src/components/settings/SettingsDialog.tsx` (2,180 lines), `UsageSection.tsx` (232 lines), `apps/web/src/index.css`, and the `beui.dev/components/motion` + `/components/blocks` catalog.
 
