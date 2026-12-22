@@ -215,7 +215,7 @@ function MetalSendButton({
           type="submit"
           disabled={disabled}
           aria-label="Send prompt"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-foreground transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
         >
           <ArrowUp aria-hidden="true" className="h-4 w-4" />
         </button>

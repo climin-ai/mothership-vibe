@@ -36,6 +36,9 @@ describe('Metal send button on the composer', () => {
     // MetalFx spreads `style` before its own `opacity`, so disabled dimming lives on the wrapper.
     expect(composer).toContain("disabled && 'opacity-75'");
     expect(composer).not.toContain('style={{ opacity: disabled ? 0.45 : 1 }}');
+    // MetalFx normalizes the child's background to transparent, so text-background makes the arrow invisible.
+    expect(composer).toContain('text-foreground');
+    expect(composer).not.toContain('bg-foreground text-background');
   });
 
   it('keeps index.html free of inline <style> tags so Tauri CSP allows runtime styles', () => {

@@ -21,6 +21,51 @@ func TestMessageMarshalsTextOnlyAsString(t *testing.T) {
 	}
 }
 
+func TestMessageAlwaysIncludesContentField(t *testing.T) {
+	// Strict OpenAI-compatible servers (e.g. serde-based NVIDIA NIM endpoints)
+	// reject assistant tool-call messages with HTTP 400 "missing field `content`"
+	// when `content` is omitted instead of sent as "".
+	cases := []struct {
+		name string
+		msg  Message
+	}{
+		{
+			name: "assistant tool call without preamble text",
+			msg: Message{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID:       "call_1",
+					Type:     "function",
+					Function: FunctionCall{Name: "list_files", Arguments: "{}"},
+				}},
+			},
+		},
+		{
+			name: "tool message with empty output",
+			msg:  Message{Role: "tool", ToolCallID: "call_1", Content: ""},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.msg)
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatalf("Unmarshal map: %v (%s)", err, raw)
+			}
+			content, ok := decoded["content"]
+			if !ok {
+				t.Fatalf("wire JSON missing content field: %s", raw)
+			}
+			if content != "" {
+				t.Fatalf("content = %#v, want empty string", content)
+			}
+		})
+	}
+}
+
 func TestMessageMarshalsImagesAsContentParts(t *testing.T) {
 	img := []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3}
 	msg := Message{

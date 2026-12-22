@@ -23,7 +23,7 @@ import (
 // as content parts by MarshalJSON (see multimodal.go) and never persisted.
 type Message struct {
 	Role              string      `json:"role"`
-	Content           string      `json:"content,omitempty"`
+	Content           string      `json:"content"`
 	ToolCalls         []ToolCall  `json:"tool_calls,omitempty"`
 	ToolCallID        string      `json:"tool_call_id,omitempty"`
 	Images            []ImagePart `json:"-"`
