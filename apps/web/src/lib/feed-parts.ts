@@ -29,7 +29,9 @@ export function isRenderableFeedPart(part: UIMessage['parts'][number]): boolean 
     return readCitationPart(part as { type?: unknown; data?: unknown }, 'cit-check') !== null;
   }
 
-  if (type === 'data-approval' || type === 'data-approval-request') return true;
+  if (type === 'data-approval' || type === 'data-approval-request' || type === 'data-question') {
+    return true;
+  }
   return typeof type === 'string' && type.startsWith('tool-');
 }
 

@@ -21,6 +21,8 @@ type Settings struct {
 	DefaultProviderID     string  `json:"default_provider_id"`
 	AutoCompactEnabled    bool    `json:"auto_compact_enabled"`
 	AutoCompactRatio      float64 `json:"auto_compact_ratio"`
+	AskLevel              string  `json:"ask_level"`
+	QuestionMaxPerRun     int     `json:"question_max_per_run"`
 }
 
 // SettingsPatch is a partial settings update; nil fields are left unchanged.
@@ -34,6 +36,8 @@ type SettingsPatch struct {
 	DefaultProviderID     *string  `json:"default_provider_id"`
 	AutoCompactEnabled    *bool    `json:"auto_compact_enabled"`
 	AutoCompactRatio      *float64 `json:"auto_compact_ratio"`
+	AskLevel              *string  `json:"ask_level"`
+	QuestionMaxPerRun     *int     `json:"question_max_per_run"`
 }
 
 // Settings bounds (docs/API.md §10.2).
@@ -47,6 +51,9 @@ const (
 	MinAutoCompactRatio      = 0.5
 	MaxAutoCompactRatio      = 0.95
 	DefaultAutoCompactRatio  = 0.85
+	MinQuestionMaxPerRun     = 1
+	MaxQuestionMaxPerRun     = 20
+	DefaultQuestionMaxPerRun = 5
 )
 
 // SettingsService owns the app_settings table: defaults come from the
@@ -91,6 +98,14 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if defaults.AutoCompactRatio < MinAutoCompactRatio || defaults.AutoCompactRatio > MaxAutoCompactRatio {
 		defaults.AutoCompactRatio = DefaultAutoCompactRatio
+	}
+	switch defaults.AskLevel {
+	case "ask_a_lot", "balanced", "autonomous":
+	default:
+		defaults.AskLevel = "balanced"
+	}
+	if defaults.QuestionMaxPerRun < MinQuestionMaxPerRun || defaults.QuestionMaxPerRun > MaxQuestionMaxPerRun {
+		defaults.QuestionMaxPerRun = DefaultQuestionMaxPerRun
 	}
 
 	stored, err := q.ListSettings(ctx)
@@ -146,6 +161,12 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	if err := apply("auto_compact_ratio", &current.AutoCompactRatio, defaults.AutoCompactRatio); err != nil {
 		return nil, err
 	}
+	if err := apply("ask_level", &current.AskLevel, defaults.AskLevel); err != nil {
+		return nil, err
+	}
+	if err := apply("question_max_per_run", &current.QuestionMaxPerRun, defaults.QuestionMaxPerRun); err != nil {
+		return nil, err
+	}
 	// Repair out-of-range persisted values to their defaults (fail safe).
 	if current.AutoCompactRatio < MinAutoCompactRatio || current.AutoCompactRatio > MaxAutoCompactRatio {
 		current.AutoCompactRatio = defaults.AutoCompactRatio
@@ -160,6 +181,14 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if current.ForceDefaultWorkers > current.ForceMaxWorkers {
 		current.ForceDefaultWorkers = current.ForceMaxWorkers
+	}
+	switch current.AskLevel {
+	case "ask_a_lot", "balanced", "autonomous":
+	default:
+		current.AskLevel = defaults.AskLevel
+	}
+	if current.QuestionMaxPerRun < MinQuestionMaxPerRun || current.QuestionMaxPerRun > MaxQuestionMaxPerRun {
+		current.QuestionMaxPerRun = defaults.QuestionMaxPerRun
 	}
 
 	svc := &SettingsService{q: q, onChange: onChange, current: current}
@@ -328,6 +357,24 @@ func applySettingsPatch(current Settings, patch SettingsPatch) (next Settings, c
 		}
 		next.AutoCompactRatio = v
 		changed["auto_compact_ratio"] = v
+	}
+	if patch.AskLevel != nil {
+		v := strings.TrimSpace(*patch.AskLevel)
+		switch v {
+		case "ask_a_lot", "balanced", "autonomous":
+			next.AskLevel = v
+			changed["ask_level"] = v
+		default:
+			return Settings{}, nil, false, validationErr("ask_level must be ask_a_lot, balanced or autonomous")
+		}
+	}
+	if patch.QuestionMaxPerRun != nil {
+		v := *patch.QuestionMaxPerRun
+		if v < MinQuestionMaxPerRun || v > MaxQuestionMaxPerRun {
+			return Settings{}, nil, false, validationErr("question_max_per_run must be between %d and %d", MinQuestionMaxPerRun, MaxQuestionMaxPerRun)
+		}
+		next.QuestionMaxPerRun = v
+		changed["question_max_per_run"] = v
 	}
 	return next, changed, defaultChanged, nil
 }

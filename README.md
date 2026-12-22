@@ -9,7 +9,7 @@
   <h3>Linux desktop AI coding agent with a multi-agent Force</h3>
 
   <p>
-    Open any local folder as a workspace, run a 7-tool agent against any OpenAI-compatible API, fan out a Major + Captain + Privates Force in isolated git worktrees, review snapshot-bound diffs and ship GitHub PRs — all from a native Tauri window.
+    Open any local folder as a workspace, run a 7 + `ask_user` tool agent against any OpenAI-compatible API, fan out a Major + Captain + Privates Force in isolated git worktrees, review snapshot-bound diffs and ship GitHub PRs — all from a native Tauri window.
   </p>
 
   <p>
@@ -113,7 +113,7 @@ Mothership Vibe is the **desktop sibling** of Mothership Code, rebuilt as a poly
 - **Local-folder workspaces** — open a folder, switch sessions in the sidebar, review changes and follow the `PLAN.md` queue.
 - **Three modes** — Code works in a local folder, Chat works without a repository, and [Vibe](vibe.md) adds plain-language summaries and plan approval. Guided interviews, automatic checkpoints and shipping checks remain planned.
 - **Cockpit landing dashboard** ([cockpit.md](cockpit.md)) — the first screen: three big cards start Chat, Code or Vibe; three small status cards open Settings → Providers, Appearance and Usage (local usage summary from `GET /api/v1/usage/summary`).
-- **7 locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded). (`ask_user` — [vibe.md](vibe.md) VB-11 — is planned as the eighth tool.)
+- **7 + `ask_user` locked tools with safety contracts** — `list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, `web_fetch` (SSRF-guarded), plus `ask_user` ([vibe.md](vibe.md) VB-11, interactive multiple-choice pause/resume).
 - **Multi-agent Force** — Major (planner), Captain (verifier) and Privates (1–8) in isolated `git worktree`s (`vibe/force-<run>/<private-N>`), shared `board.jsonl` with `@mentions` and channels, live roster/budget panel, the captain's `verify_report` pass/fail verdict, per-private diffs, explicit "apply selected privates".
 - **AI providers** — Climin AI Gateway is the default. Choose from 25 [provider presets](providors.md) or connect a custom endpoint. Refresh live models, filter by pricing and view available reasoning levels, input types and context limits.
 - **Context engineering** — static/dynamic system-prompt split for prompt caching, bounded `AGENTS.md` hierarchy with live reload, pruning of bulky tool output, `/compact` continuation summaries, SQLite FTS5 session search.
@@ -160,7 +160,7 @@ flowchart LR
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
 | **Desktop Shell** | Tauri 2 (Rust) | Native Linux window, lifecycle, dialogs, keyring, notifications, sidecar supervision |
-| **API / Agent Backend** | Go 1.27 + `chi` + `modernc.org/sqlite` | Agent loop, 7 locked tools, diff/PR, Force runtime, AI SDK UI Message Stream SSE |
+| **API / Agent Backend** | Go 1.27 + `chi` + `modernc.org/sqlite` | Agent loop, 7 + `ask_user` locked tools, diff/PR, Force runtime, AI SDK UI Message Stream SSE |
 | **Automation** | Python 3.12+ FastAPI (PyInstaller) | `/next` PLAN.md workflows and future automations |
 | **Frontend UI** | React 19 + Vite + Tailwind CSS 4 + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + **Animate UI** (`@animate-ui/react` / Motion) + `@ai-sdk/react` + **Neat Icons** (`@neaticons/react`) + **SVGL** | DESIGN.md Vibe Shell — floating rail + main panels, tabs, canvas, inspector, composer dock, command palette, `useChat` streaming |
 | **Database** | SQLite (pure-Go driver, WAL + FTS5) | Embedded storage: providers, workspaces, sessions, messages, runs, tool calls, Force tables |

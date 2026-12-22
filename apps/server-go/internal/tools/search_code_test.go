@@ -120,6 +120,7 @@ func TestRegistry(t *testing.T) {
 		"run_command": true,
 		"git_diff":    true,
 		"web_fetch":   true,
+		"ask_user":    true,
 	}
 	if len(names) != len(want) {
 		t.Fatalf("names = %v", names)

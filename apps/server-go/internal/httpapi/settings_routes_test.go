@@ -56,6 +56,8 @@ func defaultTestSettings() services.Settings {
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_climin",
 		AutoCompactRatio:  services.DefaultAutoCompactRatio,
+		AskLevel:          "balanced",
+		QuestionMaxPerRun: services.DefaultQuestionMaxPerRun,
 	}
 }
 
@@ -158,6 +160,8 @@ func TestSettingsShellToggleDrivesChatPolicyLive(t *testing.T) {
 		ForceMaxWorkers: 8, ForceDefaultWorkers: 3, ForceWallClockSeconds: 1800,
 		DefaultProviderID: "prov_climin",
 		AutoCompactRatio:  services.DefaultAutoCompactRatio,
+		AskLevel:          "balanced",
+		QuestionMaxPerRun: services.DefaultQuestionMaxPerRun,
 	}, func(current services.Settings) {
 		registry.UpdateShellPolicy(current.ShellEnabled, time.Duration(current.ShellTimeoutSeconds)*time.Second, current.SandboxMode)
 	})

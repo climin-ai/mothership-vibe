@@ -140,7 +140,7 @@ export function SettingsDialog({
 
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [shellSaving, setShellSaving] = useState<
-    'toggle' | 'timeout' | 'mode' | 'auto_compact' | null
+    'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions' | null
   >(null);
   const [shellError, setShellError] = useState<string | null>(null);
   const [shellNotice, setShellNotice] = useState<string | null>(null);
@@ -630,7 +630,7 @@ export function SettingsDialog({
 
   async function applyShellPatch(
     patch: SettingsPatch,
-    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact',
+    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions',
   ): Promise<void> {
     if (shellSaving) return;
     setShellSaving(kind);
@@ -641,7 +641,9 @@ export function SettingsDialog({
       setAppSettings(next);
       notifySettingsChanged(next);
       setTimeoutDraft(String(next.shell_timeout_seconds));
-      setShellNotice(kind === 'auto_compact' ? 'Settings saved.' : 'Shell settings saved.');
+      setShellNotice(
+        kind === 'auto_compact' || kind === 'questions' ? 'Settings saved.' : 'Shell settings saved.',
+      );
       void refreshSystem();
     } catch (caught) {
       setShellError(

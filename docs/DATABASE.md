@@ -933,3 +933,11 @@ Add `label TEXT DEFAULT NULL` (human name: plan step, first prompt line or model
 No migration is reserved by this plan. MR-1 adds nullable `sessions.model_roles_json` and defaults in `app_settings`. Keep Executor IDs in existing provider and model fields. Store references only.
 
 MR-6 links a call to its logical role, parent turn, attempt and fallback origin. Count chargeable calls once even if the parent summarizes them. Use the existing usage-clear marker. Keep redacted Brief revisions, candidate digests, evidence references and human review records separate from usage aggregates. MR-14 persists the remaining correction budget and atomically reserves each round. Reuse existing Force member and task IDs. MR-15 needs no second memory table. MA-2 and MA-3 own durable lessons.
+
+
+### Migration `023_create_questions` (VB-11)
+
+- Adds `questions` table (`id`, `session_id`, `run_id`, `tool_call_id`, `payload`, `status` CHECK `pending|answered|skipped|expired`, `answer`, `created_at`, `answered_at`) with index `idx_questions_session_status(session_id, status)`.
+- Adds `questions_fts` FTS5 virtual table (`content`, `question_id`, `session_id`, `created_at`, `unicode61`) so session and global search return Q&A hits.
+- Rebuilds `tool_calls` to allow `tool_name = 'ask_user'` and `runs` to allow `status = 'waiting_user'`.
+- App settings keys: `ask_level` (`ask_a_lot` | `balanced` | `autonomous`, default `balanced`; Vibe mode fixed at `ask_a_lot`) and `question_max_per_run` (`1`–`20`, default `5`).

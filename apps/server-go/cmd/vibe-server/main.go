@@ -190,6 +190,7 @@ func run() error {
 	})
 
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
+	questionsSvc := services.NewQuestionsService(queries)
 	snapshotSvc := services.NewSnapshotService(queries)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
@@ -272,6 +273,7 @@ func run() error {
 		Attachments:  attachmentSvc,
 		Sessions:     sessionSvc,
 		Plans:        plansSvc,
+		Questions:    questionsSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -314,6 +316,7 @@ func run() error {
 		Force:               forceHandler,
 		Usage:               services.NewUsageService(queries),
 		Plans:               services.NewPlansService(queries, sessionSvc),
+		Questions:           questionsSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

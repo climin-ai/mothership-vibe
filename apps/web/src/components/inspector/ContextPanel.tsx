@@ -29,7 +29,7 @@ const ACTION_BUTTON =
 export function ContextPanel() {
   const { telemetry, telemetryLoading, telemetryLoaded, telemetryError, refreshTelemetry } =
     useInspectorStore();
-  const { activeSession, selectedProvider, compactSession } = useSessionStore();
+  const { activeSession, selectedProvider, compactSession, sessionDecisions } = useSessionStore();
   const [compacting, setCompacting] = useState(false);
   const [autoCompactConfig, setAutoCompactConfig] = useState<{
     enabled: boolean;
@@ -331,6 +331,28 @@ export function ContextPanel() {
           </p>
         ) : null}
       </section>
+
+      {sessionDecisions.length > 0 ? (
+        <section aria-label="Session decisions" className="flex flex-col gap-2 border-t border-border pt-3">
+          <p className="label-micro">Decisions ({sessionDecisions.length})</p>
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+            {sessionDecisions.map((entry, index) => (
+              <li key={`${entry.question_id}-${entry.header}-${index}`} className="px-3 py-2 text-ui">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-mono text-micro uppercase text-muted-foreground">
+                    {entry.header}
+                  </span>
+                  <span className="text-micro text-muted-foreground">
+                    {entry.skipped ? 'Skipped' : entry.delegated ? 'Delegated' : 'Decided'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-micro text-muted-foreground">{entry.question}</p>
+                <p className="mt-0.5 text-ui font-medium text-foreground">{entry.summary}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

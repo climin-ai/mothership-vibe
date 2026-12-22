@@ -21,6 +21,12 @@ import { isProviderKeyMissing } from '@/lib/model-selection';
 import { shellState } from '@/lib/capabilities';
 import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { notifyRunComplete } from '@/lib/notifications';
+import { notifyDesktop } from '@/lib/desktop';
+import {
+  readQuestionEvent,
+  type QuestionAnswerItem,
+} from '@/lib/question-cards';
+import { QuestionCard } from '@/components/composer/QuestionCard';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import { shellSubmissionError } from '@/lib/composer-menus';
 import {
@@ -256,6 +262,9 @@ function AgentCanvas({
     setStreaming,
     setLiveMode,
     setLivePermissionMode,
+    pendingQuestion,
+    setPendingQuestion,
+    refreshSessionQuestions,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
   const force = useForceStore();
@@ -278,6 +287,8 @@ function AgentCanvas({
   // VB-0: Vibe mode — guided stepper, folder jail, plan approval gate.
   const isVibeMode = activeSession?.kind === 'vibe';
   const [showToolDetails, setShowToolDetails] = useState(false);
+  const [questionBusy, setQuestionBusy] = useState(false);
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const [vibeWelcomeOpen, setVibeWelcomeOpen] = useState(false);
   useEffect(() => {
     // One-time Vibe welcome: the first time a Vibe session opens.
@@ -624,6 +635,18 @@ function AgentCanvas({
     transport,
     messages: initialMessages,
     onData: (part) => {
+      const qEvent = readQuestionEvent(part as { type?: unknown; data?: unknown });
+      if (qEvent) {
+        setQuestionError(null);
+        setPendingQuestion(qEvent);
+        if (typeof document !== 'undefined' && !document.hasFocus()) {
+          void notifyDesktop(
+            'Question waiting',
+            qEvent.questions[0]?.question ?? 'Mothership Vibe is waiting for your answer.',
+          ).catch(() => {});
+        }
+        return;
+      }
       const citation = readCitationPart(
         part as { type?: unknown; data?: unknown },
         `live-cit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -763,6 +786,7 @@ function AgentCanvas({
           ...(isChatMode ? [] : [refreshDiff(), refreshPlan()]),
           refreshTelemetry(),
           refreshSessions(),
+          refreshSessionQuestions(activeSession.id),
         ]);
         if (cancelled) return;
 
@@ -1348,11 +1372,69 @@ function AgentCanvas({
         </div>
       ) : null}
 
+      {pendingQuestion ? (
+        <div className={cn('mx-auto mb-2 w-full px-6 sm:px-8', CANVAS_MAX_WIDTH)}>
+          <QuestionCard
+            question={pendingQuestion}
+            busy={questionBusy}
+            error={questionError}
+            onSubmit={(answers: QuestionAnswerItem[]) => {
+              if (questionBusy) return;
+              setQuestionBusy(true);
+              setQuestionError(null);
+              void api.questions
+                .answer(pendingQuestion.question_id, { answers })
+                .then((res) => {
+                  setPendingQuestion(null);
+                  void refreshSessionQuestions(activeSession?.id);
+                  if (!res.resumed && res.continuation_prompt) {
+                    submit(res.continuation_prompt);
+                  }
+                })
+                .catch((caught: unknown) => {
+                  setQuestionError(
+                    caught instanceof ApiClientError
+                      ? caught.message
+                      : 'Could not send your answer. Please try again.',
+                  );
+                })
+                .finally(() => setQuestionBusy(false));
+            }}
+            onSkip={() => {
+              if (questionBusy) return;
+              setQuestionBusy(true);
+              setQuestionError(null);
+              void api.questions
+                .answer(pendingQuestion.question_id, { skipped: true })
+                .then((res) => {
+                  setPendingQuestion(null);
+                  void refreshSessionQuestions(activeSession?.id);
+                  if (!res.resumed && res.continuation_prompt) {
+                    submit(res.continuation_prompt);
+                  }
+                })
+                .catch((caught: unknown) => {
+                  setQuestionError(
+                    caught instanceof ApiClientError
+                      ? caught.message
+                      : 'Could not skip this question. Please try again.',
+                  );
+                })
+                .finally(() => setQuestionBusy(false));
+            }}
+          />
+        </div>
+      ) : null}
+
       <FloatingComposer
         value={input}
         onChange={setInput}
-        onSubmit={submit}
+        onSubmit={(text) => {
+          if (pendingQuestion) setPendingQuestion(null);
+          submit(text);
+        }}
         onStop={() => {
+          setPendingQuestion(null);
           stop();
         }}
         streaming={streaming}

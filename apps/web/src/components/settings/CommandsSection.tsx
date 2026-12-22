@@ -18,12 +18,12 @@ export interface CommandsSectionProps {
   healthLoading: boolean;
   timeoutDraft: string;
   onTimeoutDraftChange: (value: string) => void;
-  shellSaving: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | null;
+  shellSaving: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions' | null;
   shellError: string | null;
   shellNotice: string | null;
   onApplyPatch: (
     patch: SettingsPatch,
-    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact',
+    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions',
   ) => void;
   onSaveTimeout: () => void;
 }
@@ -292,6 +292,98 @@ export function CommandsSection({
                     )}
                   >
                     {Math.round(ratio * 100)}%
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </SettingCard>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <SettingGroupLabel>Questions</SettingGroupLabel>
+        <SettingCard className="divide-y divide-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-ui font-medium text-foreground">Ask level (Code mode)</p>
+              <p className="mt-0.5 text-micro text-muted-foreground">
+                Controls how often the agent pauses with multiple-choice questions instead of
+                guessing. Vibe mode is always fixed at Ask a lot.
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Ask level"
+              className="flex flex-wrap gap-1.5"
+            >
+              {(
+                [
+                  { value: 'ask_a_lot', label: 'Ask a lot' },
+                  { value: 'balanced', label: 'Balanced' },
+                  { value: 'autonomous', label: 'Autonomous' },
+                ] as const
+              ).map((option) => {
+                const selected = (appSettings?.ask_level ?? 'balanced') === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={!appSettings || shellSaving !== null}
+                    onClick={() => {
+                      if (appSettings && !selected) {
+                        onApplyPatch({ ask_level: option.value }, 'questions');
+                      }
+                    }}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                      selected
+                        ? 'border-primary-border bg-primary-surface text-primary-text'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div>
+              <p className="text-ui font-medium text-foreground">Max questions per run</p>
+              <p className="mt-0.5 text-micro text-muted-foreground">
+                Per-run cap on ask_user calls (1–20, default 5).
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Max questions per run"
+              className="flex flex-wrap gap-1.5"
+            >
+              {[3, 5, 10, 20].map((cap) => {
+                const selected = (appSettings?.question_max_per_run ?? 5) === cap;
+                return (
+                  <button
+                    key={cap}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={!appSettings || shellSaving !== null}
+                    onClick={() => {
+                      if (appSettings && !selected) {
+                        onApplyPatch({ question_max_per_run: cap }, 'questions');
+                      }
+                    }}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                      selected
+                        ? 'border-primary-border bg-primary-surface text-primary-text'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {cap}
                   </button>
                 );
               })}

@@ -273,8 +273,8 @@ func RunSecurityShellOffByDefault(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "marker.txt")); !os.IsNotExist(err) {
 		t.Fatalf("command ran while shell was disabled (err=%v)", err)
 	}
-	if names := reg.Names(); len(names) != 7 {
-		t.Fatalf("locked tool set = %v, want 7 tools", names)
+	if names := reg.Names(); len(names) != 8 {
+		t.Fatalf("locked tool set = %v, want 8 tools (7 + ask_user)", names)
 	}
 }
 

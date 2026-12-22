@@ -133,7 +133,7 @@ describe('languages.md enforcement', () => {
     expect(agents).toContain('the Cockpit starts things and decides nothing');
     expect(agents).toContain('`cost` is `null` unless pricing is known');
     expect(agents).toContain('Preserve the VB-0 session and profile guards and C3 launch checks');
-    expect(agents).toContain('do not add an eighth locked tool');
+    expect(agents).toContain('do not add a ninth tool beyond the locked 7 + `ask_user`');
     expect(agents).toContain('`ask_user`');
 
     // PLAN.md carries every C0–C3 and VB-0…VB-11 slice.

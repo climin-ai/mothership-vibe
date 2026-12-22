@@ -54,7 +54,7 @@ type Options struct {
 
 // NewRegistry builds the registry with the complete locked tool set
 // (list_files, read_file, write_file, search_code, run_command, git_diff,
-// web_fetch) in PRD order, with shell execution disabled.
+// web_fetch, ask_user — 7 + ask_user, VB-11) in PRD order, with shell execution disabled.
 func NewRegistry() *Registry {
 	return NewRegistryWithOptions(Options{})
 }
@@ -74,6 +74,7 @@ func NewRegistryWithOptions(opts Options) *Registry {
 	r.Register(newRunCommandTool(opts.ShellEnabled, opts.ShellTimeout, plan))
 	r.Register(newGitDiffTool(GitDiffTimeoutSec * time.Second))
 	r.Register(newWebFetchTool(WebFetchTimeout))
+	r.Register(&askUserTool{})
 	return r
 }
 

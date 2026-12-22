@@ -854,7 +854,14 @@ func (s *SessionService) SearchSessionMessages(ctx context.Context, sessionID, q
 		}
 		return nil, nil, err
 	}
-	return searchDTO(items, false), next, nil
+	hits := searchDTO(items, false)
+	if params.Cursor == "" {
+		if qhits, qerr := s.q.SearchQuestionsFTS(ctx, db.BuildFTSQuery(query),
+			db.SearchMessagesFilter{SessionID: sessionID}, 10); qerr == nil && len(qhits) > 0 {
+			hits = append(hits, searchDTO(qhits, false)...)
+		}
+	}
+	return hits, next, nil
 }
 
 // SearchMessages searches every active session's messages with FTS5
@@ -872,5 +879,12 @@ func (s *SessionService) SearchMessages(ctx context.Context, query, workspaceID 
 		}
 		return nil, nil, err
 	}
-	return searchDTO(items, true), next, nil
+	hits := searchDTO(items, true)
+	if params.Cursor == "" {
+		if qhits, qerr := s.q.SearchQuestionsFTS(ctx, db.BuildFTSQuery(query),
+			db.SearchMessagesFilter{WorkspaceID: strings.TrimSpace(workspaceID)}, 10); qerr == nil && len(qhits) > 0 {
+			hits = append(hits, searchDTO(qhits, true)...)
+		}
+	}
+	return hits, next, nil
 }

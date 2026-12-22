@@ -3,7 +3,7 @@
 ## Project summary
 1. Mothership Vibe is a single-user Linux desktop AI coding agent (no login, no cloud) that opens local folders as workspaces.
 2. Shell: Tauri 2 (Rust) — window, keyring, dialogs, sidecar supervision, notifications.
-3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 locked tools, diff/PR, Force runtime.
+3. Backend: Go sidecar (`apps/server-go`, chi + SQLite via `modernc.org/sqlite`) — agent loop, 7 + `ask_user` locked tools, diff/PR, Force runtime.
 4. Automation: Python FastAPI sidecar (`apps/automation-py`) — `/next` PLAN.md slices and workflows.
 5. UI: React + Vite + Tailwind + shadcn/ui wrappers over **UI SDK** (`@ui-sdk/core`, `@ui-sdk/react`) + `@ai-sdk/react` (`apps/web`), styled only by the original "Sleek Pro" design system in `DESIGN.md`, with icons only from **Neat Icons** (`@neaticons/react`), brand logos from **SVGL**, and animation/animated components from **Animate UI** (`@animate-ui/react` over Motion).
 6. Modes: Chat, Code and Vibe share one engine. See PLAN.md Phase 7 for completed Cockpit and Vibe work and remaining slices.
@@ -52,7 +52,7 @@
 - Use only promoted PRD and PLAN slices for future requirements. Unresolved options, runtime integrations and WS-2 through WS-4 require separate approval before implementation.
 - Preserve the VB-0 session and profile guards and C3 launch checks. Phase 9 model roles are opt-in for Code and explicitly launched Force runs. Keep Chat and Vibe unchanged. Reuse the Phase 5 roster and Apply, and the Phase 12 memory approval path. Go enforces mandatory checks and correction limits.
 - Do not implement Cockpit or Vibe features out of the documented order or without a `PLAN.md` Phase 7 slice; do not change Code Mode or Chat Mode defaults, permissions or tool sets to suit Vibe coders.
-- Do not let TypeScript compute usage totals, costs or risk decisions, and do not add an eighth locked tool (`ask_user`, VB-11) without updating the 7-tool lock statements in `PRD.md`, `README.md`, `docs/API.md`, `AGENTS.md`, `packages/shared` and the Go registry in the same change.
+- Do not let TypeScript compute usage totals, costs or risk decisions, and do not add a ninth tool beyond the locked 7 + `ask_user` (`VB-11`) without updating the tool-lock statements in `PRD.md`, `README.md`, `docs/API.md`, `AGENTS.md`, `packages/shared` and the Go registry in the same change.
 - Do not change the tech stack (Tauri 2 + Rust, Go, Python FastAPI, React + UI SDK + `@ai-sdk/react`, SQLite `modernc.org/sqlite`).
 - Do not add new libraries, fonts, UI kits or services without asking first. No Radix/MUI/Headless UI or extra CSS systems. No other icon library or emoji icons — Neat Icons is the locked icon set; no other logo source than SVGL; no other animation library (no GSAP, react-spring or standalone Framer Motion) — Animate UI + Motion is the motion stack; never adopt Affect UI's, Astryx's or Aceternity UI's themes, styling systems or defaults (vendor components are restyled to DESIGN.md on request only); never copy paid/Pro vendor source or Pro Transitions.dev recipes without a purchased licence/plan.
 - Do not modify the database schema without updating `docs/DATABASE.md` (tables, indexes, migration order) in the same change.

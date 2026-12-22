@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 /**
- * The agent is locked to exactly seven tools (PRD.md §4). Tool argument names are
- * part of the public contract with the model and must never be renamed.
+ * The agent is locked to seven tools plus `ask_user` (vibe.md VB-11; PRD.md §4).
+ * Tool argument names are part of the public contract with the model and must
+ * never be renamed.
  */
 export const TOOL_NAMES = [
   'list_files',
@@ -12,6 +13,7 @@ export const TOOL_NAMES = [
   'run_command',
   'git_diff',
   'web_fetch',
+  'ask_user',
 ] as const;
 
 export const toolNameSchema = z.enum(TOOL_NAMES);
@@ -38,6 +40,14 @@ export const TOOL_LIMITS = {
   /** list_files: bounded traversal. */
   LIST_FILES_MAX_DEPTH: 10,
   LIST_FILES_MAX_ENTRIES: 2_000,
+  /** ask_user: one multiple-choice pause (vibe.md VB-11). */
+  ASK_USER_MAX_QUESTIONS: 4,
+  ASK_USER_MIN_OPTIONS: 2,
+  ASK_USER_MAX_OPTIONS: 4,
+  ASK_USER_HEADER_MAX_CHARS: 12,
+  ASK_USER_OTHER_MAX_CHARS: 2_000,
+  QUESTION_MAX_PER_RUN_DEFAULT: 5,
+  QUESTION_MAX_PER_RUN_LIMIT: 20,
   /** web_fetch: SSRF-safe read-only URL fetch limits (PRD.md §4). */
   WEB_FETCH_TIMEOUT_MS: 10_000,
   WEB_FETCH_MAX_RAW_BYTES: 2 * 1024 * 1024,
@@ -130,6 +140,43 @@ export const webFetchArgsSchema = z
   })
   .strict();
 
+export const askUserOptionSchema = z
+  .object({
+    label: z.string().trim().min(1).max(120),
+    description: z.string().trim().min(1).max(400),
+  })
+  .strict();
+
+export const askUserQuestionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    header: z.string().trim().min(1).max(TOOL_LIMITS.ASK_USER_HEADER_MAX_CHARS),
+    question: z.string().trim().min(1).max(1_000),
+    options: z
+      .array(askUserOptionSchema)
+      .min(TOOL_LIMITS.ASK_USER_MIN_OPTIONS)
+      .max(TOOL_LIMITS.ASK_USER_MAX_OPTIONS),
+    multiSelect: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (value) => new Set(value.options.map((option) => option.label)).size === value.options.length,
+    { message: 'Option labels must be unique', path: ['options'] },
+  );
+
+export const askUserArgsSchema = z
+  .object({
+    questions: z
+      .array(askUserQuestionSchema)
+      .min(1)
+      .max(TOOL_LIMITS.ASK_USER_MAX_QUESTIONS)
+      .refine(
+        (questions) => new Set(questions.map((question) => question.id)).size === questions.length,
+        { message: 'Question ids must be unique', path: ['questions'] },
+      ),
+  })
+  .strict();
+
 /** Map of tool name → its validated argument schema. */
 export const toolArgsSchemas = {
   list_files: listFilesArgsSchema,
@@ -139,6 +186,7 @@ export const toolArgsSchemas = {
   run_command: runCommandArgsSchema,
   git_diff: gitDiffArgsSchema,
   web_fetch: webFetchArgsSchema,
+  ask_user: askUserArgsSchema,
 } as const satisfies Record<ToolName, z.ZodTypeAny>;
 
 export type ListFilesArgs = z.infer<typeof listFilesArgsSchema>;
@@ -148,6 +196,9 @@ export type SearchCodeArgs = z.infer<typeof searchCodeArgsSchema>;
 export type RunCommandArgs = z.infer<typeof runCommandArgsSchema>;
 export type GitDiffArgs = z.infer<typeof gitDiffArgsSchema>;
 export type WebFetchArgs = z.infer<typeof webFetchArgsSchema>;
+export type AskUserArgs = z.infer<typeof askUserArgsSchema>;
+export type AskUserQuestion = z.infer<typeof askUserQuestionSchema>;
+export type AskUserOption = z.infer<typeof askUserOptionSchema>;
 
 /**
  * Structured result returned to the model instead of throwing. A blocked or

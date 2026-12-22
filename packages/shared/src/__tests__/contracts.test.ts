@@ -64,7 +64,7 @@ import {
 import { z } from 'zod';
 
 describe('locked tool contract (PRD §5.1 C2)', () => {
-  it('exposes exactly the seven locked tools in order', () => {
+  it('exposes the seven locked tools plus ask_user in order', () => {
     expect(TOOL_NAMES).toEqual([
       'list_files',
       'read_file',
@@ -73,6 +73,7 @@ describe('locked tool contract (PRD §5.1 C2)', () => {
       'run_command',
       'git_diff',
       'web_fetch',
+      'ask_user',
     ]);
   });
 
@@ -105,6 +106,23 @@ describe('locked tool contract (PRD §5.1 C2)', () => {
     expect(toolArgsSchemas.git_diff.safeParse({ staged: false, path: 'a' }).success).toBe(false);
     expect(
       toolArgsSchemas.web_fetch.safeParse({ url: 'https://a.test', method: 'POST' }).success,
+    ).toBe(false);
+    expect(
+      toolArgsSchemas.ask_user.safeParse({
+        questions: [
+          {
+            id: 'q1',
+            header: 'DB',
+            question: 'Which?',
+            options: [
+              { label: 'A', description: 'a' },
+              { label: 'B', description: 'b' },
+            ],
+            multiSelect: false,
+          },
+        ],
+        extra: true,
+      }).success,
     ).toBe(false);
   });
 
@@ -184,6 +202,81 @@ describe('locked tool contract (PRD §5.1 C2)', () => {
     });
   });
 
+  describe('ask_user', () => {
+    const valid = {
+      questions: [
+        {
+          id: 'q1',
+          header: 'Database',
+          question: 'Which database should the app use?',
+          options: [
+            { label: 'SQLite (Recommended)', description: 'Simple, no setup' },
+            { label: 'Postgres', description: 'Needs a server' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+
+    it('accepts a valid single question and trims fields', () => {
+      expect(toolArgsSchemas.ask_user.safeParse(valid).success).toBe(true);
+      const parsed = toolArgsSchemas.ask_user.parse({
+        questions: [
+          {
+            ...valid.questions[0],
+            header: '  DB  ',
+            question: '  Pick one  ',
+            options: [
+              { label: ' A ', description: ' a ' },
+              { label: ' B ', description: ' b ' },
+            ],
+          },
+        ],
+      });
+      expect(parsed.questions[0].header).toBe('DB');
+    });
+
+    it('enforces 1–4 questions, 2–4 options, unique labels, header cap and non-empty text', () => {
+      expect(toolArgsSchemas.ask_user.safeParse({ questions: [] }).success).toBe(false);
+      expect(
+        toolArgsSchemas.ask_user.safeParse({
+          questions: Array.from({ length: 5 }, (_, i) => ({
+            ...valid.questions[0],
+            id: `q${i}`,
+          })),
+        }).success,
+      ).toBe(false);
+      expect(
+        toolArgsSchemas.ask_user.safeParse({
+          questions: [{ ...valid.questions[0], options: [valid.questions[0].options[0]] }],
+        }).success,
+      ).toBe(false);
+      expect(
+        toolArgsSchemas.ask_user.safeParse({
+          questions: [
+            {
+              ...valid.questions[0],
+              options: [
+                ...valid.questions[0].options,
+                { label: 'SQLite (Recommended)', description: 'dup' },
+              ],
+            },
+          ],
+        }).success,
+      ).toBe(false);
+      expect(
+        toolArgsSchemas.ask_user.safeParse({
+          questions: [{ ...valid.questions[0], header: 'x'.repeat(13) }],
+        }).success,
+      ).toBe(false);
+      expect(
+        toolArgsSchemas.ask_user.safeParse({
+          questions: [{ ...valid.questions[0], question: '   ' }],
+        }).success,
+      ).toBe(false);
+    });
+  });
+
   it('pins the hard safety caps', () => {
     expect(TOOL_LIMITS.READ_FILE_MAX_LINES).toBe(500);
     expect(TOOL_LIMITS.READ_FILE_MAX_BYTES).toBe(50 * 1024);
@@ -197,6 +290,13 @@ describe('locked tool contract (PRD §5.1 C2)', () => {
     expect(TOOL_LIMITS.WEB_FETCH_MAX_RAW_BYTES).toBe(2 * 1024 * 1024);
     expect(TOOL_LIMITS.WEB_FETCH_MAX_BYTES).toBe(50 * 1024);
     expect(TOOL_LIMITS.WEB_FETCH_MAX_REDIRECTS).toBe(5);
+    expect(TOOL_LIMITS.ASK_USER_MAX_QUESTIONS).toBe(4);
+    expect(TOOL_LIMITS.ASK_USER_MIN_OPTIONS).toBe(2);
+    expect(TOOL_LIMITS.ASK_USER_MAX_OPTIONS).toBe(4);
+    expect(TOOL_LIMITS.ASK_USER_HEADER_MAX_CHARS).toBe(12);
+    expect(TOOL_LIMITS.ASK_USER_OTHER_MAX_CHARS).toBe(2_000);
+    expect(TOOL_LIMITS.QUESTION_MAX_PER_RUN_DEFAULT).toBe(5);
+    expect(TOOL_LIMITS.QUESTION_MAX_PER_RUN_LIMIT).toBe(20);
   });
 });
 

@@ -32,6 +32,8 @@ func defaultSettings() Settings {
 		ForceWallClockSeconds: 1800,
 		DefaultProviderID:     "prov_climin",
 		AutoCompactRatio:      DefaultAutoCompactRatio,
+		AskLevel:              "balanced",
+		QuestionMaxPerRun:     DefaultQuestionMaxPerRun,
 	}
 }
 
@@ -55,7 +57,7 @@ func TestSettingsSeededFromDefaultsAndPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSettings: %v", err)
 	}
-	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id", "auto_compact_enabled"} {
+	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id", "auto_compact_enabled", "ask_level", "question_max_per_run"} {
 		if _, ok := rows[key]; !ok {
 			t.Fatalf("app_settings missing %q: %v", key, rows)
 		}
@@ -123,6 +125,10 @@ func TestSettingsPatchPartialAndValidation(t *testing.T) {
 		{ForceWallClockSeconds: intPtr(59)},
 		{ForceWallClockSeconds: intPtr(86401)},
 		{DefaultProviderID: strPtr("  ")},
+		{AskLevel: strPtr("sometimes")},
+		{AskLevel: strPtr("")},
+		{QuestionMaxPerRun: intPtr(0)},
+		{QuestionMaxPerRun: intPtr(21)},
 	}
 	for _, patch := range bad {
 		_, err := svc.Patch(ctx, patch)

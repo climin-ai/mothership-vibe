@@ -49,6 +49,7 @@ type exportDocumentJSON struct {
 	ExportedAt string              `json:"exported_at"`
 	Session    SessionDTO          `json:"session"`
 	Messages   []exportMessageJSON `json:"messages"`
+	Questions  []QuestionDTO       `json:"questions,omitempty"`
 }
 
 // Export renders a session transcript as Markdown (format "md", the default)
@@ -104,12 +105,15 @@ func (s *SessionService) Export(ctx context.Context, sessionID, format string) (
 		}
 	}
 
+	questions, _ := NewQuestionsService(s.q).ListForSession(ctx, sessionID)
+
 	if format == "json" {
 		doc := exportDocumentJSON{
 			Format:     "mothership-vibe.transcript.v1",
 			ExportedAt: exportedAt,
 			Session:    toSessionDTO(sess),
 			Messages:   make([]exportMessageJSON, 0, len(messages)),
+			Questions:  questions,
 		}
 		for _, m := range messages {
 			parts := json.RawMessage(nil)
@@ -131,10 +135,14 @@ func (s *SessionService) Export(ctx context.Context, sessionID, format string) (
 		}, nil
 	}
 
+	md := formatSessionMarkdown(sess, messages, providerName, workspaceName, exportedAt)
+	if qmd := FormatQuestionsMarkdown(questions); qmd != "" {
+		md = strings.TrimRight(md, "\n") + "\n" + qmd
+	}
 	return &SessionExport{
 		ContentType: "text/markdown; charset=utf-8",
 		Filename:    "session-" + sess.ID + ".md",
-		Body:        []byte(formatSessionMarkdown(sess, messages, providerName, workspaceName, exportedAt)),
+		Body:        []byte(md),
 	}, nil
 }
 

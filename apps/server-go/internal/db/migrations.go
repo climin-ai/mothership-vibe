@@ -767,6 +767,103 @@ CREATE TABLE IF NOT EXISTS plans (
 );
 CREATE INDEX IF NOT EXISTS idx_plans_session ON plans(session_id, version DESC);`,
 	},
+	{
+		// VB-11: ask-the-user questions. The questions table stores every
+		// ask_user pause (pending → answered | skipped | expired) with its
+		// validated payload and the user's answer JSON. runs.status gains
+		// waiting_user and tool_calls.tool_name gains ask_user, both through
+		// table rebuilds (SQLite cannot ALTER a CHECK constraint); the rebuild
+		// flag also runs PRAGMA foreign_key_check. questions_fts indexes the
+		// question and answer text for session search.
+		ID:      "023_create_questions",
+		Rebuild: true,
+		SQL: `
+CREATE TABLE IF NOT EXISTS questions (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+  tool_call_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'answered', 'skipped', 'expired')),
+  answer TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  answered_at TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_questions_session_status ON questions(session_id, status);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS questions_fts USING fts5(
+  content,
+  question_id UNINDEXED,
+  session_id UNINDEXED,
+  created_at UNINDEXED,
+  tokenize='unicode61'
+);
+
+DROP TABLE IF EXISTS tool_calls_new;
+CREATE TABLE tool_calls_new (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL CHECK (tool_name IN (
+    'list_files','read_file','write_file','search_code','run_command','git_diff','web_fetch',
+    'ask_user',
+    'board_post','board_read','force_wait','task_claim','task_complete','branch_diff','verify_report')),
+  args_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'error', 'blocked')),
+  approval_status TEXT NOT NULL DEFAULT 'not_required'
+    CHECK (approval_status IN ('not_required', 'pending', 'approved', 'denied')),
+  sandbox_layer TEXT DEFAULT NULL
+    CHECK (sandbox_layer IS NULL OR sandbox_layer IN ('none','bwrap','landlock','seccomp',
+      'bwrap+landlock','bwrap+seccomp','bwrap+landlock+seccomp')),
+  exit_code INTEGER DEFAULT NULL,
+  output_preview TEXT DEFAULT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO tool_calls_new (id, run_id, tool_name, args_json, status, approval_status, sandbox_layer,
+  exit_code, output_preview, duration_ms, created_at, updated_at)
+SELECT id, run_id, tool_name, args_json, status, approval_status, sandbox_layer, exit_code,
+  output_preview, duration_ms, created_at, updated_at
+FROM tool_calls;
+DROP TABLE tool_calls;
+ALTER TABLE tool_calls_new RENAME TO tool_calls;
+CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created ON tool_calls(run_id, created_at ASC);
+
+DROP TABLE IF EXISTS runs_new;
+CREATE TABLE runs_new (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  model_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running'
+    CHECK (status IN ('running', 'waiting_user', 'completed', 'aborted', 'failed')),
+  input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_creation_tokens >= 0),
+  context_tokens INTEGER DEFAULT NULL CHECK (context_tokens >= 0),
+  context_limit INTEGER DEFAULT NULL CHECK (context_limit > 0),
+  tokens_per_sec REAL NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0),
+  cost_usd REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  error_code TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO runs_new (id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
+  output_tokens, cache_read_tokens, cache_creation_tokens, context_tokens, context_limit,
+  tokens_per_sec, cost_usd, duration_ms, error_code, created_at, updated_at)
+SELECT id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
+  output_tokens, cache_read_tokens, cache_creation_tokens, context_tokens, context_limit,
+  tokens_per_sec, cost_usd, duration_ms, error_code, created_at, updated_at
+FROM runs;
+DROP TABLE runs;
+ALTER TABLE runs_new RENAME TO runs;
+CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_force_run ON runs(force_run_id) WHERE force_run_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

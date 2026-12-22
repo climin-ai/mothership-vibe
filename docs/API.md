@@ -1054,10 +1054,13 @@ These routes are specified by the binding proposal [vibe.md](../vibe.md) and sch
 * `GET /api/v1/sessions/{id}/checkpoints` → `{ "items": [{ "id": "ts_…", "label": "Added login page", "kind": "auto" | "manual" | "plan_step", "created_at": "…", "reverted_at": null }] }`.
 * `POST /api/v1/sessions/{id}/checkpoints/{checkpoint_id}/restore` → `{ "restored": true, "snapshot_id": "ts_…", "undo_checkpoint_id": "ts_…" }` (restoring snapshots the current state first, so it is undoable).
 
-### 15.5 Planned stream chunks & tool (vibe.md VB-8/VB-11)
-* `data-question` — `{ "question_id": "q_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }` (VB-11); the run pauses in `waiting_user` until §15.1.
-* Budget chunks — `data-budget` warning at 80% and stop at 100% (VB-8).
-* 8th tool `ask_user` — schema in `packages/shared/src/tools.schema.ts`; result `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }], "skipped": false }` (VB-11). When it ships, every "7 locked tools" statement becomes "7 + `ask_user`".
+### 15.5 Questions & tool contract (vibe.md VB-11 built; VB-8 planned)
+* `data-question` — **built (VB-11):** `{ "question_id": "q_…", "session_id": "sess_…", "run_id": "run_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }`; the run pauses in `waiting_user` until `POST /api/v1/questions/{id}/answer`.
+* `POST /api/v1/questions/{id}/answer` — **built (VB-11):** `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }] }` or `{ "skipped": true }`. Returns `{ "question", "resumed", "continuation_prompt" }` (`404` unknown id, `409` no longer pending, `400` invalid option/text). When `resumed` is `false` (after restart), the UI starts a continuation turn using `continuation_prompt`.
+* `GET /api/v1/sessions/{id}/questions` — **built (VB-11):** `{ "items": [], "pending": QuestionDTO | null, "decisions": [] }` (powers restart recovery and the Context tab Decisions log).
+* Budget chunks — `data-budget` warning at 80% and stop at 100% (VB-8, planned).
+* 8th tool `ask_user` — **built (VB-11):** schema in `packages/shared/src/tools.schema.ts`; Go validator/registry in `internal/tools/ask_user.go`; result `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }], "skipped": false }`. The locked tool set is now **7 + `ask_user`**.
+* Settings (`GET`/`PATCH /api/v1/settings`) — **built (VB-11):** `ask_level` (`ask_a_lot` | `balanced` | `autonomous`; Vibe mode fixed at `ask_a_lot`) and `question_max_per_run` (`1`–`20`, default `5`).
 
 ## 16. Proposed Phase 9 contract
 

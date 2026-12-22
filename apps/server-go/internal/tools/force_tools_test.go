@@ -96,12 +96,12 @@ func TestRegisterForceToolsValidationAndOrder(t *testing.T) {
 	}
 	want := []string{"board_post", "board_read", "force_wait", "task_claim", "task_complete"}
 	names := fresh.Names()
-	// The seven locked tools come first, then the five Force tools.
-	if len(names) != 7+len(want) {
-		t.Fatalf("names = %v, want 7 locked + %v", names, want)
+	// The 7 locked tools + ask_user (8) come first, then the five Force tools.
+	if len(names) != 8+len(want) {
+		t.Fatalf("names = %v, want 8 (7 locked + ask_user) + %v", names, want)
 	}
 	for i := range want {
-		if names[7+i] != want[i] {
+		if names[8+i] != want[i] {
 			t.Fatalf("names = %v, want trailing %v", names, want)
 		}
 	}
@@ -109,7 +109,7 @@ func TestRegisterForceToolsValidationAndOrder(t *testing.T) {
 	if err := RegisterForceTools(fresh, host, "fr_2", "worker-2", ForceToolOptions{}); err != nil {
 		t.Fatalf("re-register: %v", err)
 	}
-	if got := fresh.Names(); len(got) != 7+len(want) {
+	if got := fresh.Names(); len(got) != 8+len(want) {
 		t.Fatalf("names after re-register = %v", got)
 	}
 	// The original locked seven tools are untouched.
@@ -394,11 +394,11 @@ func TestCaptainTools(t *testing.T) {
 	}
 	want := []string{"board_post", "board_read", "branch_diff", "verify_report"}
 	names := fresh.Names()
-	if len(names) != 7+len(want) {
-		t.Fatalf("names = %v, want 7 locked + %v", names, want)
+	if len(names) != 8+len(want) {
+		t.Fatalf("names = %v, want 8 (7 locked + ask_user) + %v", names, want)
 	}
 	for i := range want {
-		if names[7+i] != want[i] {
+		if names[8+i] != want[i] {
 			t.Fatalf("names = %v, want trailing %v", names, want)
 		}
 	}
@@ -415,7 +415,7 @@ func TestCaptainTools(t *testing.T) {
 	if err := RegisterCaptainTools(rereg, host, "fr_2", "captain", CaptainToolOptions{}); err != nil {
 		t.Fatalf("re-register: %v", err)
 	}
-	if got := rereg.Names(); len(got) != 7+len(want) {
+	if got := rereg.Names(); len(got) != 8+len(want) {
 		t.Fatalf("names after re-register = %v", got)
 	}
 

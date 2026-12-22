@@ -17,6 +17,7 @@ import type {
   SessionMode,
 } from '@mothership/shared';
 import { ApiClientError, api, collectPaginated } from '@/lib/api';
+import type { DecisionEntryDto, QuestionEventData } from '@/lib/question-cards';
 import { persistModelSelection } from '@/lib/model-selection';
 import { getPreferences } from '@/lib/preferences';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -52,6 +53,11 @@ interface SessionStoreValue {
   livePermissionMode: PermissionMode | null;
   setLiveMode: (mode: SessionMode | null) => void;
   setLivePermissionMode: (mode: PermissionMode | null) => void;
+  /** VB-11: pending ask_user question and session decisions log. */
+  pendingQuestion: QuestionEventData | null;
+  setPendingQuestion: (question: QuestionEventData | null) => void;
+  sessionDecisions: DecisionEntryDto[];
+  refreshSessionQuestions: (sessionId?: string | null) => Promise<void>;
   /** G5: live streaming state for the bottom IDE status bar. */
   streaming: boolean;
   setStreaming: (value: boolean) => void;
@@ -158,6 +164,40 @@ export function SessionProvider({
   const [liveMode, setLiveMode] = useState<SessionMode | null>(null);
   const [livePermissionMode, setLivePermissionMode] = useState<PermissionMode | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<QuestionEventData | null>(null);
+  const [sessionDecisions, setSessionDecisions] = useState<DecisionEntryDto[]>([]);
+
+  const refreshSessionQuestions = useCallback(
+    async (sessionIdOverride?: string | null): Promise<void> => {
+      const targetId = sessionIdOverride ?? activeSessionId;
+      if (!targetId) {
+        setPendingQuestion(null);
+        setSessionDecisions([]);
+        return;
+      }
+      try {
+        const res = await api.questions.listForSession(targetId);
+        if (res.pending) {
+          setPendingQuestion({
+            question_id: res.pending.id,
+            session_id: res.pending.session_id,
+            ...(res.pending.run_id ? { run_id: res.pending.run_id } : {}),
+            questions: res.pending.questions,
+          });
+        } else {
+          setPendingQuestion(null);
+        }
+        setSessionDecisions(res.decisions ?? []);
+      } catch {
+        // Advisory on reload; ignore transient failure.
+      }
+    },
+    [activeSessionId],
+  );
+
+  useEffect(() => {
+    void refreshSessionQuestions(activeSessionId);
+  }, [activeSessionId, refreshSessionQuestions]);
   const [queuedPromptState, setQueuedPromptState] = useState<{
     prompt: string;
     sessionId: string | null;
@@ -747,6 +787,10 @@ export function SessionProvider({
       setLivePermissionMode,
       streaming,
       setStreaming,
+      pendingQuestion,
+      setPendingQuestion,
+      sessionDecisions,
+      refreshSessionQuestions,
       queuedPrompt,
       queuedPromptSessionId,
       setQueuedPrompt,
@@ -795,6 +839,9 @@ export function SessionProvider({
       setLivePermissionMode,
       streaming,
       setStreaming,
+      pendingQuestion,
+      sessionDecisions,
+      refreshSessionQuestions,
       queuedPrompt,
       queuedPromptSessionId,
       setQueuedPrompt,

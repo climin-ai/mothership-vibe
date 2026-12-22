@@ -19,6 +19,8 @@ import { ApprovalCard } from '@/components/canvas/ApprovalCard';
 import { TurnDiffCard } from '@/components/canvas/TurnDiffCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { readApprovalRequest } from '@/lib/approval-cards';
+import { readQuestionEvent } from '@/lib/question-cards';
+import { QuestionSummary } from '@/components/composer/QuestionCard';
 import {
   formatCompactNotice,
   readCitationPart,
@@ -693,6 +695,17 @@ export function AgentFeed({
                           fallbackName={reference.name}
                           fallbackKind={reference.kind}
                           metadata={attachmentIndex.get(reference.id)}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-question') {
+                      const qEvent = readQuestionEvent(part as { type?: unknown; data?: unknown });
+                      if (!qEvent) return null;
+                      return (
+                        <QuestionSummary
+                          key={`${message.id}-question-${qEvent.question_id}`}
+                          question={qEvent}
                         />
                       );
                     }

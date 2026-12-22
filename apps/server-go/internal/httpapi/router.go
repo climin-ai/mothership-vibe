@@ -71,6 +71,8 @@ type Deps struct {
 	Usage *services.UsageService
 	// Plans owns the Vibe plan proposals (nil → /sessions/{id}/plan/* return 503).
 	Plans *services.PlansService
+	// Questions owns ask_user question persistence and waiters (VB-11).
+	Questions *services.QuestionsService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -139,6 +141,8 @@ func NewRouter(deps Deps) http.Handler {
 		api.Post("/sessions/{id}/plan/approve", approveSessionPlanHandler(deps))
 		api.Post("/sessions/{id}/plan/reject", rejectSessionPlanHandler(deps))
 		api.Post("/sessions/{id}/plan/progress", sessionPlanProgressHandler(deps))
+		api.Get("/sessions/{id}/questions", listSessionQuestionsHandler(deps))
+		api.Post("/questions/{id}/answer", answerQuestionHandler(deps))
 		api.Post("/sessions/{id}/convert", convertSessionHandler(deps))
 		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {

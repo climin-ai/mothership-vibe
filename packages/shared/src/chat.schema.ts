@@ -131,3 +131,81 @@ export const approvalRequestSchema = z
   .strict();
 
 export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
+
+/** One answer to an `ask_user` question (vibe.md VB-11). */
+export const questionAnswerSchema = z
+  .object({
+    id: z.string().min(1),
+    selected: z.array(z.string().min(1)).default([]),
+    other: z.string().max(2_000).nullable().optional(),
+    delegated: z.boolean().default(false),
+  })
+  .strict();
+
+export type QuestionAnswer = z.infer<typeof questionAnswerSchema>;
+
+/** POST /api/v1/questions/{id}/answer body. */
+export const questionAnswerRequestSchema = z
+  .object({
+    answers: z.array(questionAnswerSchema).min(1).optional(),
+    skipped: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.skipped === true && value.answers && value.answers.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['skipped'],
+        message: 'Provide answers or skipped, not both',
+      });
+    }
+    if (value.skipped !== true && (!value.answers || value.answers.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['answers'],
+        message: 'answers are required unless skipped is true',
+      });
+    }
+  });
+
+export type QuestionAnswerRequest = z.infer<typeof questionAnswerRequestSchema>;
+
+/** The `ask_user` tool result returned to the model. */
+export const askUserResultSchema = z
+  .object({
+    answers: z.array(questionAnswerSchema).default([]),
+    skipped: z.boolean().default(false),
+  })
+  .strict();
+
+export type AskUserResult = z.infer<typeof askUserResultSchema>;
+
+/** One question as emitted in the `data-question` stream chunk and stored payload. */
+export const questionPayloadSchema = z
+  .object({
+    id: z.string().min(1),
+    header: z.string().min(1),
+    question: z.string().min(1),
+    options: z.array(
+      z.object({
+        label: z.string().min(1),
+        description: z.string().min(1),
+      }),
+    ),
+    multi_select: z.boolean(),
+  })
+  .strict();
+
+export type QuestionPayload = z.infer<typeof questionPayloadSchema>;
+
+/** `data-question` chunk data. */
+export const questionEventSchema = z
+  .object({
+    question_id: z.string().min(1),
+    session_id: z.string().optional(),
+    run_id: z.string().optional(),
+    questions: z.array(questionPayloadSchema).min(1).max(4),
+  })
+  .strict();
+
+export type QuestionEvent = z.infer<typeof questionEventSchema>;

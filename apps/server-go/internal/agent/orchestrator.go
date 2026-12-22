@@ -62,6 +62,12 @@ type ApprovalResult struct {
 	Reason string
 }
 
+// AskUserRequest carries a validated ask_user pause to the host (VB-11).
+type AskUserRequest struct {
+	ToolCallID string
+	Questions  []tools.AskUserQuestionPayload
+}
+
 // RunRequest is one agent turn.
 type RunRequest struct {
 	ProviderBaseURL  string
@@ -83,7 +89,12 @@ type RunRequest struct {
 	// OnApproval is the approval gate, called before every tool call. Nil
 	// means every tool call executes without asking.
 	OnApproval func(ctx context.Context, req ApprovalRequest) ApprovalResult
-	OnEvent    func(Event)
+	// OnAskUser handles validated ask_user calls (VB-11). It is excluded from
+	// rules, approvals, doom-loop counting, and the step limit, and bounded by
+	// QuestionCap (default tools.DefaultQuestionCap = 5).
+	OnAskUser   func(ctx context.Context, req AskUserRequest) tools.ToolResult
+	QuestionCap int
+	OnEvent     func(Event)
 	// OnUsage, when set, is called after every model call with the cumulative
 	// usage of this turn. A non-nil error stops the loop immediately and is
 	// returned from Run (the Force runtime uses it to hard-stop a run at the
@@ -235,6 +246,11 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		registry = req.Registry
 	}
 
+	questionCap := req.QuestionCap
+	if questionCap <= 0 {
+		questionCap = tools.DefaultQuestionCap
+	}
+	questionsAsked := 0
 	for step := 1; step <= maxSteps; step++ {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -409,6 +425,56 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			approved := true
 			executed := false
 			hookBlocked := false
+			// VB-11: ask_user is allowed in every permission mode (including Plan
+			// and read-only), excluded from rules/approvals/doom-loop/step limit,
+			// and bounded only by the per-run question cap.
+			if tc.Function.Name == "ask_user" {
+				qs, verr := tools.ValidateAskUserArgs(json.RawMessage(tc.Function.Arguments))
+				switch {
+				case verr != nil:
+					tr = tools.ToolResult{OK: false, Output: verr.Error()}
+				case questionsAsked >= questionCap:
+					tr = tools.ToolResult{
+						OK:     false,
+						Output: fmt.Sprintf("Question limit reached for this run (%d). Continue using recommended options and state what you chose.", questionCap),
+					}
+				case req.OnAskUser == nil:
+					tr = tools.ToolResult{OK: false, Output: "ask_user is unavailable in this execution context"}
+				default:
+					questionsAsked++
+					// Exclude ask_user pauses from the turn's step limit.
+					if len(chatRes.ToolCalls) == 1 {
+						maxSteps++
+					}
+					tr = req.OnAskUser(ctx, AskUserRequest{
+						ToolCallID: tc.ID,
+						Questions:  qs,
+					})
+					executed = true
+				}
+				durationMS := int(time.Since(started).Milliseconds())
+				ok := tr.OK
+				emit(Event{
+					Type:           "tool_result",
+					ToolCallID:     tc.ID,
+					ToolName:       tc.Function.Name,
+					Arguments:      tc.Function.Arguments,
+					Output:         tr.Output,
+					OK:             &ok,
+					Blocked:        tr.Blocked,
+					ApprovalStatus: "not_required",
+					DurationMS:     durationMS,
+					Step:           step,
+				})
+				toolMsg := Message{
+					Role:       "tool",
+					ToolCallID: tc.ID,
+					Content:    toolMessageContent(tc.Function.Name, tr),
+				}
+				msgs = append(msgs, toolMsg)
+				res.NewMessages = append(res.NewMessages, toolMsg)
+				continue
+			}
 			// PreToolUse hooks run before the approval gate: a block stops the
 			// call outright, and a rewrite replaces the arguments the policy
 			// and the tool see (so a hook cannot smuggle unapproved arguments

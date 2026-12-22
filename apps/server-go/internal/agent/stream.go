@@ -216,6 +216,13 @@ func (e *Emitter) DataPlan(data any) {
 	e.write(map[string]any{"type": "data-plan", "data": data})
 }
 
+// DataQuestion emits a pending ask_user pause chunk (docs/API.md §7.1,
+// vibe.md VB-11): the stream stays open and paused until POST /questions/{id}/answer
+// answers or skips it.
+func (e *Emitter) DataQuestion(data any) {
+	e.write(map[string]any{"type": "data-question", "data": data})
+}
+
 // KeepAlive writes an SSE comment frame while the stream is paused on a
 // pending approval. Comment frames carry no event for the SDK's parser — they
 // exist to push bytes through the wire so intermediaries and browser network

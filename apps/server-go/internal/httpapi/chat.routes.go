@@ -41,6 +41,8 @@ type ChatDeps struct {
 	// Plans owns the Vibe plan proposals (nil disables plan storage — the
 	// turn's plan block then just falls back to the message text).
 	Plans *services.PlansService
+	// Questions owns ask_user question persistence and pause/resume (VB-11).
+	Questions *services.QuestionsService
 	// Settings, when set, supplies the live shell toggle (Settings → Shell &
 	// Sandbox) instead of the static Policy.ShellEnabled.
 	Settings *services.SettingsService
@@ -578,10 +580,20 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// for vision models, the normalized images as content parts. The stored
 	// message keeps the plain prompt text; its parts_json keeps the references
 	// so later turns re-resolve the same attachments.
+	// If the user sent a normal message while a previous ask_user question was
+	// still pending (e.g. after a restart or collapsing the card), mark it
+	// skipped and inform the model.
+	skippedPendingNote := ""
+	if h.deps.Questions != nil {
+		if n, serr := h.deps.Questions.SkipPendingForSession(ctx, session.ID); serr == nil && n > 0 {
+			skippedPendingNote = "\n\n[Note: The user skipped your previous pending question(s) and sent a new message. Proceed with your recommended options where needed.]"
+		}
+	}
+	modelPromptText := promptText + skippedPendingNote
 	currentTexts, currentImages := buildModelAttachments(resolvedAttachments, vision)
 	history = append(history, agent.Message{
 		Role:    "user",
-		Content: agent.UserContentWithAttachments(promptText, currentTexts),
+		Content: agent.UserContentWithAttachments(modelPromptText, currentTexts),
 		Images:  currentImages,
 	})
 	// SessionStart fires only on the first invocation of a session (no stored
@@ -606,6 +618,29 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if profile, profileErr := agent.ForKind(session.Kind); profileErr == nil && len(profile.ToolNames) > 0 {
 		toolNames = profile.ToolNames
 	}
+	askLevel := ""
+	questionCap := tools.DefaultQuestionCap
+	if session.Kind != "chat" {
+		if h.deps.Settings != nil {
+			snap := h.deps.Settings.Snapshot()
+			askLevel = snap.AskLevel
+			if snap.QuestionMaxPerRun > 0 {
+				questionCap = snap.QuestionMaxPerRun
+			}
+		}
+		if session.Kind == "vibe" {
+			// Vibe mode is fixed at "Ask a lot" (vibe.md VB-0 / VB-11).
+			askLevel = "ask_a_lot"
+		} else if askLevel == "" {
+			askLevel = "balanced"
+		}
+	}
+	decisionsLog := ""
+	if h.deps.Questions != nil && session.Kind != "chat" {
+		if decisions, derr := h.deps.Questions.DecisionsForSession(ctx, session.ID); derr == nil {
+			decisionsLog = services.FormatDecisionsPrompt(decisions)
+		}
+	}
 	staticPrompt, dynamicPrompt := agent.BuildSystemPrompt(agent.PromptOptions{
 		WorkspacePath:  workspaceRoot,
 		WorkspaceName:  workspaceName,
@@ -616,6 +651,9 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ToolNames:      toolNames,
 		AgentsMD:       agentsMD,
 		SessionKind:    session.Kind,
+		AskLevel:       askLevel,
+		QuestionCap:    questionCap,
+		DecisionsLog:   decisionsLog,
 		Now:            time.Now(),
 	})
 	systemPrompt := agent.CombinedSystemPrompt(staticPrompt, dynamicPrompt)
@@ -926,7 +964,61 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		autoCompactRatio = snap.AutoCompactRatio
 	}
 	var turnCitations []agent.Citation
+	var turnQuestions []map[string]any
 	var autoCompactPayload map[string]any
+
+	var onAskUser func(context.Context, agent.AskUserRequest) tools.ToolResult
+	if h.deps.Questions != nil {
+		onAskUser = func(callCtx context.Context, req agent.AskUserRequest) tools.ToolResult {
+			dto, waitCh, cerr := h.deps.Questions.CreatePending(ctx, session.ID, runID, req.ToolCallID, req.Questions)
+			if cerr != nil {
+				return tools.ToolResult{OK: false, Output: "Could not record question: " + cerr.Error()}
+			}
+			_ = h.deps.Queries.UpdateRunStatus(ctx, runID, "waiting_user")
+			eventPayload := map[string]any{
+				"question_id": dto.ID,
+				"session_id":  session.ID,
+				"run_id":      runID,
+				"questions":   dto.Questions,
+			}
+			turnQuestions = append(turnQuestions, eventPayload)
+			emitter.DataRun(map[string]any{"run_id": runID, "status": "waiting_user"})
+			emitter.DataQuestion(eventPayload)
+
+			// Keep SSE alive while paused (same WebKitGTK safeguard as approvals).
+			keepAlive := time.NewTicker(10 * time.Second)
+			keepAliveStop := make(chan struct{})
+			defer close(keepAliveStop)
+			go func() {
+				for {
+					select {
+					case <-keepAliveStop:
+						return
+					case <-keepAlive.C:
+						emitter.KeepAlive()
+					case <-callCtx.Done():
+						return
+					}
+				}
+			}()
+
+			select {
+			case ans, ok := <-waitCh:
+				_ = h.deps.Queries.UpdateRunStatus(context.Background(), runID, "running")
+				emitter.DataRun(map[string]any{"run_id": runID, "status": "running"})
+				if !ok {
+					b, _ := json.Marshal(services.AskUserResult{Answers: []services.QuestionAnswer{}, Skipped: true})
+					return tools.ToolResult{OK: true, Output: string(b)}
+				}
+				b, _ := json.Marshal(ans)
+				return tools.ToolResult{OK: true, Output: string(b)}
+			case <-callCtx.Done():
+				h.deps.Questions.ExpireForRun(context.Background(), runID)
+				b, _ := json.Marshal(services.AskUserResult{Answers: []services.QuestionAnswer{}, Skipped: true})
+				return tools.ToolResult{OK: false, Output: string(b)}
+			}
+		}
+	}
 
 	onEvent := func(ev agent.Event) {
 		switch ev.Type {
@@ -1054,6 +1146,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		AutoCompact:      autoCompact,
 		AutoCompactRatio: autoCompactRatio,
 		OnApproval:       onApproval,
+		OnAskUser:        onAskUser,
+		QuestionCap:      questionCap,
 		Hooks:            hooks,
 		SessionID:        session.ID,
 		RunID:            runID,
@@ -1073,6 +1167,13 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	h.deps.Approvals.DiscardRun(runID)
+	if h.deps.Questions != nil {
+		if runErr != nil {
+			h.deps.Questions.ExpireForRun(context.Background(), runID)
+		} else {
+			h.deps.Questions.DiscardRun(runID)
+		}
+	}
 
 	// VB-1: lift the Vibe profile's end-of-turn summary block out of the last
 	// assistant text — it travels as a data-summary chunk + persisted part;
@@ -1228,6 +1329,14 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			parts = append(parts, part)
 			next++
+		}
+		if next >= len(res.NewMessages) && len(turnQuestions) > 0 {
+			for _, qp := range turnQuestions {
+				if raw, merr := json.Marshal(qp); merr == nil {
+					parts = append(parts, storedPart{Type: "data-question", Data: raw})
+				}
+			}
+			turnQuestions = nil
 		}
 		if next >= len(res.NewMessages) && len(turnCitations) > 0 {
 			for _, cit := range turnCitations {

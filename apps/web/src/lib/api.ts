@@ -275,6 +275,13 @@ interface GoSystemResponse {
   default_provider_name?: string;
 }
 
+import type {
+  DecisionEntryDto,
+  QuestionAnswerItem,
+  QuestionDto,
+} from '@/lib/question-cards';
+export type { DecisionEntryDto, QuestionAnswerItem, QuestionDto } from '@/lib/question-cards';
+
 /** App-level settings (GET/PATCH /api/v1/settings, docs/API.md §10). */
 export interface AppSettings {
   shell_enabled: boolean;
@@ -286,6 +293,8 @@ export interface AppSettings {
   default_provider_id: string;
   auto_compact_enabled: boolean;
   auto_compact_ratio: number;
+  ask_level: 'ask_a_lot' | 'balanced' | 'autonomous';
+  question_max_per_run: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -953,6 +962,23 @@ export const api = {
       runId: string,
       input: { tool_call_id: string; decision: 'approve' | 'deny'; remember?: boolean },
     ) => post<ApprovalResponse>(`/runs/${encodeURIComponent(runId)}/approvals`, input),
+  },
+
+  questions: {
+    /** VB-11: answer or skip a pending ask_user question. */
+    answer: (
+      questionId: string,
+      input: { answers?: QuestionAnswerItem[]; skipped?: boolean },
+    ) =>
+      post<{ question: QuestionDto; resumed: boolean; continuation_prompt: string }>(
+        `/questions/${encodeURIComponent(questionId)}/answer`,
+        input,
+      ),
+    /** VB-11: list persisted questions, pending question, and decisions log for a session. */
+    listForSession: (sessionId: string) =>
+      get<{ items: QuestionDto[]; pending: QuestionDto | null; decisions: DecisionEntryDto[] }>(
+        `/sessions/${encodeURIComponent(sessionId)}/questions`,
+      ),
   },
 
   workspaces: {

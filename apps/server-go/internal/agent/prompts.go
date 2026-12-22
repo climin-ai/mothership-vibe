@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -26,7 +27,13 @@ type PromptOptions struct {
 	// vibe kind adds the plain-language summary block (VB-1) to the dynamic
 	// part so the static prefix keeps its prompt-cache hits.
 	SessionKind string
-	Now         time.Time
+	// AskLevel controls ask_user aggressiveness: ask_a_lot | balanced | autonomous (VB-11).
+	AskLevel string
+	// QuestionCap is the per-run ask_user limit (default 5).
+	QuestionCap int
+	// DecisionsLog is the formatted session decisions summary injected dynamically (VB-11).
+	DecisionsLog string
+	Now          time.Time
 }
 
 // vibeSummaryMarker is the fixed line the model ends a Vibe turn with so Go
@@ -85,8 +92,26 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 
 	if len(opts.ToolNames) > 0 {
 		static.WriteString("\nAvailable tools:\n")
+		hasAskUser := false
 		for _, name := range opts.ToolNames {
+			if name == "ask_user" {
+				hasAskUser = true
+			}
 			static.WriteString("- " + name + ": " + toolSummary(name) + "\n")
+		}
+		if hasAskUser {
+			static.WriteString(`
+You may ask the user questions with the ask_user tool.
+Ask instead of guessing when: you are making an assumption that changes the result;
+instructions, files or docs conflict; there are several valid approaches with different
+outcomes; a choice is hard to undo; or required information is missing.
+Before asking, check the repository and earlier answers. Do not ask what you can find out yourself.
+Ask all related questions in one call (maximum 4).
+Give 2 to 4 distinct options, each with a one-line trade-off.
+Put your recommended option first and add "(Recommended)" to its label.
+Never ask for passwords, API keys or other secrets.
+Do not ask the same thing twice. Use the decisions log.
+`)
 		}
 	}
 
@@ -114,7 +139,21 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	if opts.PermissionMode != "" {
 		dynamic.WriteString("- Permission mode: " + opts.PermissionMode + "\n")
 	}
+	if level := strings.ToLower(strings.TrimSpace(opts.AskLevel)); level != "" {
+		switch level {
+		case "ask_a_lot":
+			dynamic.WriteString("- Question level: Ask a lot — ask before making any assumption or choosing between approaches, including in Plan mode.\n")
+		case "balanced":
+			dynamic.WriteString("- Question level: Balanced — ask only for choices that change the result or are hard to undo.\n")
+		case "autonomous":
+			dynamic.WriteString("- Question level: Autonomous — decide with the recommended option and state what you chose.\n")
+		}
+		if opts.QuestionCap > 0 {
+			dynamic.WriteString("- Maximum ask_user calls this run: " + strconv.Itoa(opts.QuestionCap) + "\n")
+		}
+	}
 	if strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe") {
+		dynamic.WriteString("- In Vibe mode, phrase ask_user questions and options in plain words without jargon.\n")
 		// VB-1: the plain-language summary contract — dynamic, so the static
 		// prefix stays cacheable. The marker line is what Go looks for when
 		// lifting the summary into the data-summary chunk.
@@ -136,6 +175,9 @@ This turn proposes a plan. End your reply with exactly this block (valid JSON, o
 {"goal": "<what the plan achieves>", "steps": [{"id": "s1", "title": "<short title>", "detail": "<what happens>", "files": ["path/in/project"], "risk": "low|medium|high"}], "assumptions": ["<anything you assumed>"], "questions": ["<anything you need answered>"]}
 `)
 		}
+	}
+	if dl := strings.TrimSpace(opts.DecisionsLog); dl != "" {
+		dynamic.WriteString("\n" + dl + "\n")
 	}
 	if md := strings.TrimSpace(opts.AgentsMD); md != "" {
 		dynamic.WriteString("\nAGENTS.md (workspace instructions):\n")
@@ -167,6 +209,8 @@ func toolSummary(name string) string {
 		return "run a shell command in the workspace (denylist, timeout and output caps apply; disabled by default)."
 	case "web_fetch":
 		return "fetch a public http(s) URL as plain text (SSRF-guarded, 50 KB cap)."
+	case "ask_user":
+		return "pause and ask the user 1–4 multiple-choice questions (2–4 options each, recommended first)."
 	case "board_post":
 		return "post a message to the shared Force board (@name / @all mentions; channels ALL, DEFAULT, TOPIC)."
 	case "board_read":
@@ -311,6 +355,48 @@ func DefaultToolSpecs(names []string) []ToolSpec {
 						"url": map[string]any{"type": "string", "description": "Public http:// or https:// URL (standard ports only)."},
 					},
 					"required":             []string{"url"},
+					"additionalProperties": false,
+				},
+			}})
+		case "ask_user":
+			specs = append(specs, ToolSpec{Type: "function", Function: FunctionSpec{
+				Name:        "ask_user",
+				Description: "Ask the user 1 to 4 concise multiple-choice questions instead of guessing. Put the recommended option first with '(Recommended)' in its label. Never ask for secrets or API keys.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"questions": map[string]any{
+							"type":     "array",
+							"minItems": 1,
+							"maxItems": 4,
+							"items": map[string]any{
+								"type": "object",
+								"properties": map[string]any{
+									"id":          map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+									"header":      map[string]any{"type": "string", "minLength": 1, "maxLength": 12, "description": "Short chip label (max 12 chars)."},
+									"question":    map[string]any{"type": "string", "minLength": 1, "maxLength": 1000},
+									"multiSelect": map[string]any{"type": "boolean"},
+									"options": map[string]any{
+										"type":     "array",
+										"minItems": 2,
+										"maxItems": 4,
+										"items": map[string]any{
+											"type": "object",
+											"properties": map[string]any{
+												"label":       map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
+												"description": map[string]any{"type": "string", "minLength": 1, "maxLength": 400},
+											},
+											"required":             []string{"label", "description"},
+											"additionalProperties": false,
+										},
+									},
+								},
+								"required":             []string{"id", "header", "question", "options", "multiSelect"},
+								"additionalProperties": false,
+							},
+						},
+					},
+					"required":             []string{"questions"},
 					"additionalProperties": false,
 				},
 			}})
