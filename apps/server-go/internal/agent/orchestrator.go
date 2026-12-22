@@ -74,8 +74,12 @@ type RunRequest struct {
 	Messages      []Message
 	WorkspaceRoot string
 	Tools         []ToolSpec
-	// MaxSteps bounds the tool-call loop (default DefaultMaxSteps).
+	// MaxSteps bounds the tool-call loop (default DefaultMaxSteps). When zero,
+	// Profile.MaxSteps is used if a Profile is set.
 	MaxSteps int
+	// Profile, when set, is the agent configuration for this turn (VB-0):
+	// the same profile that validated the session supplies the loop bound.
+	Profile *Profile
 	// OnApproval is the approval gate, called before every tool call. Nil
 	// means every tool call executes without asking.
 	OnApproval func(ctx context.Context, req ApprovalRequest) ApprovalResult
@@ -157,6 +161,9 @@ func (o *Orchestrator) Client() LLMClient { return o.client }
 // PostToolUse after a tool has executed, and Stop when the run ends.
 func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, runErr error) {
 	maxSteps := req.MaxSteps
+	if maxSteps <= 0 && req.Profile != nil {
+		maxSteps = req.Profile.MaxSteps
+	}
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
 	}

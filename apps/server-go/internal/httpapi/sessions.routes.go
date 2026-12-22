@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -283,21 +284,109 @@ func exportSessionHandler(deps Deps) http.HandlerFunc {
 
 // POST /api/v1/sessions/{id}/plan/approve (docs/API.md §6.19)
 //
-// VB-0: stamps a Vibe session's plan as approved. Build turns are refused
-// (409) until this is called, so skipping plan approval is a Go decision,
+// VB-2: approves the session's plan — marks the plan row approved, stamps
+// the session's plan_approved_at (VB-0's build gate) and switches the mode
+// to build. Body (optional): { "plan_id": "plan_..." } — default: the
+// session's newest proposed plan. Skipping plan approval is a Go decision,
 // not a UI affordance.
 func approveSessionPlanHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		svc, ok := sessionServiceOr503(w, deps)
-		if !ok {
+		if deps.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Plans service unavailable", nil)
 			return
 		}
-		dto, err := svc.ApprovePlan(r.Context(), chi.URLParam(r, "id"))
+		sessionID := chi.URLParam(r, "id")
+		var body struct {
+			PlanID string `json:"plan_id"`
+		}
+		_ = decodeJSON(r, &body) // an empty body is fine
+		planID := strings.TrimSpace(body.PlanID)
+		if planID == "" {
+			latest, err := deps.Plans.Latest(r.Context(), sessionID)
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			if latest == nil {
+				writeError(w, http.StatusConflict, CodeConflict, "No plan to approve yet", nil)
+				return
+			}
+			planID = latest.ID
+		}
+		plan, session, err := deps.Plans.Approve(r.Context(), sessionID, planID)
 		if err != nil {
 			writeServiceError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, dto)
+		writeJSON(w, http.StatusOK, map[string]any{"plan": plan, "session": session})
+	}
+}
+
+// POST /api/v1/sessions/{id}/plan/reject (docs/API.md §6.19)
+//
+// VB-2: Reject — closes the proposal; nothing on disk ever changed (plan
+// mode is read-only). Body (optional): { "plan_id": "plan_..." }.
+func rejectSessionPlanHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Plans service unavailable", nil)
+			return
+		}
+		sessionID := chi.URLParam(r, "id")
+		var body struct {
+			PlanID string `json:"plan_id"`
+		}
+		_ = decodeJSON(r, &body)
+		planID := strings.TrimSpace(body.PlanID)
+		if planID == "" {
+			latest, err := deps.Plans.Latest(r.Context(), sessionID)
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			if latest == nil {
+				writeError(w, http.StatusConflict, CodeConflict, "No plan to reject", nil)
+				return
+			}
+			planID = latest.ID
+		}
+		plan, err := deps.Plans.Reject(r.Context(), sessionID, planID)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
+	}
+}
+
+// POST /api/v1/sessions/{id}/plan/progress (docs/API.md §6.19)
+//
+// VB-2: step checkboxes on an approved plan — { "plan_id": "...", "done": ["s1", ...] }.
+func sessionPlanProgressHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Plans service unavailable", nil)
+			return
+		}
+		var body struct {
+			PlanID string   `json:"plan_id"`
+			Done   []string `json:"done"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		planID := strings.TrimSpace(body.PlanID)
+		if planID == "" {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "plan_id is required", nil)
+			return
+		}
+		plan, err := deps.Plans.Progress(r.Context(), chi.URLParam(r, "id"), planID, body.Done)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
 	}
 }
 
@@ -318,5 +407,59 @@ func convertSessionHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, dto)
+	}
+}
+
+// GET /api/v1/sessions/{id}/plan (docs/API.md §6.20)
+//
+// VB-2: the session's newest plan (any status), or `null` when none exists —
+// never a fake plan.
+func latestSessionPlanHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Plans service unavailable", nil)
+			return
+		}
+		plan, err := deps.Plans.Latest(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
+	}
+}
+
+// PATCH /api/v1/sessions/{id}/plan (docs/API.md §6.20)
+//
+// VB-2: "Edit plan" — saves an edited step list as a new version of the plan
+// (proposed again, so approval happens on the edited plan).
+// Body: { "plan_id": "...", "steps": [...], "assumptions": [...], "questions": [...] }.
+func editSessionPlanHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Plans service unavailable", nil)
+			return
+		}
+		var body struct {
+			PlanID      string              `json:"plan_id"`
+			Steps       []services.PlanStep `json:"steps"`
+			Assumptions []string            `json:"assumptions"`
+			Questions   []string            `json:"questions"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		planID := strings.TrimSpace(body.PlanID)
+		if planID == "" {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "plan_id is required", nil)
+			return
+		}
+		plan, err := deps.Plans.EditSteps(r.Context(), chi.URLParam(r, "id"), planID, body.Steps, body.Assumptions, body.Questions)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plan)
 	}
 }

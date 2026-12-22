@@ -747,6 +747,26 @@ CREATE INDEX IF NOT EXISTS idx_sessions_parent
 CREATE INDEX IF NOT EXISTS idx_sessions_force_run
   ON sessions(force_run_id) WHERE force_run_id IS NOT NULL;`,
 	},
+	{
+		// VB-2: Enforced Plan mode — the plans table. Every plan-mode turn in
+		// Vibe mode proposes a structured plan (validated in Go) stored here
+		// with a per-session version; the approval route marks it approved and
+		// stamps sessions.plan_approved_at while switching the mode to build.
+		// done_steps tracks progress (checkboxes) the dynamic prompt reads.
+		ID: "022_create_plans",
+		SQL: `
+CREATE TABLE IF NOT EXISTS plans (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'rejected')),
+  plan_json TEXT NOT NULL,
+  done_steps TEXT NOT NULL DEFAULT '[]' CHECK (done_steps <> ''),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_plans_session ON plans(session_id, version DESC);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

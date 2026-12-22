@@ -140,6 +140,7 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		Snapshots:   services.NewSnapshotService(q),
 		Attachments: attachmentSvc,
 		Sessions:    sessionSvc,
+		Plans:       services.NewPlansService(q, sessionSvc),
 	}
 	if mutate != nil {
 		mutate(&chatDeps)
@@ -157,6 +158,7 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		Snapshots:   snapshotSvc,
 		PRs:         prSvc,
 		Attachments: attachmentSvc,
+		Plans:       chatDeps.Plans,
 	})
 	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc, attachments: attachmentSvc, dataDir: dataDir}
 }

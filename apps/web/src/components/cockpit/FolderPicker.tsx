@@ -13,6 +13,8 @@ export interface FolderPickerProps {
   workspaces: WorkspaceDto[];
   /** The active workspace, pre-highlighted and skipped in the list. */
   activeWorkspaceId?: string | null;
+  /** Which mode's start opened the step (same panel; wording only). */
+  mode?: 'code' | 'vibe';
   /** Native open-folder flow in flight. */
   openBusy?: boolean;
   /** A recent workspace was chosen (or its first code session is starting). */
@@ -24,13 +26,14 @@ export interface FolderPickerProps {
 }
 
 /**
- * The Code card's folder step (cockpit.md C1 / §7.2): recent workspaces plus
- * the native `Open folder…` flow. Nothing is created until a folder is chosen;
- * cancelling returns to the Cockpit cards.
+ * The Code and Vibe cards' folder step (cockpit.md C1/C3 / §7.2): recent
+ * workspaces plus the native `Open folder…` flow. Nothing is created until a
+ * folder is chosen; cancelling returns to the Cockpit cards.
  */
 export function FolderPicker({
   workspaces,
   activeWorkspaceId = null,
+  mode = 'code',
   openBusy = false,
   onPickExisting,
   onOpenFolder,
@@ -38,6 +41,7 @@ export function FolderPicker({
 }: FolderPickerProps) {
   const [pickingId, setPickingId] = useState<string | null>(null);
   const recent = workspaces.filter((workspace) => workspace.id !== activeWorkspaceId);
+  const isVibe = mode === 'vibe';
 
   const pick = (id: string) => {
     setPickingId(id);
@@ -48,7 +52,7 @@ export function FolderPicker({
     <div
       data-cockpit-folder-picker
       className="mx-auto flex w-full max-w-xl flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-highlight"
-      aria-label="Open a folder to code in"
+      aria-label={isVibe ? 'Open a folder for Vibe' : 'Open a folder to code in'}
     >
       <div className="flex items-center gap-2">
         <span
@@ -60,7 +64,9 @@ export function FolderPicker({
         <div className="min-w-0">
           <h2 className="text-title font-semibold text-foreground">Open a folder</h2>
           <p className="mt-0.5 text-micro text-muted-foreground">
-            Code mode works inside one folder. Pick a recent one or open another.
+            {isVibe
+              ? 'Vibe mode works inside one folder. Pick a recent one or open another.'
+              : 'Code mode works inside one folder. Pick a recent one or open another.'}
           </p>
         </div>
       </div>
@@ -80,12 +86,18 @@ export function FolderPicker({
                 )}
               >
                 {pickingId === workspace.id ? (
-                  <Spinner aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+                  <Spinner
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
+                  />
                 ) : null}
                 <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-foreground">
                   {workspace.name}
                 </span>
-                <span dir="ltr" className="min-w-0 max-w-[50%] flex-1 truncate text-micro text-muted-foreground">
+                <span
+                  dir="ltr"
+                  className="min-w-0 max-w-[50%] flex-1 truncate text-micro text-muted-foreground"
+                >
                   {workspace.local_path}
                 </span>
               </button>
@@ -99,7 +111,13 @@ export function FolderPicker({
       )}
 
       <div className="flex items-center justify-between gap-2">
-        <Button type="button" variant="ghost" size="sm" disabled={openBusy || pickingId !== null} onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={openBusy || pickingId !== null}
+          onClick={onCancel}
+        >
           Cancel
         </Button>
         <Button
@@ -111,7 +129,11 @@ export function FolderPicker({
           onClick={onOpenFolder}
           className="justify-center"
         >
-          {openBusy ? <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen aria-hidden="true" />}
+          {openBusy ? (
+            <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <FolderOpen aria-hidden="true" />
+          )}
           <span>Open folder…</span>
         </Button>
       </div>

@@ -615,6 +615,9 @@ export function RailPanel() {
                                   onClick={() => {
                                     selectWorkspace(workspace.id);
                                     selectSession(session.id);
+                                    // Opening a session starts work: the
+                                    // Cockpit must not keep the canvas.
+                                    goToWorkspace();
                                   }}
                                   className={cn(
                                     'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-start text-ui transition-colors duration-150',

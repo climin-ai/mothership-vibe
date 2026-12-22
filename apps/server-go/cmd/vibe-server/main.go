@@ -141,6 +141,7 @@ func run() error {
 	providerSvc := services.NewProviderService(queries, secretStore, nil)
 	workspaceSvc := services.NewWorkspaceService(queries, secretStore)
 	sessionSvc := services.NewSessionService(queries)
+	plansSvc := services.NewPlansService(queries, sessionSvc)
 	sandboxCaps := tools.DetectSandboxCapabilities()
 	sandboxPlan := tools.ResolveSandboxPlan(cfg.SandboxMode, sandboxCaps)
 	logger.Info("sandbox",
@@ -270,6 +271,7 @@ func run() error {
 		Snapshots:    snapshotSvc,
 		Attachments:  attachmentSvc,
 		Sessions:     sessionSvc,
+		Plans:        plansSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -311,6 +313,7 @@ func run() error {
 		Automation:          automationClient,
 		Force:               forceHandler,
 		Usage:               services.NewUsageService(queries),
+		Plans:               services.NewPlansService(queries, sessionSvc),
 	})
 	server := &http.Server{
 		Handler:           router,

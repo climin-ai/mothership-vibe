@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,9 @@ type ChatDeps struct {
 	Policy policy.Config
 	// Rules is the ruleset applied to every tool call (optional).
 	Rules policy.RuleSet
+	// Plans owns the Vibe plan proposals (nil disables plan storage — the
+	// turn's plan block then just falls back to the message text).
+	Plans *services.PlansService
 	// Settings, when set, supplies the live shell toggle (Settings → Shell &
 	// Sandbox) instead of the static Policy.ShellEnabled.
 	Settings *services.SettingsService
@@ -611,9 +615,17 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		PermissionMode: permission,
 		ToolNames:      toolNames,
 		AgentsMD:       agentsMD,
+		SessionKind:    session.Kind,
 		Now:            time.Now(),
 	})
 	systemPrompt := agent.CombinedSystemPrompt(staticPrompt, dynamicPrompt)
+	// VB-2: an approved plan rides the dynamic prompt with step progress, so
+	// build turns follow it step by step.
+	if h.deps.Plans != nil {
+		if approvedPlan, planErr := h.deps.Plans.ApprovedPlan(ctx, session.ID); planErr == nil && approvedPlan != nil {
+			systemPrompt += h.deps.Plans.InjectApprovedPrompt(approvedPlan)
+		}
+	}
 
 	var toolSpecs []agent.ToolSpec
 	maxSteps := 0
@@ -689,6 +701,13 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// doom-loop prompt.
 	repeatCounts := map[string]int{}
 	approvalMode := policy.PermissionMode(permission)
+	if mode == "plan" {
+		// VB-2: Plan mode is truly read-only — every tool call evaluates as if
+		// the permission mode were read_only, so writes and shell come back
+		// with the normal POLICY_BLOCKED result. Reuses the policy engine's
+		// existing read-only mode; no new check.
+		approvalMode = policy.ModeReadOnly
+	}
 	policyConfig := h.deps.Policy
 	if h.deps.Settings != nil {
 		policyConfig.ShellEnabled = h.deps.Settings.Snapshot().ShellEnabled
@@ -761,6 +780,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					"tool_name":        policy.HookApprovalTool,
 					"args":             map[string]any{"path": policy.HookFile, "sha256": hs.Hash, "hooks": hs.Len()},
 					"reason":           reason,
+					"risk":             policy.RiskHigh,
+					"plain_reason":     "This repository's hooks.json runs shell commands on this machine.",
 					"resource_pattern": approval.Pattern,
 				})
 				select {
@@ -827,6 +848,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"tool_name":        call.ToolName,
 				"args":             argsPayload,
 				"reason":           decision.Reason,
+				"risk":             policy.RiskFor(call.ToolName, decision.Rule),
+				"plain_reason":     policy.PlainReason(decision.Rule, decision.Source),
 				"resource_pattern": approval.Pattern,
 			})
 			// SSE keep-alive while the stream pauses on the decision: comment
@@ -905,6 +928,117 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var turnCitations []agent.Citation
 	var autoCompactPayload map[string]any
 
+	onEvent := func(ev agent.Event) {
+		switch ev.Type {
+		case "step":
+			emitter.StartStep()
+		case "text":
+			emitter.TextDelta(ev.Text)
+		case "reasoning":
+			emitter.ReasoningDelta(ev.Text)
+		case "citation":
+			if ev.Citation != nil {
+				turnCitations = append(turnCitations, *ev.Citation)
+				emitter.DataCitation(ev.Citation)
+			}
+		case "tool_call_start":
+			emitter.ToolInputStart(ev.ToolCallID, ev.ToolName)
+			if _, ok := pending[ev.ToolCallID]; !ok {
+				pending[ev.ToolCallID] = &pendingTool{id: ev.ToolCallID, name: ev.ToolName}
+				order = append(order, ev.ToolCallID)
+			}
+		case "tool_call_delta":
+			emitter.ToolInputDelta(ev.ToolCallID, ev.Arguments)
+		case "compact_recommended", "auto_compacted":
+			payload := map[string]any{
+				"event":          ev.Type,
+				"context_tokens": ev.ContextTokens,
+				"context_limit":  ev.ContextLimit,
+			}
+			if ev.Type == "auto_compacted" {
+				if ev.Text != "" {
+					payload["summary"] = ev.Text
+				}
+				autoCompactPayload = payload
+			}
+			emitter.DataCompact(payload)
+		case "tool_result":
+			emitter.ToolInputAvailable(ev.ToolCallID, ev.ToolName, ev.Arguments)
+			ok := ev.OK != nil && *ev.OK
+			status := "success"
+			var errText string
+			if ev.Blocked != "" {
+				status = "blocked"
+				errText = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
+			} else if !ok {
+				status = "error"
+				errText = "error: " + ev.Output
+			}
+			tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked, SandboxLayer: ev.SandboxLayer, ExitCode: ev.ExitCode}
+			if ev.Blocked != "" {
+				// A blocked call is a normal tool result carrying the
+				// blocked reason, so the UI renders the BLOCKED badge.
+				emitter.ToolOutputAvailable(ev.ToolCallID, tr)
+			} else if !ok {
+				emitter.ToolOutputError(ev.ToolCallID, errText)
+			} else {
+				emitter.ToolOutputAvailable(ev.ToolCallID, tr)
+			}
+			content := ev.Output
+			if ev.Blocked != "" {
+				content = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
+			} else if !ok {
+				content = "error: " + ev.Output
+			} else if ev.Truncated {
+				content += "\n[truncated]"
+			}
+			if pt, exists := pending[ev.ToolCallID]; exists {
+				pt.args = ev.Arguments
+				pt.result = content
+				pt.toolResult = tr
+			}
+			preview := ev.Output
+			if len(preview) > 4096 {
+				preview = preview[:4096]
+			}
+			var layer *string
+			if ev.SandboxLayer != "" {
+				l := ev.SandboxLayer
+				layer = &l
+			}
+			approvalStatus := ev.ApprovalStatus
+			if approvalStatus == "" {
+				approvalStatus = "not_required"
+			}
+			record := &db.ToolCallRecord{
+				ID:             newMessageID("tc"),
+				RunID:          runID,
+				ToolName:       ev.ToolName,
+				ArgsJSON:       ev.Arguments,
+				Status:         status,
+				ApprovalStatus: approvalStatus,
+				SandboxLayer:   layer,
+				ExitCode:       ev.ExitCode,
+				OutputPreview:  ptr(preview),
+				DurationMS:     ev.DurationMS,
+			}
+			if rowID, exists := pendingRows[ev.ToolCallID]; exists {
+				record.ID = rowID
+				delete(pendingRows, ev.ToolCallID)
+				_ = h.deps.Queries.FinishToolCall(ctx, record)
+			} else {
+				_ = h.deps.Queries.CreateToolCall(ctx, record)
+			}
+			// Consecutive identical failures drive the doom-loop prompt.
+			sig := ev.ToolName + "\x00" + ev.Arguments
+			if ok {
+				repeatCounts[sig] = 0
+			} else {
+				repeatCounts[sig]++
+			}
+		}
+	}
+
 	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
 		ProviderBaseURL:  provider.BaseURL,
 		ProviderProtocol: provider.Protocol,
@@ -926,116 +1060,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Prompt:           promptText,
 		SessionStart:     sessionStart,
 		OnTurnStart:      onTurnStart,
-		OnEvent: func(ev agent.Event) {
-			switch ev.Type {
-			case "step":
-				emitter.StartStep()
-			case "text":
-				emitter.TextDelta(ev.Text)
-			case "reasoning":
-				emitter.ReasoningDelta(ev.Text)
-			case "citation":
-				if ev.Citation != nil {
-					turnCitations = append(turnCitations, *ev.Citation)
-					emitter.DataCitation(ev.Citation)
-				}
-			case "tool_call_start":
-				emitter.ToolInputStart(ev.ToolCallID, ev.ToolName)
-				if _, ok := pending[ev.ToolCallID]; !ok {
-					pending[ev.ToolCallID] = &pendingTool{id: ev.ToolCallID, name: ev.ToolName}
-					order = append(order, ev.ToolCallID)
-				}
-			case "tool_call_delta":
-				emitter.ToolInputDelta(ev.ToolCallID, ev.Arguments)
-			case "compact_recommended", "auto_compacted":
-				payload := map[string]any{
-					"event":          ev.Type,
-					"context_tokens": ev.ContextTokens,
-					"context_limit":  ev.ContextLimit,
-				}
-				if ev.Type == "auto_compacted" {
-					if ev.Text != "" {
-						payload["summary"] = ev.Text
-					}
-					autoCompactPayload = payload
-				}
-				emitter.DataCompact(payload)
-			case "tool_result":
-				emitter.ToolInputAvailable(ev.ToolCallID, ev.ToolName, ev.Arguments)
-				ok := ev.OK != nil && *ev.OK
-				status := "success"
-				var errText string
-				if ev.Blocked != "" {
-					status = "blocked"
-					errText = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
-				} else if !ok {
-					status = "error"
-					errText = "error: " + ev.Output
-				}
-				tr := tools.ToolResult{OK: ok, Output: ev.Output, Truncated: ev.Truncated, Blocked: ev.Blocked, SandboxLayer: ev.SandboxLayer, ExitCode: ev.ExitCode}
-				if ev.Blocked != "" {
-					// A blocked call is a normal tool result carrying the
-					// blocked reason, so the UI renders the BLOCKED badge.
-					emitter.ToolOutputAvailable(ev.ToolCallID, tr)
-				} else if !ok {
-					emitter.ToolOutputError(ev.ToolCallID, errText)
-				} else {
-					emitter.ToolOutputAvailable(ev.ToolCallID, tr)
-				}
-				content := ev.Output
-				if ev.Blocked != "" {
-					content = fmt.Sprintf("blocked (%s): %s", ev.Blocked, ev.Output)
-				} else if !ok {
-					content = "error: " + ev.Output
-				} else if ev.Truncated {
-					content += "\n[truncated]"
-				}
-				if pt, exists := pending[ev.ToolCallID]; exists {
-					pt.args = ev.Arguments
-					pt.result = content
-					pt.toolResult = tr
-				}
-				preview := ev.Output
-				if len(preview) > 4096 {
-					preview = preview[:4096]
-				}
-				var layer *string
-				if ev.SandboxLayer != "" {
-					l := ev.SandboxLayer
-					layer = &l
-				}
-				approvalStatus := ev.ApprovalStatus
-				if approvalStatus == "" {
-					approvalStatus = "not_required"
-				}
-				record := &db.ToolCallRecord{
-					ID:             newMessageID("tc"),
-					RunID:          runID,
-					ToolName:       ev.ToolName,
-					ArgsJSON:       ev.Arguments,
-					Status:         status,
-					ApprovalStatus: approvalStatus,
-					SandboxLayer:   layer,
-					ExitCode:       ev.ExitCode,
-					OutputPreview:  ptr(preview),
-					DurationMS:     ev.DurationMS,
-				}
-				if rowID, exists := pendingRows[ev.ToolCallID]; exists {
-					record.ID = rowID
-					delete(pendingRows, ev.ToolCallID)
-					_ = h.deps.Queries.FinishToolCall(ctx, record)
-				} else {
-					_ = h.deps.Queries.CreateToolCall(ctx, record)
-				}
-				// Consecutive identical failures drive the doom-loop prompt.
-				sig := ev.ToolName + "\x00" + ev.Arguments
-				if ok {
-					repeatCounts[sig] = 0
-				} else {
-					repeatCounts[sig]++
-				}
-			}
-		},
+		OnEvent:          onEvent,
 	})
 	// The run is over: nothing may stay pending (aborted/undecided approvals
 	// become denied rows, and the manager forgets the run).
@@ -1048,6 +1073,100 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	h.deps.Approvals.DiscardRun(runID)
+
+	// VB-1: lift the Vibe profile's end-of-turn summary block out of the last
+	// assistant text — it travels as a data-summary chunk + persisted part;
+	// a missing block falls back to the normal message.
+	vibeSummary := (*agent.VibeSummary)(nil)
+	summaryMsgIdx := -1
+	if session.Kind == "vibe" {
+		for i := len(res.NewMessages) - 1; i >= 0; i-- {
+			if res.NewMessages[i].Role != "assistant" {
+				continue
+			}
+			trimmed, summary := agent.SplitVibeSummary(res.NewMessages[i].Content)
+			if summary != nil {
+				res.NewMessages[i].Content = trimmed
+				vibeSummary = summary
+				summaryMsgIdx = i
+			}
+			break
+		}
+	}
+
+	// VB-2: a Vibe plan-mode turn proposes the structured plan. Validate the
+	// trailing --- plan --- block; an invalid block gets exactly one
+	// corrective retry; still invalid (or absent) → the normal message
+	// stands and the shell's coarse approval button remains.
+	proposedPlan := (*agent.PlanJSON)(nil)
+	var proposedPlanDTO *services.PlanDTO
+	if session.Kind == "vibe" && mode == "plan" && runErr == nil {
+		splitLastPlan := func() (*agent.PlanJSON, *agent.PlanBlockParseError) {
+			for i := len(res.NewMessages) - 1; i >= 0; i-- {
+				if res.NewMessages[i].Role != "assistant" {
+					continue
+				}
+				trimmed, plan, perr := agent.SplitPlanBlock(res.NewMessages[i].Content)
+				if perr != nil {
+					return nil, perr
+				}
+				if plan != nil {
+					res.NewMessages[i].Content = trimmed
+					return plan, nil
+				}
+				return nil, nil
+			}
+			return nil, nil
+		}
+		plan, perr := splitLastPlan()
+		if perr != nil {
+			// The one corrective retry: the model sees its own bad block and
+			// the reason, then rewrites it. The retry reuses the same stream
+			// wiring (onEvent) so its text and any tool calls flow as before.
+			retryMessages := append(slices.Clone(history),
+				agent.Message{Role: "assistant", Content: lastAssistantText(res.NewMessages)},
+				agent.Message{Role: "user", Content: "Your plan block was invalid: " + perr.Reason + ". Reply again and end with the corrected --- plan --- block."},
+			)
+			res2, runErr2 := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
+				ProviderBaseURL:  provider.BaseURL,
+				ProviderProtocol: provider.Protocol,
+				APIKey:           apiKey,
+				Model:            modelID,
+				ReasoningEffort:  effort,
+				SystemPrompt:     systemPrompt,
+				Messages:         retryMessages,
+				WorkspaceRoot:    workspaceRoot,
+				Tools:            toolSpecs,
+				ContextLimit:     contextLimit,
+				AutoCompact:      autoCompact,
+				AutoCompactRatio: autoCompactRatio,
+				OnApproval:       onApproval,
+				Hooks:            hooks,
+				SessionID:        session.ID,
+				RunID:            runID,
+				Prompt:           promptText,
+				OnEvent:          onEvent,
+			})
+			if runErr2 != nil {
+				slog.Warn("plan retry run failed", "error", runErr2)
+			} else {
+				res.NewMessages = append(res.NewMessages, res2.NewMessages...)
+				res.Usage.InputTokens += res2.Usage.InputTokens
+				res.Usage.OutputTokens += res2.Usage.OutputTokens
+				res.ContextTokens = res2.ContextTokens
+				res.FinishReason = res2.FinishReason
+				plan, _ = splitLastPlan()
+			}
+		}
+		proposedPlan = plan
+	}
+	if proposedPlan != nil && h.deps.Plans != nil {
+		if dto, proposeErr := h.deps.Plans.Propose(ctx, session.ID, proposedPlan); proposeErr == nil && dto != nil {
+			proposedPlanDTO = dto
+		} else if proposeErr != nil {
+			slog.Warn("plan proposal rejected by validation", "error", proposeErr)
+		}
+	}
 
 	durationMS := int(time.Since(started).Milliseconds())
 	tokensPerSec := 0.0
@@ -1117,6 +1236,19 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			turnCitations = nil
+		}
+		if i == summaryMsgIdx && vibeSummary != nil {
+			// VB-1: the summary persists next to the text so the card
+			// survives reloads.
+			if raw, merr := json.Marshal(vibeSummary); merr == nil {
+				parts = append(parts, storedPart{Type: "data-summary", Data: raw})
+			}
+		}
+		if i == len(res.NewMessages)-1 && proposedPlanDTO != nil {
+			// VB-2: the proposed plan persists with the turn's last message.
+			if raw, merr := json.Marshal(proposedPlanDTO); merr == nil {
+				parts = append(parts, storedPart{Type: "data-plan", Data: raw})
+			}
 		}
 		var partsJSON *string
 		if len(parts) > 0 {
@@ -1200,12 +1332,29 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if finishReason == "" {
 		finishReason = "stop"
 	}
+	if vibeSummary != nil {
+		emitter.DataSummary(vibeSummary)
+	}
+	if proposedPlanDTO != nil {
+		emitter.DataPlan(proposedPlanDTO)
+	}
 	emitter.DataRun(map[string]any{"run_id": run.ID, "status": status, "error_code": nil})
 	emitter.Finish(finishReason)
 	emitter.Done()
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// lastAssistantText returns the final assistant message's text from a run's
+// new messages (the plan block lives at its end).
+func lastAssistantText(msgs []agent.Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" {
+			return msgs[i].Content
+		}
+	}
+	return ""
+}
 
 // resolveContextLimit returns the model's published context window, when the
 // provider reports one, so the run row can drive the Context Ring

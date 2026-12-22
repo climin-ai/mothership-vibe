@@ -111,6 +111,28 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
         {target.length > 0 ? (
           <p className="break-words font-mono text-code text-foreground">{target}</p>
         ) : null}
+        {approval.risk ? (
+          <p className="flex items-center gap-2">
+            <span
+              data-risk={approval.risk}
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-micro font-medium',
+                approval.risk === 'high'
+                  ? 'border-error-border bg-error-bg text-error-text'
+                  : approval.risk === 'medium'
+                    ? 'border-warning-border bg-warning-bg text-warning-text'
+                    : 'border-success-border bg-success-bg text-success-text',
+              )}
+            >
+              Risk: {approval.risk}
+            </span>
+            {approval.plain_reason?.length ? (
+              <span className="min-w-0 flex-1 text-ui text-muted-foreground">
+                {approval.plain_reason}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
         {approval.reason.length > 0 ? (
           <p className="text-ui text-muted-foreground">{approval.reason}</p>
         ) : null}

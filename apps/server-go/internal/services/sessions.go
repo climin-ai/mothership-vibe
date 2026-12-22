@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -197,8 +198,8 @@ func (s *SessionService) resolveWorkspace(ctx context.Context, workspaceID *stri
 	return w, nil
 }
 
-// Create validates and creates a Code or Chat session. Force sessions are
-// created only by the Force runtime.
+// Create validates and creates a Code, Chat or Vibe session. Force sessions
+// are created only by the Force runtime.
 func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*SessionDTO, error) {
 	kind := strings.TrimSpace(in.Kind)
 	if kind == "" {
@@ -218,11 +219,11 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 	if err != nil {
 		return nil, err
 	}
-	if kind != "chat" && ws == nil {
-		return nil, validationErr("Code sessions require a workspace_id")
+	if profile.RequiresWorkspace && ws == nil {
+		return nil, validationErr("%s sessions require a workspace_id", sessionKindLabel(kind))
 	}
-	if kind == "chat" && ws != nil {
-		return nil, validationErr("Chat sessions cannot target a workspace")
+	if !profile.RequiresWorkspace && ws != nil {
+		return nil, validationErr("%s sessions cannot target a workspace", sessionKindLabel(kind))
 	}
 
 	provider, err := s.resolveProvider(ctx, in.ProviderID)
@@ -241,7 +242,7 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 	if in.Mode != nil {
 		m := strings.TrimSpace(*in.Mode)
 		if !profile.AllowsMode(m) {
-			return nil, validationErr("%s sessions use mode %s", kind, strings.Join(profile.AllowedModes, ", "))
+			return nil, validationErr("%s", profileModeError(kind, profile))
 		}
 		mode = m
 	}
@@ -256,9 +257,10 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 	}
 
 	permission := profile.DefaultPermission
-	if ws != nil && kind != "vibe" {
+	if ws != nil && profile.AllowsPermission(ws.DefaultPermissionMode) {
 		// A Vibe session is folder-jailed regardless of the workspace default
-		// (vibe.md rule 1) — Go enforces it, the UI only hides the picker.
+		// (vibe.md rule 1) — the profile refuses the workspace default, Go
+		// enforces it, and the UI only hides the picker.
 		permission = ws.DefaultPermissionMode
 	}
 	if in.PermissionMode != nil {
@@ -266,9 +268,10 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 		if !permissionModes[p] {
 			return nil, validationErr("permission_mode must be folder_jail, read_only, extended_path or full_disk")
 		}
-		// Vibe rule 1 (VB-0): folder jail only, from creation on.
-		if kind == "vibe" && p != "folder_jail" {
-			return nil, validationErr("vibe sessions only allow permission mode folder_jail")
+		// The profile decides which permission modes a kind may request. Chat
+		// keeps historic leniency here (its turns are forced read_only).
+		if profile.StrictPermissions && !profile.AllowsPermission(p) {
+			return nil, validationErr("%s sessions only allow permission mode %s", kind, strings.Join(profile.AllowedPermissions, ", "))
 		}
 		permission = p
 	}
@@ -311,10 +314,30 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 	return &dto, nil
 }
 
+// sessionKindLabel capitalizes a session kind for validation messages
+// ("Code sessions require a workspace_id").
+func sessionKindLabel(kind string) string {
+	if kind == "" {
+		return kind
+	}
+	return strings.ToUpper(kind[:1]) + kind[1:]
+}
+
+// profileModeError names the modes a profile accepts, for a 400 message.
+func profileModeError(kind string, profile agent.Profile) string {
+	label := sessionKindLabel(kind)
+	if len(profile.AllowedModes) == 1 {
+		return fmt.Sprintf("%s sessions must use mode %s", label, profile.AllowedModes[0])
+	}
+	return fmt.Sprintf("%s sessions use mode %s", label, strings.Join(profile.AllowedModes, ", "))
+}
+
 // List returns active sessions ordered by last_activity_at DESC.
 func (s *SessionService) List(ctx context.Context, params db.ListParams, filter SessionFilter) ([]SessionDTO, *string, error) {
-	if filter.Kind != "" && filter.Kind != "code" && filter.Kind != "chat" && filter.Kind != "force" {
-		return nil, nil, validationErr("kind must be code, chat or force")
+	if filter.Kind != "" && filter.Kind != "force" {
+		if _, err := agent.ForKind(filter.Kind); err != nil {
+			return nil, nil, validationErr("kind must be code, chat, force or vibe")
+		}
 	}
 	items, next, err := s.q.ListSessions(ctx, params, db.SessionFilter{
 		WorkspaceID: filter.WorkspaceID,
@@ -384,14 +407,14 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 		}
 		sess.ModelID = m
 	}
+	profile, profileErr := agent.ForKind(sess.Kind)
 	if in.Mode != nil {
 		m := strings.TrimSpace(*in.Mode)
 		// Profile-driven (VB-0): every kind validates its modes through its
 		// agent profile; a hand-crafted PATCH cannot move a Vibe session out
-		// of plan/build/ask or widen a permission mode.
-		profile, profileErr := agent.ForKind(sess.Kind)
+		// of plan/build/ask.
 		if profileErr != nil {
-			// Force sessions keep their runtime-only rule.
+			// Force sessions keep their runtime-only rule (no profile).
 			if sess.Kind != "force" {
 				return nil, validationErr("Unsupported session kind")
 			}
@@ -399,7 +422,7 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 				return nil, validationErr("Force sessions must use mode force")
 			}
 		} else if !profile.AllowsMode(m) {
-			return nil, validationErr("%s sessions use mode %s", sess.Kind, strings.Join(profile.AllowedModes, ", "))
+			return nil, validationErr("%s", profileModeError(sess.Kind, profile))
 		}
 		sess.Mode = m
 	}
@@ -415,11 +438,11 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 		if !permissionModes[p] {
 			return nil, validationErr("permission_mode must be folder_jail, read_only, extended_path or full_disk")
 		}
-		// Vibe rule 1 (VB-0): folder jail only — refused here, not just at
-		// turn time. Chat/Code keep their historic PATCH leniency; the turn
-		// route still forces chat turns to read_only.
-		if sess.Kind == "vibe" && p != "folder_jail" {
-			return nil, validationErr("vibe sessions only allow permission mode folder_jail")
+		// The profile decides which permission modes a kind may store. Chat
+		// and Force keep their historic PATCH leniency; the turn route still
+		// forces chat turns to read_only.
+		if profileErr == nil && profile.StrictPermissions && !profile.AllowsPermission(p) {
+			return nil, validationErr("%s sessions only allow permission mode %s", sess.Kind, strings.Join(profile.AllowedPermissions, ", "))
 		}
 		sess.PermissionMode = p
 	}
@@ -455,7 +478,7 @@ func (s *SessionService) ApprovePlan(ctx context.Context, id string) (*SessionDT
 		}
 		return nil, err
 	}
-	if sess.Kind != "vibe" {
+	if profile, profileErr := agent.ForKind(sess.Kind); profileErr != nil || !profile.RequiresPlanApproval {
 		return nil, validationErr("Only Vibe sessions have a plan approval")
 	}
 	if sess.PlanApprovedAt != nil {
@@ -469,6 +492,12 @@ func (s *SessionService) ApprovePlan(ctx context.Context, id string) (*SessionDT
 	}
 	dto := toSessionDTO(sess)
 	return &dto, nil
+}
+
+// SetMode switches a session's composer mode (plan approval → build, VB-2).
+// Kind rules still apply through the profile.
+func (s *SessionService) SetMode(ctx context.Context, id, mode string) (*SessionDTO, error) {
+	return s.Update(ctx, id, UpdateSessionInput{Mode: &mode})
 }
 
 // ConvertToCode turns a Vibe session into a Code session in the same

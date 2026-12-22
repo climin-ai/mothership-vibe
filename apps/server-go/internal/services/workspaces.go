@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -292,6 +293,43 @@ func (s *WorkspaceService) Update(ctx context.Context, id string, in UpdateWorks
 	}
 	if err := s.q.UpdateWorkspace(ctx, w); err != nil {
 		return nil, mapConstraintErr(err, "Workspace slug or path already exists")
+	}
+	dto := toWorkspaceDTO(w)
+	return &dto, nil
+}
+
+// InitGit runs `git init` in the workspace folder — only on explicit request
+// (cockpit.md C3: Vibe mode offers it with consent; it is never run
+// automatically, and TypeScript only ever calls this route). Snapshots,
+// checkpoints and Force all depend on git, so a non-git Vibe folder is
+// offered this once. A stale row (a .git that appeared) just re-detects.
+func (s *WorkspaceService) InitGit(ctx context.Context, id string) (*WorkspaceDTO, error) {
+	w, err := s.q.GetWorkspace(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, notFoundErr("Workspace not found")
+		}
+		return nil, err
+	}
+	if w.IsGitRepo {
+		return nil, conflictErr("This folder is already a git repository")
+	}
+	// Re-detect first: a stale row (a .git that appeared after the row was
+	// written) is caught up, not a conflict.
+	if _, statErr := os.Stat(filepath.Join(w.LocalPath, ".git")); statErr != nil {
+		if _, _, err := RunGit(ctx, s.gitBinary, w.LocalPath, 10*time.Second, nil, "init"); err != nil {
+			return nil, fmt.Errorf("git init in %s: %w", w.LocalPath, err)
+		}
+	}
+	isGit, branch, remote, hasPlan := s.detect(ctx, w.LocalPath)
+	w.IsGitRepo = isGit
+	w.DefaultBranch = branch
+	w.RemoteURL = remote
+	if hasPlan {
+		w.HasPlanMD = true
+	}
+	if err := s.q.UpdateWorkspace(ctx, w); err != nil {
+		return nil, mapConstraintErr(err, "Workspace could not be updated")
 	}
 	dto := toWorkspaceDTO(w)
 	return &dto, nil

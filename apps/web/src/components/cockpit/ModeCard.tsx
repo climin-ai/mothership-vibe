@@ -12,8 +12,6 @@ export interface ModeCardProps {
   bestFor: string;
   shortcutKey: '1' | '2' | '3';
   icon: ReactNode;
-  disabled?: boolean;
-  badge?: string;
   busy?: boolean;
   onStart: () => void;
   /** C1: the mode's most recent session title, for the `Continue: <name>` link. */
@@ -26,8 +24,8 @@ export interface ModeCardProps {
  * Large Cockpit mode card (DESIGN.md §5.15, cockpit.md §4).
  *
  * Uses one clear primary button with an explicit accessible name (`Start Chat
- * mode`, etc.) and keeps disabled modes (Vibe before VB-0) paired with a
- * neutral text badge rather than color alone.
+ * mode`, etc.). All three modes are live; the button shows a busy state while
+ * the mode start is in flight.
  */
 export function ModeCard({
   id,
@@ -36,8 +34,6 @@ export function ModeCard({
   bestFor,
   shortcutKey,
   icon,
-  disabled = false,
-  badge,
   busy = false,
   onStart,
   continueLabel = null,
@@ -46,10 +42,8 @@ export function ModeCard({
   return (
     <div
       data-mode-card={id}
-      data-disabled={disabled ? 'true' : undefined}
       className={cn(
-        'flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-highlight transition-colors duration-150',
-        disabled ? 'opacity-75' : 'hover:bg-muted',
+        'flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-highlight transition-colors duration-150 hover:bg-muted',
       )}
     >
       <div className="flex flex-col gap-3">
@@ -61,11 +55,6 @@ export function ModeCard({
             {icon}
           </span>
           <div className="flex items-center gap-1.5">
-            {badge ? (
-              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                {badge}
-              </span>
-            ) : null}
             <kbd
               aria-hidden="true"
               className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
@@ -85,17 +74,17 @@ export function ModeCard({
       <div className="flex flex-col gap-1.5">
         <Button
           type="button"
-          variant={disabled ? 'outline' : 'default'}
+          variant="default"
           size="sm"
-          disabled={disabled || busy}
+          disabled={busy}
           aria-label={`Start ${title} mode`}
           onClick={onStart}
           className="w-full justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {busy ? 'Starting…' : disabled ? 'Coming soon' : 'Start'}
+          {busy ? 'Starting…' : 'Start'}
         </Button>
         <div className="flex min-h-5 items-center justify-center">
-          {!disabled && continueLabel && onContinue ? (
+          {continueLabel && onContinue ? (
             <button
               type="button"
               data-mode-card-continue={id}

@@ -319,13 +319,22 @@ export function SessionProvider({
 
     setActiveSessionId((current) => {
       const currentSession = sessions.find((session) => session.id === current);
-      if (currentSession?.kind === 'code' && currentSession.workspace_id === workspaceId) {
+      // A workspace-bound session of any kind (code OR vibe) stays selected;
+      // only a foreign session is replaced by the workspace's first one.
+      if (
+        currentSession &&
+        currentSession.kind !== 'chat' &&
+        currentSession.workspace_id === workspaceId
+      ) {
         return current;
       }
 
       return (
-        sessions.find((session) => session.kind === 'code' && session.workspace_id === workspaceId)
-          ?.id ?? null
+        sessions.find(
+          (session) =>
+            (session.kind === 'code' || session.kind === 'vibe') &&
+            session.workspace_id === workspaceId,
+        )?.id ?? null
       );
     });
   }, [workspaceId, sessions, appMode]);
@@ -341,7 +350,9 @@ export function SessionProvider({
     [sessions, activeSessionId],
   );
   const codeSessions = useMemo(
-    () => sessions.filter((session) => session.kind === 'code'),
+    // VB-0: the project tree lists Code and Vibe sessions (a Vibe session
+    // lives in the workspace like a Code one).
+    () => sessions.filter((session) => session.kind === 'code' || session.kind === 'vibe'),
     [sessions],
   );
   const chatSessions = useMemo(
@@ -361,7 +372,11 @@ export function SessionProvider({
     }
 
     const current = sessions.find((session) => session.id === activeSessionId);
-    if (current?.kind === 'code' && (!workspaceId || current.workspace_id === workspaceId)) return;
+    // A workspace-bound session of any kind (code OR vibe) stays selected —
+    // VB-0: a vibe selection must not snap back to the code session.
+    if (current && current.kind !== 'chat' && (!workspaceId || current.workspace_id === workspaceId)) {
+      return;
+    }
     const latestCode = workspaceId
       ? codeSessions.find((session) => session.workspace_id === workspaceId)
       : undefined;
@@ -433,12 +448,14 @@ export function SessionProvider({
       const target = sessions.find((session) => session.id === sessionId);
       overviewModeRef.current = false;
       addOpenTab(sessionId);
+      // The app mode follows the kind (VB-0): code and vibe sessions share the
+      // workspace canvas — each kind's own sync effect then keeps it selected.
       if (target?.kind === 'chat') {
         setAppMode('chat');
         setActiveSessionId(sessionId);
         return;
       }
-      if (target?.kind === 'code') {
+      if (target?.kind === 'code' || target?.kind === 'vibe') {
         setAppMode('code');
         if (target.workspace_id) selectWorkspace(target.workspace_id);
       }

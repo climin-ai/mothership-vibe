@@ -1,4 +1,14 @@
-import { Check, ChevronRight, Code, Eye, Lightbulb, List, Package, Send } from '@neaticons/react';
+import {
+  Check,
+  ChevronRight,
+  Code,
+  Eye,
+  GitBranch,
+  Lightbulb,
+  List,
+  Package,
+  Send,
+} from '@neaticons/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +49,15 @@ export interface VibeShellProps {
   onOpenInCode: () => void;
   showDetails: boolean;
   onShowDetailsChange: (show: boolean) => void;
+  /** C3: the workspace is not a git repo — offer `git init` with consent. */
+  gitOffer?: {
+    workspaceName: string;
+    busy?: boolean;
+    /** Runs `git init` — only ever on this button's consent. */
+    onInit: () => void;
+    /** Declines for this visit. */
+    onDismiss: () => void;
+  } | null;
   className?: string;
 }
 
@@ -50,9 +69,16 @@ export function VibeShell({
   onOpenInCode,
   showDetails,
   onShowDetailsChange,
+  gitOffer = null,
   className,
 }: VibeShellProps) {
-  const steps: Array<{ key: VibeStep; label: string; detail: string; icon: typeof Lightbulb; state: 'done' | 'active' | 'todo' | 'later' }> = [
+  const steps: Array<{
+    key: VibeStep;
+    label: string;
+    detail: string;
+    icon: typeof Lightbulb;
+    state: 'done' | 'active' | 'todo' | 'later';
+  }> = [
     (() => {
       const meta = STEP_META.idea;
       return {
@@ -70,7 +96,12 @@ export function VibeShell({
         label: meta.label,
         detail: meta.detail,
         icon: meta.icon,
-        state: step === 'plan' ? ('active' as const) : step === 'idea' ? ('todo' as const) : ('done' as const),
+        state:
+          step === 'plan'
+            ? ('active' as const)
+            : step === 'idea'
+              ? ('todo' as const)
+              : ('done' as const),
       };
     })(),
     (() => {
@@ -80,11 +111,23 @@ export function VibeShell({
         label: meta.label,
         detail: meta.detail,
         icon: meta.icon,
-        state: step === 'build' ? ('active' as const) : 'todo' as const,
+        state: step === 'build' ? ('active' as const) : ('todo' as const),
       };
     })(),
-    { key: 'preview', label: 'Preview', detail: 'Opens with the first build run', icon: Eye, state: 'later' },
-    { key: 'ship', label: 'Ship', detail: 'Safety review before anything leaves', icon: Send, state: 'later' },
+    {
+      key: 'preview',
+      label: 'Preview',
+      detail: 'Opens with the first build run',
+      icon: Eye,
+      state: 'later',
+    },
+    {
+      key: 'ship',
+      label: 'Ship',
+      detail: 'Safety review before anything leaves',
+      icon: Send,
+      state: 'later',
+    },
   ];
 
   return (
@@ -111,7 +154,8 @@ export function VibeShell({
               className={cn(
                 'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-medium',
                 entry.state === 'done' && 'border-success-border bg-success-bg text-success-text',
-                entry.state === 'active' && 'border-primary-border bg-primary text-primary-foreground',
+                entry.state === 'active' &&
+                  'border-primary-border bg-primary text-primary-foreground',
                 entry.state === 'todo' && 'border-border bg-muted text-muted-foreground',
                 entry.state === 'later' && 'border-border bg-muted text-muted-foreground',
               )}
@@ -138,20 +182,47 @@ export function VibeShell({
                   </span>
                 ) : null}
               </span>
-              <span className="block truncate text-micro text-muted-foreground">{entry.detail}</span>
+              <span className="block truncate text-micro text-muted-foreground">
+                {entry.detail}
+              </span>
             </span>
           </li>
         ))}
       </ol>
 
       <div className="flex flex-col gap-2">
-        {step === 'plan' && !planApproved ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled={streaming}
-            onClick={onApprovePlan}
+        {gitOffer ? (
+          <div
+            data-git-init-offer
+            role="status"
+            className="rounded-md border border-warning-border bg-warning-bg p-3"
           >
+            <p className="flex items-center gap-1.5 text-ui font-medium text-warning-text">
+              <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>Set up git for {gitOffer.workspaceName}?</span>
+            </p>
+            <p className="mt-1 text-micro text-muted-foreground">
+              Snapshots and checkpoints (your undo) depend on git. This runs{' '}
+              <span className="font-mono text-code">git init</span> in the folder — nothing else.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button type="button" size="xs" disabled={gitOffer.busy} onClick={gitOffer.onInit}>
+                {gitOffer.busy ? 'Initializing…' : 'Initialize git'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={gitOffer.busy}
+                onClick={gitOffer.onDismiss}
+              >
+                Not now
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {step === 'plan' && !planApproved ? (
+          <Button type="button" size="sm" disabled={streaming} onClick={onApprovePlan}>
             <Check aria-hidden="true" className="size-4" />
             <span>Approve plan &amp; build</span>
           </Button>

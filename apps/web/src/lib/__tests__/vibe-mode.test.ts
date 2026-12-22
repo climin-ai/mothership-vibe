@@ -68,6 +68,23 @@ describe('VB-0: Vibe mode — the third session kind', () => {
     const client = source('lib/api.ts');
     expect(client).toContain('plan/approve');
     expect(client).toContain('/convert');
+    // C3: the consent offer's executor.
+    expect(client).toContain('gitInit: (id: string)');
+    expect(client).toContain('/git/init');
+  });
+
+  it('offers git init on a non-git vibe folder, only on consent (C3)', () => {
+    const shell = source('components/canvas/VibeShell.tsx');
+    // The offer renders as a status card with an explicit Initialize git
+    // consent button and a Not now decline; nothing auto-runs.
+    expect(shell).toContain('data-git-init-offer');
+    expect(shell).toContain('Initialize git');
+    expect(shell).toContain('Not now');
+    expect(shell).toContain('gitOffer = null');
+    const workspace = source('components/canvas/AgentWorkspace.tsx');
+    // The offer only exists for vibe sessions on a non-git workspace.
+    expect(workspace).toContain('!isVibeMode || !activeWorkspace || activeWorkspace.is_git_repo');
+    expect(workspace).toContain('.gitInit(activeWorkspace.id)');
   });
 
   it('the one-time welcome explains scope and undo, stored locally', () => {

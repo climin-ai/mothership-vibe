@@ -316,7 +316,23 @@ Small key-value store for app-level settings that must survive across the SPA an
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 
-### 2.16 `messages_fts` (FTS5 virtual table)
+### 2.16 `plans` (VB-2)
+Vibe plan proposals (migration `022`): every Vibe plan-mode turn proposes the validated plan block; approval stamps `sessions.plan_approved_at` and switches the mode to build. Edits save as a NEW version; the original proposal stays.
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Unique plan ID. |
+| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Owning Vibe session. |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK (version > 0)` | Per-session monotonic version (edits bump it). |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','approved','rejected'))` | Proposal lifecycle. |
+| `plan_json` | `TEXT` | `NOT NULL` | The validated plan block: `{ goal, steps[{id,title,detail,files[],risk}], assumptions[], questions[] }`. |
+| `done_steps` | `TEXT` | `NOT NULL DEFAULT '[]' CHECK (done_steps <> '')` | JSON array of done step ids (the approved plan's checkboxes). |
+| `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
+| `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
+
+Index: `idx_plans_session ON plans(session_id, version DESC)` — the latest plan for a session (the PlanCard's source).
+
+### 2.17 `messages_fts` (FTS5 virtual table)
 Full-text search over session messages powering the sidebar `Search sessions…`.
 
 ```sql
@@ -804,11 +820,11 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 012 | `create_pull_requests` | `pull_requests` table + indexes |
 | 013 | `create_attachments` | `attachments` table + 2 indexes |
 | 014 | `add_session_continuation` | `sessions.parent_session_id`, `sessions.compacted_at`, `idx_sessions_parent` (`/compact` continuations) |
-| 015 | `create_messages_fts` | §2.16 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
+| 015 | `create_messages_fts` | §2.17 `messages_fts` FTS5 virtual table, the three `messages` sync triggers (`trg_messages_fts_ai`/`_ad`/`_au`) and the `rebuild` backfill |
 | 016 | `create_force_tables` (P5.1) | `force_runs`, `force_members`, `force_board`, `force_tasks` + their indexes (`idx_force_*`); then table rebuilds (`Rebuild: true`): `sessions` gains `force_run_id`/`force_role`/`branch_name`/`worktree_path` and the `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))`; `runs` gains `force_run_id` + `idx_runs_force_run`. The Force tool names, `approval_status` and `sandbox_layer` already shipped in 007, so `tool_calls` is not rebuilt |
 | 017 | `force_ranks_and_verifier` (P5.10) | Force ranks + captain verifier: `force_runs.verdict` (`pass`/`fail`, `NULL` until reported); table rebuilds (`Rebuild: true`) of `force_members` (roles `major`/`captain`/`private`, `CHECK (role <> 'private' OR (branch_name IS NOT NULL AND worktree_path IS NOT NULL))`, rows migrated `coordinator`→`major`, `worker-N`→`private-N`), `sessions` (`force_role` CHECK widened to the new ranks; titles `Coordinator`→`Major`, `worker-N`→`private-N`; session indexes recreated) and `tool_calls` (accepts the captain's `branch_diff` and `verify_report` tools); `force_board` agent/mentions rewritten to the new handles for existing runs |
 | 021 | `vibe_session_kind` (VB-0) | Table rebuild (`Rebuild: true`) of `sessions` widening `kind IN ('code','chat','force','vibe')` and adding `plan_approved_at` (the Vibe plan gate); straight pass-through copy, session indexes recreated |
-| 022 *(planned)* | `create_plans` | vibe.md VB-2 — `plans` table (approved plans + step progress) |
+| 022 | `create_plans` (VB-2) | `plans` table (§2.16: session_id/version/status/plan_json/done_steps) + `idx_plans_session` |
 | 023 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
 | 024 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
 | 025 *(planned)* | `seed_usage_settings` | cockpit.md C2 — `app_settings` keys for usage retention (idempotent `INSERT OR IGNORE`) |

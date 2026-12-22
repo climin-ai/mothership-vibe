@@ -20,8 +20,14 @@ type Profile struct {
 	// Permission mode the session starts with.
 	DefaultPermission string
 	// Permission modes the kind may ever run under. The turn route forces the
-	// mode into this set — a hand-crafted request cannot widen it.
+	// mode into this set — a hand-crafted request cannot widen it (Chat:
+	// read_only, Vibe: folder_jail, Code: every mode).
 	AllowedPermissions []string
+	// Whether create/PATCH rejects a requested permission mode outside
+	// AllowedPermissions. Vibe is strict (folder_jail from creation); Chat
+	// and Code keep their historic leniency (Chat turns are still forced to
+	// read_only regardless of the stored value; Code allows every mode).
+	StrictPermissions bool
 	// Composer modes the kind accepts.
 	AllowedModes []string
 	// Mode a new session starts in.
@@ -33,6 +39,14 @@ type Profile struct {
 	AskLevel string
 	// Response style for summaries (VB-1 wires the prompts; Vibe is "plain").
 	SummaryStyle string
+	// Whether a session of this kind must be bound to a workspace.
+	RequiresWorkspace bool
+	// Whether build turns refuse to run until the plan is approved
+	// (VB-0's minimal gate; VB-2 extends it with plan storage).
+	RequiresPlanApproval bool
+	// Whether shell execution is disabled unless a sandbox layer is engaged
+	// (Vibe rule 6; enforced per turn in the chat route).
+	RequiresSandboxForShell bool
 }
 
 // CodeModes are the composer modes a Code session may use.
@@ -48,33 +62,41 @@ var profiles = map[string]Profile{
 		// route forces every chat turn to read_only regardless.
 		DefaultPermission:  "folder_jail",
 		AllowedPermissions: []string{"read_only"},
+		StrictPermissions:  false,
 		AllowedModes:       []string{"chat"},
 		DefaultMode:        "chat",
 		MaxSteps:           ChatMaxSteps,
 		AskLevel:           "never",
 		SummaryStyle:       "chat",
+		RequiresWorkspace:  false,
 	},
 	"code": {
 		Kind:               "code",
 		ToolNames:          nil,
 		DefaultPermission:  "folder_jail",
 		AllowedPermissions: []string{"folder_jail", "read_only", "extended_path", "full_disk"},
+		StrictPermissions:  true,
 		AllowedModes:       CodeModes,
 		DefaultMode:        "build",
 		MaxSteps:           0,
 		AskLevel:           "normal",
 		SummaryStyle:       "developer",
+		RequiresWorkspace:  true,
 	},
 	"vibe": {
-		Kind:               "vibe",
-		ToolNames:          nil,
-		DefaultPermission:  "folder_jail",
-		AllowedPermissions: []string{"folder_jail"},
-		AllowedModes:       []string{"plan", "build", "ask"},
-		DefaultMode:        "plan",
-		MaxSteps:           0,
-		AskLevel:           "ask_a_lot",
-		SummaryStyle:       "plain",
+		Kind:                    "vibe",
+		ToolNames:               nil,
+		DefaultPermission:       "folder_jail",
+		AllowedPermissions:      []string{"folder_jail"},
+		StrictPermissions:       true,
+		AllowedModes:            []string{"plan", "build", "ask"},
+		DefaultMode:             "plan",
+		MaxSteps:                0,
+		AskLevel:                "ask_a_lot",
+		SummaryStyle:            "plain",
+		RequiresWorkspace:       true,
+		RequiresPlanApproval:    true,
+		RequiresSandboxForShell: true,
 	},
 }
 

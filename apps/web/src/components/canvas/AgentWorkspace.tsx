@@ -3,6 +3,8 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { MessageScroller } from '@/components/agents/message-scroller';
 import type {
+  PlanDto,
+  PlanStepDto,
   AttachmentMetadata,
   PermissionMode,
   ReasoningEffort,
@@ -45,6 +47,7 @@ import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { VibeShell, currentVibeStep } from '@/components/canvas/VibeShell';
+import { PlanCard } from '@/components/canvas/PlanCard';
 import { hasSeenVibeWelcome, VibeWelcomeDialog } from '@/components/modals/VibeWelcomeDialog';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
@@ -227,7 +230,12 @@ function AgentCanvas({
   // P2.10: turn snapshots per run id, refreshed after each settled run and
   // updated in place when a turn is reverted.
   const [turnSnapshots, setTurnSnapshots] = useState(initialTurnSnapshots);
-  const { activeWorkspace, system, openInspector } = useWorkspaceStore();
+  const {
+    activeWorkspace,
+    system,
+    openInspector,
+    refresh: refreshWorkspaces,
+  } = useWorkspaceStore();
   const {
     activeSession,
     selectedProvider,
@@ -1086,6 +1094,99 @@ function AgentCanvas({
     }
   }, [activeSession, refreshSessions]);
 
+  // VB-2: the session's current plan — refetched after every card action so
+  // the override card shows approved/rejected/new-version state live.
+  const [currentPlan, setCurrentPlan] = useState<PlanDto | null>(null);
+  const refreshCurrentPlan = useCallback(() => {
+    const sessionId = activeSession?.id;
+    if (!sessionId) return;
+    void api.sessions
+      .plan(sessionId)
+      .then((plan) => setCurrentPlan(plan ?? null))
+      .catch(() => setCurrentPlan(null));
+  }, [activeSession?.id]);
+  useEffect(() => {
+    setCurrentPlan(null);
+    refreshCurrentPlan();
+  }, [activeSession?.id, refreshCurrentPlan]);
+
+  /** VB-2: PlanCard actions — Go owns every decision (docs/API.md §6.20). */
+  const handlePlanAction = useCallback(
+    (
+      action: 'approve' | 'reject' | 'edit' | 'ask' | 'progress',
+      planId: string,
+      steps?: PlanStepDto[],
+      question?: string,
+      stepId?: string,
+      done?: boolean,
+    ): void => {
+      const sessionId = activeSession?.id;
+      if (!sessionId) return;
+      if (action === 'approve') {
+        void api.sessions
+          .planApprove(sessionId, planId)
+          .then(() => {
+            toast.success('Plan approved — building now.');
+            refreshCurrentPlan();
+            return refreshSessions();
+          })
+          .catch((caught) => {
+            toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
+          });
+        return;
+      }
+      if (action === 'reject') {
+        void api.sessions
+          .planReject(sessionId, planId)
+          .then(() => {
+            toast.success('Plan rejected — nothing was changed.');
+            refreshCurrentPlan();
+          })
+          .catch((caught) => {
+            toast.error(caught instanceof Error ? caught.message : 'Could not reject the plan.');
+          });
+        return;
+      }
+      if (action === 'edit' && steps) {
+        void api.sessions
+          .planEdit(sessionId, { plan_id: planId, steps })
+          .then(() => {
+            toast.success('Plan updated — a new version is ready to approve.');
+            refreshCurrentPlan();
+          })
+          .catch((caught) => {
+            toast.error(caught instanceof Error ? caught.message : 'Could not save the plan edit.');
+          });
+        return;
+      }
+      if (action === 'ask' && question) {
+        // A question becomes the next prompt — the guided flow continues.
+        setInput(question);
+        window.requestAnimationFrame(() => {
+          document.getElementById('composer-input')?.focus();
+        });
+        return;
+      }
+      if (action === 'progress' && stepId !== undefined) {
+        void api.sessions
+          .plan(sessionId)
+          .then((plan) => {
+            if (!plan) return;
+            const current = new Set(plan.done_steps);
+            const nextDone = new Set(current);
+            if (done) nextDone.add(stepId);
+            else nextDone.delete(stepId);
+            refreshCurrentPlan();
+            return api.sessions.planProgress(sessionId, planId, [...nextDone]);
+          })
+          .catch((caught) => {
+            toast.error(caught instanceof Error ? caught.message : 'Could not save the step.');
+          });
+      }
+    },
+    [activeSession?.id, refreshSessions],
+  );
+
   /** VB-0: "Open in Code mode" — vibe → code in place, history kept. */
   const openInCodeMode = useCallback(async (): Promise<void> => {
     if (!activeSession || activeSession.kind !== 'vibe') return;
@@ -1093,68 +1194,120 @@ function AgentCanvas({
     if (converted) toast.success('Opened in Code mode — history and checkpoints kept.');
   }, [activeSession, convertVibeToCode]);
 
+  // C3: a non-git Vibe folder is offered `git init` — once per session visit,
+  // only on the offer button's consent (Go runs it, never the UI).
+  const [gitOfferDismissed, setGitOfferDismissed] = useState(false);
+  const [gitInitBusy, setGitInitBusy] = useState(false);
+  useEffect(() => {
+    setGitOfferDismissed(false);
+  }, [activeWorkspace?.id]);
+  const gitOffer = useMemo(() => {
+    if (!isVibeMode || !activeWorkspace || activeWorkspace.is_git_repo) return null;
+    if (gitOfferDismissed) return null;
+    return {
+      workspaceName: activeWorkspace.name,
+      busy: gitInitBusy,
+      onInit: () => {
+        if (gitInitBusy) return;
+        setGitInitBusy(true);
+        api.workspaces
+          .gitInit(activeWorkspace.id)
+          .then(() => {
+            toast.success('Git repository initialized — snapshots and checkpoints are on.');
+            void refreshWorkspaces();
+          })
+          .catch((caught) => {
+            toast.error(caught instanceof Error ? caught.message : 'Could not initialize git.');
+            // A stale row (the folder is already a repo) clears the offer.
+            void refreshWorkspaces();
+          })
+          .finally(() => setGitInitBusy(false));
+      },
+      onDismiss: () => setGitOfferDismissed(true),
+    };
+  }, [isVibeMode, activeWorkspace, gitOfferDismissed, gitInitBusy, refreshWorkspaces]);
+
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      {isVibeMode ? (
-        <VibeShell
-          step={currentVibeStep({
-            hasMessages: messages.length > 0,
-            mode: activeSession?.mode ?? 'plan',
-            planApproved: Boolean(activeSession?.plan_approved_at),
-          })}
-          planApproved={Boolean(activeSession?.plan_approved_at)}
-          streaming={streaming}
-          onApprovePlan={() => void approveVibePlan()}
-          onOpenInCode={() => void openInCodeMode()}
-          showDetails={showToolDetails}
-          onShowDetailsChange={setShowToolDetails}
-          className="w-60 shrink-0 border-e border-border p-3"
-        />
-      ) : null}
-      <MessageScroller
-        viewportRef={scrollContainerRef}
-        followOutput
-        busy={streaming}
-        label="Agent conversation"
-        jumpButton
-        navigation="rail"
-        navigationLabel="Message navigation"
-        className="min-h-0 min-w-0 flex-1"
-        viewportClassName="min-h-0 min-w-0 w-full flex-1"
-      >
-        <AgentFeed
-          messages={messages as UIMessage[]}
-          status={status}
-          onQuickStart={disabled ? undefined : submit}
-          disabled={disabled || streaming}
-          attachments={sessionAttachments}
-          shellAvailable={shell.available}
-          shellLabel={shell.label}
-          chatMode={isChatMode}
-          onSendToDocument={isChatMode ? onSendToDocument : undefined}
-          workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
-          turnSnapshots={turnSnapshots}
-          onTurnReverted={handleTurnReverted}
-          liveCitations={streaming ? liveCitations : []}
-          liveAutoCompact={streaming ? liveAutoCompact : null}
-          onForkMessage={(cut) => void forkFromMessage(cut)}
-          vibeMode={isVibeMode}
-          showToolDetails={showToolDetails}
-        />
-
-        {!isChatMode ? (
-          <div
-            className={cn(
-              'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
-              CANVAS_MAX_WIDTH,
-            )}
-          >
-            <ForceSummaryCard />
-          </div>
+        {isVibeMode ? (
+          <VibeShell
+            step={currentVibeStep({
+              hasMessages: messages.length > 0,
+              mode: activeSession?.mode ?? 'plan',
+              planApproved: Boolean(activeSession?.plan_approved_at),
+            })}
+            planApproved={Boolean(activeSession?.plan_approved_at)}
+            streaming={streaming}
+            onApprovePlan={() => void approveVibePlan()}
+            onOpenInCode={() => void openInCodeMode()}
+            showDetails={showToolDetails}
+            onShowDetailsChange={setShowToolDetails}
+            gitOffer={gitOffer}
+            className="w-60 shrink-0 border-e border-border p-3"
+          />
         ) : null}
-      </MessageScroller>
+        <MessageScroller
+          viewportRef={scrollContainerRef}
+          followOutput
+          busy={streaming}
+          label="Agent conversation"
+          jumpButton
+          navigation="rail"
+          navigationLabel="Message navigation"
+          className="min-h-0 min-w-0 flex-1"
+          viewportClassName="min-h-0 min-w-0 w-full flex-1"
+        >
+          <AgentFeed
+            messages={messages as UIMessage[]}
+            status={status}
+            onQuickStart={disabled ? undefined : submit}
+            disabled={disabled || streaming}
+            attachments={sessionAttachments}
+            shellAvailable={shell.available}
+            shellLabel={shell.label}
+            chatMode={isChatMode}
+            onSendToDocument={isChatMode ? onSendToDocument : undefined}
+            workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
+            turnSnapshots={turnSnapshots}
+            onTurnReverted={handleTurnReverted}
+            liveCitations={streaming ? liveCitations : []}
+            liveAutoCompact={streaming ? liveAutoCompact : null}
+            onForkMessage={(cut) => void forkFromMessage(cut)}
+            onPlanAction={handlePlanAction}
+            planOverride={currentPlan}
+            vibeMode={isVibeMode}
+            showToolDetails={showToolDetails}
+          />
+
+          {!isChatMode ? (
+            <div
+              className={cn(
+                'mx-auto flex w-full flex-col gap-4 px-6 pb-4 sm:px-8',
+                CANVAS_MAX_WIDTH,
+              )}
+            >
+              <ForceSummaryCard />
+            </div>
+          ) : null}
+        </MessageScroller>
       </div>
+
+      {isVibeMode && currentPlan ? (
+        <div className={cn('mx-auto w-full px-6 pb-2 sm:px-8', CANVAS_MAX_WIDTH)}>
+          <PlanCard
+            plan={currentPlan}
+            streaming={streaming}
+            onApprove={() => handlePlanAction('approve', currentPlan.id)}
+            onReject={() => handlePlanAction('reject', currentPlan.id)}
+            onSaveEdit={(steps) => handlePlanAction('edit', currentPlan.id, steps)}
+            onAsk={(question) => handlePlanAction('ask', currentPlan.id, undefined, question)}
+            onToggleStep={(stepId, stepDone) =>
+              handlePlanAction('progress', currentPlan.id, undefined, undefined, stepId, stepDone)
+            }
+          />
+        </div>
+      ) : null}
 
       {compactNotice?.event === 'compact_recommended' ? (
         <div

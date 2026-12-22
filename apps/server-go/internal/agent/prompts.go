@@ -22,15 +22,24 @@ type PromptOptions struct {
 	PermissionMode string // folder_jail | read_only | extended_path | full_disk
 	ToolNames      []string
 	AgentsMD       string
-	Now            time.Time
+	// SessionKind picks the profile flavour (chat | code | vibe, VB-0); the
+	// vibe kind adds the plain-language summary block (VB-1) to the dynamic
+	// part so the static prefix keeps its prompt-cache hits.
+	SessionKind string
+	Now         time.Time
 }
+
+// vibeSummaryMarker is the fixed line the model ends a Vibe turn with so Go
+// can lift the summary into a data-summary chunk (VB-1). Missing block = the
+// normal message stands (graceful fallback).
+const vibeSummaryMarker = "--- summary ---"
 
 // BuildSystemPrompt returns (staticPart, dynamicPart).
 //
 // The static part is identical across turns for the same mode/tools, so it
 // forms a stable prefix that providers can prompt-cache. Everything that
-// changes per turn (date, cwd, branch, permission, AGENTS.md) goes into the
-// dynamic part appended after it.
+// changes per turn (date, cwd, branch, permission, AGENTS.md, vibe summary
+// instructions) goes into the dynamic part appended after it.
 func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	var static strings.Builder
 	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
@@ -104,6 +113,29 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 	dynamic.WriteString("- Mode: " + mode + "\n")
 	if opts.PermissionMode != "" {
 		dynamic.WriteString("- Permission mode: " + opts.PermissionMode + "\n")
+	}
+	if strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe") {
+		// VB-1: the plain-language summary contract — dynamic, so the static
+		// prefix stays cacheable. The marker line is what Go looks for when
+		// lifting the summary into the data-summary chunk.
+		dynamic.WriteString(`
+End-of-turn summary (required): in the user's words, no jargon. End your reply with exactly this block:
+
+` + vibeSummaryMarker + `
+changed: <what you did, one line>
+why: <why it mattered to their request>
+check: <one thing they can look at to see it worked>
+`)
+		if mode == "plan" {
+			// VB-2: a plan-mode turn proposes the structured plan Go validates
+			// (goal + steps with files and risks) before the user approves it.
+			dynamic.WriteString(`
+This turn proposes a plan. End your reply with exactly this block (valid JSON, one line or pretty-printed):
+
+` + PlanMarker + `
+{"goal": "<what the plan achieves>", "steps": [{"id": "s1", "title": "<short title>", "detail": "<what happens>", "files": ["path/in/project"], "risk": "low|medium|high"}], "assumptions": ["<anything you assumed>"], "questions": ["<anything you need answered>"]}
+`)
+		}
 	}
 	if md := strings.TrimSpace(opts.AgentsMD); md != "" {
 		dynamic.WriteString("\nAGENTS.md (workspace instructions):\n")

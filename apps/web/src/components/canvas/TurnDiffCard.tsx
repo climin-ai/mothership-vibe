@@ -36,6 +36,8 @@ export interface TurnDiffCardProps {
   info: TurnSnapshotInfo;
   /** Called after a successful revert (so runs/diff state can refresh). */
   onReverted?: (result: RevertTurnResult) => void;
+  /** VB-1: Vibe mode shows the plain file summary first; code is a toggle. */
+  vibeMode?: boolean;
 }
 
 function turnDiffErrorMessage(caught: unknown): string {
@@ -86,13 +88,16 @@ function TurnDiffFileRow({ file }: { file: TurnDiffFile }) {
   );
 }
 
-export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProps) {
+export function TurnDiffCard({ workspaceId, info, onReverted, vibeMode = false }: TurnDiffCardProps) {
   const [diff, setDiff] = useState<TurnDiffResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // VB-1: plain summary first — the syntax-highlighted diff hides behind
+  // "Show code" in Vibe mode.
+  const [showCode, setShowCode] = useState(!vibeMode);
   const preferences = usePreferences();
 
   useEffect(() => {
@@ -225,7 +230,17 @@ export function TurnDiffCard({ workspaceId, info, onReverted }: TurnDiffCardProp
                   This diff is too large to preview here.
                 </p>
               ) : null}
-              {filesWithHunks.map((file) => (
+              {vibeMode && filesWithHunks.length > 0 ? (
+                <button
+                  type="button"
+                  aria-expanded={showCode}
+                  onClick={() => setShowCode((current) => !current)}
+                  className="mx-3 mt-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {showCode ? 'Hide code' : 'Show code'}
+                </button>
+              ) : null}
+              {showCode && filesWithHunks.map((file) => (
                 <div key={file.path} className="px-3 pb-3 pt-2">
                   <FileDiff
                     file={file.path}

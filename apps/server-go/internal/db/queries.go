@@ -2225,3 +2225,84 @@ func (q *Queries) CompleteForceTask(ctx context.Context, taskID, memberID, statu
 	}
 	return nil
 }
+
+// PlanRecord is one structured plan proposal (vibe.md VB-2).
+type PlanRecord struct {
+	ID        string
+	SessionID string
+	Version   int
+	Status    string // proposed | approved | rejected
+	PlanJSON  string
+	DoneSteps string // JSON array of done step ids
+	CreatedAt string
+	UpdatedAt string
+}
+
+// CreatePlan stores a newly proposed plan; version = the session's max + 1.
+func (q *Queries) CreatePlan(ctx context.Context, p *PlanRecord) error {
+	var maxVersion int
+	if err := q.db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(version), 0) FROM plans WHERE session_id = ?`, p.SessionID,
+	).Scan(&maxVersion); err != nil {
+		return err
+	}
+	p.Version = maxVersion + 1
+	if p.Status == "" {
+		p.Status = "proposed"
+	}
+	if p.DoneSteps == "" {
+		p.DoneSteps = "[]"
+	}
+	now := nowUTC()
+	if p.CreatedAt == "" {
+		p.CreatedAt = now
+	}
+	p.UpdatedAt = now
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO plans (id, session_id, version, status, plan_json, done_steps, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.SessionID, p.Version, p.Status, p.PlanJSON, p.DoneSteps, p.CreatedAt, p.UpdatedAt)
+	return err
+}
+
+func scanPlan(row interface{ Scan(...any) error }) (*PlanRecord, error) {
+	var p PlanRecord
+	err := row.Scan(&p.ID, &p.SessionID, &p.Version, &p.Status, &p.PlanJSON, &p.DoneSteps, &p.CreatedAt, &p.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &p, nil
+}
+
+// LatestPlan returns the session's newest plan by version.
+func (q *Queries) LatestPlan(ctx context.Context, sessionID string) (*PlanRecord, error) {
+	row := q.db.QueryRowContext(ctx, `
+		SELECT id, session_id, version, status, plan_json, done_steps, created_at, updated_at
+		FROM plans WHERE session_id = ? ORDER BY version DESC LIMIT 1`, sessionID)
+	return scanPlan(row)
+}
+
+// GetPlan returns one plan row.
+func (q *Queries) GetPlan(ctx context.Context, id string) (*PlanRecord, error) {
+	row := q.db.QueryRowContext(ctx, `
+		SELECT id, session_id, version, status, plan_json, done_steps, created_at, updated_at
+		FROM plans WHERE id = ?`, id)
+	return scanPlan(row)
+}
+
+// UpdatePlanStatus moves a plan's status (approval or rejection).
+func (q *Queries) UpdatePlanStatus(ctx context.Context, id, status string) error {
+	_, err := q.db.ExecContext(ctx, `
+		UPDATE plans SET status = ?, updated_at = ? WHERE id = ?`, status, nowUTC(), id)
+	return err
+}
+
+// UpdatePlanProgress stores the done step ids of an approved plan.
+func (q *Queries) UpdatePlanProgress(ctx context.Context, id, doneStepsJSON string) error {
+	_, err := q.db.ExecContext(ctx, `
+		UPDATE plans SET done_steps = ?, updated_at = ? WHERE id = ?`, doneStepsJSON, nowUTC(), id)
+	return err
+}

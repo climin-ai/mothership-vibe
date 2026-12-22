@@ -203,6 +203,19 @@ func (e *Emitter) DataCitation(data any) {
 	e.write(map[string]any{"type": "data-citation", "data": data})
 }
 
+// DataSummary emits the plain end-of-turn summary chunk (docs/API.md §7.1,
+// vibe.md VB-1) — Vibe mode only; Go lifts it from the model's fixed
+// "--- summary ---" block and falls back to the normal message when missing.
+func (e *Emitter) DataSummary(data any) {
+	e.write(map[string]any{"type": "data-summary", "data": data})
+}
+
+// DataPlan emits the structured plan chunk (docs/API.md §7.1, vibe.md VB-2):
+// a validated plan proposal for the session's plan approval.
+func (e *Emitter) DataPlan(data any) {
+	e.write(map[string]any{"type": "data-plan", "data": data})
+}
+
 // KeepAlive writes an SSE comment frame while the stream is paused on a
 // pending approval. Comment frames carry no event for the SDK's parser — they
 // exist to push bytes through the wire so intermediaries and browser network

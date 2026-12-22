@@ -69,6 +69,8 @@ type Deps struct {
 	Force *ForceHandler
 	// Usage aggregates token usage (nil → /usage/* return 503).
 	Usage *services.UsageService
+	// Plans owns the Vibe plan proposals (nil → /sessions/{id}/plan/* return 503).
+	Plans *services.PlansService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -111,6 +113,7 @@ func NewRouter(deps Deps) http.Handler {
 		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
 		api.Get("/workspaces/{id}/diff", workspaceDiffHandler(deps))
 		api.Post("/workspaces/{id}/revert", revertWorkspaceHandler(deps))
+		api.Post("/workspaces/{id}/git/init", initWorkspaceGitHandler(deps))
 		api.Post("/workspaces/{id}/pr", createPRHandler(deps))
 		api.Get("/workspaces/{id}/prs", listPRsHandler(deps))
 		api.Get("/workspaces/{id}/plan", workspacePlanHandler(deps))
@@ -131,7 +134,11 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/sessions/{id}/grants", listSessionGrantsHandler(deps))
 		api.Get("/sessions/{id}/export", exportSessionHandler(deps))
 		api.Post("/sessions/{id}/fork", forkSessionHandler(deps))
+		api.Get("/sessions/{id}/plan", latestSessionPlanHandler(deps))
+		api.Patch("/sessions/{id}/plan", editSessionPlanHandler(deps))
 		api.Post("/sessions/{id}/plan/approve", approveSessionPlanHandler(deps))
+		api.Post("/sessions/{id}/plan/reject", rejectSessionPlanHandler(deps))
+		api.Post("/sessions/{id}/plan/progress", sessionPlanProgressHandler(deps))
 		api.Post("/sessions/{id}/convert", convertSessionHandler(deps))
 		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
 			if deps.Chat == nil {

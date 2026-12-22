@@ -1,6 +1,6 @@
 # cockpit.md — The Cockpit (landing dashboard)
 
-**Status:** Proposal. Nothing here is built yet unless it says "already exists".
+**Status:** Proposal (binding spec) — shipped: C0–C3 and VB-0…VB-2 are built (see `PLAN.md` Phase 7); remaining Vibe features VB-3…VB-11 are tracked in `vibe.md` and `PLAN.md`.
 **Related docs:** `vibe.md` (Vibe mode, VB-0), `languages.md` (who owns what), `future-requirements.md`, `DESIGN.md`, `PRD.md`, `ARCHITECTURE.md`.
 
 **One-line summary:** The Cockpit is the first screen users see. Three big cards start Chat, Code or Vibe mode. Three small cards jump to the most-used settings: Providers, Appearance and Usage.
@@ -21,10 +21,10 @@
 
 ## 2. What exists today (checked in the repo)
 
-- `apps/web/src/App.tsx` boots the sidecar connection and then renders `WorkspacePage` directly. There is **no landing screen and no router**.
-- `WorkspacePage` shows `ChatModeWelcome` for chat sessions and `WorkspaceDetails` for code sessions. A `WelcomeTourDialog` exists for first-run.
-- Settings is a **dialog** (`SettingsDialog.tsx`), not a page. Its sections are Preferences, Appearance, Shortcuts, Providers, Models, Workspaces, Shell & Sandbox and About. It always opens on "Preferences", and the open action (`openSettings(trigger)`) takes no section argument.
-- The rail's `UsageCard` shows the **context-window percentage** only. There is **no usage tracking** of tokens, runs or cost across sessions. The PRD lists a usage dashboard as "Later" (L8).
+- C0–C3 are built (`PLAN.md` Phase 7): `apps/web/src/pages/CockpitPage.tsx` with the three live mode cards and three shortcut cards, `components/cockpit/{ModeCard,ShortcutCard,FolderPicker}.tsx`, `store/app-view-store.tsx` (`view: 'cockpit' | 'workspace'`) and the `openCockpitOnLaunch` preference.
+- Settings is a full-pane dialog (`SettingsDialog.tsx`) with sections General, Appearance, Shortcuts, AI providers, Models, Projects, Commands, Security, Usage and About; `openSettings(trigger?, section?)` opens directly on a section via the shared `SETTINGS_SECTIONS` (`lib/settings-sections.ts`).
+- Usage is real (`GET /api/v1/usage/summary`): the Usage shortcut card shows 7-day tokens + meter and Settings → Usage shows the range selector, per-day table and breakdowns. `cost` stays `null` (`unavailable`) until pricing exists.
+- The Vibe card is live since VB-0: `vibe` session kind, one-time welcome, and a non-git folder offers `git init` with consent via `POST /workspaces/{id}/git/init` (C3).
 - **Verified against the repo on 2026-12-20** — the `runs` columns, theme preference API, providers/workspaces/sessions API shapes, `openSettings`, Welcome Tour gating and card tokens are recorded at the end of section 14.
 
 ---
@@ -72,7 +72,7 @@ Each card is one large button-like surface.
 
 - **Chat:** create a chat session with no workspace and open it. Nothing else to choose.
 - **Code:** open the folder step (below), then create a code session.
-- **Vibe:** open the same folder step, then create a Vibe session. First time only, show the Vibe welcome (what it will and will not touch, and that everything can be undone). If the folder is not a git repository, offer to run `git init` with consent (VB-0).
+- **Vibe:** open the same folder step, then create a Vibe session. First time only, show the Vibe welcome (what it will and will not touch, and that everything can be undone). If the folder is not a git repository, offer to run `git init` with consent (VB-0/C3).
 
 **Folder step (Code and Vibe)**
 - A small panel listing recent workspaces, plus "Open folder…" using the native picker (the existing `pick_folder` command).
@@ -85,7 +85,8 @@ Each card is one large button-like surface.
 | :--- | :--- |
 | Ready | Normal, Start enabled |
 | No provider key | Start leads to provider setup first, then continues the chosen mode |
-| Vibe not available yet | Disabled with a "Coming soon" label until VB-0 ships |
+| Vibe first session | One-time Vibe welcome explains scope, boundaries and undo |
+| Non-git Vibe folder | Consent card offers `Initialize git` / `Not now`; `git init` runs only on consent |
 | Sidecar error | The existing connection error screen, not the Cockpit |
 
 **Keyboard:** keys 1, 2 and 3 start Chat, Code and Vibe. Tab order is the three big cards, then the three small cards.
@@ -124,7 +125,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 2. **Page.** Add `pages/CockpitPage.tsx`, with components `ModeCard`, `ShortcutCard` and `FolderPicker` (the folder step) in a new `components/cockpit/` folder. Reuse existing UI primitives and the layout shell.
 3. **Open settings at a section.** Change the settings open action to accept an optional section, and make `SettingsDialog` start on it. Verify how `openSettings` is shared (RailPanel, StatusStrip and the dialog all use it).
 4. **Data hooks.** Providers status from the providers API, theme from the theme preference, usage from the new summary endpoint (section 8), recent sessions and workspaces from the existing list endpoints.
-5. **Session creation.** Chat, Code and later Vibe call the existing create-session API with the right `kind`. After creation, switch the view to `workspace` and select the session.
+5. **Session creation.** Chat, Code and Vibe call the existing create-session API with the right `kind`. After creation, switch the view to `workspace` and select the session.
 6. **Preferences.** Add `openCockpitOnLaunch` to the preferences module, with the same guarded storage as the others.
 7. **Rail and palette.** Add the Cockpit entry to the rail and a command to the command palette.
 8. **Shared schema.** Add the usage summary schema to `packages/shared`.
@@ -132,8 +133,8 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 ### Back end (`apps/server-go`, Go)
 
 1. **Usage summary endpoint.** See section 8.
-2. **Vibe kind.** Creating a Vibe session depends on VB-0 in `vibe.md` (new `vibe` session kind and its migration).
-3. **Nothing else.** The Cockpit adds no policy and no new write paths.
+2. **Vibe kind (shipped, VB-0).** Creating a Vibe session uses the `vibe` session kind, migration and agent profile in `vibe.md`.
+3. **Git-init consent (C3).** `POST /api/v1/workspaces/{id}/git/init` runs `git init` through the workspace service only on explicit request (invalidates nothing outside the folder; already a repo is `409`). The Cockpit adds no other policy or write paths.
 
 ### Desktop shell (`apps/desktop/src-tauri`, Rust)
 
@@ -197,7 +198,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 - The Usage card shows real numbers from the summary endpoint, or `—` when there is no data.
 - Keys 1, 2 and 3 start the matching mode, and the whole screen works by keyboard and screen reader.
 - Turning off "Open Cockpit on launch" reopens the last session at startup.
-- Until VB-0 ships, the Vibe card is disabled with a "Coming soon" label.
+- Vibe starts after choosing a folder. The first Vibe session shows the one-time welcome explaining scope, boundaries and undo; a non-git folder offers `git init` and runs it only on consent.
 
 ---
 
@@ -218,7 +219,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 | C2 | Usage endpoint, Usage card and Settings Usage section | Verify `runs` fields |
 | C3 | Enable the Vibe card, Vibe welcome and `git init` offer | VB-0 in `vibe.md` |
 
-C0 and C1 can ship before Vibe mode exists.
+C0–C3 shipped; C3 shipped with VB-0. VB-1/VB-2 are also built; remaining Vibe features VB-3…VB-11 are tracked in `vibe.md` and `PLAN.md`.
 
 ---
 
@@ -245,12 +246,12 @@ C0 and C1 can ship before Vibe mode exists.
 
 Checked against the repo; the build steps in section 7 and the build order in section 12 assume these facts.
 
-- **`runs` fields** (`apps/server-go/internal/db/migrations.go` `006_create_runs` + `010`): `session_id`, `provider_id`, `model_id`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`, `context_limit`, `tokens_per_sec`, `cost_usd`, `duration_ms`, `error_code`, `created_at`. There is no `kind`/`mode` column on `runs`; `by_mode` joins `runs.session_id → sessions.kind` (`code`/`chat`/`force`; `vibe` after VB-0). `cost_usd` is recorded as `0.0` today (no price table), so `GET /api/v1/usage/summary` must return `cost: null` until pricing exists (V2.6). **No new `runs` columns are needed for C2.**
+- **`runs` fields** (`apps/server-go/internal/db/migrations.go` `006_create_runs` + `010`): `session_id`, `provider_id`, `model_id`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens`, `context_limit`, `tokens_per_sec`, `cost_usd`, `duration_ms`, `error_code`, `created_at`. There is no `kind`/`mode` column on `runs`; `by_mode` joins `runs.session_id → sessions.kind` (`code`/`chat`/`force`/`vibe`). `cost_usd` is recorded as `0.0` today (no price table), so `GET /api/v1/usage/summary` must return `cost: null` until pricing exists (V2.6). **No new `runs` columns are needed for C2.**
 - **Telemetry recording:** `POST /chat` writes the `runs` row (`CreateRun` → `FinishRun` in `internal/httpapi/chat.routes.go`) and emits `data-run` and `data-telemetry` chunks (`internal/agent/stream.go`: `DataRun`, `DataTelemetry`, `DataApproval`). Force worker runs use the same table.
 - **Theme preference** (`apps/web/src/lib/theme.ts`): `getThemePreference()` → `'dark' | 'light' | 'system'` (localStorage key `mothership.appearance`); `resolveTheme(preference, prefersDark)` → `'dark' | 'light'`. The palette name follows the resolved theme: `dark` → **Velvet**, `light` → **Glacier** (DESIGN.md §2.2/§2.3).
 - **Providers API** (`GET /api/v1/providers`): each item exposes `id`, `name`, `has_api_key` (boolean — never the key), `is_default`, `default_model`. "Connected" = at least one active provider with `has_api_key: true`; the selected provider comes from the session store (`selectedProvider`).
 - **Workspaces / sessions lists:** `GET /api/v1/workspaces` is cursor-paginated, newest `updated_at` first (`ORDER BY updated_at DESC, id DESC`); `GET /api/v1/sessions` is newest `last_activity_at` first, with `kind` and `q` filters. The "Continue" link takes the first item of `GET /sessions?limit=1`; the folder step takes `GET /workspaces?limit=20`.
-- **`openSettings`** (`apps/web/src/store/workspace-store.tsx`): `openSettings(trigger?)` stores the trigger element for focus return; it takes **no section**. `RailPanel`, the collapsed icon rail, `StatusStrip` and the command palette call it. C0 adds an optional `section` argument and one shared `SETTINGS_SECTIONS` constant used by the rail, the search and the section ids.
+- **`openSettings`** (`apps/web/src/store/workspace-store.tsx`): originally `openSettings(trigger?)` took no section; C0 added the optional `section` argument and one shared `SETTINGS_SECTIONS` constant used by the rail, the search and the section ids (shipped).
 - **Welcome Tour** (`apps/web/src/pages/WorkspacePage.tsx`): shown when `preferences.showWelcomeTour && !isWelcomeTourDismissed()` (`lib/welcome-tour.ts`, localStorage `mothership.tour.dismissed`); it is a modal over the shell, so after the tour closes the Cockpit is the first screen the user sees (first run: tour → Cockpit).
 - **Card tokens:** `DESIGN.md` §5.5 (`bg-card border border-border rounded-lg p-3 shadow-highlight`, labels `text-micro uppercase text-muted-foreground`, values `font-mono text-body tabular-nums text-foreground`, missing values render `—`), §5.6 shell panels (`bg-sidebar border border-border rounded-xl shadow-highlight`), §5.1 buttons, §5.7 badges, §5.13 empty/loading/error states, §6.1 gradients (`--gradient-mesh` only on the welcome/empty surfaces).
 - **Usage card rule:** the existing `UsageCard` renders `—` for unknown values; `formatCost(null)` → `unavailable` (`lib/utils.ts`). The Usage card and Settings → Usage follow the same rule.
@@ -264,7 +265,7 @@ Checked against the repo; the build steps in section 7 and the build order in se
 | :--- | :--- |
 | Usage numbers are wrong or incomplete | Show `—` when unknown, label cost as unavailable, and test the aggregation against seeded data |
 | Extra screen before work annoys power users | "Open Cockpit on launch" preference and the Continue link |
-| Vibe card shipped before Vibe mode exists | Disabled "Coming soon" state until VB-0 |
+| Vibe card looks live without the guided flow | C3 pins the card, one-time welcome and consent-only `git init` offer with tests; Go enforces the session kind and plan gate |
 | Usage data grows without limit | Retention setting and clear action |
 | Settings dialog changes break the shortcuts | Section ids come from one shared constant, with a test |
 

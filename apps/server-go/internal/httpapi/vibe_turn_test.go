@@ -10,6 +10,12 @@ import (
 	"testing"
 )
 
+// jsonQuote JSON-encodes a string for an SSE frame's content field.
+func jsonQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
 // vibeTextTurn is one fake-LLM script: a plain streamed reply.
 func vibeTextTurn(text string) []string {
 	return []string{
@@ -38,7 +44,15 @@ func vibeChatBody(sessionID, workspaceID, text, mode, permission string) string 
 // skip plan approval, widen the permission mode, or force a forbidden mode on
 // a Vibe session — every refusal comes from Go, not the UI.
 func TestVibeTurnPlanGate(t *testing.T) {
-	llm := newFakeLLM(t, vibeTextTurn("The plan looks like this."), vibeTextTurn("Built."))
+	planBlockScript := func(text string) []string {
+		content := text + "\n\n--- plan ---\n" + `{"goal": "Build the demo", "steps": [{"id": "s1", "title": "Edit the file", "files": ["a.txt"], "risk": "low"}]}`
+		return []string{
+			`{"choices":[{"delta":{"content":` + jsonQuote(content) + `}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+		}
+	}
+	llm := newFakeLLM(t, planBlockScript("The plan looks like this."), vibeTextTurn("Built."))
 	env := newChatTestEnv(t)
 
 	// Provider + workspace + vibe session (plan mode, unapproved).

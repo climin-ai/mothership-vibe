@@ -382,6 +382,12 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 `slices` lists every top-level task in file order (`line`, `title`, `checked`, optional `phase`/`verify_command`); `next` is the first unchecked slice or `null`. A workspace without `PLAN.md` returns `has_plan_md: false`, `slices: []`, `next: null`. The queue always reflects the file on disk (a completed slice shows `checked: true` on the next read).
 * **Errors:** `404` (workspace), `422 UNPROCESSABLE` (`PLAN.md` is a symlink/non-regular file or larger than 1 MB), `503` (automation sidecar unavailable), `401`.
 
+### 5.13 `POST /api/v1/workspaces/{id}/git/init`
+* **Purpose:** The Vibe mode git-init consent offer's executor (cockpit.md C3): runs `git init` in the workspace folder only on explicit user consent — never automatically.
+* **Auth:** Bearer token. **Maps to:** PRD V2.13, cockpit.md C3 · `workspaces`. Go runs `git init` through the workspace service with the scrubbed git env and a 10 s timeout, then re-detects branch/remote/`PLAN.md` and updates the row.
+* **200 response:** the refreshed `WorkspaceDTO` with `is_git_repo: true`. A stale row whose folder already gained a `.git` just re-detects (idempotent re-detect).
+* **Errors:** `404` (unknown workspace), `409 CONFLICT` (already a git repository), `500` (git failed), `401`.
+
 ---
 
 ## 6. Endpoints — Sessions, Messages, Attachments
@@ -389,7 +395,7 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 ### 6.1 `GET /api/v1/sessions`
 * **Purpose:** Sidebar lists: Code sessions per workspace, flat Chat sessions, Force sessions.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 G1 (sidebar) · `sessions`.
-* **Query:** `limit`, `cursor`, `sort` (`last_activity_at` default `-last_activity_at`), `kind` (`code|chat|force`; `vibe` planned — vibe.md VB-0), `workspace_id`, `force_run_id`, `q` (title search).
+* **Query:** `limit`, `cursor`, `sort` (`last_activity_at` default `-last_activity_at`), `kind` (`code|chat|force|vibe`), `workspace_id`, `force_run_id`, `q` (title search).
 * **200 response:**
 ```json
 { "items": [ { "id": "sess_01J...", "workspace_id": "ws_...", "kind": "code", "title": "Fix retry logic",
@@ -583,6 +589,16 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **`POST /sessions/{id}/convert`** — "Open in Code mode": turns the `vibe` session into a `code` session in the same workspace, `mode: build`, keeping every message, checkpoint (`turn_snapshots`) and run row. The reverse is not allowed. **200 response:** the updated `SessionDTO`. **Errors:** `400` (not a vibe session), `404`, `401`.
 * **`PATCH /sessions/{id}` on a vibe session** — modes are restricted to `plan`/`build`/`ask` and `permission_mode` to `folder_jail` (`400 VALIDATION_ERROR` otherwise); create-time rules are the same (§6.2).
 
+### 6.20 Vibe plans (VB-2)
+* **Purpose:** The structured plan flow — a Vibe plan-mode turn proposes `{ goal, steps[{id,title,detail,files[],risk}], assumptions[], questions[] }` (Go-validated; the model gets exactly one corrective retry on an invalid block); the user approves before any code is written.
+* **Plan mode is read-only:** while the composer mode is `plan`, every tool call evaluates as `read_only` (VB-2) — writes and shell come back as the normal `POLICY_BLOCKED` result, so nothing on disk changes before approval.
+* **`GET /sessions/{id}/plan`** — the session's newest plan (any status), or `null`. **200:** `PlanDTO` `{ id, session_id, version, status: proposed|approved|rejected, goal, steps[], assumptions?, questions?, done_steps[], created_at, updated_at }` (`packages/shared/src/plan.schema.ts`).
+* **`POST /sessions/{id}/plan/approve`** — body (optional) `{ "plan_id": "plan_..." }` (default: the newest proposed plan). Marks the plan `approved`, stamps `sessions.plan_approved_at` (§6.19's build gate) and switches the session mode to `build`. **200:** `{ "plan": <PlanDTO>, "session": <SessionDTO> }`. **Errors:** `400`, `404`, `409` (already approved/rejected), `401`.
+* **`POST /sessions/{id}/plan/reject`** — body optional like approve. Marks the plan `rejected`; nothing on disk ever changed (plan mode is read-only). **200:** `<PlanDTO>`.
+* **`PATCH /sessions/{id}/plan`** — "Edit plan": body `{ "plan_id": "...", "steps": [...], "assumptions"?, "questions"? }`; saves the edited steps as a **new version** (proposed again; the proposal history stays). **200:** the new `<PlanDTO>`.
+* **`POST /sessions/{id}/plan/progress`** — body `{ "plan_id": "...", "done": ["s1", ...] }` on an approved plan; unknown step ids are dropped. **200:** the updated `<PlanDTO>`. The approved plan (with done marks) is injected into the dynamic prompt so build turns follow it step by step.
+* **Stream:** the plan proposal travels as a `data-plan` chunk (§7.1) and persists as a `data-plan` part on the turn's last assistant message.
+
 ---
 
 ## 6A. Endpoints — Usage (C2)
@@ -604,7 +620,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   "by_mode": [ { "key": "code", "label": "code", "runs": 2, "input_tokens": 500, "output_tokens": 250, "cost": 1.75 } ]
 }
 ```
-`by_day` buckets on the UTC calendar day (`substr(created_at, 1, 10)`) and omits days with no runs; `by_mode` groups via `sessions.kind` (`code|chat|force`); `by_provider` LEFT JOINs `providers` (runs whose provider was deleted still count, labeled `Unknown provider`). `cost` is `null` unless at least one run in the group carries a priced `cost_usd > 0` — an unpriced deployment reports `null`, never `0`. An empty database returns zero totals with a `null` cost and empty arrays; the UI renders that as `—` / `No usage yet. Start a session to see it here.`, never a fake `0`.
+`by_day` buckets on the UTC calendar day (`substr(created_at, 1, 10)`) and omits days with no runs; `by_mode` groups via `sessions.kind` (`code|chat|force|vibe`); `by_provider` LEFT JOINs `providers` (runs whose provider was deleted still count, labeled `Unknown provider`). `cost` is `null` unless at least one run in the group carries a priced `cost_usd > 0` — an unpriced deployment reports `null`, never `0`. An empty database returns zero totals with a `null` cost and empty arrays; the UI renders that as `—` / `No usage yet. Start a session to see it here.`, never a fake `0`.
 * **`DELETE /api/v1/usage`** — "Clear usage history" (Settings → Usage → Retention). It does **not** delete run rows (runs are referenced by messages and telemetry); it stamps `app_settings["usage_cleared_at"]` with the current UTC timestamp, and every summary afterwards ignores runs with `created_at` at or before the marker. **200 response:** `{ "cleared": true, "cleared_at": "2026-12-21T10:00:00.000Z" }`. New usage after the marker is counted normally.
 * **Errors:** `400 VALIDATION_ERROR` (unknown range), `503 SERVICE_UNAVAILABLE` (usage service not wired), `401`.
 
@@ -640,12 +656,13 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   - `text-start` / `text-delta` / `text-end` — assistant text deltas
   - `reasoning-start` / `reasoning-delta` / `reasoning-end` — reasoning deltas
   - `tool-input-start` / `tool-input-delta` / `tool-input-available` / `tool-output-available` / `tool-output-error` — tool calls and results (tool names from the locked 7; plus `ask_user` when vibe.md VB-11 ships — see §15)
-  - `data-approval` — `{ "run_id": "...", "tool_call_id": "...", "tool_name": "run_command", "args": {...}, "reason": "...", "resource_pattern": "git *" }`; stream pauses until §7.3 is called (`resource_pattern` is the pattern offered for `remember: true`)
+  - `data-approval` — `{ "run_id": "...", "tool_call_id": "...", "tool_name": "run_command", "args": {...}, "reason": "...", "risk": "low|medium|high", "plain_reason": "...", "resource_pattern": "git *" }`; stream pauses until §7.3 is called (`resource_pattern` is the pattern offered for `remember: true`; `risk`/`plain_reason` are VB-1's plain-language labels — low edits inside the folder, medium commands/web fetches, high outside-the-folder/guard/deny rules)
   - `data-telemetry` — `{ "tokens_per_sec": 142.5, "input_tokens": 4200, "output_tokens": 880, "cache_read_tokens": 3000, "cache_creation_tokens": 1200, "context_tokens": 5080 }`
   - `data-citation` — `{ "type"?: "...", "cited_text"?: "...", "url"?: "...", "title"?: "...", "document_title"?: "..." }`; emitted from native `/v1/messages` `citations_delta` chunks and persisted in assistant `parts_json`
+  - `data-summary` — `{ "changed": "...", "why": "...", "check": "..." }`; VB-1, **Vibe mode only**: the plain end-of-turn summary Go lifts from the model's fixed `--- summary ---` block (missing block → the normal message stands); emitted before the final `data-run` and persisted as a `data-summary` part in the assistant message's `parts_json` so the card survives reloads
   - `data-compact` — `{ "event": "compact_recommended" | "auto_compacted", "context_tokens": 112000, "context_limit": 128000, "summary"?: "..." }`; emitted when the pre-flight context estimate crosses the compaction threshold (`compact_recommended`, UI prompts the user to compact) or after mid-run auto-compaction (`auto_compacted`, includes `summary` and persists as a collapsible marker row in the thread)
   - `data-run` — `{ "run_id": "run_...", "status": "running" | "completed" | "aborted" | "failed", "error_code": null }`
-  - (planned — vibe.md, see §15) `data-summary` (VB-1), `data-plan` (VB-2), `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape
+  - (planned — vibe.md, see §15) `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape
   - `error` — `{ "code": "...", "message": "..." }` then stream closes
   - `finish` — terminal chunk
   Example (first lines):
@@ -980,6 +997,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | `GET /workspaces/{id}/files`, `/file` | §5.1 G1 inspector Files panel | `workspaces` |
 | `GET /workspaces/{id}/diff`, `POST /pr`, `GET /prs` | §5.1 H1–H2 | `pull_requests`, `workspaces`, `turn_snapshots` |
 | `POST /workspaces/{id}/revert` | §5.1 C5 | `turn_snapshots`, `workspaces` |
+| `POST /workspaces/{id}/git/init` | V2.13, cockpit.md C3 (Vibe consent offer) | `workspaces` |
 | `GET /workspaces/{id}/plan` | §5.1 I2 | `workspaces` |
 | `GET/POST /sessions`, `GET/PATCH/DELETE /sessions/{id}` | §5.1 G1–G3 | `sessions` |
 | `GET /sessions/{id}/messages` | §5.1 G1 canvas replay | `messages` |
@@ -999,12 +1017,12 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | `GET /force/{id}/board`, `/tasks`, `/diffs` | §5.1 D3/D4/D7 | `force_board`, `force_tasks`, `force_members` |
 | `GET/PATCH /settings` | §5.1 E3/G5 | `app_settings` |
 | Tauri `vibe_bootstrap`, `pick_folder`, `keyring_status`, `notify` | §5.1 A1/A2/B1/E5 | — (bridge; flagged) |
-| *(planned)* `GET /usage/summary`, `DELETE /usage` | PRD §5.1 G1, L8 (promoted), cockpit.md C2 | `runs`, `sessions` |
-| *(planned)* `POST /sessions/{id}/plan/approve` | PRD V2.13, vibe.md VB-2 | `plans`, `sessions`, `messages` |
+| `GET /usage/summary`, `DELETE /usage` | PRD §5.1 G1, L8 (promoted), cockpit.md C2 | `runs`, `sessions` |
+| `GET/PATCH /sessions/{id}/plan`, `POST /sessions/{id}/plan/approve\|reject\|progress`, `POST /sessions/{id}/convert` | PRD V2.13, vibe.md VB-0/VB-2 | `plans`, `sessions`, `messages` |
 | *(planned)* `POST /questions/{id}/answer` | PRD V2.13, vibe.md VB-11 | `questions`, `tool_calls`, `runs` |
-| *(planned)* `POST /workspaces/{id}/preview/start|stop`, `GET /workspaces/{id}/preview` | PRD V2.13, vibe.md VB-3 | — (process + logs; flagged) |
+| *(planned)* `POST /workspaces/{id}/preview/start\|stop`, `GET /workspaces/{id}/preview` | PRD V2.13, vibe.md VB-3 | — (process + logs; flagged) |
 | *(planned)* `GET /workspaces/{id}/ship-review`, `POST /workspaces/{id}/github/device…` | PRD V2.13, vibe.md VB-5/VB-7 | `workspaces`, `pull_requests` |
-| *(planned)* `GET /sessions/{id}/checkpoints`, `POST …/restore`, `POST /sessions/{id}/convert` | PRD V2.13, vibe.md VB-0/VB-6 | `turn_snapshots`, `sessions` |
+| *(planned)* `GET /sessions/{id}/checkpoints`, `POST …/restore` | PRD V2.13, vibe.md VB-6 | `turn_snapshots`, `sessions` |
 
 ### Flagged items (no clean PRD + table mapping)
 1. **`GET /api/v1/health`** — operational probe for the Rust supervisor; no PRD feature and no table (explicitly allowed).
@@ -1017,54 +1035,28 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 
 ---
 
-## 15. Planned endpoints — Cockpit & Vibe Mode (`cockpit.md`, `vibe.md` — not yet implemented)
+## 15. Planned endpoints — remaining Vibe Mode (`vibe.md` — not yet implemented)
 
-These routes are specified by the binding proposals [cockpit.md](../cockpit.md) and [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7. None exists yet; when a slice ships, move its route into the numbered sections above and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
+These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13, §6.19–§6.20, §6A); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
 
-### 15.1 `GET /api/v1/usage/summary?range=24h|7d|30d|all` (cockpit.md C2)
-* **Purpose:** Local usage totals for the Cockpit Usage card and Settings → Usage. Read-only; aggregated by Go over `runs` (joined to `sessions` for `kind`).
-* **Query:** `range` — `24h` (default), `7d`, `30d`, `all`; anything else → `400 VALIDATION_ERROR`.
-* **200 response:**
-```json
-{
-  "range": "7d",
-  "totals": { "runs": 42, "tokens_in": 120000, "tokens_out": 34000, "cost": null },
-  "by_day": [{ "date": "2026-12-14", "tokens_in": 9000, "tokens_out": 2500, "runs": 3 }],
-  "by_provider": [{ "provider_id": "prov_climin", "tokens": 154000, "runs": 42 }],
-  "by_model": [{ "model": "climin/code-fast", "tokens": 154000, "runs": 42 }],
-  "by_mode": [{ "kind": "code", "tokens": 120000, "runs": 30 }]
-}
-```
-* `tokens_in`/`tokens_out` sum `runs.input_tokens`/`output_tokens`; `by_mode.kind` is `sessions.kind` (`code`/`chat`/`force`, and `vibe` after VB-0). `cost` is `null` unless pricing is known (V2.6) — never estimated silently. Missing/empty values are `null` (or `0` runs) and render as `—` in the UI, never `0`. Prompt and response text are never stored in usage data.
-* **Errors:** `400` (bad range), `401`.
-
-### 15.2 `DELETE /api/v1/usage` (cockpit.md C2)
-* **Purpose:** "Clear usage history" — deletes `runs` rows (and their `tool_calls` by cascade) older than the retention setting or all of them; Go decides. Retention is an `app_settings` key. **Errors:** `400` (invalid retention), `401`.
-
-### 15.3 `POST /api/v1/sessions/{id}/plan/approve` (vibe.md VB-2)
-* **Purpose:** Approve (or edit) a plan produced in Plan mode. **Body:** `{ "plan_id": "plan_...", "steps"?: [ …edited steps… ], "note"?: "…" }`. Go validates the plan shape `{ goal, steps: [{ id, title, detail, files[], risk }], assumptions[], questions[] }`, stores it in `plans` (version, status `approved`), switches the session mode to `build` and injects the approved plan into the dynamic prompt. **200:** `{ "plan_id", "version", "status": "approved", "mode": "build" }`. **Errors:** `400`, `404`, `409` (stale plan/version), `422` (invalid plan), `401`.
-
-### 15.4 `POST /api/v1/questions/{id}/answer` (vibe.md VB-11)
+### 15.1 `POST /api/v1/questions/{id}/answer` (vibe.md VB-11)
 * **Purpose:** Answer (or skip) a pending `ask_user` question; resumes the paused run. **Body:** `{ "answers": [{ "id": "q1", "selected": ["SQLite (Recommended)"], "other": null, "delegated": false }] }` or `{ "skipped": true }`. Go validates chosen labels against the stored payload (free text length cap). **200:** `{ "question_id", "status": "answered" | "skipped", "answers": [...] }`. **Errors:** `400`, `404`, `409` (already answered / expired), `422` (unknown option), `401`.
 
-### 15.5 Preview (vibe.md VB-3)
+### 15.2 Preview (vibe.md VB-3)
 * `POST /api/v1/workspaces/{id}/preview/start` — detect and start the app preview (`{ "command"?: "…" }`); `{ "preview_id", "url": "http://127.0.0.1:<port>", "status": "starting" }`; **Errors:** `409` (already running / commands disabled), `422` (no sandbox layer / nothing to run), `503`.
 * `POST /api/v1/workspaces/{id}/preview/stop` — stop the process group; `{ "stopped": true }`.
 * `GET /api/v1/workspaces/{id}/preview` — status + last log lines; `{ "status": "running" | "stopped" | "failed", "url": "…" | null, "logs": ["…"] }`.
 
-### 15.6 Safety review & shipping (vibe.md VB-5, VB-7)
+### 15.3 Safety review & shipping (vibe.md VB-5, VB-7)
 * `GET /api/v1/workspaces/{id}/ship-review` — `{ "blocked": true, "findings": [{ "severity": "high" | "medium" | "low", "file": "src/a.ts", "line": 12, "title": "Possible API key", "plain_explanation": "…", "suggested_fix": "…", "kind": "secret" | "dependency" | "audit" }], "dependencies": [{ "name": "express", "change": "added" }] }` — secrets are never printed, only file/line/type; Go sets `blocked` for high-severity secrets.
 * `POST /api/v1/workspaces/{id}/github/device` → `{ "user_code", "verification_uri", "device_code", "interval", "expires_in" }`; `POST /api/v1/workspaces/{id}/github/device/poll` → `{ "status": "pending" | "authorized" | "expired" }` (the token is stored encrypted like provider keys and never returned).
 * `POST /api/v1/workspaces/{id}/export/zip` → `application/zip` of tracked files (respects `.gitignore`; excludes `.git`, `.env*`).
 
-### 15.7 Checkpoints & Vibe→Code convert (vibe.md VB-6, VB-0)
+### 15.4 Checkpoints (vibe.md VB-6)
 * `GET /api/v1/sessions/{id}/checkpoints` → `{ "items": [{ "id": "ts_…", "label": "Added login page", "kind": "auto" | "manual" | "plan_step", "created_at": "…", "reverted_at": null }] }`.
 * `POST /api/v1/sessions/{id}/checkpoints/{checkpoint_id}/restore` → `{ "restored": true, "snapshot_id": "ts_…", "undo_checkpoint_id": "ts_…" }` (restoring snapshots the current state first, so it is undoable).
-* `POST /api/v1/sessions/{id}/convert` — `{ "to": "code" }` converts a `vibe` session to `code` in the same workspace, keeping history and checkpoints (`vibe → code` only).
 
-### 15.8 Planned stream chunks & tool (vibe.md VB-1/VB-2/VB-8/VB-11)
-* `data-summary` — `{ "text": "…plain-language what-changed summary…", "risk": "low" | "medium" | "high" }` (VB-1; falls back to the normal message when absent).
-* `data-plan` — `{ "plan_id": "plan_…", "goal": "…", "steps": [{ "id", "title", "detail", "files", "risk" }], "assumptions": [], "questions": [] }` (VB-2).
-* `data-question` — `{ "question_id": "q_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }` (VB-11); the run pauses in `waiting_user` until §15.4.
+### 15.5 Planned stream chunks & tool (vibe.md VB-8/VB-11)
+* `data-question` — `{ "question_id": "q_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }` (VB-11); the run pauses in `waiting_user` until §15.1.
 * Budget chunks — `data-budget` warning at 80% and stop at 100% (VB-8).
 * 8th tool `ask_user` — schema in `packages/shared/src/tools.schema.ts`; result `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }], "skipped": false }` (VB-11). When it ships, every "7 locked tools" statement becomes "7 + `ask_user`".

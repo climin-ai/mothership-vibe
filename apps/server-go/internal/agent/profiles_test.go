@@ -35,6 +35,9 @@ func TestChatProfile(t *testing.T) {
 	if profile.DefaultPermission != "folder_jail" || !profile.AllowsPermission("read_only") || profile.AllowsPermission("full_disk") {
 		t.Fatalf("chat permissions wrong: %v / %v", profile.DefaultPermission, profile.AllowedPermissions)
 	}
+	if profile.StrictPermissions {
+		t.Fatal("chat create/PATCH keeps historic permission leniency; the turn is forced read_only")
+	}
 }
 
 func TestCodeProfile(t *testing.T) {
@@ -74,6 +77,9 @@ func TestVibeProfile(t *testing.T) {
 	}
 	if len(profile.AllowedPermissions) != 1 || profile.AllowedPermissions[0] != "folder_jail" {
 		t.Fatalf("vibe allowed permissions = %v, want only folder_jail", profile.AllowedPermissions)
+	}
+	if !profile.StrictPermissions {
+		t.Fatal("vibe create/PATCH must refuse any permission outside folder_jail")
 	}
 	// The guided flow picks plan/build/ask itself; next/chat/force are out.
 	for _, mode := range []string{"plan", "build", "ask"} {

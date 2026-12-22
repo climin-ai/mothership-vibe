@@ -166,3 +166,23 @@ func workspacePlanHandler(deps Deps) http.HandlerFunc {
 		})
 	}
 }
+
+// POST /api/v1/workspaces/{id}/git/init (docs/API.md §5.x, cockpit.md C3)
+//
+// Vibe mode offers `git init` on a non-git folder with the user's explicit
+// consent — this route is that consent's only executor. Never called
+// automatically; already-a-repo is a 409 (a stale row just re-detects).
+func initWorkspaceGitHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := workspaceServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		dto, err := svc.InitGit(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	}
+}

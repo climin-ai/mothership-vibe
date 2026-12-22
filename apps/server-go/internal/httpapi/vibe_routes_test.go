@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ func newVibeRouter(t *testing.T) (http.Handler, *db.Queries) {
 		Token:        routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Sessions:     services.NewSessionService(q),
+		Workspaces:   services.NewWorkspaceService(q, nil),
 	}
 	return NewRouter(deps), q
 }
@@ -101,6 +103,13 @@ func TestVibeSessionCreateAndGate(t *testing.T) {
 	})))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("vibe patch mode next = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// GET /sessions?kind=vibe accepts the new kind.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions?kind=vibe", ""))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), session.ID) {
+		t.Fatalf("list vibe sessions = %d (%s)", rec.Code, rec.Body.String())
 	}
 
 	// Convert to code keeps messages and checkpoints, and lands in build.

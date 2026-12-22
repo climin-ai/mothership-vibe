@@ -10,6 +10,10 @@ export interface ApprovalRequestData {
   reason: string;
   /** Pattern offered for "Remember for session" (e.g. `git *`). */
   resource_pattern?: string;
+  /** VB-1: the plain risk label (low | medium | high) — Vibe mode surfaces it. */
+  risk?: 'low' | 'medium' | 'high';
+  /** VB-1: the plain sentence for the decision (Code mode keeps `reason`). */
+  plain_reason?: string;
 }
 
 /** Pull the approval request out of a `data-approval` UI part, or `null`. */
@@ -29,6 +33,12 @@ export function readApprovalRequest(
     tool_name: record.tool_name,
     args: record.args,
     reason: typeof record.reason === 'string' ? record.reason : '',
+    ...((record.risk === 'low' || record.risk === 'medium' || record.risk === 'high'
+      ? { risk: record.risk }
+      : {}) as Pick<ApprovalRequestData, 'risk'>),
+    ...(typeof record.plain_reason === 'string' && record.plain_reason.length > 0
+      ? { plain_reason: record.plain_reason }
+      : {}),
     ...(typeof record.resource_pattern === 'string' && record.resource_pattern.length > 0
       ? { resource_pattern: record.resource_pattern }
       : {}),

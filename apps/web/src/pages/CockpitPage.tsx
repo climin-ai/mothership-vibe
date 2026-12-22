@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  ChartBar,
-  Chat,
-  Code,
-  Lock,
-  Palette,
-  Sparkles,
-} from '@neaticons/react';
+import { AlertTriangle, ChartBar, Chat, Code, Lock, Palette, Sparkles } from '@neaticons/react';
 import { FolderPicker } from '@/components/cockpit/FolderPicker';
 import { ModeCard } from '@/components/cockpit/ModeCard';
 import { ShortcutCard } from '@/components/cockpit/ShortcutCard';
@@ -32,8 +24,7 @@ function themeLabel(preference: ThemePreference): string {
       : true;
   const resolved = resolveTheme(preference, prefersDark);
   const palette = resolved === 'dark' ? 'Carbon' : 'Slate';
-  const prefName =
-    preference === 'dark' ? 'Dark' : preference === 'light' ? 'Light' : 'System';
+  const prefName = preference === 'dark' ? 'Dark' : preference === 'light' ? 'Light' : 'System';
   return `${prefName} · ${palette}`;
 }
 
@@ -53,18 +44,13 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
  * Landing dashboard (cockpit.md C0, DESIGN.md §5.15 / §6.9).
  *
  * Replaces the main canvas while keeping the rail visible so existing sessions
- * stay one click away. Decides nothing — it starts Chat/Code sessions or jumps
- * to Settings sections. Vibe stays disabled with "Coming soon" until VB-0.
+ * stay one click away. Decides nothing — it starts Chat/Code/Vibe sessions or
+ * jumps to Settings sections; policy and execution stay in Go.
  */
 export function CockpitPage() {
   const { setView } = useAppViewStore();
-  const {
-    activeWorkspace,
-    setAppMode,
-    openSettings,
-    settingsOpen,
-    workspaces,
-  } = useWorkspaceStore();
+  const { activeWorkspace, setAppMode, openSettings, settingsOpen, workspaces } =
+    useWorkspaceStore();
   const {
     providers,
     selectedProvider,
@@ -90,9 +76,12 @@ export function CockpitPage() {
 
   useEffect(() => {
     let alive = true;
-    api.usage.summary('7d').then((summary) => {
-      if (alive) setUsage(summary);
-    }).catch(() => {});
+    const usageRequest = api.usage.summary('7d');
+    usageRequest
+      .then((summary) => {
+        if (alive) setUsage(summary);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -112,6 +101,12 @@ export function CockpitPage() {
     };
   }, []);
 
+  // Cancel closes the folder step; drop any pending Vibe intent so a later
+  // Code start never inherits it.
+  useEffect(() => {
+    if (!folderPickerOpen) setVibePickerIntent(false);
+  }, [folderPickerOpen]);
+
   // C1: the most recent session across all modes drives the header Continue
   // link; the per-card links filter by mode. Sessions arrive newest-first.
   const latestSession = sessions[0] ?? null;
@@ -125,7 +120,7 @@ export function CockpitPage() {
   const activeConnected =
     selectedProvider && selectedProvider.has_api_key
       ? selectedProvider
-      : connectedProviders[0] ?? null;
+      : (connectedProviders[0] ?? null);
 
   const providerStatus = hasProviderKey
     ? `${activeConnected?.name ?? 'Provider'} connected`
@@ -182,6 +177,7 @@ export function CockpitPage() {
       return;
     }
     setAppMode('code');
+    setVibePickerIntent(false);
     if (activeWorkspace) {
       // Already coding in a folder: straight back to it.
       setView('workspace');
@@ -231,7 +227,16 @@ export function CockpitPage() {
       setFolderPickerOpen(false);
       setView('workspace');
     },
-    [createSession, createVibeSession, selectWorkspace, selectedProvider, sessions, setAppMode, setView, vibePickerIntent],
+    [
+      createSession,
+      createVibeSession,
+      selectWorkspace,
+      selectedProvider,
+      sessions,
+      setAppMode,
+      setView,
+      vibePickerIntent,
+    ],
   );
 
   /** VB-0: start a Vibe session — same folder step as Code, vibe kind. */
@@ -259,11 +264,20 @@ export function CockpitPage() {
     // folder start a vibe session, not a code one).
     setVibePickerIntent(true);
     setFolderPickerOpen(true);
-  }, [activeWorkspace, createVibeSession, hasProviderKey, openSettings, setAppMode, setView, startingMode]);
+  }, [
+    activeWorkspace,
+    createVibeSession,
+    hasProviderKey,
+    openSettings,
+    setAppMode,
+    setView,
+    startingMode,
+  ]);
 
   /** C1: the native Open folder flow from the picker; a cancelled picker keeps it open. */
   const openFolderFromPicker = useCallback(async (): Promise<void> => {
-    const created = await openFolderFlow();
+    // Vibe starts its own guided session below — never an extra Code session.
+    const created = await openFolderFlow({ startCodeSession: !vibePickerIntent });
     if (created) {
       setAppMode('code');
       if (vibePickerIntent) {
@@ -305,10 +319,7 @@ export function CockpitPage() {
   }, [paletteOpen, settingsOpen, startChat, startCode, startVibe]);
 
   return (
-    <div
-      data-cockpit-page
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background"
-    >
+    <div data-cockpit-page className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
       <div
         className="border-b border-border px-6 py-8 sm:px-8"
         style={{ backgroundImage: 'var(--gradient-mesh)' }}
@@ -338,54 +349,58 @@ export function CockpitPage() {
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-6 sm:px-8">
         {folderPickerOpen ? (
-          <section aria-label="Open a folder" className="flex flex-1 items-start justify-center py-6">
+          <section
+            aria-label="Open a folder"
+            className="flex flex-1 items-start justify-center py-6"
+          >
             <FolderPicker
               workspaces={workspaces}
               activeWorkspaceId={activeWorkspace?.id ?? null}
+              mode={vibePickerIntent ? 'vibe' : 'code'}
               onPickExisting={(id) => void pickExistingWorkspace(id)}
               onOpenFolder={() => void openFolderFromPicker()}
               onCancel={() => setFolderPickerOpen(false)}
             />
           </section>
         ) : (
-        <section aria-label="Modes" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <ModeCard
-            id="chat"
-            title="Chat"
-            promise="Ask questions, write and think. No project needed."
-            bestFor="Anyone"
-            shortcutKey="1"
-            icon={<Chat className="h-4 w-4" />}
-            busy={startingMode === 'chat'}
-            onStart={() => void startChat()}
-            continueLabel={latestChat?.title ?? null}
-            onContinue={latestChat ? () => continueSession(latestChat) : undefined}
-          />
-          <ModeCard
-            id="code"
-            title="Code"
-            promise="The full coding agent with every control."
-            bestFor="Developers"
-            shortcutKey="2"
-            icon={<Code className="h-4 w-4" />}
-            busy={startingMode === 'code'}
-            onStart={startCode}
-            continueLabel={latestCode?.title ?? null}
-            onContinue={latestCode ? () => continueSession(latestCode) : undefined}
-          />
-          <ModeCard
-            id="vibe"
-            title="Vibe"
-            promise="Describe an idea and be guided from plan to a working app."
-            bestFor="Vibe coders"
-            shortcutKey="3"
-            icon={<Sparkles className="h-4 w-4" />}
-            busy={startingMode === 'vibe'}
-            onStart={startVibe}
-            continueLabel={latestVibe?.title ?? null}
-            onContinue={latestVibe ? () => continueSession(latestVibe) : undefined}
-          />
-        </section>
+          <section aria-label="Modes" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <ModeCard
+              id="chat"
+              title="Chat"
+              promise="Ask questions, write and think. No project needed."
+              bestFor="Anyone"
+              shortcutKey="1"
+              icon={<Chat className="h-4 w-4" />}
+              busy={startingMode === 'chat'}
+              onStart={() => void startChat()}
+              continueLabel={latestChat?.title ?? null}
+              onContinue={latestChat ? () => continueSession(latestChat) : undefined}
+            />
+            <ModeCard
+              id="code"
+              title="Code"
+              promise="The full coding agent with every control."
+              bestFor="Developers"
+              shortcutKey="2"
+              icon={<Code className="h-4 w-4" />}
+              busy={startingMode === 'code'}
+              onStart={startCode}
+              continueLabel={latestCode?.title ?? null}
+              onContinue={latestCode ? () => continueSession(latestCode) : undefined}
+            />
+            <ModeCard
+              id="vibe"
+              title="Vibe"
+              promise="Describe an idea and be guided from plan to a working app."
+              bestFor="Vibe coders"
+              shortcutKey="3"
+              icon={<Sparkles className="h-4 w-4" />}
+              busy={startingMode === 'vibe'}
+              onStart={startVibe}
+              continueLabel={latestVibe?.title ?? null}
+              onContinue={latestVibe ? () => continueSession(latestVibe) : undefined}
+            />
+          </section>
         )}
 
         <section aria-label="Settings shortcuts" className="grid grid-cols-1 gap-3 lg:grid-cols-3">

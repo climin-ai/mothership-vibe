@@ -1,0 +1,11 @@
+{
+  "name": "hey-hi-hello",
+  "version": "1.2.0",
+  "description": "Project-native vendored build of the hey-hi-hello skill router (offline, no npx). Source: https://github.com/zvirox/hey-hi-hello",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "hey-hi-hello": "./dist/cli.js"
+  }
+}

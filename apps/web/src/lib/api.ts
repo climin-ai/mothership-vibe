@@ -9,6 +9,8 @@ import type {
   ProviderModelOption,
   SessionDto,
   SessionKind,
+  PlanDto,
+  PlanStepDto,
   UsageClearResponse,
   UsageRange,
   UsageSummary,
@@ -963,6 +965,9 @@ export const api = {
       return get<ListResponse<WorkspaceDto>>(`/workspaces${suffix}`);
     },
     create: (input: CreateWorkspaceInput) => post<WorkspaceCreateResponse>('/workspaces', input),
+    /** C3: run `git init` in the workspace folder (Vibe consent offer). */
+    gitInit: (id: string) =>
+      post<WorkspaceDto>(`/workspaces/${encodeURIComponent(id)}/git/init`, {}),
     update: (id: string, input: UpdateWorkspaceInput) =>
       patch<WorkspaceDto>(`/workspaces/${encodeURIComponent(id)}`, input),
     remove: (id: string, purgeFiles = false) =>
@@ -1072,9 +1077,23 @@ export const api = {
   },
 
   sessions: {
-    /** VB-0: stamp a Vibe session's plan approved (build turns need it). */
-    planApprove: (id: string) =>
-      post<SessionDto>(`/sessions/${encodeURIComponent(id)}/plan/approve`, {}),
+    /** VB-2: the session's newest plan, or null (docs/API.md §6.20). */
+    plan: (id: string) => get<PlanDto | null>(`/sessions/${encodeURIComponent(id)}/plan`),
+    /** VB-0/VB-2: approve the plan (default: the newest proposed one). */
+    planApprove: (id: string, planId?: string) =>
+      post<{ plan: PlanDto; session: SessionDto }>(
+        `/sessions/${encodeURIComponent(id)}/plan/approve`,
+        planId ? { plan_id: planId } : {},
+      ),
+    /** VB-2: Reject — closes the proposal, nothing on disk changed. */
+    planReject: (id: string, planId?: string) =>
+      post<PlanDto>(`/sessions/${encodeURIComponent(id)}/plan/reject`, planId ? { plan_id: planId } : {}),
+    /** VB-2: step checkboxes on an approved plan. */
+    planProgress: (id: string, planId: string, done: string[]) =>
+      post<PlanDto>(`/sessions/${encodeURIComponent(id)}/plan/progress`, { plan_id: planId, done }),
+    /** VB-2: "Edit plan" — saves the edited steps as a new plan version. */
+    planEdit: (id: string, input: { plan_id: string; steps: PlanStepDto[]; assumptions?: string[]; questions?: string[] }) =>
+      patch<PlanDto>(`/sessions/${encodeURIComponent(id)}/plan`, input),
     /** VB-0: "Open in Code mode" — vibe → code, history and checkpoints kept. */
     convert: (id: string) =>
       post<SessionDto>(`/sessions/${encodeURIComponent(id)}/convert`, {}),

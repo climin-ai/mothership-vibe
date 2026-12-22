@@ -13,7 +13,7 @@ import {
   ThumbsUp,
 } from '@neaticons/react';
 import type { UIMessage } from 'ai';
-import type { AttachmentMetadata } from '@mothership/shared';
+import type { AttachmentMetadata, PlanDto, PlanStepDto } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
 import { ApprovalCard } from '@/components/canvas/ApprovalCard';
 import { TurnDiffCard } from '@/components/canvas/TurnDiffCard';
@@ -35,6 +35,8 @@ import { CANVAS_MAX_WIDTH, usePreferences } from '@/lib/preferences';
 import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicator';
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
 import { ReasoningText } from '@/components/agents/loading-states/reasoning-text';
+import { SummaryCard } from '@/components/canvas/SummaryCard';
+import { PlanCard } from '@/components/canvas/PlanCard';
 import { Message, MessageGroup } from '@/components/agents/message';
 import { MessageBubble, MessageBubbleContent } from '@/components/agents/message-bubble';
 import {
@@ -90,6 +92,18 @@ interface AgentFeedProps {
   /** VB-0: Vibe shell hides raw tool cards unless Show details is on. */
   vibeMode?: boolean;
   showToolDetails?: boolean;
+  /** VB-2: when set, renders this plan instead of the message's static part
+   * (the workspace refreshes it after every approve/edit/progress action). */
+  planOverride?: PlanDto | null;
+  /** VB-2: PlanCard actions — approve | reject | edit | ask | progress. */
+  onPlanAction?: (
+    action: 'approve' | 'reject' | 'edit' | 'ask' | 'progress',
+    planId: string,
+    steps?: PlanStepDto[],
+    question?: string,
+    stepId?: string,
+    done?: boolean,
+  ) => void;
 }
 
 const QUICK_STARTS = [
@@ -473,6 +487,8 @@ export function AgentFeed({
   chatMode = false,
   vibeMode = false,
   showToolDetails = false,
+  planOverride,
+  onPlanAction,
   onSendToDocument,
   turnSnapshots,
   workspaceId = null,
@@ -713,6 +729,62 @@ export function AgentFeed({
                       );
                     }
 
+                    if (part.type === 'data-plan' && !planOverride) {
+                      // VB-2: the structured plan proposal — the PlanCard's
+                      // actions drive the Go approval/reject routes. When the
+                      // workspace holds a fresher plan (planOverride), that
+                      // one wins.
+                      const raw = (part as { data?: unknown }).data;
+                      if (typeof raw !== 'object' || raw === null) return null;
+                      const parsed = raw as {
+                        id?: unknown;
+                        goal?: unknown;
+                        steps?: unknown;
+                        done_steps?: unknown;
+                      };
+                      if (typeof parsed.id !== 'string' || typeof parsed.goal !== 'string') return null;
+                      const plan = parsed as unknown as PlanDto;
+                      return (
+                        <PlanCard
+                          key={`${message.id}-plan-${plan.id}`}
+                          plan={plan}
+                          streaming={message.id === liveMessageId}
+                          busy={false}
+                          onApprove={() => onPlanAction?.('approve', plan.id)}
+                          onReject={() => onPlanAction?.('reject', plan.id)}
+                          onSaveEdit={(steps) => onPlanAction?.('edit', plan.id, steps)}
+                          onAsk={(question) => onPlanAction?.('ask', plan.id, undefined, question)}
+                          onToggleStep={
+                            plan.status === 'approved'
+                              ? (stepId, done) => onPlanAction?.('progress', plan.id, undefined, undefined, stepId, done)
+                              : undefined
+                          }
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-summary') {
+                      // VB-1: the plain "What I did" card — the live chunk and
+                      // the persisted part share the shape.
+                      const data = (part as { data?: unknown }).data ?? part;
+                      const summary =
+                        typeof data === 'object' && data !== null
+                          ? (data as { changed?: unknown; why?: unknown; check?: unknown })
+                          : null;
+                      if (!summary) return null;
+                      const text = (v: unknown) => (typeof v === 'string' ? v : '');
+                      return (
+                        <SummaryCard
+                          key={`${message.id}-summary-${index}`}
+                          summary={{
+                            changed: text(summary.changed),
+                            why: text(summary.why),
+                            check: text(summary.check),
+                          }}
+                        />
+                      );
+                    }
+
                     if (part.type === 'data-citation') {
                       // Group consecutive data-citation parts onto the first index.
                       const prev = index > 0 ? message.parts[index - 1] : null;
@@ -761,6 +833,7 @@ export function AgentFeed({
                   workspaceId={workspaceId}
                   info={turnInfo}
                   onReverted={onTurnReverted}
+                  vibeMode={vibeMode}
                 />
               </div>
             ) : null}
