@@ -15,3 +15,4 @@ export * from './cost.js';
 export * from './attachment.schema.js';
 export * from './usage.schema.js';
 export * from './plan.schema.js';
+export * from './checkpoint.schema.js';

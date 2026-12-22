@@ -376,7 +376,7 @@ describe('shared primitive polish contracts', () => {
     expect(dialog).not.toContain('ring-1 ring-border');
     expect(dialog).not.toContain('shadow-xl');
     expect(dialog).toContain('rounded-xl border border-border bg-popover');
-    expect(dialog).toContain('shadow-dialog shadow-highlight');
+    expect(dialog).toContain('shadow-dialog');
 
     const toast = source('components/ui/toast.tsx');
     expect(toast).toContain('rounded-lg');
@@ -394,7 +394,7 @@ describe('shared primitive polish contracts', () => {
 
     const input = source('components/ui/input.tsx');
     expect(input).toContain('disabled:bg-sidebar disabled:text-muted-foreground');
-    expect(input).toContain('hover:border-foreground');
+    expect(input).toContain('hover:border-muted-foreground');
 
     const textarea = source('components/ui/textarea.tsx');
     expect(textarea).toContain('disabled:bg-sidebar disabled:text-muted-foreground');

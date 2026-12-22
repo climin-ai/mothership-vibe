@@ -28,7 +28,7 @@ import {
  * Folder flow. Server data stays plain typed fetches.
  */
 export type AppMode = 'code' | 'chat';
-export type InspectorTab = 'context' | 'files' | 'document' | 'force';
+export type InspectorTab = 'context' | 'files' | 'document' | 'force' | 'timeline';
 
 interface WorkspaceStoreValue {
   workspaces: WorkspaceDto[];
@@ -44,6 +44,7 @@ interface WorkspaceStoreValue {
   error: string | null;
   /** Rail panel expanded (`256px`) or collapsed to the `56px` icon rail. */
   railCollapsed: boolean;
+  compactRail: boolean;
   toggleRail: () => void;
   expandRail: () => void;
   /** Right inspector dock (Context / Files / Document / Force). */
@@ -100,7 +101,20 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [healthLoading, setHealthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [compactRail, setCompactRail] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const railCollapsed = compactRail ? !drawerOpen : desktopCollapsed;
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const resize = () => {
+      setCompactRail(query.matches);
+      setDrawerOpen(false);
+    };
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTabState] = useState<InspectorTab>('context');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -149,7 +163,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     }
     // DESIGN.md §5.6: Chat Mode closes the Files tab, Code Mode closes Document.
     setInspectorTabState((current) => {
-      if (mode === 'chat' && current === 'files') return 'context';
+      if (mode === 'chat' && (current === 'files' || current === 'timeline')) return 'context';
       if (mode === 'code' && current === 'document') return 'context';
       return current;
     });
@@ -400,8 +414,14 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     [onUnauthorized],
   );
 
-  const toggleRail = useCallback(() => setRailCollapsed((current) => !current), []);
-  const expandRail = useCallback(() => setRailCollapsed(false), []);
+  const toggleRail = useCallback(() => {
+    if (compactRail) setDrawerOpen((open) => !open);
+    else setDesktopCollapsed((collapsed) => !collapsed);
+  }, [compactRail]);
+  const expandRail = useCallback(() => {
+    if (compactRail) setDrawerOpen(true);
+    else setDesktopCollapsed(false);
+  }, [compactRail]);
 
   const toggleInspector = useCallback(() => setInspectorOpen((current) => !current), []);
   const closeInspector = useCallback(() => setInspectorOpen(false), []);
@@ -411,7 +431,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const openInspector = useCallback((tab?: InspectorTab) => {
     if (tab) {
       const mode = appModeRef.current;
-      if (tab === 'files' && mode === 'chat') {
+      if ((tab === 'files' || tab === 'timeline') && mode === 'chat') {
         setInspectorTabState('context');
       } else if (tab === 'document' && mode === 'code') {
         setInspectorTabState('context');
@@ -444,6 +464,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       loading,
       error,
       railCollapsed,
+      compactRail,
       toggleRail,
       expandRail,
       inspectorOpen,
@@ -482,6 +503,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       loading,
       error,
       railCollapsed,
+      compactRail,
       toggleRail,
       expandRail,
       inspectorOpen,

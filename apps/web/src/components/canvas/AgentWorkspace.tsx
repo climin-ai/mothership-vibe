@@ -286,6 +286,7 @@ function AgentCanvas({
   const isChatMode = activeSession?.kind === 'chat';
   // VB-0: Vibe mode — guided stepper, folder jail, plan approval gate.
   const isVibeMode = activeSession?.kind === 'vibe';
+  const [stepsOpen, setStepsOpen] = useState(false);
   const [showToolDetails, setShowToolDetails] = useState(false);
   const [questionBusy, setQuestionBusy] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
@@ -1253,23 +1254,36 @@ function AgentCanvas({
 
   return (
     <>
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden @max-2xl/canvas:flex-col">
         {isVibeMode ? (
-          <VibeShell
-            step={currentVibeStep({
-              hasMessages: messages.length > 0,
-              mode: activeSession?.mode ?? 'plan',
-              planApproved: Boolean(activeSession?.plan_approved_at),
-            })}
-            planApproved={Boolean(activeSession?.plan_approved_at)}
-            streaming={streaming}
-            onApprovePlan={() => void approveVibePlan()}
-            onOpenInCode={() => void openInCodeMode()}
-            showDetails={showToolDetails}
-            onShowDetailsChange={setShowToolDetails}
-            gitOffer={gitOffer}
-            className="w-60 shrink-0 border-e border-border p-3"
-          />
+          <div className="flex min-h-0 shrink-0 flex-col @max-2xl/canvas:max-h-[55%]">
+            <button
+              type="button"
+              className="shrink-0 border-b border-border px-4 py-2 text-start text-ui text-primary-text @2xl/canvas:hidden"
+              aria-expanded={stepsOpen}
+              aria-controls="vibe-steps"
+              onClick={() => setStepsOpen((open) => !open)}
+            >
+              {stepsOpen ? 'Hide project steps' : 'Show project steps'}
+            </button>
+            <div id="vibe-steps" className={cn('min-h-0 overflow-y-auto overscroll-contain', !stepsOpen && '@max-2xl/canvas:hidden')}>
+              <VibeShell
+                step={currentVibeStep({
+                  hasMessages: messages.length > 0,
+                  mode: activeSession?.mode ?? 'plan',
+                  planApproved: Boolean(activeSession?.plan_approved_at),
+                })}
+                planApproved={Boolean(activeSession?.plan_approved_at)}
+                streaming={streaming}
+                onApprovePlan={() => void approveVibePlan()}
+                onOpenInCode={() => void openInCodeMode()}
+                showDetails={showToolDetails}
+                onShowDetailsChange={setShowToolDetails}
+                gitOffer={gitOffer}
+                className="w-60 shrink-0 border-e border-border p-3 @max-2xl/canvas:w-full @max-2xl/canvas:border-e-0 @max-2xl/canvas:border-b"
+              />
+            </div>
+          </div>
         ) : null}
         <MessageScroller
           viewportRef={scrollContainerRef}
@@ -1317,174 +1331,176 @@ function AgentCanvas({
         </MessageScroller>
       </div>
 
-      {isVibeMode && currentPlan ? (
-        <div className={cn('mx-auto w-full px-6 pb-2 sm:px-8', CANVAS_MAX_WIDTH)}>
-          <PlanCard
-            plan={currentPlan}
-            streaming={streaming}
-            onApprove={() => handlePlanAction('approve', currentPlan.id)}
-            onReject={() => handlePlanAction('reject', currentPlan.id)}
-            onSaveEdit={(steps) => handlePlanAction('edit', currentPlan.id, steps)}
-            onAsk={(question) => handlePlanAction('ask', currentPlan.id, undefined, question)}
-            onToggleStep={(stepId, stepDone) =>
-              handlePlanAction('progress', currentPlan.id, undefined, undefined, stepId, stepDone)
-            }
-          />
-        </div>
-      ) : null}
+      <div className="max-h-[60dvh] shrink-0 overflow-y-auto overscroll-contain">
+        {isVibeMode && currentPlan ? (
+          <div className={cn('mx-auto w-full px-6 pb-2 sm:px-8', CANVAS_MAX_WIDTH)}>
+            <PlanCard
+              plan={currentPlan}
+              streaming={streaming}
+              onApprove={() => handlePlanAction('approve', currentPlan.id)}
+              onReject={() => handlePlanAction('reject', currentPlan.id)}
+              onSaveEdit={(steps) => handlePlanAction('edit', currentPlan.id, steps)}
+              onAsk={(question) => handlePlanAction('ask', currentPlan.id, undefined, question)}
+              onToggleStep={(stepId, stepDone) =>
+                handlePlanAction('progress', currentPlan.id, undefined, undefined, stepId, stepDone)
+              }
+            />
+          </div>
+        ) : null}
 
-      {compactNotice?.event === 'compact_recommended' ? (
-        <div
-          role="status"
-          className={cn(
-            'mx-auto mb-2 flex w-full items-center gap-3 px-6 sm:px-8',
-            CANVAS_MAX_WIDTH,
-          )}
-        >
-          <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2 text-ui text-warning-text">
-              <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate" title={formatCompactNotice(compactNotice)}>
-                {formatCompactNotice(compactNotice)}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={compacting || streaming}
-                onClick={() => void handleCompact()}
-              >
-                {compacting ? 'Summarizing…' : 'Compact'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Dismiss context warning"
-                onClick={() => setCompactNotice(null)}
-              >
-                <Close className="size-4" aria-hidden="true" />
-              </Button>
+        {compactNotice?.event === 'compact_recommended' ? (
+          <div
+            role="status"
+            className={cn(
+              'mx-auto mb-2 flex w-full items-center gap-3 px-6 sm:px-8',
+              CANVAS_MAX_WIDTH,
+            )}
+          >
+            <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2">
+              <div className="flex min-w-0 items-center gap-2 text-ui text-warning-text">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate" title={formatCompactNotice(compactNotice)}>
+                  {formatCompactNotice(compactNotice)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={compacting || streaming}
+                  onClick={() => void handleCompact()}
+                >
+                  {compacting ? 'Summarizing…' : 'Compact'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Dismiss context warning"
+                  onClick={() => setCompactNotice(null)}
+                >
+                  <Close className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {pendingQuestion ? (
-        <div className={cn('mx-auto mb-2 w-full px-6 sm:px-8', CANVAS_MAX_WIDTH)}>
-          <QuestionCard
-            question={pendingQuestion}
-            busy={questionBusy}
-            error={questionError}
-            onSubmit={(answers: QuestionAnswerItem[]) => {
-              if (questionBusy) return;
-              setQuestionBusy(true);
-              setQuestionError(null);
-              void api.questions
-                .answer(pendingQuestion.question_id, { answers })
-                .then((res) => {
-                  setPendingQuestion(null);
-                  void refreshSessionQuestions(activeSession?.id);
-                  if (!res.resumed && res.continuation_prompt) {
-                    submit(res.continuation_prompt);
-                  }
-                })
-                .catch((caught: unknown) => {
-                  setQuestionError(
-                    caught instanceof ApiClientError
-                      ? caught.message
-                      : 'Could not send your answer. Please try again.',
-                  );
-                })
-                .finally(() => setQuestionBusy(false));
-            }}
-            onSkip={() => {
-              if (questionBusy) return;
-              setQuestionBusy(true);
-              setQuestionError(null);
-              void api.questions
-                .answer(pendingQuestion.question_id, { skipped: true })
-                .then((res) => {
-                  setPendingQuestion(null);
-                  void refreshSessionQuestions(activeSession?.id);
-                  if (!res.resumed && res.continuation_prompt) {
-                    submit(res.continuation_prompt);
-                  }
-                })
-                .catch((caught: unknown) => {
-                  setQuestionError(
-                    caught instanceof ApiClientError
-                      ? caught.message
-                      : 'Could not skip this question. Please try again.',
-                  );
-                })
-                .finally(() => setQuestionBusy(false));
-            }}
-          />
-        </div>
-      ) : null}
+        {pendingQuestion ? (
+          <div className={cn('mx-auto mb-2 w-full px-6 sm:px-8', CANVAS_MAX_WIDTH)}>
+            <QuestionCard
+              question={pendingQuestion}
+              busy={questionBusy}
+              error={questionError}
+              onSubmit={(answers: QuestionAnswerItem[]) => {
+                if (questionBusy) return;
+                setQuestionBusy(true);
+                setQuestionError(null);
+                void api.questions
+                  .answer(pendingQuestion.question_id, { answers })
+                  .then((res) => {
+                    setPendingQuestion(null);
+                    void refreshSessionQuestions(activeSession?.id);
+                    if (!res.resumed && res.continuation_prompt) {
+                      submit(res.continuation_prompt);
+                    }
+                  })
+                  .catch((caught: unknown) => {
+                    setQuestionError(
+                      caught instanceof ApiClientError
+                        ? caught.message
+                        : 'Could not send your answer. Please try again.',
+                    );
+                  })
+                  .finally(() => setQuestionBusy(false));
+              }}
+              onSkip={() => {
+                if (questionBusy) return;
+                setQuestionBusy(true);
+                setQuestionError(null);
+                void api.questions
+                  .answer(pendingQuestion.question_id, { skipped: true })
+                  .then((res) => {
+                    setPendingQuestion(null);
+                    void refreshSessionQuestions(activeSession?.id);
+                    if (!res.resumed && res.continuation_prompt) {
+                      submit(res.continuation_prompt);
+                    }
+                  })
+                  .catch((caught: unknown) => {
+                    setQuestionError(
+                      caught instanceof ApiClientError
+                        ? caught.message
+                        : 'Could not skip this question. Please try again.',
+                    );
+                  })
+                  .finally(() => setQuestionBusy(false));
+              }}
+            />
+          </div>
+        ) : null}
 
-      <FloatingComposer
-        value={input}
-        onChange={setInput}
-        onSubmit={(text) => {
-          if (pendingQuestion) setPendingQuestion(null);
-          submit(text);
-        }}
-        onStop={() => {
-          setPendingQuestion(null);
-          stop();
-        }}
-        streaming={streaming}
-        disabled={disabled}
-        mode={mode}
-        onModeChange={setMode}
-        chatMode={isChatMode}
-        vibeMode={isVibeMode}
-        hasPlanMd={hasPlanMd}
-        permissionMode={permissionMode}
-        onPermissionChange={changePermissionMode}
-        permissionDisabled={permissionPending}
-        reasoningEffort={reasoningEffort}
-        providerLabel={selectedProvider?.name ?? 'No AI provider'}
-        providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
-        modelLabel={selectedModelId?.split('/').pop() ?? '—'}
-        onOpenProviderModal={(trigger) => openProviderModal(trigger)}
-        workspaceId={activeWorkspace?.id ?? null}
-        runCommandEnabled={system ? system.run_command_enabled : null}
-        onOpenFilesDrawer={() => openInspector('files')}
-        onNewSession={() => {
-          void (isChatMode ? createChatSession() : createSession());
-        }}
-        onCompact={() => void handleCompact()}
-        compacting={compacting}
-        error={error}
-        failed={runFailed}
-        drafts={drafts}
-        onAddFiles={addFiles}
-        onRemoveAttachment={removeAttachment}
-        onRetryAttachment={retryAttachment}
-        force={{
-          workerCount: forceWorkerCount,
-          onWorkerCountChange: (value) => {
-            forceWorkerTouchedRef.current = true;
-            setForceWorkerCount(clampWorkerCount(value));
-          },
-          maxTurns: forceMaxTurns,
-          onMaxTurnsChange: (value) => setForceMaxTurns(clampMaxTurns(value)),
-          wallClockSeconds: force.defaults.wallClockSeconds,
-          maxWorkers: force.defaults.maxWorkers,
-          disabledReason: isChatMode
-            ? null
-            : (forceLaunchDisabledReason(activeWorkspace) ??
-              (!selectedProvider || !selectedModelId
-                ? 'Add a provider to launch a Force run.'
-                : null)),
-          launching: force.launching,
-        }}
-      />
+        <FloatingComposer
+          value={input}
+          onChange={setInput}
+          onSubmit={(text) => {
+            if (pendingQuestion) setPendingQuestion(null);
+            submit(text);
+          }}
+          onStop={() => {
+            setPendingQuestion(null);
+            stop();
+          }}
+          streaming={streaming}
+          disabled={disabled}
+          mode={mode}
+          onModeChange={setMode}
+          chatMode={isChatMode}
+          vibeMode={isVibeMode}
+          hasPlanMd={hasPlanMd}
+          permissionMode={permissionMode}
+          onPermissionChange={changePermissionMode}
+          permissionDisabled={permissionPending}
+          reasoningEffort={reasoningEffort}
+          providerLabel={selectedProvider?.name ?? 'No AI provider'}
+          providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
+          modelLabel={selectedModelId?.split('/').pop() ?? '—'}
+          onOpenProviderModal={(trigger) => openProviderModal(trigger)}
+          workspaceId={activeWorkspace?.id ?? null}
+          runCommandEnabled={system ? system.run_command_enabled : null}
+          onOpenFilesDrawer={() => openInspector('files')}
+          onNewSession={() => {
+            void (isChatMode ? createChatSession() : createSession());
+          }}
+          onCompact={() => void handleCompact()}
+          compacting={compacting}
+          error={error}
+          failed={runFailed}
+          drafts={drafts}
+          onAddFiles={addFiles}
+          onRemoveAttachment={removeAttachment}
+          onRetryAttachment={retryAttachment}
+          force={{
+            workerCount: forceWorkerCount,
+            onWorkerCountChange: (value) => {
+              forceWorkerTouchedRef.current = true;
+              setForceWorkerCount(clampWorkerCount(value));
+            },
+            maxTurns: forceMaxTurns,
+            onMaxTurnsChange: (value) => setForceMaxTurns(clampMaxTurns(value)),
+            wallClockSeconds: force.defaults.wallClockSeconds,
+            maxWorkers: force.defaults.maxWorkers,
+            disabledReason: isChatMode
+              ? null
+              : (forceLaunchDisabledReason(activeWorkspace) ??
+                (!selectedProvider || !selectedModelId
+                  ? 'Add a provider to launch a Force run.'
+                  : null)),
+            launching: force.launching,
+          }}
+        />
+      </div>
 
       <VibeWelcomeDialog open={vibeWelcomeOpen} onOpenChange={setVibeWelcomeOpen} />
     </>

@@ -24,9 +24,9 @@ export function SecuritySection({ system }: { system: SystemInfo | null }) {
 
       <div className="flex flex-col gap-2">
         <SettingGroupLabel>Secrets &amp; Encryption</SettingGroupLabel>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @xl/settings:grid-cols-2">
           <SettingCard className="p-4">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="label-micro">Keyring</p>
               <AnimatedBadge
                 status={
@@ -56,7 +56,7 @@ export function SecuritySection({ system }: { system: SystemInfo | null }) {
           </SettingCard>
 
           <SettingCard className="p-4">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="label-micro">Master key</p>
               <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
@@ -72,7 +72,7 @@ export function SecuritySection({ system }: { system: SystemInfo | null }) {
           </SettingCard>
 
           <SettingCard className="p-4">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="label-micro">Encryption at rest</p>
               <AnimatedBadge status="success" size="sm">
                 AES-256-GCM
@@ -86,7 +86,7 @@ export function SecuritySection({ system }: { system: SystemInfo | null }) {
           </SettingCard>
 
           <SettingCard className="p-4">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="label-micro">Automation sidecar</p>
               <AnimatedBadge
                 status={

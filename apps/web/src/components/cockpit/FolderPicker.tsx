@@ -72,7 +72,7 @@ export function FolderPicker({
       </div>
 
       {recent.length > 0 ? (
-        <ul aria-label="Recent workspaces" className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        <ul aria-label="Recent workspaces" className="flex max-h-64 flex-col gap-1 overflow-y-auto overscroll-contain">
           {recent.map((workspace) => (
             <li key={workspace.id}>
               <button
@@ -91,7 +91,7 @@ export function FolderPicker({
                     className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
                   />
                 ) : null}
-                <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-foreground">
+                <span dir="auto" title={workspace.name} className="min-w-0 flex-1 truncate font-medium text-foreground">
                   {workspace.name}
                 </span>
                 <span

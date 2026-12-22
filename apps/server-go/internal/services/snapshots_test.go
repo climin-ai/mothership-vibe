@@ -407,7 +407,8 @@ func TestSnapshotObjectsMissingConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	// Snapshot commits are unreferenced; aggressive GC prunes them.
+	// Simulate a lost local ref, then prune its unreachable objects.
+	gitOut(t, dir, "update-ref", "-d", "refs/mothership/checkpoints/"+snap.SnapshotRef)
 	gitOut(t, dir, "reflog", "expire", "--expire=now", "--all")
 	gitOut(t, dir, "gc", "--prune=now", "--quiet")
 	if _, err := te.svc.Revert(ctx, te.wsID, RevertInput{TurnSnapshotID: snap.ID, Confirm: true}); !errors.Is(err, ErrConflict) {

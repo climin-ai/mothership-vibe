@@ -558,7 +558,7 @@ func (r *Runtime) Apply(ctx context.Context, runID string, workerIDs []string) (
 	if sessionID == "" && len(members) > 0 {
 		sessionID = members[0].SessionID
 	}
-	snap, err := r.deps.Snapshots.Capture(ctx, ws.ID, sessionID, "")
+	snap, err := r.deps.Snapshots.CaptureTurn(ctx, ws.ID, sessionID, "", "Before Force apply")
 	if err != nil {
 		return nil, err
 	}

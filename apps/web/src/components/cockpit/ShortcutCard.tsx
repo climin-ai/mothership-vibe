@@ -40,13 +40,13 @@ export function ShortcutCard({
       aria-label={ariaLabel}
       onClick={(event) => onClick(event.currentTarget)}
       className={cn(
-        'flex min-w-0 flex-col gap-1.5 rounded-lg border p-3 text-start shadow-highlight transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-start transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         highlighted
-          ? 'border-warning-border bg-warning-bg text-warning-text hover:opacity-95'
-          : 'border-border bg-card text-foreground hover:bg-muted',
+          ? 'border-primary-border bg-primary-surface text-foreground hover:bg-muted'
+          : 'border-transparent text-foreground hover:bg-muted',
       )}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="shrink-0">
             {icon}
@@ -74,8 +74,8 @@ export function ShortcutCard({
       ) : null}
       <span
         className={cn(
-          'truncate text-micro',
-          highlighted ? 'text-warning-text' : 'text-muted-foreground',
+          'line-clamp-2 text-micro [overflow-wrap:anywhere]',
+          highlighted ? 'text-primary-text' : 'text-muted-foreground',
         )}
         title={status}
       >

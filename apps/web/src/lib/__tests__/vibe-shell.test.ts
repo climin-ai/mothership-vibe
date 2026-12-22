@@ -445,7 +445,7 @@ describe('Vibe Shell component contracts', () => {
       'bg-overlay-surface',
       'backdrop-blur-xl',
       'rounded-xl',
-      'shadow-palette shadow-highlight',
+      'shadow-palette',
       'All',
       'Commands',
       'Sessions',

@@ -121,16 +121,16 @@ export function ProvidersSection({
       <SettingCard
         className={`overflow-visible p-4 ${openSelectId === 'default' ? 'relative z-30' : 'relative z-10'}`}
       >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="flex flex-col gap-2 @lg/settings:flex-row @lg/settings:items-center @lg/settings:justify-between @lg/settings:gap-4">
           <div className="min-w-0">
-            <label htmlFor="settings-default-provider" className="label-micro">
+            <p className="text-ui font-medium text-foreground">
               Default provider
-            </label>
+            </p>
             <p className="mt-1 text-micro text-muted-foreground">
               Used for new sessions, /next and Force runs.
             </p>
           </div>
-          <div className="w-full shrink-0 sm:w-64">
+          <div className="w-full shrink-0 @lg/settings:w-64">
             <Select
               value={defaultProviderId}
               disabled={providers.length === 0 || providerActionId !== null}
@@ -142,7 +142,7 @@ export function ProvidersSection({
             >
               <SelectTrigger
                 aria-label="Default provider"
-                className="h-9 rounded-md bg-background text-ui"
+                className="h-8 rounded-md bg-background text-ui"
               >
                 <SelectValue placeholder="No providers yet" />
               </SelectTrigger>
@@ -171,7 +171,7 @@ export function ProvidersSection({
 
       <div className="flex flex-col gap-2">
         <SettingGroupLabel>Saved providers ({providers.length})</SettingGroupLabel>
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-3">
           {providers.map((provider) => {
             const isBuiltIn = provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
             const displayName = formatProviderName(provider.name);
@@ -184,11 +184,11 @@ export function ProvidersSection({
                 className={`overflow-visible p-4 ${isSelectOpen ? 'relative z-20' : 'relative z-0'}`}
               >
                 <div className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 basis-44">
                       <div className="flex flex-wrap items-center gap-2">
                         <p
-                          className="truncate text-ui font-semibold text-foreground"
+                          className="min-w-0 text-ui font-semibold text-foreground [overflow-wrap:anywhere]"
                           title={displayName}
                         >
                           {displayName}
@@ -211,100 +211,46 @@ export function ProvidersSection({
                         ) : null}
                       </div>
                       <p
-                        className="mt-0.5 truncate font-mono text-code text-muted-foreground"
+                        className="mt-1 truncate font-mono text-code text-muted-foreground"
                         title={provider.base_url}
                       >
                         {displayEndpoint(provider.base_url)}
                       </p>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <div className="w-28">
-                        <Select
-                          value={provider.protocol ?? 'auto'}
-                          disabled={providerActionId !== null}
-                          open={isSelectOpen}
-                          onOpenChange={(open) =>
-                            setOpenSelectId(open ? `proto-${provider.id}` : null)
-                          }
-                          onValueChange={(value) =>
-                            onProviderProtocolChange(
-                              provider.id,
-                              value as 'auto' | 'openai' | 'messages',
-                            )
-                          }
+                    <div className="w-full @md/settings:w-36">
+                      <Select
+                        value={provider.protocol ?? 'auto'}
+                        disabled={providerActionId !== null}
+                        open={isSelectOpen}
+                        onOpenChange={(open) =>
+                          setOpenSelectId(open ? `proto-${provider.id}` : null)
+                        }
+                        onValueChange={(value) =>
+                          onProviderProtocolChange(
+                            provider.id,
+                            value as 'auto' | 'openai' | 'messages',
+                          )
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label={`${displayName} protocol`}
+                          className="h-8 rounded-md bg-background px-2 text-ui"
                         >
-                          <SelectTrigger
-                            aria-label={`${displayName} protocol`}
-                            className="h-7 rounded-md bg-background px-2 font-mono text-micro"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="auto">auto</SelectItem>
-                            <SelectItem value="openai">openai</SelectItem>
-                            <SelectItem value="messages">messages</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {!provider.is_default ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          disabled={providerActionId !== null}
-                          onClick={() => onSetDefaultProvider(provider.id)}
-                        >
-                          {providerActionId === provider.id && providerActionKind === 'default'
-                            ? 'Saving…'
-                            : 'Set default'}
-                        </Button>
-                      ) : null}
-
-                      {!isBuiltIn ? (
-                        isConfirmingRemove ? (
-                          <>
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="xs"
-                              disabled={providerActionId !== null}
-                              onClick={() => onRemoveProvider(provider.id)}
-                            >
-                              {providerActionId === provider.id && providerActionKind === 'remove'
-                                ? 'Removing…'
-                                : 'Confirm remove'}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              onClick={() => onConfirmRemoveProviderIdChange(null)}
-                            >
-                              Cancel
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            data-provider-remove-trigger={provider.id}
-                            onClick={() => onConfirmRemoveProviderIdChange(provider.id)}
-                            className="border-error-border text-error-text hover:bg-error-bg"
-                          >
-                            <Trash aria-hidden="true" className="h-3.5 w-3.5" />
-                            <span>Remove provider</span>
-                          </Button>
-                        )
-                      ) : null}
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">Auto</SelectItem>
+                          <SelectItem value="openai">OpenAI</SelectItem>
+                          <SelectItem value="messages">Anthropic</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       onClick={() =>
                         onStartConnect({
@@ -322,7 +268,7 @@ export function ProvidersSection({
                       (confirmKey === provider.id ? (
                         <>
                           <Button
-                            size="xs"
+                            size="sm"
                             variant="destructive"
                             disabled={!!providerActionId}
                             onClick={() => {
@@ -332,19 +278,70 @@ export function ProvidersSection({
                           >
                             Confirm remove key
                           </Button>
-                          <Button size="xs" variant="ghost" onClick={() => setConfirmKey(null)}>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmKey(null)}>
                             Cancel
                           </Button>
                         </>
                       ) : (
                         <Button
-                          size="xs"
+                          size="sm"
                           variant="ghost"
                           onClick={() => setConfirmKey(provider.id)}
                         >
                           Remove key
                         </Button>
                       ))}
+                    {!provider.is_default ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={providerActionId !== null}
+                        onClick={() => onSetDefaultProvider(provider.id)}
+                      >
+                        {providerActionId === provider.id && providerActionKind === 'default'
+                          ? 'Saving…'
+                          : 'Set default'}
+                      </Button>
+                    ) : null}
+
+                    {!isBuiltIn ? (
+                      isConfirmingRemove ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            disabled={providerActionId !== null}
+                            onClick={() => onRemoveProvider(provider.id)}
+                          >
+                            {providerActionId === provider.id && providerActionKind === 'remove'
+                              ? 'Removing…'
+                              : 'Confirm remove'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onConfirmRemoveProviderIdChange(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-provider-remove-trigger={provider.id}
+                          onClick={() => onConfirmRemoveProviderIdChange(provider.id)}
+                          className="text-muted-foreground hover:border-error-border hover:bg-error-bg hover:text-error-text"
+                        >
+                          <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span>Remove provider</span>
+                        </Button>
+                      )
+                    ) : null}
                   </div>
                 </div>
               </SettingCard>
@@ -356,7 +353,7 @@ export function ProvidersSection({
       <div className="flex flex-col gap-2 border-t border-border pt-4">
         <SettingGroupLabel>Add a provider</SettingGroupLabel>
         <Input type="search" aria-label="Find a provider" placeholder="Find a provider…" value={query} onChange={setQuery} />
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 @2xl/settings:grid-cols-2">
           {POPULAR_PROVIDERS.filter((preset) =>
             preset.name === 'Custom provider' || preset.name.toLowerCase().includes(query.trim().toLowerCase())
           ).map((preset) => {
@@ -372,10 +369,10 @@ export function ProvidersSection({
             return (
               <SettingCard
                 key={preset.name}
-                className="flex items-center justify-between gap-3 px-3.5 py-3"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-ui font-medium text-foreground">{preset.name}</p>
+                <div className="min-w-0 flex-1 basis-32">
+                  <p title={preset.name} className="text-ui font-medium text-foreground">{preset.name}</p>
                   <p
                     className="truncate font-mono text-code text-muted-foreground"
                     title={preset.baseUrl}
@@ -433,9 +430,9 @@ export function ProvidersSection({
             }
           }}
         >
-          <DialogContent className="z-[60] max-h-[90dvh] overflow-y-auto">
+          <DialogContent className="z-[60] max-h-[90dvh] overflow-y-auto overscroll-contain">
             <DialogTitle>{custom ? 'Custom provider' : preset.name}</DialogTitle>
-            <form onSubmit={onConnectSubmit} className="flex flex-col gap-4">
+            <form onSubmit={onConnectSubmit} className="flex min-w-0 flex-col gap-4">
               {preset.note && <p className="text-ui text-muted-foreground">{preset.note}</p>}
               {custom && <Input label="Name" value={connectName} onChange={onConnectNameChange} />}
               {!editing && preset.vertexUrl && (
@@ -477,7 +474,7 @@ export function ProvidersSection({
                 <select
                   value={protocol}
                   disabled={connecting}
-                  className="rounded-md border border-border bg-card p-2"
+                  className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-background px-3 text-ui"
                   onChange={(e) => onProtocolChange(e.target.value as ProviderProtocol)}
                 >
                   <option value="openai">OpenAI · Chat Completions</option>
@@ -493,7 +490,7 @@ export function ProvidersSection({
                 disabled={connecting}
                 onChange={onConnectApiKeyChange}
               />
-              <fieldset className="flex flex-wrap items-center gap-2">
+              <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
                 <legend className="mb-2 text-ui">Models to show</legend>
                 {(['all', 'free', 'paid'] as const).map((value) => (
                   <Button
@@ -528,7 +525,7 @@ export function ProvidersSection({
                   <AlertDescription>{connectError}</AlertDescription>
                 </Alert>
               )}
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"

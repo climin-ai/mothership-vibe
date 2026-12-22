@@ -36,7 +36,7 @@ function AttachmentRow({ attachment }: { attachment: AttachmentMetadata }) {
         />
       ) : null}
       <span className="min-w-0 flex-1 text-start">
-        <span className="block truncate text-ui text-foreground">{attachment.original_name}</span>
+        <span title={attachment.original_name} className="block truncate text-ui text-foreground">{attachment.original_name}</span>
         <span className="block text-micro text-muted-foreground">
           {ready
             ? formatAttachmentSize(attachment.size_bytes)

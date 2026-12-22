@@ -52,7 +52,7 @@ import { useCopy } from '@/lib/hooks/use-copy';
 import { setMessageFeedback, useMessageFeedback } from '@/lib/message-feedback';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { VibeGlyph } from '@/components/brand/VibeGlyph';
 
 /**
  * Zone 3 — the agent execution canvas (DESIGN.md §6.2), built on the beUI
@@ -543,8 +543,8 @@ export function AgentFeed({
   if (visibleMessages.length === 0) {
     return (
       <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', CANVAS_MAX_WIDTH)}>
-        <Card>
-          <CardContent className="flex flex-col gap-2 p-6">
+        <section className="flex flex-col items-center gap-2 py-6 text-center @lg/canvas:pt-16">
+            <VibeGlyph className="mb-2 size-10 rounded-lg" />
             <h1 className="text-display text-foreground">What can I help with?</h1>
             <p className="max-w-md text-body text-muted-foreground">
               {chatMode
@@ -555,7 +555,7 @@ export function AgentFeed({
             </p>
 
             {onQuickStart ? (
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
                 {quickStarts.map((item) => (
                   <Button
                     key={item.label}
@@ -570,8 +570,7 @@ export function AgentFeed({
                 ))}
               </div>
             ) : null}
-          </CardContent>
-        </Card>
+        </section>
       </div>
     );
   }
@@ -596,10 +595,10 @@ export function AgentFeed({
           <Message
             key={message.id}
             from={isUser ? 'user' : 'assistant'}
-            className={cn('min-w-0', isUser ? 'justify-end' : 'w-full flex-col')}
+            className={cn('min-w-0', isUser ? 'justify-start' : 'w-full flex-col')}
           >
-            <MessageBubble variant={isUser ? 'soft' : 'ghost'} className={isUser ? 'max-w-[85%]' : 'w-full min-w-0'}>
-              <MessageBubbleContent className={isUser ? 'whitespace-pre-wrap text-body' : 'w-full'}>
+            <MessageBubble variant={isUser ? 'soft' : 'ghost'} className={isUser ? 'min-w-0 max-w-[85%] [overflow-wrap:anywhere]' : 'w-full min-w-0'}>
+              <MessageBubbleContent className={isUser ? 'whitespace-pre-wrap text-body' : 'w-full min-w-0 [overflow-wrap:anywhere]'}>
                 <div className="flex flex-col gap-2">
                   {groupMessageParts(message.parts).map((entry) => {
                     // VB-0: Vibe mode hides raw tool cards behind "Show

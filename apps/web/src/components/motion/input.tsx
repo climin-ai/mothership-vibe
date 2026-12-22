@@ -122,13 +122,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
   return (
     <div
-      className={cn("flex flex-col gap-1.5", className, classNames?.root)}
+      className={cn("flex min-w-0 flex-col gap-1.5", className, classNames?.root)}
     >
       {label ? (
         <label
           htmlFor={id}
           className={cn(
-            "px-1 text-sm font-medium text-foreground",
+            "text-ui font-medium text-foreground",
             classNames?.label,
           )}
         >
@@ -148,10 +148,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                 : "idle"
         }
         className={cn(
-          "relative h-11 overflow-hidden rounded-full border transition-colors duration-200",
-          "border-border",
-          focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
-          hasError && "border-destructive ring-2 ring-destructive/25",
+          "relative h-8 overflow-hidden rounded-md border bg-background transition-colors duration-150",
+          hasError ? "border-destructive" : "border-border-strong",
+          !disabled && !hasError && "hover:border-muted-foreground",
+          "motion-input-field",
           disabled && "opacity-60",
           classNames?.field,
         )}
@@ -186,10 +186,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             onBlur?.(event);
           }}
           className={cn(
-            "peer h-full w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none",
-            "placeholder:text-muted-foreground/60",
-            leftIcon ? "ps-10" : "ps-3.5",
-            rightSlot || success ? "pe-10" : "pe-3.5",
+            "peer block h-full w-full min-w-0 bg-transparent text-ui text-foreground caret-foreground outline-none",
+            "placeholder:text-muted-foreground",
+            leftIcon ? "ps-9" : "ps-3",
+            rightSlot || success ? "pe-9" : "pe-3",
             disabled && "cursor-not-allowed",
             classNames?.input,
           )}

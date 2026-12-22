@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 
 /** kbd chip (DESIGN.md §3/§5.7): mono text-micro on muted with a hairline. */
 export const kbdClass =

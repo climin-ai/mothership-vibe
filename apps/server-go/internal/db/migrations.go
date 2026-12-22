@@ -864,6 +864,14 @@ ALTER TABLE runs_new RENAME TO runs;
 CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_force_run ON runs(force_run_id) WHERE force_run_id IS NOT NULL;`,
 	},
+	{
+		ID: "024_add_snapshot_labels",
+		SQL: `
+ALTER TABLE turn_snapshots ADD COLUMN label TEXT NOT NULL DEFAULT 'Before turn';
+ALTER TABLE turn_snapshots ADD COLUMN kind TEXT NOT NULL DEFAULT 'auto' CHECK(kind IN ('auto','manual','plan_step'));
+ALTER TABLE turn_snapshots ADD COLUMN scope TEXT NOT NULL DEFAULT 'turn' CHECK(scope IN ('turn','timeline','worker'));
+CREATE INDEX idx_snapshot_timeline ON turn_snapshots(workspace_id, created_at DESC);`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

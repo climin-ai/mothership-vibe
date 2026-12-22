@@ -1,3 +1,4 @@
+import { checkpointCreatedSchema, checkpointListSchema, checkpointRestoreSchema } from '@mothership/shared';
 import { getBootstrap } from '@/lib/bootstrap';
 import { ForceStreamParser, parseForceStreamEvent } from '@/lib/force-stream';
 import type {
@@ -1103,6 +1104,15 @@ export const api = {
   },
 
   sessions: {
+    checkpoints: async (id: string) =>
+      checkpointListSchema.parse(await get(`/sessions/${encodeURIComponent(id)}/checkpoints`)),
+    saveCheckpoint: async (id: string, label: string) =>
+      checkpointCreatedSchema.parse(await post(`/sessions/${encodeURIComponent(id)}/checkpoints`, { label })),
+    restoreCheckpoint: async (id: string, checkpointId: string) =>
+      checkpointRestoreSchema.parse(await post(
+        `/sessions/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`,
+        { confirm: true },
+      )),
     /** VB-2: the session's newest plan, or null (docs/API.md §6.20). */
     plan: (id: string) => get<PlanDto | null>(`/sessions/${encodeURIComponent(id)}/plan`),
     /** VB-0/VB-2: approve the plan (default: the newest proposed one). */

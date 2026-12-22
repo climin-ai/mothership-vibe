@@ -1,3 +1,4 @@
+import { useEscapeKey } from '@/hooks/use-escape-key';
 import {
   useCallback,
   useEffect,
@@ -46,6 +47,8 @@ const FOCUS_RING =
 const QUIET_BUTTON =
   'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:text-muted-foreground';
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 /** Identity tile (DESIGN.md §5.7): first letter of a project. */
 function IdentityTile({ label, size = 20 }: { label: string; size?: 20 | 24 }) {
   return (
@@ -56,7 +59,7 @@ function IdentityTile({ label, size = 20 }: { label: string; size?: 20 | 24 }) {
         size === 24 ? 'h-6 w-6 text-micro' : 'h-5 w-5 text-micro',
       )}
     >
-      {label.slice(0, 1).toUpperCase() || '?'}
+      {graphemes.segment(label.trim()).containing(0)?.segment.toLocaleUpperCase() ?? '?'}
     </span>
   );
 }
@@ -68,12 +71,13 @@ function IdentityTile({ label, size = 20 }: { label: string; size?: 20 | 24 }) {
  * trailing separator.
  */
 export function RailPanel() {
-  const { view, goToCockpit, goToWorkspace } = useAppViewStore();
+  const { view, goToCockpit, goToWorkspace: showWorkspace } = useAppViewStore();
   const {
     workspaces,
     activeWorkspace,
     appMode,
     setAppMode,
+    compactRail,
     railCollapsed,
     toggleRail,
     inspectorOpen,
@@ -101,8 +105,24 @@ export function RailPanel() {
   const { openPalette } = useCommandStore();
   const preferences = usePreferences();
   const railWidth = preferences.sidebarWidth;
+  function closeDrawer() {
+    if (compactRail && !railCollapsed) toggleRail();
+  }
+  useEscapeKey(compactRail && !railCollapsed, closeDrawer, 15);
+  function goToWorkspace() {
+    closeDrawer();
+    showWorkspace();
+  }
 
   const asideRef = useRef<HTMLElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const open = compactRail && !railCollapsed;
+    if (open) asideRef.current?.querySelector('button')?.focus();
+    else if (wasOpen.current && document.activeElement === document.body) expandRef.current?.focus();
+    wasOpen.current = open;
+  }, [compactRail, railCollapsed]);
   const stopResizeRef = useRef<(() => void) | null>(null);
 
   const [creating, setCreating] = useState(false);
@@ -323,10 +343,11 @@ export function RailPanel() {
         <aside
           aria-label="Navigation"
           data-rail="collapsed"
-          className="flex w-14 shrink-0 flex-col items-center gap-1 border-e border-border bg-sidebar py-2"
+          className="flex w-14 max-sm:w-12 shrink-0 flex-col items-center gap-1 border-e border-border bg-sidebar py-2"
         >
           <button
             type="button"
+            ref={expandRef}
             aria-label="Expand sidebar"
             title="Expand sidebar (Ctrl B)"
             onClick={toggleRail}
@@ -340,11 +361,11 @@ export function RailPanel() {
             aria-label="Cockpit"
             title="Cockpit"
             aria-current={view === 'cockpit' ? 'page' : undefined}
-            onClick={goToCockpit}
+            onClick={() => { closeDrawer(); goToCockpit(); }}
             className={cn(
               QUIET_BUTTON,
               'h-8 w-8 rounded-lg',
-              view === 'cockpit' && 'bg-muted text-foreground',
+              view === 'cockpit' && 'bg-primary-surface text-primary-text',
             )}
           >
             <Home aria-hidden="true" className="h-4 w-4" />
@@ -367,7 +388,7 @@ export function RailPanel() {
             disabled={primaryDisabled}
             onClick={() => void handlePrimaryAction()}
             className={cn(
-              'flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
+              'flex h-8 w-8 items-center justify-center rounded-lg text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
               FOCUS_RING,
             )}
           >
@@ -420,7 +441,7 @@ export function RailPanel() {
         aria-label="Navigation"
         data-rail="expanded"
         style={{ '--rail-width': `${railWidth}px` } as React.CSSProperties}
-        className="relative flex w-[var(--rail-width)] shrink-0 flex-col border-e border-border bg-sidebar"
+        className="relative flex w-[var(--rail-width)] min-w-[12rem] shrink-0 flex-col border-e border-border bg-sidebar max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40 max-md:min-w-0 max-md:max-w-[calc(100vw-3rem)]"
       >
         {/* Brand */}
         <div className="flex h-11 shrink-0 items-center gap-2 px-3">
@@ -446,7 +467,7 @@ export function RailPanel() {
             onClick={() => void handlePrimaryAction()}
             disabled={primaryDisabled}
             className={cn(
-              'flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 text-ui font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
+              'flex h-8 w-full items-center gap-2 rounded-md px-3 text-ui font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
               FOCUS_RING,
             )}
           >
@@ -457,11 +478,11 @@ export function RailPanel() {
           </button>
           <button
             type="button"
-            onClick={goToCockpit}
+            onClick={() => { closeDrawer(); goToCockpit(); }}
             aria-current={view === 'cockpit' ? 'page' : undefined}
             className={cn(
-              'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-ui transition-colors duration-150 hover:bg-muted hover:text-foreground',
-              view === 'cockpit' ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground',
+              'flex h-8 w-full items-center gap-2 rounded-md px-3 text-ui transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              view === 'cockpit' ? 'bg-primary-surface font-medium text-primary-text' : 'text-muted-foreground',
               FOCUS_RING,
             )}
           >
@@ -470,10 +491,10 @@ export function RailPanel() {
           </button>
           <button
             type="button"
-            onClick={() => openPalette('all')}
+            onClick={() => { closeDrawer(); openPalette('all'); }}
             aria-label="Search"
             className={cn(
-              'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              'flex h-8 w-full items-center gap-2 rounded-md px-3 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
               FOCUS_RING,
             )}
           >
@@ -587,7 +608,7 @@ export function RailPanel() {
                         disabled={!selectedProvider || creating}
                         onClick={() => void startSessionIn(workspace.id)}
                         className={cn(
-                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/workspace:opacity-100 disabled:cursor-not-allowed max-lg:opacity-100',
+                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-card hover:text-foreground focus-visible:opacity-100 group-hover/workspace:opacity-100 disabled:cursor-not-allowed max-lg:opacity-100 [@media(hover:none)]:opacity-100',
                           FOCUS_RING,
                         )}
                       >
@@ -603,7 +624,7 @@ export function RailPanel() {
                       ) : (
                         <ul className="ms-3 mt-0.5 flex flex-col gap-0.5 border-s border-border ps-2">
                           {workspaceSessions.map((session) => {
-                            const isCurrent = session.id === activeSession?.id;
+                            const isCurrent = view === 'workspace' && session.id === activeSession?.id;
                             return (
                               <li
                                 key={session.id}
@@ -620,7 +641,7 @@ export function RailPanel() {
                                     goToWorkspace();
                                   }}
                                   className={cn(
-                                    'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-start text-ui transition-colors duration-150',
+                                    'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150',
                                     isCurrent
                                       ? 'bg-muted font-medium text-foreground'
                                       : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -633,7 +654,7 @@ export function RailPanel() {
                                   </span>
                                   <span
                                     dir="ltr"
-                                    className="shrink-0 text-micro text-text-muted"
+                                    className="shrink-0 text-micro text-muted-foreground"
                                   >
                                     {formatRelativeTime(session.last_activity_at)}
                                   </span>
@@ -644,7 +665,7 @@ export function RailPanel() {
                                   title="Delete"
                                   onClick={() => openDeleteSession(session)}
                                   className={cn(
-                                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-error-bg hover:text-error-text focus-visible:opacity-100 group-hover/session:opacity-100 group-focus-within/session:opacity-100 max-lg:opacity-100',
+                                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-error-bg hover:text-error-text focus-visible:opacity-100 group-hover/session:opacity-100 group-focus-within/session:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100',
                                     FOCUS_RING,
                                   )}
                                 >
@@ -683,15 +704,15 @@ export function RailPanel() {
           ) : (
             <ul className="flex flex-col gap-0.5">
               {chatRows.map((session) => {
-                const isCurrent = session.id === activeSession?.id && appMode === 'chat';
+                const isCurrent = view === 'workspace' && session.id === activeSession?.id && appMode === 'chat';
                 return (
                   <li key={session.id} className="group/session flex items-center gap-1">
                     <button
                       type="button"
                       aria-current={isCurrent ? 'true' : undefined}
-                      onClick={() => selectSession(session.id)}
+                      onClick={() => { selectSession(session.id); goToWorkspace(); }}
                       className={cn(
-                        'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-start text-ui transition-colors duration-150',
+                        'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150',
                         isCurrent
                           ? 'bg-muted font-medium text-foreground'
                           : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -702,7 +723,7 @@ export function RailPanel() {
                       <span dir="auto" className="min-w-0 flex-1 truncate">
                         {session.title}
                       </span>
-                      <span dir="ltr" className="shrink-0 text-micro text-text-muted">
+                      <span dir="ltr" className="shrink-0 text-micro text-muted-foreground">
                         {formatRelativeTime(session.last_activity_at)}
                       </span>
                     </button>
@@ -712,7 +733,7 @@ export function RailPanel() {
                       title="Delete"
                       onClick={() => openDeleteSession(session)}
                       className={cn(
-                        'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-error-bg hover:text-error-text focus-visible:opacity-100 group-hover/session:opacity-100 group-focus-within/session:opacity-100 max-lg:opacity-100',
+                        'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors duration-150 hover:bg-error-bg hover:text-error-text focus-visible:opacity-100 group-hover/session:opacity-100 group-focus-within/session:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100',
                         FOCUS_RING,
                       )}
                     >
@@ -745,6 +766,7 @@ export function RailPanel() {
                         title={`${forceRunStatusLabel(forceRun.status)} · ${forceRun.title}`}
                         aria-current={selected ? 'true' : undefined}
                         onClick={() => {
+                          closeDrawer();
                           void selectForceRun(forceRun.id);
                           openInspector('force');
                         }}
@@ -763,8 +785,8 @@ export function RailPanel() {
                             forceRunDotClass(forceRun.status),
                           )}
                         />
-                        <span className="min-w-0 flex-1 truncate">{forceRun.title}</span>
-                        <span className="shrink-0 text-micro text-text-muted">
+                        <span title={forceRun.title} className="min-w-0 flex-1 truncate">{forceRun.title}</span>
+                        <span className="shrink-0 text-micro text-muted-foreground">
                           {formatRelativeTime(finishedAt)}
                         </span>
                       </button>
@@ -783,7 +805,7 @@ export function RailPanel() {
             aria-label="Settings"
             onClick={(event) => openSettings(event.currentTarget)}
             className={cn(
-              'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+              'flex h-8 w-full items-center gap-2 rounded-md px-3 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
               FOCUS_RING,
             )}
           >

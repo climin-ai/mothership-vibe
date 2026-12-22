@@ -1175,23 +1175,24 @@ func randomHex(n int) string {
 // records the pre-turn working tree (snapshot_ref, a stash-style commit) and
 // index, so a turn can be reverted and its diff reviewed.
 type TurnSnapshot struct {
-	ID          string
-	WorkspaceID string
-	SessionID   string
-	RunID       *string
-	SnapshotRef string
-	BaseHead    string
-	RevertedAt  *string
-	CreatedAt   string
-	UpdatedAt   string
+	Label, Kind, Scope string
+	ID                 string
+	WorkspaceID        string
+	SessionID          string
+	RunID              *string
+	SnapshotRef        string
+	BaseHead           string
+	RevertedAt         *string
+	CreatedAt          string
+	UpdatedAt          string
 }
 
-const turnSnapshotCols = `id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at`
+const turnSnapshotCols = `id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at, label, kind, scope`
 
 func scanTurnSnapshot(row interface{ Scan(...any) error }) (*TurnSnapshot, error) {
 	var t TurnSnapshot
 	var runID, revertedAt sql.NullString
-	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.SessionID, &runID, &t.SnapshotRef, &t.BaseHead, &revertedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.SessionID, &runID, &t.SnapshotRef, &t.BaseHead, &revertedAt, &t.CreatedAt, &t.UpdatedAt, &t.Label, &t.Kind, &t.Scope); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -1215,14 +1216,23 @@ func (q *Queries) CreateTurnSnapshot(ctx context.Context, t *TurnSnapshot) error
 	if t.UpdatedAt == "" {
 		t.UpdatedAt = t.CreatedAt
 	}
+	if t.Label == "" {
+		t.Label = "Before turn"
+	}
+	if t.Kind == "" {
+		t.Kind = "auto"
+	}
+	if t.Scope == "" {
+		t.Scope = "turn"
+	}
 	var runID any
 	if t.RunID != nil {
 		runID = *t.RunID
 	}
 	_, err := q.db.ExecContext(ctx, `
-		INSERT INTO turn_snapshots (id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-		t.ID, t.WorkspaceID, t.SessionID, runID, t.SnapshotRef, t.BaseHead, t.CreatedAt, t.UpdatedAt)
+		INSERT INTO turn_snapshots (id, workspace_id, session_id, run_id, snapshot_ref, base_head, reverted_at, created_at, updated_at, label, kind, scope)
+		VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+		t.ID, t.WorkspaceID, t.SessionID, runID, t.SnapshotRef, t.BaseHead, t.CreatedAt, t.UpdatedAt, t.Label, t.Kind, t.Scope)
 	return err
 }
 
@@ -1234,22 +1244,24 @@ func (q *Queries) GetTurnSnapshot(ctx context.Context, id string) (*TurnSnapshot
 
 // ListTurnSnapshots returns a session's snapshots, newest first.
 func (q *Queries) ListTurnSnapshots(ctx context.Context, sessionID string) ([]TurnSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT `+turnSnapshotCols+` FROM turn_snapshots WHERE session_id = ? ORDER BY created_at DESC, id DESC`, sessionID)
+	return q.listSnapshots(ctx, "session_id = ? AND scope = 'turn'", sessionID)
+}
+func (q *Queries) WorkspaceCheckpoints(ctx context.Context, id string) ([]TurnSnapshot, error) {
+	return q.listSnapshots(ctx, "workspace_id = ? AND scope <> 'worker'", id)
+}
+func (q *Queries) listSnapshots(ctx context.Context, filter, id string) ([]TurnSnapshot, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT `+turnSnapshotCols+` FROM turn_snapshots WHERE `+filter+` ORDER BY created_at DESC, rowid DESC`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []TurnSnapshot
 	for rows.Next() {
-		var t TurnSnapshot
-		var runID, revertedAt sql.NullString
-		if err := rows.Scan(&t.ID, &t.WorkspaceID, &t.SessionID, &runID, &t.SnapshotRef, &t.BaseHead, &revertedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		t, err := scanTurnSnapshot(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.RunID = fromNullString(runID)
-		t.RevertedAt = fromNullString(revertedAt)
-		out = append(out, t)
+		out = append(out, *t)
 	}
 	return out, rows.Err()
 }
@@ -1279,7 +1291,7 @@ func (q *Queries) HasNewerTurnSnapshot(ctx context.Context, workspaceID, created
 	var exists int
 	err := q.db.QueryRowContext(ctx, `
 		SELECT 1 FROM turn_snapshots
-		WHERE workspace_id = ? AND id <> ? AND reverted_at IS NULL
+		WHERE workspace_id = ? AND scope = 'turn' AND id <> ? AND reverted_at IS NULL
 		  AND (created_at > ? OR (created_at = ? AND id > ?))
 		LIMIT 1`, workspaceID, id, createdAt, createdAt, id).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -2305,4 +2317,13 @@ func (q *Queries) UpdatePlanProgress(ctx context.Context, id, doneStepsJSON stri
 	_, err := q.db.ExecContext(ctx, `
 		UPDATE plans SET done_steps = ?, updated_at = ? WHERE id = ?`, doneStepsJSON, nowUTC(), id)
 	return err
+}
+
+func (q *Queries) WorkspaceHasActiveRun(ctx context.Context, id string) (bool, error) {
+	var busy bool
+	err := q.db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id
+ WHERE s.workspace_id=? AND r.status IN ('running','waiting_user')
+ UNION ALL SELECT 1 FROM force_runs WHERE workspace_id=? AND status IN ('planning','running'))`, id, id).Scan(&busy)
+	return busy, err
 }

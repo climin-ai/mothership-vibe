@@ -197,25 +197,25 @@ function MetalSendButton({
     <span
       className={cn(
         'inline-flex shrink-0 rounded-full transition-opacity duration-150',
-        disabled && 'opacity-45',
+        disabled && 'opacity-75',
       )}
     >
       <MetalFx
         ref={ref}
         variant="circle"
-        preset="chromatic"
+        preset="silver"
         theme={theme}
-        strength={0.9}
+        strength={0.5}
         innerShadow
-        paused={reducedMotion}
-        disableGlow={reducedMotion}
+        paused={disabled || reducedMotion}
+        disableGlow
         reflectionTargets={reflectionTargets}
       >
         <button
           type="submit"
           disabled={disabled}
           aria-label="Send prompt"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-foreground transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
         >
           <ArrowUp aria-hidden="true" className="h-4 w-4" />
         </button>
@@ -337,8 +337,19 @@ export function FloatingComposer({
   useEffect(() => {
     const element = textareaRef.current;
     if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+    const resize = () => {
+      element.style.height = 'auto';
+      element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+    };
+    resize();
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      resize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [value]);
 
   // G2: fetch workspace files once per workspace; a switch clears stale files
@@ -655,20 +666,20 @@ export function FloatingComposer({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 @container/composer',
+        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:px-3 sm:px-8 @container/composer',
         CANVAS_MAX_WIDTH,
       )}
     >
       {providerNeedsKey ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-ui text-warning-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-surface px-3 py-2 text-ui text-foreground [overflow-wrap:anywhere]"
         >
           <span>Add an API key to use {providerLabel}.</span>
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="rounded-md border border-warning-border px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md border border-primary-border px-2.5 py-1 text-ui font-medium text-primary-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Add key
           </button>
@@ -679,7 +690,7 @@ export function FloatingComposer({
           id={menuId}
           role="listbox"
           aria-label={menuKind === 'file' ? 'File mentions' : 'Slash commands'}
-          className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1"
+          className="max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1"
         >
           {menuKind === 'file'
             ? fileMatches.map((path, index) => (
@@ -739,8 +750,8 @@ export function FloatingComposer({
       ) : null}
       <BorderBeam
         size="md"
-        colorVariant="colorful"
-        strength={0.8}
+        colorVariant="mono"
+        strength={0.4}
         theme={beamTheme}
         active={streaming && !reducedMotion}
         borderRadius={19}
@@ -834,7 +845,7 @@ export function FloatingComposer({
                   ? 'Run the next task from PLAN.md'
                   : 'Ask anything, @ to mention files, / for commands'
           }
-          className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
+          className="composer-input max-h-[min(180px,28dvh)] min-h-12 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
         {shellError ? (
@@ -849,7 +860,7 @@ export function FloatingComposer({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2.5 pt-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 px-2.5 pb-2.5 pt-1">
           <div className="flex shrink-0 items-center gap-1.5">
             <input
               ref={fileInputRef}
@@ -914,7 +925,7 @@ export function FloatingComposer({
             ) : null}
           </div>
 
-          <div className="order-last flex w-full min-w-0 items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-1">
+          <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-auto">
             {!chatMode && !vibeMode ? (
               <PermissionSelector
                 value={permissionMode}
@@ -929,7 +940,7 @@ export function FloatingComposer({
               onClick={(event) => onOpenProviderModal(event.currentTarget)}
               aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
               className="flex h-8 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-3 text-ui text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              title="Choose provider, model and reasoning effort"
+              title={`Choose provider, model and reasoning effort — ${providerLabel} · ${liveModel?.label ?? modelLabel}`}
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 max-w-[140px] truncate font-mono text-code text-foreground">
@@ -940,8 +951,6 @@ export function FloatingComposer({
               </span>
             </button>
           </div>
-
-          <span className="hidden min-w-2 flex-1 @lg/composer:block" />
 
           <div className="ms-auto flex shrink-0 items-center gap-3">
             {context ? (

@@ -254,6 +254,14 @@ func (s *SnapshotService) commitTree(ctx context.Context, repoRoot, tree, messag
 // Capture snapshots the workspace repository's working tree and index before a
 // turn runs and records a turn_snapshots row bound to (workspace, session, run).
 func (s *SnapshotService) Capture(ctx context.Context, workspaceID, sessionID, runID string) (*TurnSnapshotDTO, error) {
+	return s.CaptureTurn(ctx, workspaceID, sessionID, runID, "Before turn")
+}
+func (s *SnapshotService) CaptureTurn(ctx context.Context, workspaceID, sessionID, runID, label string) (*TurnSnapshotDTO, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.captureLocked(ctx, workspaceID, sessionID, runID, label, "auto", "turn", "")
+}
+func (s *SnapshotService) captureLocked(ctx context.Context, workspaceID, sessionID, runID, label, kind, scope, workerRoot string) (*TurnSnapshotDTO, error) {
 	if strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(sessionID) == "" {
 		return nil, validationErr("workspace_id and session_id are required")
 	}
@@ -264,17 +272,22 @@ func (s *SnapshotService) Capture(ctx context.Context, workspaceID, sessionID, r
 		}
 		return nil, err
 	}
-	if _, err := s.q.GetSession(ctx, sessionID); err != nil {
+	session, err := s.q.GetSession(ctx, sessionID)
+	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			return nil, notFoundErr("Session not found")
 		}
 		return nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	repoRoot, err := s.repoRoot(ctx, ws.LocalPath)
+	if session.WorkspaceID == nil || *session.WorkspaceID != workspaceID {
+		return nil, conflictErr("Session belongs to another workspace")
+	}
+	dir := ws.LocalPath
+	if scope == "worker" {
+		dir = workerRoot
+	}
+	repoRoot, err := s.repoRoot(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +315,17 @@ func (s *SnapshotService) Capture(ctx context.Context, workspaceID, sessionID, r
 		return nil, err
 	}
 
+	// SQLite alone cannot keep Git objects reachable across garbage collection.
+	// Identical snapshots can share a ref without moving a branch or HEAD.
+	if scope != "worker" {
+		if _, _, err = s.git(ctx, repoRoot, nil, "update-ref", "refs/mothership/checkpoints/"+snapshotRef, snapshotRef); err != nil {
+			return nil, unprocessableErr("Could not retain the checkpoint")
+		}
+	}
 	row := &db.TurnSnapshot{
+		Label:       checkpointLabel(label),
+		Kind:        kind,
+		Scope:       scope,
 		WorkspaceID: workspaceID,
 		SessionID:   sessionID,
 		SnapshotRef: snapshotRef,
@@ -419,7 +442,7 @@ func (s *SnapshotService) Revert(ctx context.Context, workspaceID string, in Rev
 		}
 		return nil, err
 	}
-	if snap.WorkspaceID != workspaceID {
+	if snap.Scope != "turn" || snap.WorkspaceID != workspaceID {
 		return nil, conflictErr("Turn snapshot does not belong to this workspace")
 	}
 	if snap.RevertedAt != nil {

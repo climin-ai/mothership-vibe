@@ -1634,6 +1634,13 @@ func (run *runtimeRun) runTurn(ctx context.Context, m *memberCtx, registry *tool
 		}
 	}
 
+	if r.deps.Snapshots != nil {
+		workerRoot := ""
+		if m.root != plan.workspacePath {
+			workerRoot = m.root
+		}
+		ctx = r.deps.Snapshots.WithCommandCheckpoints(ctx, plan.workspaceID, m.session.ID, workerRoot)
+	}
 	res, err := r.deps.Orchestrator.Run(ctx, agent.RunRequest{
 		ProviderBaseURL: plan.providerBaseURL,
 		APIKey:          plan.apiKey,

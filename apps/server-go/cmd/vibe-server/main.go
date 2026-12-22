@@ -192,6 +192,7 @@ func run() error {
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	questionsSvc := services.NewQuestionsService(queries)
 	snapshotSvc := services.NewSnapshotService(queries)
+	plansSvc.SetSnapshots(snapshotSvc)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
 	prSvc.PushURL = cfg.GitHubPushURL
@@ -315,7 +316,7 @@ func run() error {
 		Automation:          automationClient,
 		Force:               forceHandler,
 		Usage:               services.NewUsageService(queries),
-		Plans:               services.NewPlansService(queries, sessionSvc),
+		Plans:               plansSvc,
 		Questions:           questionsSvc,
 	})
 	server := &http.Server{

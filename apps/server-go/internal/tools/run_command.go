@@ -137,6 +137,9 @@ func (t *runCommandTool) Execute(ctx context.Context, root string, rawArgs json.
 		return noRun(ToolResult{OK: false, Output: "Aborted by operator"})
 	}
 
+	if err := BeforeCommand(ctx, command); err != nil {
+		return noRun(errorResult("Command stopped because a checkpoint could not be saved"))
+	}
 	env := scrubbedShellEnv()
 	cmd, extraFiles, cleanup, buildErr := BuildSandboxedShell(rt.sandbox, command, cwd, canonRoot, env)
 	if buildErr != nil {
@@ -378,4 +381,17 @@ func checkCommand(command string) string {
 		return "Blocked shell access to protected path: " + segment
 	}
 	return ""
+}
+
+// The callback belongs to one run, never the shared registry.
+type beforeCommandKey struct{}
+
+func WithBeforeCommand(ctx context.Context, fn func(context.Context, string) error) context.Context {
+	return context.WithValue(ctx, beforeCommandKey{}, fn)
+}
+func BeforeCommand(ctx context.Context, command string) error {
+	if fn, ok := ctx.Value(beforeCommandKey{}).(func(context.Context, string) error); ok {
+		return fn(ctx, command)
+	}
+	return nil
 }

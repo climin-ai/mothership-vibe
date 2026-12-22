@@ -18,8 +18,8 @@ describe('Border beam on the composer', () => {
     expect(composer).toContain("import { BorderBeam } from 'border-beam';");
     expect(composer).toContain('<BorderBeam');
     expect(composer).toContain('size="md"');
-    expect(composer).toContain('colorVariant="colorful"');
-    expect(composer).toContain('strength={0.8}');
+    expect(composer).toContain('colorVariant="mono"');
+    expect(composer).toContain('strength={0.4}');
     expect(composer).toContain('theme={beamTheme}');
     // The beam only runs while a run is streaming and motion is allowed.
     expect(composer).toContain('active={streaming && !reducedMotion}');

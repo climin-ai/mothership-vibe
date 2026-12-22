@@ -1,4 +1,4 @@
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 
 /**
  * DESIGN.md §5.1 — inline loading spinner: a CSS ring in `currentColor`, not an

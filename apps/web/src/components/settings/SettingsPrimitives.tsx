@@ -13,7 +13,7 @@ export function SettingCard({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-xl border border-border bg-card shadow-highlight',
+        'min-w-0 overflow-hidden rounded-lg border border-border bg-card',
         className,
       )}
     >
@@ -33,7 +33,7 @@ export function SettingGroupLabel({
   className?: string;
 }) {
   return (
-    <div className={cn('flex items-center justify-between gap-2 px-0.5', className)}>
+    <div className={cn('flex flex-wrap items-center justify-between gap-2', className)}>
       <p className="label-micro">{children}</p>
       {action}
     </div>
@@ -59,13 +59,13 @@ export function SettingRow({
         className,
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-36">
         <p className="text-ui font-medium text-foreground">{title}</p>
         {description ? (
-          <p className="mt-0.5 text-micro text-muted-foreground">{description}</p>
+          <p className="mt-1 text-micro text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{control}</div>
+      <div className="flex max-w-full flex-wrap items-center gap-2">{control}</div>
     </div>
   );
 }
@@ -106,11 +106,11 @@ export function SettingSwitchRow({
 export function KbdChord({ keys }: { keys: string }) {
   const alternatives = keys.split(/\s+\/\s+/);
   return (
-    <span className="inline-flex shrink-0 flex-wrap items-center justify-end gap-1">
+    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-1">
       {alternatives.map((combo, altIndex) => {
         const parts = combo.trim().split(/\s+/);
         return (
-          <span key={combo} className="inline-flex items-center gap-1">
+          <span key={combo} className="inline-flex max-w-full flex-wrap items-center gap-1">
             {altIndex > 0 ? (
               <span aria-hidden="true" className="text-micro text-muted-foreground">
                 /
@@ -123,7 +123,7 @@ export function KbdChord({ keys }: { keys: string }) {
                     +
                   </span>
                 ) : null}
-                <kbd className="inline-flex min-w-6 items-center justify-center rounded-md border border-border-strong bg-background px-1.5 py-0.5 font-mono text-[11px] leading-4 font-medium text-foreground shadow-highlight">
+                <kbd className="inline-flex min-w-6 items-center justify-center rounded-md border border-border-strong bg-background px-1.5 py-0.5 font-mono text-micro font-medium text-foreground shadow-highlight">
                   {part}
                 </kbd>
               </span>

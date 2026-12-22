@@ -76,7 +76,7 @@ function ThemePreview({ value }: { value: ThemePreference }) {
   return (
     <div
       aria-hidden="true"
-      className="flex h-20 w-full overflow-hidden rounded-lg border border-border"
+      className="flex h-20 w-full overflow-hidden rounded-md border border-border"
     >
       {value === 'dark' ? (
         half('dark')
@@ -140,7 +140,7 @@ export function AppearanceSection({
         aria-label="Appearance"
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
-        className="grid gap-3 sm:grid-cols-3"
+        className="grid gap-3 @lg/settings:grid-cols-3"
       >
         <span id={labelId} className="sr-only">
           Appearance
@@ -165,7 +165,7 @@ export function AppearanceSection({
               onClick={() => choose(option.value)}
               onKeyDown={(event) => onOptionKeyDown(event, index)}
               className={cn(
-                'flex flex-col gap-2.5 rounded-xl border p-2.5 text-start transition-colors duration-150',
+                'flex flex-col gap-3 rounded-xl border p-3 text-start transition-colors duration-150',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                 selected
                   ? 'border-primary-border bg-muted text-foreground'
@@ -173,12 +173,12 @@ export function AppearanceSection({
               )}
             >
               <ThemePreview value={option.value} />
-              <div className="flex items-center justify-between gap-2 px-0.5">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-ui font-medium text-foreground">{option.label}</p>
-                    <p className="truncate text-micro text-muted-foreground">
+                    <p className="text-micro text-muted-foreground">
                       {option.description}
                     </p>
                   </div>

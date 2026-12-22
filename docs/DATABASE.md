@@ -214,7 +214,7 @@ Session-scoped uploaded files. Bytes live on disk under `${VIBE_DATA_DIR}/attach
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 
 ### 2.10 `turn_snapshots`
-Per-turn git tree snapshots that power **Revert this turn** and the turn diff.
+Git snapshots power the workspace timeline, **Revert this turn** and the turn diff.
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -222,6 +222,9 @@ Per-turn git tree snapshots that power **Revert this turn** and the turn diff.
 | `workspace_id` | `TEXT` | `NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` | Workspace the snapshot belongs to. |
 | `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Session that owns the turn. |
 | `run_id` | `TEXT` | `REFERENCES runs(id) ON DELETE SET NULL` (nullable) | Run (turn) this snapshot precedes. |
+| `label` | `TEXT` | `NOT NULL DEFAULT 'Before turn'` | First prompt line, action, manual name or plan step. |
+| `kind` | `TEXT` | `NOT NULL DEFAULT 'auto'` | One of `auto`, `manual`, `plan_step`. |
+| `scope` | `TEXT` | `NOT NULL DEFAULT 'turn'` | `turn` participates in one-turn revert, `timeline` is an extra workspace checkpoint, `worker` belongs to an isolated worktree. |
 | `snapshot_ref` | `TEXT` | `NOT NULL` | Git tree/commit object ref created with `git stash create`-style tree capture (or `git write-tree` + commit-tree) stored in the repo's object DB. |
 | `base_head` | `TEXT` | `NOT NULL` | `HEAD` commit SHA at snapshot time. |
 | `reverted_at` | `TEXT` | `DEFAULT NULL` | When the user reverted to this snapshot (`NULL` if never reverted). |
@@ -376,7 +379,7 @@ Query: `SELECT m.session_id, snippet(messages_fts, 0, '[', ']', '…', 12) FROM 
 * **`runs` → `messages` (One-to-Many, optional):** assistant messages produced by a run carry `run_id`.
 * **`sessions` → `attachments` (One-to-Many):** every attachment belongs to exactly one session.
 * **`sessions` → `approval_grants` (One-to-Many):** session-scoped remembered approvals.
-* **`sessions` → `turn_snapshots` (One-to-Many):** one pre-turn snapshot per turn.
+* **`sessions` → `turn_snapshots` (One-to-Many):** pre-turn snapshots and additional checkpoints.
 * **`workspaces` → `turn_snapshots` (One-to-Many):** snapshots are scoped to the workspace's git repo.
 * **`workspaces` → `force_runs` (One-to-Many):** a workspace can run many Force runs.
 * **`force_runs` → `force_members` (One-to-Many):** one run has exactly one Coordinator + N Workers (1–8).
@@ -399,7 +402,7 @@ Query: `SELECT m.session_id, snippet(messages_fts, 0, '[', ']', '…', 12) FROM 
 | Delete attachment | row cascade + files under `${VIBE_DATA_DIR}/attachments/<session_id>/<attachment_id>/` removed. |
 | Interrupted processing | On boot/sweep, `attachments` rows stuck in `processing` past timeout → `failed`, partial files removed. |
 | Abandoned uploads | `ready` attachments never referenced by a persisted message are deleted after 24 h. |
-| Abandoned snapshots | `turn_snapshots` older than retention (e.g., 30 days or when the workspace is removed) are pruned and their git objects GC'd. |
+| Checkpoint retention | Deleting rows does not delete local checkpoint refs. Automatic ref cleanup is not implemented. |
 
 ---
 
@@ -573,6 +576,9 @@ erDiagram
         TEXT workspace_id FK
         TEXT session_id FK
         TEXT run_id FK
+        TEXT label
+        TEXT kind
+        TEXT scope
         TEXT snapshot_ref
         TEXT base_head
         TEXT reverted_at
@@ -828,8 +834,8 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 020 | `provider_protocol_and_cache_creation` | Add provider protocol and cache creation tokens. |
 | 021 | `vibe_session_kind` | Rebuild sessions for the Vibe kind and plan approval timestamp (§2.3). |
 | 022 | `create_plans` (VB-2) | `plans` table (§2.16: session_id/version/status/plan_json/done_steps) + `idx_plans_session` |
-| 023 *(planned)* | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
-| 024 *(planned)* | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 023 | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
+| 024 | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -897,7 +903,7 @@ Migration 021 is documented in §2.3. Go applies the matching profile.
 
 ### 8.3 Plans
 
-Migration 022 is documented in §2.16. See [API §6.20](API.md) for proposals, edits, approval and progress. Sections 8.4–8.6 below are proposals.
+Migration 022 is documented in §2.16. See [API §6.20](API.md) for proposals, edits, approval and progress. Section 8.5 documents migration 024.
 
 ### 8.4 `questions` (vibe.md VB-11)
 
@@ -916,7 +922,7 @@ Index: `idx_questions_session_status ON questions(session_id, status)`.
 
 ### 8.5 `turn_snapshots` labels (vibe.md VB-6)
 
-Add `label TEXT DEFAULT NULL` (human name: plan step, first prompt line or model-generated) and `kind TEXT NOT NULL DEFAULT 'manual' CHECK (kind IN ('auto','manual','plan_step'))`. Existing rows become `manual`. No other table changes: restore keeps newer snapshots (undoable), reusing `snapshot_ref`/`base_head`.
+Migration `024_add_snapshot_labels` extends §2.10 and adds `idx_snapshot_timeline(workspace_id, created_at DESC)`. Existing snapshots default to automatic turn records. New workspace checkpoints are retained under local `refs/mothership/checkpoints/<commit>` so Git garbage collection preserves the working tree and index. These refs do not move HEAD. Mirror pushes can include them. Snapshot data can include untracked non-ignored files. Keep sensitive files ignored. Restoring keeps newer rows and records another checkpoint for undo.
 
 ### 8.6 Settings keys (planned)
 

@@ -81,7 +81,7 @@ describe('E3 component token migration', () => {
     )!.code;
     expect(palette).toContain('bg-overlay-surface');
     expect(palette).toContain('backdrop-blur-xl');
-    expect(palette).toContain('shadow-palette shadow-highlight');
+    expect(palette).toContain('shadow-palette');
   });
 
   it('gives focus a visible 2px outline instead of suppressing it', () => {

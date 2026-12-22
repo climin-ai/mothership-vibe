@@ -319,25 +319,25 @@ export function CockpitPage() {
   }, [paletteOpen, settingsOpen, startChat, startCode, startVibe]);
 
   return (
-    <div data-cockpit-page className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+    <div data-cockpit-page className="@container/cockpit flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-background">
       <div
-        className="border-b border-border px-6 py-8 sm:px-8"
-        style={{ backgroundImage: 'var(--gradient-mesh)' }}
+        className="mx-auto w-full max-w-4xl px-4 pt-6 @lg/cockpit:px-8 @2xl/cockpit:pt-12"
       >
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-display text-foreground">Cockpit</h1>
             <p className="mt-1 text-body text-muted-foreground">
-              Choose how you want to work. Start in two clicks.
+              Choose a mode to start a session
             </p>
           </div>
           {latestSession ? (
             <button
               type="button"
+              title={latestSession.title}
               data-cockpit-continue
               onClick={() => continueSession(latestSession)}
               className={cn(
-                'rounded-lg border border-border bg-card px-3 py-1.5 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+                'max-w-full truncate rounded-md border border-border bg-card @lg/cockpit:max-w-[48%] px-3 py-2 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
                 FOCUS_RING,
               )}
             >
@@ -347,7 +347,7 @@ export function CockpitPage() {
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-6 sm:px-8">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-6 @lg/cockpit:px-8 @2xl/cockpit:py-8">
         {folderPickerOpen ? (
           <section
             aria-label="Open a folder"
@@ -363,14 +363,14 @@ export function CockpitPage() {
             />
           </section>
         ) : (
-          <section aria-label="Modes" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <section aria-label="Modes" className="group/modes grid grid-cols-1 gap-4 @2xl/cockpit:grid-cols-3">
             <ModeCard
               id="chat"
               title="Chat"
               promise="Ask questions, write and think. No project needed."
               bestFor="Anyone"
               shortcutKey="1"
-              icon={<Chat className="h-4 w-4" />}
+              icon={<Chat className="h-6 w-6" />}
               busy={startingMode === 'chat'}
               onStart={() => void startChat()}
               continueLabel={latestChat?.title ?? null}
@@ -382,7 +382,7 @@ export function CockpitPage() {
               promise="The full coding agent with every control."
               bestFor="Developers"
               shortcutKey="2"
-              icon={<Code className="h-4 w-4" />}
+              icon={<Code className="h-6 w-6" />}
               busy={startingMode === 'code'}
               onStart={startCode}
               continueLabel={latestCode?.title ?? null}
@@ -394,7 +394,7 @@ export function CockpitPage() {
               promise="Describe an idea and be guided from plan to a working app."
               bestFor="Vibe coders"
               shortcutKey="3"
-              icon={<Sparkles className="h-4 w-4" />}
+              icon={<Sparkles className="h-6 w-6" />}
               busy={startingMode === 'vibe'}
               onStart={startVibe}
               continueLabel={latestVibe?.title ?? null}
@@ -403,7 +403,7 @@ export function CockpitPage() {
           </section>
         )}
 
-        <section aria-label="Settings shortcuts" className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <section aria-label="Settings shortcuts" className="grid grid-cols-1 gap-2 border-t border-border pt-5 @2xl/cockpit:grid-cols-3">
           <ShortcutCard
             id="providers"
             label="Providers"
@@ -413,7 +413,7 @@ export function CockpitPage() {
               hasProviderKey ? (
                 <Lock className="h-4 w-4 text-success-text" />
               ) : (
-                <AlertTriangle className="h-4 w-4 text-warning-text" />
+                <AlertTriangle className="h-4 w-4 text-primary-text" />
               )
             }
             ariaLabel={`Open Providers settings — ${providerStatus}`}

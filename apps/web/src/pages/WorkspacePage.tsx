@@ -48,6 +48,8 @@ function VibeShell() {
     refresh,
     openSettings,
     settingsOpen,
+    compactRail,
+    railCollapsed,
     toggleRail,
     toggleInspector,
     selectWorkspace,
@@ -255,8 +257,10 @@ function VibeShell() {
   return (
     <div className="flex h-dvh w-screen min-w-0 overflow-hidden rounded-lg bg-background">
       <RailPanel />
-
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+      {compactRail && !railCollapsed && (
+        <button type="button" aria-label="Dismiss navigation" className="fixed inset-0 z-20 bg-backdrop" onClick={toggleRail} />
+      )}
+      <div inert={compactRail && !railCollapsed} className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <MainHeader />
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">

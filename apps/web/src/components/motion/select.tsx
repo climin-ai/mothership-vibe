@@ -35,10 +35,7 @@ import { openSound } from "@/lib/sounds/open";
 import { selectSound } from "@/lib/sounds/select";
 import { cn } from "@/lib/utils";
 
-// One progress value drives the surface, gap, corners and chevron. This short
-// spring suits the full reveal distance; each reader clamps its small internal
-// overshoot, so all visible endpoints settle together. Rows share a short
-// reveal so long lists have no late entries.
+// One clock for the panel and chevron.
 const UNFOLD_SPRING = {
   type: "spring",
   visualDuration: 0.2,
@@ -52,15 +49,7 @@ const INSTANT = { duration: 0 } as const;
 // faster than the new one rises in, with a 2px blur that hides the overlap.
 const LABEL_IN = { duration: 0.18, ease: EASE_OUT } as const;
 const LABEL_OUT = { duration: 0.12, ease: EASE_OUT } as const;
-// The trigger is a pill (half its h-10 height). The panel is rounded-2xl, the
-// radius every floating list in the library uses.
-const TRIGGER_RADIUS = 20;
-const PANEL_RADIUS = 16;
-// How far the open panel sits from the trigger once it has pulled away.
-const GAP = 8;
-// The surface starts as a thin lip flush against the trigger's edge.
-const LIP = 8;
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const GAP = 4;
 
 // `custom` is the instant flag: rows of a list opened from the keyboard are
 // simply there, like the panel around them.
@@ -355,15 +344,6 @@ export function SelectTrigger({
   children,
 }: SelectTriggerProps) {
   const ctx = useSelectContext("SelectTrigger");
-  const isTop = ctx.placement === "top";
-  // The edge facing the panel flattens while the panel is attached to it and
-  // rounds back as the panel pulls away - the two pinch apart - on the same
-  // curve the panel moves on. The far edge stays rounded.
-  const nearRadius = useTransform(
-    ctx.progress,
-    [0, 0.2, 0.4, 1],
-    [TRIGGER_RADIUS, 0, 0, TRIGGER_RADIUS],
-  );
   const rotate = useTransform(ctx.progress, (p) =>
     ctx.reduce ? (ctx.open ? 180 : 0) : Math.min(1, Math.max(0, p)) * 180,
   );
@@ -388,15 +368,9 @@ export function SelectTrigger({
           ctx.setOpen(true, false, true);
         }
       }}
-      style={{
-        borderTopLeftRadius: ctx.reduce || !isTop ? TRIGGER_RADIUS : nearRadius,
-        borderTopRightRadius: ctx.reduce || !isTop ? TRIGGER_RADIUS : nearRadius,
-        borderBottomLeftRadius: ctx.reduce || isTop ? TRIGGER_RADIUS : nearRadius,
-        borderBottomRightRadius: ctx.reduce || isTop ? TRIGGER_RADIUS : nearRadius,
-      }}
       className={cn(
-        "relative z-10 flex h-10 w-full items-center justify-between gap-2 border border-border bg-background px-4 text-sm text-foreground outline-none transition-colors",
-        "hover:border-(--color-border-strong) focus-visible:ring-2 focus-visible:ring-foreground/20",
+        "relative z-10 flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border-strong bg-background px-3 text-ui text-foreground transition-colors duration-150",
+        "hover:border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         "disabled:pointer-events-none disabled:opacity-50",
         className,
       )}
@@ -431,16 +405,17 @@ export function SelectValue({ placeholder, className }: SelectValueProps) {
   return (
     // Both labels share one grid cell, so the outgoing one never takes space
     // or moves the chevron, and both truncate the same way.
-    <span className={cn("grid min-w-0 flex-1 overflow-hidden text-left", className)}>
+    <span className={cn("grid min-w-0 flex-1 overflow-hidden text-start", className)}>
       <AnimatePresence initial={false}>
         <motion.span
           key={text}
-          initial={still ? { opacity: 0 } : { opacity: 0, y: "70%", filter: "blur(2px)" }}
-          animate={{ opacity: 1, y: "0%", filter: "blur(0px)" }}
+          title={typeof text === "string" ? text : undefined}
+          initial={still ? { opacity: 0 } : { opacity: 0, y: "70%" }}
+          animate={{ opacity: 1, y: "0%" }}
           exit={
             still
               ? { opacity: 0, transition: swap }
-              : { opacity: 0, y: "-70%", filter: "blur(2px)", transition: LABEL_OUT }
+              : { opacity: 0, y: "-70%", transition: LABEL_OUT }
           }
           transition={swap}
           className={cn(
@@ -464,7 +439,7 @@ export interface SelectContentProps {
 export function SelectContent({ className, children }: SelectContentProps) {
   const ctx = useSelectContext("SelectContent");
   const panelRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
+  const [availableHeight, setAvailableHeight] = useState<number>();
   const { open, progress, reduce, setPlacement } = ctx;
   const { activeId, onKeyDown, moveTo } = useListbox({
     open,
@@ -493,74 +468,42 @@ export function SelectContent({ className, children }: SelectContentProps) {
     if (progress.get() === 0) setExiting(false);
   });
 
-  useLayoutEffect(() => {
-    const node = panelRef.current;
-    if (!node || !present) return;
-    const measure = () => setHeight(node.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [present]);
-
-  // On open (and once measured), flip upward when there isn't room below in the
-  // viewport or nearest scrolling container and there's more room above.
+  // Bound long menus by the visible part of the nearest scroll panes.
   useLayoutEffect(() => {
     if (!open) return;
     const trigger = document.getElementById(ctx.triggerId);
-    const node = panelRef.current;
-    if (!trigger || !node) return;
-    const rect = trigger.getBoundingClientRect();
-    let topBound = 0;
-    let bottomBound = window.innerHeight;
-    let parent = trigger.parentElement;
-    while (parent && parent !== document.body) {
-      const style = window.getComputedStyle(parent);
-      if (/(auto|scroll|clip|hidden)/.test(style.overflowY)) {
-        const pRect = parent.getBoundingClientRect();
-        topBound = Math.max(topBound, pRect.top);
-        bottomBound = Math.min(bottomBound, pRect.bottom);
-      }
-      parent = parent.parentElement;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const bounds: HTMLElement[] = [];
+    for (let el = trigger.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY !== "visible") bounds.push(el);
     }
-    const h = height > 0 ? height : node.offsetHeight;
-    const below = bottomBound - rect.bottom;
-    const above = rect.top - topBound;
-    setPlacement(below < h + 16 && above > below ? "top" : "bottom");
-  }, [open, height, ctx.triggerId, setPlacement]);
+    const measure = () => {
+      const rect = trigger.getBoundingClientRect();
+      const clips = bounds.map((el) => el.getBoundingClientRect());
+      const above = rect.top - Math.max(0, ...clips.map((r) => r.top));
+      const below = Math.min(window.innerHeight, ...clips.map((r) => r.bottom)) - rect.bottom;
+      const flip = below < panel.scrollHeight + GAP * 2 && above > below;
+      setPlacement(flip ? "top" : "bottom");
+      setAvailableHeight(Math.max(0, (flip ? above : below) - GAP * 2));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(trigger);
+    if (panel.firstElementChild) observer.observe(panel.firstElementChild);
+    for (const el of bounds) {
+      observer.observe(el);
+      el.addEventListener("scroll", measure);
+    }
+    return () => {
+      observer.disconnect();
+      for (const el of bounds) el.removeEventListener("scroll", measure);
+    };
+  }, [open, ctx.triggerId, setPlacement]);
 
   const isTop = ctx.placement === "top";
-
-  // Reveal a full-size panel from its near edge. No ancestor scales the list,
-  // so rows, borders and shadow keep their natural thickness. The clip and
-  // corner writes can paint; only the gap uses a transform. All read one
-  // progress value, with no animated layout properties.
-  const ready = height > 0 && !reduce;
-  const fromY = ready ? (isTop ? GAP : -GAP) : 0;
-  const detach = useTransform(progress, [0.4, 1], [0, 1]);
-  const y = useTransform(detach, (d) => lerp(fromY, 0, d));
-  const nearRadius = useTransform(detach, (d) => (ready ? PANEL_RADIUS * d : PANEL_RADIUS));
-  const borderRadius = useTransform(nearRadius, (near) =>
-    isTop
-      ? `${PANEL_RADIUS}px ${PANEL_RADIUS}px ${near}px ${near}px`
-      : `${near}px ${near}px ${PANEL_RADIUS}px ${PANEL_RADIUS}px`,
-  );
-  const clipPath = useTransform([progress, nearRadius], ([p, near]: number[]) => {
-    if (!ready) return "none";
-    // Clamp overshoot so the clip never extends into the trigger or exposes
-    // overflowing children. At rest remove it so the native shadow is whole.
-    const reveal = Math.min(1, Math.max(0, p));
-    if (reveal === 1) return "none";
-    const hidden = Math.max(0, (height - LIP) * (1 - reveal));
-    const inset = isTop ? `${hidden}px 0 0 0` : `0 0 ${hidden}px 0`;
-    const corners = isTop
-      ? `${PANEL_RADIUS}px ${PANEL_RADIUS}px ${near}px ${near}px`
-      : `${near}px ${near}px ${PANEL_RADIUS}px ${PANEL_RADIUS}px`;
-    return `inset(${inset} round ${corners})`;
-  });
-  // The surface materialises over its first frames rather than popping in as
-  // a lip; with reduced motion the fade is the whole entrance.
-  const opacity = useTransform(progress, reduce ? [0, 1] : [0, 0.12], [0, 1]);
+  const y = useTransform(progress, [0, 1], [reduce ? 0 : isTop ? GAP : -GAP, 0]);
+  const opacity = useTransform(progress, [0, 1], [0, 1]);
 
   return (
     <motion.div
@@ -583,21 +526,16 @@ export function SelectContent({ className, children }: SelectContentProps) {
       }}
       style={{
         visibility: present ? undefined : "hidden",
-        maxHeight: present ? undefined : 0,
+        maxHeight: present ? availableHeight : 0,
         borderWidth: present ? undefined : 0,
         y,
-        clipPath,
-        borderRadius,
         opacity,
         pointerEvents: open ? "auto" : "none",
         marginTop: isTop ? 0 : GAP,
         marginBottom: isTop ? GAP : 0,
       }}
-      // flush against the trigger, then separates into its own rounded pill;
-      // sits above or below depending on available space
       className={cn(
-        // The same soft shadow as the menus, so floating lists read as one family.
-        "absolute left-0 right-0 z-20 overflow-hidden border border-border bg-background shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]",
+        "absolute inset-x-0 z-20 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover text-popover-foreground shadow-popover",
         isTop ? "bottom-full" : "top-full",
         className,
       )}
@@ -606,7 +544,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
         <motion.div
           initial={false}
           animate={open ? "show" : "hidden"}
-          className="p-2"
+          className="p-1"
         >
           {children}
         </motion.div>
@@ -661,7 +599,7 @@ export function SelectItem({
         onClick={(event) => ctx.select(value, event.detail === 0)}
         className={cn(
           MENU_ITEM_CLASS,
-          "justify-between gap-2 text-foreground",
+          "min-h-8 justify-between gap-2 rounded-md px-2 text-start text-ui text-foreground focus-visible:-outline-offset-2 [overflow-wrap:anywhere]",
           "disabled:pointer-events-none disabled:opacity-50",
           className,
         )}

@@ -441,6 +441,13 @@ func (s *HookSet) runOne(ctx context.Context, hook Hook, input HookInput) (stdou
 	// Own process group: a timeout kills the hook's whole tree, not just sh.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	if err := tools.BeforeCommand(ctx, hook.Command); err != nil {
+		for _, f := range extraFiles {
+			_ = f.Close()
+		}
+		s.logger().Warn("Hook skipped because its checkpoint could not be saved")
+		return nil, false
+	}
 	if err := cmd.Start(); err != nil {
 		for _, f := range extraFiles {
 			_ = f.Close()

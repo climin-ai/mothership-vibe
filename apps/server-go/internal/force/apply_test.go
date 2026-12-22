@@ -204,7 +204,7 @@ func TestApplyTwoCleanWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTurnSnapshot: %v", err)
 	}
-	if snap.WorkspaceID != "ws_1" || snap.SessionID != *run.CoordinatorSessionID || snap.BaseHead != baseHead || snap.RevertedAt != nil || snap.RunID != nil {
+	if snap.Label != "Before Force apply" || snap.Kind != "auto" || snap.WorkspaceID != "ws_1" || snap.SessionID != *run.CoordinatorSessionID || snap.BaseHead != baseHead || snap.RevertedAt != nil || snap.RunID != nil {
 		t.Fatalf("turn snapshot = %+v", snap)
 	}
 	// The worker branches are untouched by apply.

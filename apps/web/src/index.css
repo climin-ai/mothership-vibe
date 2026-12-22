@@ -118,25 +118,25 @@
   --font-sans: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --text-display: 1.375rem;
-  --text-display--line-height: 1.75rem;
+  --text-display: 1.625rem;
+  --text-display--line-height: 2rem;
   --text-display--font-weight: 600;
   --text-display--letter-spacing: -0.02em;
-  --text-title: 0.9375rem;
+  --text-title: 1rem;
   --text-title--line-height: 1.375rem;
   --text-title--font-weight: 600;
   --text-title--letter-spacing: -0.01em;
-  --text-body: 0.8125rem;
-  --text-body--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
   --text-body--font-weight: 450;
-  --text-ui: 0.78125rem;
+  --text-ui: 0.8125rem;
   --text-ui--line-height: 1.125rem;
   --text-ui--font-weight: 550;
   --text-code: 0.75rem;
   --text-code--line-height: 1.125rem;
   --text-code--font-weight: 400;
-  --text-micro: 0.6875rem;
-  --text-micro--line-height: 0.875rem;
+  --text-micro: 0.75rem;
+  --text-micro--line-height: 1rem;
   --text-micro--font-weight: 550;
 
   /* Floating layers only (DESIGN.md §4) */
@@ -353,8 +353,8 @@ html[data-input-modality='pointer']
   --heat-3: var(--primary);
   --heat-4: var(--brand-accent);
 
-  --shadow-popover-value: 0 12px 32px rgba(39, 47, 54, 0.14);
-  --shadow-dialog-value: 0 24px 64px rgba(39, 47, 54, 0.18);
+  --shadow-popover-value: 0 2px 4px rgba(39, 47, 54, 0.06), 0 8px 20px rgba(39, 47, 54, 0.10);
+  --shadow-dialog-value: 0 4px 12px rgba(39, 47, 54, 0.08), 0 20px 48px rgba(39, 47, 54, 0.14);
 
   color-scheme: light;
 
@@ -448,8 +448,8 @@ html[data-input-modality='pointer']
   --heat-3: var(--primary);
   --heat-4: var(--brand-accent);
 
-  --shadow-popover-value: 0 12px 32px rgba(0, 0, 0, 0.5);
-  --shadow-dialog-value: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --shadow-popover-value: 0 2px 6px rgba(0, 0, 0, 0.18), 0 8px 20px rgba(0, 0, 0, 0.28);
+  --shadow-dialog-value: 0 4px 12px rgba(0, 0, 0, 0.22), 0 20px 48px rgba(0, 0, 0, 0.32);
 
   color-scheme: dark;
 
@@ -602,8 +602,19 @@ html[data-input-modality='pointer']
     outline-color: transparent;
   }
 
+  html[data-input-modality='keyboard'] .motion-input-field:focus-within {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-color: var(--ring);
+    outline-offset: 2px;
+  }
+
+  .motion-input-field input:focus-visible {
+    outline: none;
+  }
+
   .label-micro {
-    @apply font-sans text-micro uppercase text-muted-foreground;
+    @apply font-sans text-micro font-semibold text-muted-foreground;
   }
 
   .sr-only-focusable:not(:focus):not(:focus-within) {

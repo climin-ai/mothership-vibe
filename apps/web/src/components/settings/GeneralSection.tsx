@@ -30,7 +30,7 @@ export function GeneralSection() {
     <div className="flex flex-col gap-5">
       <SectionHeading
         title="General"
-        description="Configure your workspace layout, startup behavior, and agent defaults. Changes apply right away."
+        description="Workspace, startup and agent preferences apply immediately."
       />
 
       <div className="flex flex-col gap-2">
@@ -53,13 +53,13 @@ export function GeneralSection() {
           />
           <SettingSwitchRow
             label="Wrap code blocks"
-            description="Soft-wrap long lines inside code blocks and diffs instead of scrolling horizontally."
+            description="Fit long lines of code and diffs to the window."
             checked={preferences.wrapCodeBlocks}
             onChange={(checked) => setPreferences({ wrapCodeBlocks: checked })}
           />
           <SettingSwitchRow
             label="Collapse long replies"
-            description="Fold lengthy assistant responses behind a Show full message toggle."
+            description="Use Show full message to expand a long response."
             checked={preferences.collapseLongMessages}
             onChange={(checked) => setPreferences({ collapseLongMessages: checked })}
           />
@@ -73,23 +73,23 @@ export function GeneralSection() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SettingGroupLabel>Startup &amp; Notifications</SettingGroupLabel>
+        <SettingGroupLabel>Startup &amp; notifications</SettingGroupLabel>
         <SettingCard className="divide-y divide-border">
           <SettingSwitchRow
             label="Open Cockpit on launch"
-            description="Start on the Cockpit dashboard so you can pick Chat, Code, or Vibe in two clicks."
+            description="Choose Chat, Code or Vibe when you open the app."
             checked={preferences.openCockpitOnLaunch}
             onChange={(checked) => setPreferences({ openCockpitOnLaunch: checked })}
           />
           <SettingSwitchRow
             label="Show welcome tour on startup"
-            description="Display the guided five-step walkthrough the next time the app starts."
+            description="Show the guided tour next time you open the app."
             checked={preferences.showWelcomeTour}
             onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
           />
           <SettingSwitchRow
             label="Desktop notifications"
-            description="Send a native notification when a long-running turn finishes or fails."
+            description="Notify me when a long task finishes or fails."
             checked={preferences.notifications}
             onChange={(checked) => setPreferences({ notifications: checked })}
           />
@@ -97,20 +97,20 @@ export function GeneralSection() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SettingGroupLabel>Agent Defaults</SettingGroupLabel>
+        <SettingGroupLabel>Agent defaults</SettingGroupLabel>
         <SettingCard className="divide-y divide-border overflow-visible">
           <div
             className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 ${
               openSelect === 'mode' ? 'relative z-20' : 'relative z-10'
             }`}
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-52">
               <p className="text-ui font-medium text-foreground">Default message mode</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">
+              <p className="mt-1 text-micro text-muted-foreground">
                 Starting mode for new Code Mode sessions.
               </p>
             </div>
-            <div className="w-44 shrink-0">
+            <div className="w-full @md/settings:w-44">
               <Select
                 value={preferences.defaultComposerMode}
                 open={openSelect === 'mode'}
@@ -119,7 +119,7 @@ export function GeneralSection() {
                   setPreferences({ defaultComposerMode: value as 'build' | 'plan' | 'ask' })
                 }
               >
-                <SelectTrigger className="h-8 rounded-md bg-background text-ui">
+                <SelectTrigger aria-label="Default message mode" className="h-8 rounded-md bg-background text-ui">
                   <SelectValue placeholder="Choose mode" />
                 </SelectTrigger>
                 <SelectContent>
@@ -136,13 +136,13 @@ export function GeneralSection() {
               openSelect === 'effort' ? 'relative z-20' : 'relative z-0'
             }`}
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-52">
               <p className="text-ui font-medium text-foreground">Default reasoning level</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">
-                Preferred reasoning budget when a model supports adjustable effort.
+              <p className="mt-1 text-micro text-muted-foreground">
+                Applies to models with adjustable reasoning.
               </p>
             </div>
-            <div className="w-44 shrink-0">
+            <div className="w-full @md/settings:w-44">
               <Select
                 value={preferences.defaultReasoningEffort}
                 open={openSelect === 'effort'}
@@ -151,7 +151,7 @@ export function GeneralSection() {
                   setPreferences({ defaultReasoningEffort: value as ReasoningEffort })
                 }
               >
-                <SelectTrigger className="h-8 rounded-md bg-background text-ui">
+                <SelectTrigger aria-label="Default reasoning level" className="h-8 rounded-md bg-background text-ui">
                   <SelectValue placeholder="Choose effort" />
                 </SelectTrigger>
                 <SelectContent>

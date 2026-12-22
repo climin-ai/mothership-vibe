@@ -8,6 +8,8 @@ import { SectionHeading } from '@/components/settings/SectionHeading';
 import { SettingCard } from '@/components/settings/SettingsPrimitives';
 import { formatRelativeTime } from '@/lib/utils';
 
+const PAGE_SIZE = 50;
+
 export function ProjectsSection({
   workspaces,
   onOpenFolder,
@@ -19,8 +21,9 @@ export function ProjectsSection({
 }) {
   const [query, setQuery] = useState('');
 
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const needle = query.trim().toLowerCase();
   const filtered = workspaces.filter((workspace) => {
-    const needle = query.trim().toLowerCase();
     if (needle.length === 0) return true;
     return (
       workspace.name.toLowerCase().includes(needle) ||
@@ -38,11 +41,14 @@ export function ProjectsSection({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <Input
             type="search"
             value={query}
-            onChange={setQuery}
+            onChange={(next) => {
+              setQuery(next);
+              setVisible(PAGE_SIZE);
+            }}
             placeholder="Search projects…"
             aria-label="Search projects"
             leftIcon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
@@ -64,12 +70,12 @@ export function ProjectsSection({
         </SettingCard>
       ) : (
         <SettingCard className="divide-y divide-border">
-          {filtered.map((workspace) => (
+          {filtered.slice(0, visible).map((workspace) => (
             <div
               key={workspace.id}
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors duration-150 hover:bg-muted/40"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex min-w-0 flex-1 basis-44 items-start gap-3">
                 <span
                   aria-hidden="true"
                   className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-surface text-primary-text"
@@ -78,7 +84,13 @@ export function ProjectsSection({
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-ui font-medium text-foreground">{workspace.name}</p>
+                    <p
+                      dir="auto"
+                      title={workspace.name}
+                      className="min-w-0 text-ui font-medium text-foreground [overflow-wrap:anywhere]"
+                    >
+                      {workspace.name}
+                    </p>
                     {workspace.has_plan_md ? (
                       <AnimatedBadge
                         status="info"
@@ -91,10 +103,10 @@ export function ProjectsSection({
                     ) : null}
                   </div>
                   <p
-                    className="truncate font-mono text-code text-muted-foreground"
+                    className="mt-1 font-mono text-code text-muted-foreground [overflow-wrap:anywhere]"
                     title={workspace.local_path}
                   >
-                    {workspace.local_path}
+                    <bdi dir="ltr">{workspace.local_path}</bdi>
                     {workspace.updated_at ? ` · ${formatRelativeTime(workspace.updated_at)}` : ''}
                   </p>
                 </div>
@@ -103,23 +115,35 @@ export function ProjectsSection({
                 type="button"
                 variant="outline"
                 size="sm"
+                aria-label={`Remove ${workspace.name}`}
                 onClick={() => onRemove(workspace)}
-                className="border-error-border text-error-text hover:bg-error-bg"
+                className="text-muted-foreground hover:border-error-border hover:bg-error-bg hover:text-error-text"
               >
                 <Trash aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>Remove</span>
               </Button>
             </div>
           ))}
+          {filtered.length > visible && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <span role="status" className="text-micro text-muted-foreground tabular-nums">
+                {visible.toLocaleString()} of {filtered.length.toLocaleString()}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setVisible((count) => count + PAGE_SIZE)}
+              >
+                Show more projects
+              </Button>
+            </div>
+          )}
         </SettingCard>
       )}
 
-      <SettingCard className="border-dashed bg-transparent px-4 py-3 shadow-none">
-        <p className="text-micro text-muted-foreground">
-          Removing a project only unlists it from Mothership Vibe. Your folder and files on disk are
-          never touched.
-        </p>
-      </SettingCard>
+      <p className="text-micro text-muted-foreground">
+        Removing a project from this list keeps its files on disk.
+      </p>
     </div>
   );
 }

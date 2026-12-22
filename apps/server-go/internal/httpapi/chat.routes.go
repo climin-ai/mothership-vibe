@@ -940,8 +940,9 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// and never block the run (revert is then simply unavailable for the turn).
 	var onTurnStart func(context.Context)
 	if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo {
+		ctx = h.deps.Snapshots.WithCommandCheckpoints(ctx, workspace.ID, session.ID, "")
 		onTurnStart = func(callCtx context.Context) {
-			if _, serr := h.deps.Snapshots.Capture(callCtx, workspace.ID, session.ID, runID); serr != nil {
+			if _, serr := h.deps.Snapshots.CaptureTurn(callCtx, workspace.ID, session.ID, runID, promptText); serr != nil {
 				slog.Warn("turn snapshot could not be captured — revert is unavailable for this turn",
 					"workspace", workspace.ID, "run_id", runID, "error", serr)
 			}

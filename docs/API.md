@@ -1020,7 +1020,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | *(planned)* `POST /questions/{id}/answer` | PRD V2.13, vibe.md VB-11 | `questions`, `tool_calls`, `runs` |
 | *(planned)* `POST /workspaces/{id}/preview/start\|stop`, `GET /workspaces/{id}/preview` | PRD V2.13, vibe.md VB-3 | — (process + logs; flagged) |
 | *(planned)* `GET /workspaces/{id}/ship-review`, `POST /workspaces/{id}/github/device…` | PRD V2.13, vibe.md VB-5/VB-7 | `workspaces`, `pull_requests` |
-| *(planned)* `GET /sessions/{id}/checkpoints`, `POST …/restore` | PRD V2.13, vibe.md VB-6 | `turn_snapshots`, `sessions` |
+| `GET /sessions/{id}/checkpoints`, `POST /sessions/{id}/checkpoints`, `POST …/restore` | PRD V2.13, vibe.md VB-6 | `turn_snapshots`, `sessions` |
 
 ### Flagged items (no clean PRD + table mapping)
 1. **`GET /api/v1/health`** — operational probe for the Rust supervisor; no PRD feature and no table (explicitly allowed).
@@ -1033,7 +1033,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 
 ---
 
-## 15. Planned endpoints — remaining Vibe Mode (`vibe.md` — not yet implemented)
+## 15. Vibe Mode contracts and proposals
 
 These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13, §6.18–§6.20); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
 
@@ -1050,9 +1050,17 @@ These routes are specified by the binding proposal [vibe.md](../vibe.md) and sch
 * `POST /api/v1/workspaces/{id}/github/device` → `{ "user_code", "verification_uri", "device_code", "interval", "expires_in" }`; `POST /api/v1/workspaces/{id}/github/device/poll` → `{ "status": "pending" | "authorized" | "expired" }` (the token is stored encrypted like provider keys and never returned).
 * `POST /api/v1/workspaces/{id}/export/zip` → `application/zip` of tracked files (respects `.gitignore`; excludes `.git`, `.env*`).
 
-### 15.4 Checkpoints (vibe.md VB-6)
+### 15.4 Checkpoints (vibe.md VB-6, implemented)
+
+The session identifies the Git workspace. The timeline includes checkpoints from other sessions in that workspace and excludes private Force worktrees. Results are newest first. A turn uses the first prompt line. Commands and hooks save a checkpoint before starting, including package installs. Force apply saves one before changing files. Approved plan progress saves one per newly completed step.
+
+* `POST /api/v1/sessions/{id}/checkpoints` accepts `{"label":"Before layout changes"}` and returns `201 {"id":"ts_…"}`. Names use the first nonblank line up to 120 characters. Only the server sets the kind.
 * `GET /api/v1/sessions/{id}/checkpoints` → `{ "items": [{ "id": "ts_…", "label": "Added login page", "kind": "auto" | "manual" | "plan_step", "created_at": "…", "reverted_at": null }] }`.
-* `POST /api/v1/sessions/{id}/checkpoints/{checkpoint_id}/restore` → `{ "restored": true, "snapshot_id": "ts_…", "undo_checkpoint_id": "ts_…" }` (restoring snapshots the current state first, so it is undoable).
+* `POST /api/v1/sessions/{id}/checkpoints/{checkpoint_id}/restore` accepts `{"confirm":true}` → `{ "restored": true, "snapshot_id": "ts_…", "undo_checkpoint_id": "ts_…" }` (restoring snapshots the current state first, so it is undoable).
+
+Restore writes the saved working tree and index while keeping HEAD and all timeline entries. Restore the returned undo ID through the same route to go forward. Each restore saves current staged, unstaged and untracked non-ignored files first. One-turn Revert remains a separate action.
+
+A missing name or confirmation returns 400. Unknown or foreign checkpoints return 404. Active runs, missing objects, protected changes, nested workspace roots and conflicting files return 409. A non-Git workspace cannot capture a checkpoint (422).
 
 ### 15.5 Questions & tool contract (vibe.md VB-11 built; VB-8 planned)
 * `data-question` — **built (VB-11):** `{ "question_id": "q_…", "session_id": "sess_…", "run_id": "run_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }`; the run pauses in `waiting_user` until `POST /api/v1/questions/{id}/answer`.

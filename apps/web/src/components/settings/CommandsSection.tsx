@@ -56,7 +56,7 @@ export function CommandsSection({
       />
 
       <SettingCard className="divide-y divide-border">
-        <div className="flex items-start justify-between gap-4 px-4 py-3.5">
+        <div className="flex items-start justify-between gap-4 px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-ui font-medium text-foreground">Shell execution</p>
@@ -94,7 +94,7 @@ export function CommandsSection({
           />
         </div>
 
-        <div className="grid gap-4 px-4 py-3.5 sm:grid-cols-2">
+        <div className="grid gap-4 px-4 py-3 @xl/settings:grid-cols-2">
           <div className="flex flex-col gap-2">
             <label htmlFor="settings-shell-timeout" className="label-micro">
               Shell timeout (seconds)
@@ -114,7 +114,7 @@ export function CommandsSection({
                       }
                     }}
                     className={cn(
-                      'rounded-md border px-2 py-1 font-mono text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                      'min-h-8 rounded-md border px-2 py-1 font-mono text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
                       selected
                         ? 'border-primary-border bg-primary-surface text-primary-text'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -221,7 +221,7 @@ export function CommandsSection({
       <div className="flex flex-col gap-2">
         <SettingGroupLabel>Context</SettingGroupLabel>
         <SettingCard className="divide-y divide-border">
-          <div className="flex items-start justify-between gap-4 px-4 py-3.5">
+          <div className="flex items-start justify-between gap-4 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-ui font-medium text-foreground">Auto-compact</p>
@@ -260,7 +260,7 @@ export function CommandsSection({
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <p className="text-ui font-medium text-foreground">Compaction threshold</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">
+              <p className="mt-1 text-micro text-muted-foreground">
                 Triggers auto-compaction when enabled, or the warning banner when off.
               </p>
             </div>
@@ -303,10 +303,10 @@ export function CommandsSection({
       <div className="flex flex-col gap-2">
         <SettingGroupLabel>Questions</SettingGroupLabel>
         <SettingCard className="divide-y divide-border">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-48">
               <p className="text-ui font-medium text-foreground">Ask level (Code mode)</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">
+              <p className="mt-1 text-micro text-muted-foreground">
                 Controls how often the agent pauses with multiple-choice questions instead of
                 guessing. Vibe mode is always fixed at Ask a lot.
               </p>
@@ -353,7 +353,7 @@ export function CommandsSection({
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <p className="text-ui font-medium text-foreground">Max questions per run</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">
+              <p className="mt-1 text-micro text-muted-foreground">
                 Per-run cap on ask_user calls (1–20, default 5).
               </p>
             </div>

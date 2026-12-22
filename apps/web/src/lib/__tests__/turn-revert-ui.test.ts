@@ -331,7 +331,7 @@ describe('P2.10 RevertTurnDialog wiring', () => {
     expect(dialog).toContain('toast.error(message)');
     expect(dialog).toContain('role="alert"');
     expect(dialog).toContain('rounded-2xl');
-    expect(source('components/ui/dialog.tsx')).toContain('shadow-dialog shadow-highlight');
+    expect(source('components/ui/dialog.tsx')).toContain('shadow-dialog');
     // The confirm button is the beUI StatefulButton (loading rolls the label
     // and spins the icon; aria-busy comes from the component).
     expect(dialog).toContain('state={reverting ? \'loading\' : \'idle\'}');

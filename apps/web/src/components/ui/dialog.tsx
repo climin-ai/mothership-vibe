@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@ui-sdk/react/dialog';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 import { Close } from '@neaticons/react';
@@ -47,7 +47,7 @@ function DialogContent({
       <DialogPrimitive.DialogContent
         data-ui-sdk-dialog=""
         className={cn(
-          'fixed top-1/2 start-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 gap-5 rounded-xl border border-border bg-popover p-5 text-body text-popover-foreground shadow-dialog shadow-highlight duration-100 outline-hidden sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95',
+          'fixed top-1/2 start-1/2 grid grid-cols-1 max-h-[90dvh] w-full overflow-y-auto overscroll-contain max-w-[calc(100%-2rem)] -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 gap-5 rounded-xl border border-border bg-popover p-5 text-body text-popover-foreground shadow-dialog duration-100 outline-hidden sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95',
           className,
         )}
         {...props}
@@ -58,7 +58,7 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-4 end-4 bg-secondary"
+                className="absolute top-4 end-4 text-muted-foreground"
                 size="icon-sm"
               />
             }
@@ -108,7 +108,7 @@ function DialogTitle({
 }: React.ComponentProps<typeof DialogPrimitive.DialogTitle>) {
   return (
     <DialogPrimitive.DialogTitle
-      className={cn('text-base leading-none font-medium', className)}
+      className={cn('min-w-0 pe-8 text-title font-semibold [overflow-wrap:anywhere]', className)}
       {...props}
     />
   );

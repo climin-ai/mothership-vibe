@@ -18,15 +18,15 @@ describe('Metal send button on the composer', () => {
     expect(composer).toContain("import { MetalFx, useMetalBend } from 'metal-fx';");
     expect(composer).toContain('<MetalFx');
     expect(composer).toContain('variant="circle"');
-    expect(composer).toContain('preset="chromatic"');
+    expect(composer).toContain('preset="silver"');
     expect(composer).toContain('theme={theme}');
-    expect(composer).toContain('strength={0.9}');
+    expect(composer).toContain('strength={0.5}');
     expect(composer).toContain('innerShadow');
     expect(composer).toContain('reflectionTargets={reflectionTargets}');
     expect(composer).toContain('useMetalBend(ref');
     // The shader ignores prefers-reduced-motion on its own, so pause it ourselves.
-    expect(composer).toContain('paused={reducedMotion}');
-    expect(composer).toContain('disableGlow={reducedMotion}');
+    expect(composer).toContain('paused={disabled || reducedMotion}');
+    expect(composer).toContain('disableGlow');
     // The model chip is the reflection target, memoised so reflections stay mounted.
     expect(composer).toContain('ref={modelChipRef}');
     expect(composer).toContain('modelChipRef as RefObject<HTMLElement | null>');
@@ -34,7 +34,7 @@ describe('Metal send button on the composer', () => {
     expect(composer).toContain('aria-label="Send prompt"');
     expect(composer).toContain('<MetalSendButton');
     // MetalFx spreads `style` before its own `opacity`, so disabled dimming lives on the wrapper.
-    expect(composer).toContain("disabled && 'opacity-45'");
+    expect(composer).toContain("disabled && 'opacity-75'");
     expect(composer).not.toContain('style={{ opacity: disabled ? 0.45 : 1 }}');
   });
 

@@ -565,3 +565,28 @@ func TestWorkspaceRevertDiscardFormHTTP(t *testing.T) {
 		t.Fatalf("stale discard touched the tree: %q", raw)
 	}
 }
+
+func TestCheckpointRoutes(t *testing.T) {
+	env := newChatTestEnv(t)
+	id, _ := setupGitSession(t, env, "https://example.com", initGitWorkspace(t))
+	url := "/api/v1/sessions/" + id + "/checkpoints"
+	call := func(method, path, body string, want int) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		env.router.ServeHTTP(rec, authedRequest(method, path, body))
+		if rec.Code != want {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	call("POST", url, `{"label":"Before edit"}`, 201)
+	var list struct {
+		Items []services.Checkpoint `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(call("GET", url, "", 200)), &list); err != nil || len(list.Items) != 1 || list.Items[0].Kind != "manual" {
+		t.Fatal(list, err)
+	}
+	restore := url + "/" + list.Items[0].ID + "/restore"
+	call("POST", restore, `{"confirm":false}`, 400)
+	call("POST", restore, `{"confirm":true}`, 200)
+}

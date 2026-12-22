@@ -106,24 +106,24 @@ export function UsageSection() {
         </SettingCard>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] gap-3">
             {[
               { label: 'Runs', numeric: summary.totals.runs, format: formatCount },
               { label: 'Input tokens', numeric: summary.totals.input_tokens, format: formatCount },
               { label: 'Output tokens', numeric: summary.totals.output_tokens, format: formatCount },
               { label: 'Cache reads', numeric: summary.totals.cache_read_tokens, format: formatCount },
             ].map((stat) => (
-              <SettingCard key={stat.label} className="p-3.5">
+              <SettingCard key={stat.label} className="p-4">
                 <p className="label-micro">{stat.label}</p>
-                <p className="mt-1.5 font-mono text-body font-semibold tabular-nums text-foreground">
+                <p className="mt-2 font-mono text-body font-semibold tabular-nums text-foreground">
                   <AnimatedNumber value={stat.numeric} format={stat.format} />
                 </p>
               </SettingCard>
             ))}
-            <SettingCard className="p-3.5">
+            <SettingCard className="p-4">
               <p className="label-micro">Cost</p>
               <p
-                className="mt-1.5 font-mono text-body font-semibold tabular-nums text-foreground"
+                className="mt-2 font-mono text-body font-semibold tabular-nums text-foreground"
                 title={
                   summary.totals.cost === null
                     ? 'Pricing is unavailable for these runs; token counts are still tracked.'
@@ -133,7 +133,7 @@ export function UsageSection() {
                 {formatUsd(summary.totals.cost)}
               </p>
               {summary.totals.cost === null ? (
-                <p className="mt-0.5 text-[10px] text-muted-foreground">Pricing unavailable</p>
+                <p className="mt-0.5 text-micro text-muted-foreground">Pricing unavailable</p>
               ) : null}
             </SettingCard>
           </div>
@@ -162,14 +162,14 @@ export function UsageSection() {
                       className="relative z-10 flex min-w-0 flex-1 flex-col items-center gap-1"
                       title={`${day.day}: ${formatCount(total)} tokens (${formatCount(day.runs)} runs)`}
                     >
-                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                      <span className="font-mono text-micro text-muted-foreground tabular-nums">
                         {formatCount(total)}
                       </span>
                       <div
                         className="w-full max-w-12 rounded-t-sm bg-primary transition-colors hover:bg-primary-hover"
                         style={{ height: `${heightPx}px` }}
                       />
-                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                      <span className="font-mono text-micro text-muted-foreground tabular-nums">
                         {day.day.slice(5)}
                       </span>
                     </div>
@@ -191,7 +191,7 @@ export function UsageSection() {
                 </thead>
                 <tbody className="tabular-nums">
                   {summary.by_day.map((day) => (
-                    <tr key={day.day} className="border-t border-border hover:bg-muted/30">
+                    <tr key={day.day} className="border-t border-border">
                       <th scope="row" className="py-1.5 text-start font-mono font-normal">
                         {day.day}
                       </th>
@@ -210,7 +210,7 @@ export function UsageSection() {
 
           <div className="flex flex-col gap-2">
             <SettingGroupLabel>Breakdowns</SettingGroupLabel>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 @lg/settings:grid-cols-3">
               {[
                 { title: 'By provider', rows: summary.by_provider },
                 { title: 'By model', rows: summary.by_model },
@@ -230,7 +230,7 @@ export function UsageSection() {
                     ) : (
                       group.rows.map((row) => (
                         <li key={`${row.key}-${row.label}`} className="flex items-baseline gap-2">
-                          <span className="min-w-0 flex-1 truncate text-foreground">
+                          <span title={row.label} className="min-w-0 flex-1 truncate text-foreground">
                             {row.label}
                           </span>
                           <span className="shrink-0 font-mono text-micro text-muted-foreground tabular-nums">
@@ -248,7 +248,7 @@ export function UsageSection() {
       )}
 
       <SettingCard className="flex flex-wrap items-center justify-between gap-4 p-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-44">
           <p className="label-micro">Retention</p>
           <p className="mt-1 text-ui text-muted-foreground">
             Clearing usage history resets every total, chart and breakdown to empty. Sessions,

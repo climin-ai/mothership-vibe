@@ -431,7 +431,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
         aria-modal="true"
         aria-label={fileMode ? 'Quick open files' : 'Command palette'}
         data-palette
-        className="flex max-h-[min(520px,calc(100dvh-112px))] w-full max-w-160 flex-col overflow-hidden rounded-xl border border-border bg-overlay-surface shadow-palette shadow-highlight backdrop-blur-xl"
+        className="flex max-h-[min(520px,calc(100dvh-112px))] w-full max-w-160 flex-col overflow-hidden rounded-xl border border-border bg-overlay-surface shadow-palette backdrop-blur-xl"
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
           <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -483,7 +483,7 @@ export function PaletteOverlay({ mode, onClose }: { mode: PaletteMode; onClose: 
           id={listId}
           role="listbox"
           aria-label={fileMode ? 'Files' : 'Palette results'}
-          className="min-h-0 max-h-[380px] flex-1 overflow-y-auto p-1.5"
+          className="min-h-0 max-h-[380px] flex-1 overflow-y-auto overscroll-contain p-1.5"
         >
           {showShortcutMap ? (
             <div data-shortcut-map className="flex flex-col gap-0.5">

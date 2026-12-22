@@ -33,6 +33,7 @@ import { useInspectorStore } from '@/store/inspector-store';
 import { useForceStore } from '@/store/force-store';
 import { forceIndicatorLabel } from '@/lib/force-ui';
 import { useSessionStore } from '@/store/session-store';
+import { useAppViewStore } from '@/store/app-view-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 const FOCUS_RING =
@@ -52,6 +53,7 @@ const ICON_BUTTON = cn(
 export function MainHeader() {
   const {
     activeWorkspace,
+    railCollapsed,
     appMode,
     inspectorOpen,
     inspectorTab,
@@ -191,26 +193,28 @@ export function MainHeader() {
   const forceActive = forceRun !== null;
   const forceLabel = forceIndicatorLabel(forceRun);
 
-  const breadcrumbParent =
+  const { view } = useAppViewStore();
+  const breadcrumbParent = view === 'cockpit' ? (railCollapsed ? 'Mothership Vibe' : '') :
     appMode === 'chat' ? 'Chat' : (activeWorkspace?.name ?? 'No folder');
 
   return (
     <header
       data-tauri-drag-region
       aria-label="Main header"
-      className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border bg-background px-3"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border bg-background px-3 max-sm:px-1"
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <span
           data-tauri-drag-region
-          className="min-w-0 max-w-[45%] shrink-0 truncate text-ui text-muted-foreground"
+          title={breadcrumbParent}
+          className={cn('min-w-0 shrink-0 truncate text-ui text-muted-foreground', view === 'workspace' && activeSession ? 'max-w-[45%] max-sm:hidden' : 'max-w-full')}
         >
           {breadcrumbParent}
         </span>
 
-        {activeSession ? (
+        {view === 'workspace' && activeSession ? (
           <>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+            <span aria-hidden="true" className="shrink-0 text-muted-foreground max-sm:hidden">
               /
             </span>
 
@@ -256,7 +260,7 @@ export function MainHeader() {
                 </button>
               </span>
             ) : (
-              <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+              <span title={activeSession.title} className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
                 {activeSession.title}
               </span>
             )}
@@ -365,7 +369,7 @@ export function MainHeader() {
           </DialogHeader>
 
           <p className="text-body text-muted-foreground">
-            <span className="font-medium text-foreground">{activeSession?.title}</span> will be
+            <span className="font-medium text-foreground [overflow-wrap:anywhere]">{activeSession?.title}</span> will be
             removed from your list.
           </p>
 

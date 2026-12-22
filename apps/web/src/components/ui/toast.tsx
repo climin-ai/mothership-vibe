@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import * as ToastPrimitive from '@ui-sdk/react/toast';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 import { Close, CheckCircle, InfoCircle, AlertTriangle, CloseCircle } from '@neaticons/react';

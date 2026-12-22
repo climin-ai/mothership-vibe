@@ -144,3 +144,46 @@ func listPRsHandler(deps Deps) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, newListResponse(items, next))
 	}
 }
+
+func checkpointsHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := snapshotServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		id, cid := chi.URLParam(r, "id"), chi.URLParam(r, "checkpoint_id")
+		ctx := r.Context()
+		if r.Method == http.MethodGet {
+			items, err := svc.Checkpoints(ctx, id)
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"items": items})
+			return
+		}
+		var in struct {
+			Label   string `json:"label"`
+			Confirm bool   `json:"confirm"`
+		}
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+		if cid == "" {
+			snap, err := svc.SaveCheckpoint(ctx, id, in.Label, "manual")
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]string{"id": snap.ID})
+			return
+		}
+		undo, err := svc.RestoreCheckpoint(ctx, id, cid, in.Confirm)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"restored": true, "snapshot_id": cid, "undo_checkpoint_id": undo})
+	}
+}

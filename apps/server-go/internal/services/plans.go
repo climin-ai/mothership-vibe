@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
@@ -37,14 +38,19 @@ type PlanDTO struct {
 // blocks the turn route parsed; approval stamps the session's
 // plan_approved_at (the VB-0 build gate) and switches the mode to build.
 type PlansService struct {
-	q        *db.Queries
-	sessions *SessionService
+	snapshots  *SnapshotService
+	progressMu sync.Mutex
+	q          *db.Queries
+	sessions   *SessionService
 }
 
 // NewPlansService builds the service over the shared queries; sessionService
 // performs the approve-time session updates.
 func NewPlansService(q *db.Queries, sessions *SessionService) *PlansService {
 	return &PlansService{q: q, sessions: sessions}
+}
+func (s *PlansService) SetSnapshots(snapshots *SnapshotService) {
+	s.snapshots = snapshots
 }
 
 // Propose stores a validated plan block (the turn route has already run it
@@ -126,6 +132,8 @@ func (s *PlansService) Reject(ctx context.Context, sessionID, planID string) (*P
 
 // Progress stores the done step ids of an approved plan (step checkboxes).
 func (s *PlansService) Progress(ctx context.Context, sessionID, planID string, done []string) (*PlanDTO, error) {
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
 	record, err := s.q.GetPlan(ctx, planID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -147,10 +155,28 @@ func (s *PlansService) Progress(ctx context.Context, sessionID, planID string, d
 	for _, step := range block.Steps {
 		known[step.ID] = true
 	}
+	newlyDone := make(map[string]bool)
 	filtered := make([]string, 0, len(done))
 	for _, id := range done {
-		if known[id] {
+		if known[id] && !newlyDone[id] {
 			filtered = append(filtered, id)
+			newlyDone[id] = true
+		}
+	}
+	if s.snapshots != nil {
+		var previous []string
+		if err := json.Unmarshal([]byte(record.DoneSteps), &previous); err != nil {
+			return nil, err
+		}
+		for _, id := range previous {
+			delete(newlyDone, id)
+		}
+		for _, step := range block.Steps {
+			if newlyDone[step.ID] {
+				if _, err := s.snapshots.SaveCheckpoint(ctx, sessionID, "After "+step.Title, "plan_step"); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	blob, err := json.Marshal(filtered)

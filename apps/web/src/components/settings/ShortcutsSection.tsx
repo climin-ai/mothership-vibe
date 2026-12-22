@@ -82,7 +82,7 @@ export function ShortcutsSection() {
               {group.rows.map((shortcut) => (
                 <div
                   key={`${shortcut.keys}-${shortcut.action}`}
-                  className="flex items-center justify-between gap-4 px-4 py-2.5 transition-colors duration-150 hover:bg-muted/50"
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                 >
                   <span className="text-ui text-foreground">{shortcut.action}</span>
                   <KbdChord keys={shortcut.keys} />

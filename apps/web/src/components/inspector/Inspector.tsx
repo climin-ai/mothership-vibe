@@ -17,6 +17,7 @@ import { useWorkspaceStore, type InspectorTab } from '@/store/workspace-store';
 import { ContextPanel } from '@/components/inspector/ContextPanel';
 import { FilesPanel } from '@/components/inspector/FilesPanel';
 import { DocumentPanel } from '@/components/inspector/DocumentPanel';
+import { TimelinePanel } from '@/components/inspector/TimelinePanel';
 import { ForcePanel } from '@/components/inspector/ForcePanel';
 
 const MIN_INSPECTOR_WIDTH = 300;
@@ -54,6 +55,8 @@ export function Inspector({
     openInspector,
   } = useWorkspaceStore();
   const { sessions, activeSession } = useSessionStore();
+  const timelineSession = appMode === 'code' && activeWorkspace?.is_git_repo &&
+    activeSession?.workspace_id === activeWorkspace.id ? activeSession.id : null;
   const { run: forceRun, runs: forceRuns } = useForceStore();
 
   const [width, setWidth] = useState(DEFAULT_INSPECTOR_WIDTH);
@@ -73,9 +76,10 @@ export function Inspector({
 
   // Switching to Chat Mode closes the Files tab; Code Mode closes Document.
   useEffect(() => {
+    if (inspectorTab === 'timeline' && !timelineSession) setInspectorTab('context');
     if (appMode === 'chat' && inspectorTab === 'files') setInspectorTab('context');
     if (appMode === 'code' && inspectorTab === 'document') setInspectorTab('context');
-  }, [appMode, inspectorTab, setInspectorTab]);
+  }, [appMode, inspectorTab, setInspectorTab, timelineSession]);
 
   const isRtl = useCallback((): boolean => {
     const aside = asideRef.current;
@@ -137,6 +141,7 @@ export function Inspector({
     { id: 'context', label: 'Context' },
     ...(appMode === 'code' ? [{ id: 'files' as const, label: 'Files' }] : []),
     ...(appMode === 'chat' ? [{ id: 'document' as const, label: 'Document' }] : []),
+    ...(timelineSession ? [{ id: 'timeline' as const, label: 'Timeline' }] : []),
     ...(hasForce ? [{ id: 'force' as const, label: 'Force' }] : []),
   ];
   const effectiveWidth = inspectorTab === 'document' ? DOCUMENT_INSPECTOR_WIDTH : width;
@@ -149,14 +154,14 @@ export function Inspector({
       style={{ '--inspector-width': `${effectiveWidth}px` } as CSSProperties}
       className={cn(
         'relative flex w-[var(--inspector-width)] shrink-0 flex-col border-s border-border bg-sidebar',
-        'max-xl:absolute max-xl:inset-y-0 max-xl:end-0 max-xl:z-30 max-xl:shadow-popover',
+        'max-w-full max-xl:absolute max-xl:inset-y-0 max-xl:end-0 max-xl:z-30 max-xl:shadow-popover',
       )}
     >
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+      <div className="flex min-h-9 shrink-0 items-center gap-1 border-b border-border px-2">
         <div
           role="tablist"
           aria-label="Inspector tabs"
-          className="flex min-w-0 flex-1 items-center gap-1"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-1 p-1"
         >
           {tabs.map((tab) => {
             const active = inspectorTab === tab.id;
@@ -165,10 +170,25 @@ export function Inspector({
                 key={tab.id}
                 type="button"
                 role="tab"
+                id={`inspector-tab-${tab.id}`}
+                aria-controls="inspector-panel"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(event) => {
+                  const index = tabs.indexOf(tab);
+                  const forward = isRtl() ? -1 : 1;
+                  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+                    : event.key === 'ArrowLeft' ? index - forward
+                    : event.key === 'ArrowRight' ? index + forward : null;
+                  if (next === null) return;
+                  event.preventDefault();
+                  const destination = tabs[(next + tabs.length) % tabs.length]!;
+                  setInspectorTab(destination.id);
+                  document.getElementById(`inspector-tab-${destination.id}`)?.focus();
+                }}
                 onClick={() => setInspectorTab(tab.id)}
                 className={cn(
-                  'relative h-7 rounded-md px-2.5 text-ui transition-colors duration-150',
+                  'relative h-7 shrink-0 rounded-md px-1.5 text-ui transition-colors duration-150',
                   active
                     ? 'bg-muted font-medium text-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -179,7 +199,7 @@ export function Inspector({
                 {active ? (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-primary"
+                    className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-primary-text"
                   />
                 ) : null}
               </button>
@@ -200,11 +220,13 @@ export function Inspector({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+      <div key={inspectorTab} id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere]">
         {inspectorTab === 'context' ? (
           <ContextPanel />
         ) : inspectorTab === 'files' ? (
           <FilesPanel onOpenDocument={() => openInspector('document')} />
+        ) : inspectorTab === 'timeline' && timelineSession ? (
+          <TimelinePanel key={timelineSession} sessionId={timelineSession} />
         ) : inspectorTab === 'document' ? (
           <DocumentPanel draft={draft} onDraftChange={onDraftChange} />
         ) : (

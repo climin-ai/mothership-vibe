@@ -70,7 +70,7 @@ export function ModelsSection({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-44">
           <Input
             id="settings-models-search"
             type="search"
@@ -99,12 +99,12 @@ export function ModelsSection({
         value={modelPricingFilter}
         onValueChange={(value) => onModelPricingFilterChange(value as PricingFilter)}
       >
-        <TabsList aria-label="Filter models by pricing" className="w-fit">
+        <TabsList aria-label="Filter models by pricing" className="max-w-full w-fit overflow-x-auto overscroll-contain">
           {(['all', 'free', 'paid'] as const).map((filter) => {
             const label = filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid';
             return (
               <TabsTrigger key={filter} value={filter} disabled={filter !== 'all' && modelCounts[filter] === 0}>
-                {label} ({modelCounts[filter]})
+                {label} ({modelCounts[filter].toLocaleString()})
               </TabsTrigger>
             );
           })}
@@ -141,7 +141,7 @@ export function ModelsSection({
             <SettingCard key={provider.id}>
               <Collapsible defaultOpen>
                 <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-                  <CollapsibleTrigger className="flex-1 px-0 py-0 text-start">
+                  <CollapsibleTrigger className="min-w-0 flex-1 flex-wrap px-0 py-0 text-start">
                     <span className="label-micro">{displayName}</span>
                     {providerTier(provider.id) !== 'all' && (
                       <span className="ms-2 text-micro text-muted-foreground">{providerTier(provider.id)} only</span>
@@ -170,12 +170,12 @@ export function ModelsSection({
                       return (
                         <div
                           key={`${provider.id}:${model.id}`}
-                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-muted/40"
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                         >
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 basis-44">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className="truncate font-mono text-code font-medium text-foreground"
+                                className="min-w-0 text-ui font-medium text-foreground [overflow-wrap:anywhere]"
                                 title={model.id}
                               >
                                 {primary}
@@ -217,7 +217,7 @@ export function ModelsSection({
                             <Button
                               type="button"
                               variant="outline"
-                              size="xs"
+                              size="sm"
                               disabled={modelActionId !== null}
                               onClick={() => onSetDefaultModel(provider.id, model.id)}
                             >

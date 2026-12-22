@@ -388,3 +388,20 @@ func TestRunCommandBlocksProtectedReads(t *testing.T) {
 		t.Fatalf("cat .env.example = %+v, want ok", res)
 	}
 }
+
+func TestRunCommandRequiresCheckpointBeforeSpawn(t *testing.T) {
+	root, _ := setupJail(t)
+	registry := enabledRegistry(0)
+	calls := 0
+	ctx := tools.WithBeforeCommand(context.Background(), func(_ context.Context, cmd string) error {
+		calls++
+		if _, err := os.Stat(filepath.Join(root, "marker")); !os.IsNotExist(err) {
+			t.Fatal("command ran too early")
+		}
+		return os.ErrPermission
+	})
+	result := registry.Execute(ctx, "run_command", root, json.RawMessage(`{"command":"touch marker"}`))
+	if result.OK || calls != 1 || !strings.Contains(result.Output, "checkpoint") {
+		t.Fatalf("%+v calls %d", result, calls)
+	}
+}
