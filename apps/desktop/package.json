@@ -1,6 +1,6 @@
 {
   "name": "@mothership/desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "Mothership Vibe desktop shell \u2014 Tauri 2 (Rust core) + sidecar supervision.",
   "scripts": {
