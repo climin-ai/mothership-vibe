@@ -24,7 +24,7 @@ jobs:
       pnpm_version: "12.29.0"
       frontend_dir: apps/web
       runs_on: ubuntu-22.04
-      go_version: "1.27.x"
+      go_version: "1.27.5"
       check_version_flag: true
       # Go API sidecar (static, pure Go) + Python automation sidecar
       # (PyInstaller one-file; build.sh also stages it for Tauri's externalBin).
