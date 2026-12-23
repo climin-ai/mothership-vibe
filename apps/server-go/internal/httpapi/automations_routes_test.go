@@ -205,6 +205,7 @@ func newAutomationTestRouter(t *testing.T, client *automation.Client) (http.Hand
 		Providers:    services.NewProviderService(q, store, nil),
 		Workspaces:   services.NewWorkspaceService(q, store),
 		Sessions:     services.NewSessionService(q),
+		Snapshots:    services.NewSnapshotService(q),
 		Automation:   client,
 	})
 	return router, q
@@ -541,6 +542,9 @@ func TestWorkspacePlanRoute(t *testing.T) {
 	if len(body.Slices) != 3 {
 		t.Fatalf("slices = %+v, want 3", body.Slices)
 	}
+	if body.CompletedCount != 1 || body.TotalCount != 3 {
+		t.Fatalf("Go plan counts = %d/%d, want 1/3", body.CompletedCount, body.TotalCount)
+	}
 	// The queue matches the file line by line.
 	fileLines := strings.Split(samplePlan, "\n")
 	for _, slice := range body.Slices {
@@ -582,6 +586,9 @@ func TestWorkspacePlanRoute(t *testing.T) {
 	if body.Next == nil || body.Next.Line != 8 {
 		t.Fatalf("next after complete = %+v", body.Next)
 	}
+	if body.CompletedCount != 2 || body.TotalCount != 3 {
+		t.Fatalf("plan counts after complete = %d/%d, want 2/3", body.CompletedCount, body.TotalCount)
+	}
 
 	// Workspace without PLAN.md → empty queue.
 	rec = httptest.NewRecorder()
@@ -599,6 +606,58 @@ func TestWorkspacePlanRoute(t *testing.T) {
 	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/ws_missing/plan", ""))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown workspace plan = %d, want 404", rec.Code)
+	}
+}
+
+func TestAutomationCompleteSavesPlanStepCheckpoint(t *testing.T) {
+	fake := newFakeAutomation(t, automationTestToken)
+	router, q := newAutomationTestRouter(t, automation.NewClient(fake.url(), automationTestToken))
+	dir := initGitWorkspace(t)
+	if err := os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(samplePlan), 0o644); err != nil {
+		t.Fatalf("write PLAN.md: %v", err)
+	}
+	ctx := context.Background()
+	const wsID = "ws_plan_ckpt"
+	if err := q.CreateWorkspace(ctx, &db.Workspace{
+		ID: wsID, Name: "plan ckpt", Slug: wsID, LocalPath: dir, IsGitRepo: true, HasPlanMD: true,
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	const sessionID = "sess_plan_ckpt"
+	wsPtr := wsID
+	if err := q.CreateSession(ctx, &db.Session{
+		ID: sessionID, WorkspaceID: &wsPtr, Kind: "vibe", Title: "idea", ModelID: "m", Mode: "build",
+	}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	const runID = "run_plan_ckpt"
+	if err := q.CreateRun(ctx, &db.RunRecord{ID: runID, SessionID: sessionID, ModelID: "m", Status: "completed"}); err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/automations/next/complete",
+		jsonBody(map[string]any{"workspace_id": wsID, "line": 6, "run_id": runID})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete = %d (%s)", rec.Code, rec.Body.String())
+	}
+	body := decodeBody[automationCompleteResponse](t, rec)
+	if body.CheckpointID == nil || *body.CheckpointID == "" {
+		t.Fatalf("complete response missing checkpoint_id: %+v", body)
+	}
+	if got := readPlanFile(t, dir); !strings.Contains(got, "- [x] **1.2 — API client**") {
+		t.Fatalf("PLAN.md not checked:\n%s", got)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/sessions/"+sessionID+"/checkpoints", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("checkpoints = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Items []services.Checkpoint `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	if len(list.Items) != 1 || list.Items[0].ID != *body.CheckpointID || list.Items[0].Kind != "plan_step" || list.Items[0].Label != "After 1.2 — API client" {
+		t.Fatalf("checkpoints = %+v (checkpoint_id=%v)", list.Items, *body.CheckpointID)
 	}
 }
 

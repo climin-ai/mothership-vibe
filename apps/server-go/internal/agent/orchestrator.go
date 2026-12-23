@@ -18,9 +18,31 @@ const DefaultMaxSteps = 20
 // chat mode stops after 5 steps).
 const ChatMaxSteps = 5
 
+// Finish reasons shared by the chat route and the UI (vibe.md VB-8).
+const (
+	FinishReasonBudgetExceeded = "budget_exceeded"
+	FinishReasonMaxSteps       = "max_steps"
+	FinishReasonStopped        = "stopped"
+)
+
+// BudgetWarningRatio is the share of a session token budget at which the soft
+// warning chunk is emitted (vibe.md VB-8).
+const BudgetWarningRatio = 0.8
+
+// BudgetEvent is one data-budget payload (warning at 80%, stopped at 100%).
+// CostUSD stays nil until model pricing is known (V2.6); the UI then shows
+// tokens instead of a fabricated cost.
+type BudgetEvent struct {
+	Event       string   `json:"event"` // warning | stopped
+	TokensUsed  int      `json:"tokens_used"`
+	TokenBudget int      `json:"token_budget"`
+	CostUSD     *float64 `json:"cost_usd"`
+	Message     string   `json:"message"`
+}
+
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
-	Type           string // step | text | reasoning | citation | tool_call_start | tool_call_delta | tool_result | compact_recommended | auto_compacted
+	Type           string // step | text | reasoning | citation | tool_call_start | tool_call_delta | tool_result | compact_recommended | auto_compacted | budget
 	Step           int
 	Text           string
 	Citation       *Citation
@@ -37,6 +59,7 @@ type Event struct {
 	ContextLimit   int
 	ApprovalStatus string
 	DurationMS     int
+	Budget         *BudgetEvent
 }
 
 // ApprovalRequest is one tool call presented to the approval gate before it
@@ -60,6 +83,9 @@ type ApprovalResult struct {
 	Blocked string
 	// Reason becomes the tool result output when not approved.
 	Reason string
+	// StopRun ends the turn immediately after the blocked tool result is
+	// recorded (the doom-loop "Stop" option, vibe.md VB-8).
+	StopRun bool
 }
 
 // AskUserRequest carries a validated ask_user pause to the host (VB-11).
@@ -128,6 +154,11 @@ type RunRequest struct {
 	AutoCompact bool
 	// AutoCompactRatio overrides DefaultAutoCompactRatio when in (0, 1).
 	AutoCompactRatio float64
+	// TokenBudget is the per-session token ceiling (0 = unlimited). BudgetUsed
+	// is the session's token total before this run; the warning/stop chunks are
+	// measured against TokenBudget (vibe.md VB-8).
+	TokenBudget int
+	BudgetUsed  int
 }
 
 // RunResult is the outcome of one agent turn.
@@ -182,6 +213,46 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		if req.OnEvent != nil {
 			req.OnEvent(ev)
 		}
+	}
+
+	// VB-8: per-session token budget — soft warning at 80%, hard stop at 100%.
+	// The ceiling is measured on input + output tokens (matching sessions.total_tokens).
+	budgetWarned := false
+	budgetStopped := false
+	checkBudget := func() bool {
+		if req.TokenBudget <= 0 {
+			return false
+		}
+		used := req.BudgetUsed + res.Usage.InputTokens + res.Usage.OutputTokens
+		if !budgetWarned && float64(used) >= BudgetWarningRatio*float64(req.TokenBudget) {
+			budgetWarned = true
+			pct := int(float64(used) / float64(req.TokenBudget) * 100)
+			emit(Event{Type: "budget", Budget: &BudgetEvent{
+				Event:       "warning",
+				TokensUsed:  used,
+				TokenBudget: req.TokenBudget,
+				Message: fmt.Sprintf("You have used %d of %d tokens (%d%% of this session's budget).",
+					used, req.TokenBudget, pct),
+			}})
+		}
+		if used >= req.TokenBudget {
+			if !budgetStopped {
+				budgetStopped = true
+				emit(Event{Type: "budget", Budget: &BudgetEvent{
+					Event:       "stopped",
+					TokensUsed:  used,
+					TokenBudget: req.TokenBudget,
+					Message: fmt.Sprintf("This session reached its token budget (%d of %d tokens), so the run stopped. Raise the session token budget in Settings to continue.",
+						used, req.TokenBudget),
+				}})
+			}
+			return true
+		}
+		return false
+	}
+	if checkBudget() {
+		res.FinishReason = FinishReasonBudgetExceeded
+		return res, nil
 	}
 
 	prompt := req.Prompt
@@ -381,6 +452,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 				return res, uerr
 			}
 		}
+		budgetHit := checkBudget()
 		if req.Hooks != nil {
 			in := hookBase
 			in.Step = step
@@ -402,6 +474,16 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			ToolCalls:         chatRes.ToolCalls,
 			Thinking:          chatRes.Reasoning,
 			ThinkingSignature: chatRes.ThinkingSignature,
+		}
+		if budgetHit {
+			// Hard stop: never start new tool calls after the budget is hit.
+			assistant.ToolCalls = nil
+			if strings.TrimSpace(assistant.Content) != "" || strings.TrimSpace(assistant.Thinking) != "" {
+				msgs = append(msgs, assistant)
+				res.NewMessages = append(res.NewMessages, assistant)
+			}
+			res.FinishReason = FinishReasonBudgetExceeded
+			return res, nil
 		}
 		msgs = append(msgs, assistant)
 		res.NewMessages = append(res.NewMessages, assistant)
@@ -425,6 +507,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			approved := true
 			executed := false
 			hookBlocked := false
+			stopRun := false
 			// VB-11: ask_user is allowed in every permission mode (including Plan
 			// and read-only), excluded from rules/approvals/doom-loop/step limit,
 			// and bounded only by the per-run question cap.
@@ -515,6 +598,9 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 						reason = "Approval denied"
 					}
 					tr = tools.ToolResult{OK: false, Output: reason, Blocked: blocked}
+					if result.StopRun {
+						stopRun = true
+					}
 				}
 			}
 			if approved {
@@ -566,10 +652,30 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			}
 			msgs = append(msgs, toolMsg)
 			res.NewMessages = append(res.NewMessages, toolMsg)
+			if stopRun {
+				// The user stopped a doomed loop: close out any sibling tool
+				// calls from this same model step so history stays coherent,
+				// then end the turn cleanly.
+				for j := i + 1; j < len(chatRes.ToolCalls); j++ {
+					rest := chatRes.ToolCalls[j]
+					restResult := tools.ToolResult{OK: false, Output: "Run stopped by the user", Blocked: "doom_loop"}
+					okRest := false
+					emit(Event{
+						Type: "tool_result", ToolCallID: rest.ID, ToolName: rest.Function.Name,
+						Arguments: rest.Function.Arguments, Output: restResult.Output, OK: &okRest,
+						Blocked: restResult.Blocked, ApprovalStatus: "denied", Step: step,
+					})
+					restMsg := Message{Role: "tool", ToolCallID: rest.ID, Content: toolMessageContent(rest.Function.Name, restResult)}
+					msgs = append(msgs, restMsg)
+					res.NewMessages = append(res.NewMessages, restMsg)
+				}
+				res.FinishReason = FinishReasonStopped
+				return res, nil
+			}
 		}
 	}
 
-	res.FinishReason = "max_steps"
+	res.FinishReason = FinishReasonMaxSteps
 	return res, nil
 }
 

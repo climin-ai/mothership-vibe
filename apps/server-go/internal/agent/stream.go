@@ -223,6 +223,18 @@ func (e *Emitter) DataQuestion(data any) {
 	e.write(map[string]any{"type": "data-question", "data": data})
 }
 
+// DataBudget emits a session token-budget warning (80%) or hard stop (100%)
+// chunk (docs/API.md §7.1, vibe.md VB-8).
+func (e *Emitter) DataBudget(data any) {
+	e.write(map[string]any{"type": "data-budget", "data": data})
+}
+
+// DataContinue emits the step-limit Continue offer (docs/API.md §7.1,
+// vibe.md VB-8): the run paused after max steps and can continue with context.
+func (e *Emitter) DataContinue(data any) {
+	e.write(map[string]any{"type": "data-continue", "data": data})
+}
+
 // KeepAlive writes an SSE comment frame while the stream is paused on a
 // pending approval. Comment frames carry no event for the SDK's parser — they
 // exist to push bytes through the wire so intermediaries and browser network

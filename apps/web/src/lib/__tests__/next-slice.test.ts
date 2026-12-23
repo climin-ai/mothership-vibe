@@ -29,6 +29,8 @@ function plan(overrides: Partial<PlanSummaryDto> = {}): PlanSummaryDto {
       },
       { line: 10, title: '1.3 Later', checked: false, phase: 'Phase 1' },
     ],
+    completed_count: 1,
+    total_count: 3,
     next: {
       line: 7,
       title: '1.2 Next',
@@ -90,7 +92,9 @@ describe('Run /next helpers (P4.4)', () => {
     expect(counts!.remaining).toBe(2);
     expect(counts!.upcoming.map((slice) => slice.line)).toEqual([7, 10]);
     // An empty plan has zero counts and no upcoming slices.
-    expect(planCounts(plan({ slices: [], next: null }))).toEqual({
+    expect(
+      planCounts(plan({ slices: [], next: null, completed_count: 0, total_count: 0 })),
+    ).toEqual({
       total: 0,
       completed: 0,
       remaining: 0,

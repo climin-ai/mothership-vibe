@@ -237,6 +237,19 @@ func formatCommandDuration(d time.Duration) string {
 	return fmt.Sprintf("%dms", d.Milliseconds())
 }
 
+// KillProcessGroup SIGKILLs a whole process group and waits briefly for it to
+// disappear. Shared by run_command and the preview supervisor.
+func KillProcessGroup(pgid int) {
+	if pgid <= 0 {
+		return
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	waitProcessGroupGone(pgid)
+}
+
+// WaitProcessGroupGone waits briefly for a killed process group to disappear.
+func WaitProcessGroupGone(pgid int) { waitProcessGroupGone(pgid) }
+
 // waitProcessGroupGone waits briefly after SIGKILL so no orphaned child from
 // the group outlives the tool call.
 func waitProcessGroupGone(pgid int) {
@@ -363,6 +376,14 @@ func protectedShellSegment(command string) string {
 		}
 	}
 	return ""
+}
+
+// CheckShellCommand applies the run_command denylist and protected-path rules
+// to a candidate command and returns a refusal reason, or "" when allowed.
+// The preview supervisor reuses the same check for detected and custom run
+// commands so both paths enforce one policy.
+func CheckShellCommand(command string) string {
+	return checkCommand(command)
 }
 
 // checkCommand returns a refusal message when the command is on the denylist

@@ -291,20 +291,21 @@ type Workspace struct {
 	GithubPATEncrypted    *string
 	DefaultPermissionMode string
 	HasPlanMD             bool
+	PreviewEnabled        bool
 	CreatedAt             string
 	UpdatedAt             string
 	DeletedAt             *string
 }
 
 const workspaceCols = `id, name, slug, local_path, default_branch, remote_url, is_git_repo,
-	github_pat_encrypted, default_permission_mode, has_plan_md, created_at, updated_at, deleted_at`
+	github_pat_encrypted, default_permission_mode, has_plan_md, preview_enabled, created_at, updated_at, deleted_at`
 
 func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	var w Workspace
 	var remote, pat, deleted sql.NullString
-	var gitRepo, hasPlan int
+	var gitRepo, hasPlan, previewEnabled int
 	if err := row.Scan(&w.ID, &w.Name, &w.Slug, &w.LocalPath, &w.DefaultBranch, &remote,
-		&gitRepo, &pat, &w.DefaultPermissionMode, &hasPlan, &w.CreatedAt, &w.UpdatedAt, &deleted); err != nil {
+		&gitRepo, &pat, &w.DefaultPermissionMode, &hasPlan, &previewEnabled, &w.CreatedAt, &w.UpdatedAt, &deleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -314,6 +315,7 @@ func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	w.GithubPATEncrypted = fromNullString(pat)
 	w.IsGitRepo = gitRepo == 1
 	w.HasPlanMD = hasPlan == 1
+	w.PreviewEnabled = previewEnabled == 1
 	w.DeletedAt = fromNullString(deleted)
 	return &w, nil
 }
@@ -334,11 +336,11 @@ func (q *Queries) CreateWorkspace(ctx context.Context, w *Workspace) error {
 	}
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO workspaces (id, name, slug, local_path, default_branch, remote_url, is_git_repo,
-			github_pat_encrypted, default_permission_mode, has_plan_md, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			github_pat_encrypted, default_permission_mode, has_plan_md, preview_enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		w.ID, w.Name, w.Slug, w.LocalPath, w.DefaultBranch, nullString(w.RemoteURL),
 		boolToInt(w.IsGitRepo), nullString(w.GithubPATEncrypted), w.DefaultPermissionMode,
-		boolToInt(w.HasPlanMD), w.CreatedAt, w.UpdatedAt)
+		boolToInt(w.HasPlanMD), boolToInt(w.PreviewEnabled), w.CreatedAt, w.UpdatedAt)
 	return err
 }
 
@@ -395,10 +397,12 @@ func (q *Queries) UpdateWorkspace(ctx context.Context, w *Workspace) error {
 	w.UpdatedAt = nowUTC()
 	res, err := q.db.ExecContext(ctx, `
 		UPDATE workspaces SET name = ?, slug = ?, local_path = ?, default_branch = ?, remote_url = ?,
-			is_git_repo = ?, github_pat_encrypted = ?, default_permission_mode = ?, has_plan_md = ?, updated_at = ?
+			is_git_repo = ?, github_pat_encrypted = ?, default_permission_mode = ?, has_plan_md = ?,
+			preview_enabled = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		w.Name, w.Slug, w.LocalPath, w.DefaultBranch, nullString(w.RemoteURL), boolToInt(w.IsGitRepo),
-		nullString(w.GithubPATEncrypted), w.DefaultPermissionMode, boolToInt(w.HasPlanMD), w.UpdatedAt, w.ID)
+		nullString(w.GithubPATEncrypted), w.DefaultPermissionMode, boolToInt(w.HasPlanMD),
+		boolToInt(w.PreviewEnabled), w.UpdatedAt, w.ID)
 	if err != nil {
 		return err
 	}

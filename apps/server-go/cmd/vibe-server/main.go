@@ -192,6 +192,7 @@ func run() error {
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	questionsSvc := services.NewQuestionsService(queries)
 	snapshotSvc := services.NewSnapshotService(queries)
+	previewSvc := services.NewPreviewService(queries, settingsSvc, registry)
 	plansSvc.SetSnapshots(snapshotSvc)
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
@@ -318,6 +319,7 @@ func run() error {
 		Usage:               services.NewUsageService(queries),
 		Plans:               plansSvc,
 		Questions:           questionsSvc,
+		Preview:             previewSvc,
 	})
 	server := &http.Server{
 		Handler:           router,
@@ -341,9 +343,12 @@ func run() error {
 		}
 	}
 
-	// Stop any active Force runs before closing the HTTP server so their
-	// goroutines and worktrees settle.
+	// Stop any active Force runs and app previews before closing the HTTP
+	// server so their goroutines, worktrees and process groups settle.
 	forceRuntime.Shutdown()
+	previewShutdownCtx, previewCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	previewSvc.Shutdown(previewShutdownCtx)
+	previewCancel()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)

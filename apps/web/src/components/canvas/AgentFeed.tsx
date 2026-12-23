@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
   Edit,
@@ -7,6 +8,7 @@ import {
   GitBranch,
   Globe,
   Layers,
+  Play,
   Search,
   Terminal,
   ThumbsDown,
@@ -38,6 +40,14 @@ import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicat
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
 import { ReasoningText } from '@/components/agents/loading-states/reasoning-text';
 import { SummaryCard } from '@/components/canvas/SummaryCard';
+import {
+  formatBudgetNotice,
+  formatBudgetUsage,
+  readBudgetEvent,
+  readContinueEvent,
+  type BudgetNoticeData,
+  type ContinueNoticeData,
+} from '@/lib/loop-control';
 import { PlanCard } from '@/components/canvas/PlanCard';
 import { Message, MessageGroup } from '@/components/agents/message';
 import { MessageBubble, MessageBubbleContent } from '@/components/agents/message-bubble';
@@ -106,6 +116,8 @@ interface AgentFeedProps {
     stepId?: string,
     done?: boolean,
   ) => void;
+  /** VB-8: Continue after the per-run step limit (starts a fresh run with context). */
+  onContinue?: () => void;
 }
 
 const QUICK_STARTS = [
@@ -491,6 +503,7 @@ export function AgentFeed({
   showToolDetails = false,
   planOverride,
   onPlanAction,
+  onContinue,
   onSendToDocument,
   turnSnapshots,
   workspaceId = null,
@@ -730,6 +743,33 @@ export function AgentFeed({
                       );
                     }
 
+                    if (part.type === 'data-budget') {
+                      const notice = readBudgetEvent(part as { type?: unknown; data?: unknown });
+                      if (!notice) return null;
+                      return (
+                        <BudgetNotice
+                          key={`${message.id}-budget-${index}`}
+                          notice={notice}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-continue') {
+                      const notice = readContinueEvent(part as { type?: unknown; data?: unknown });
+                      if (!notice) return null;
+                      const canContinue =
+                        Boolean(onContinue) && messageIndex === visibleMessages.length - 1;
+                      return (
+                        <ContinueNotice
+                          key={`${message.id}-continue-${index}`}
+                          notice={notice}
+                          onContinue={onContinue}
+                          canContinue={canContinue}
+                          disabled={disabled}
+                        />
+                      );
+                    }
+
                     if (part.type === 'data-compact') {
                       const compact = readCompactEvent(part as { type?: unknown; data?: unknown });
                       if (!compact || compact.event !== 'auto_compacted') return null;
@@ -905,6 +945,77 @@ function CompactSummaryMarker({ info }: { info: CompactEvent }) {
         <div className="mt-2 max-h-72 overflow-y-auto border-t border-border pt-2">
           <MarkdownText text={info.summary} className="text-code text-foreground" />
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** VB-8: budget warning (80%) or hard-stop (100%) notice; cost only when known. */
+function BudgetNotice({ notice }: { notice: BudgetNoticeData }) {
+  const warning = notice.event === 'warning';
+  return (
+    <div
+      data-budget-notice={notice.event}
+      role={warning ? 'status' : 'alert'}
+      className={cn(
+        'rounded-lg border px-3 py-2 text-ui',
+        warning
+          ? 'border-warning-border bg-warning-bg text-warning-text'
+          : 'border-error-border bg-error-bg text-error-text',
+      )}
+    >
+      <p className="flex items-start gap-2">
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">{formatBudgetNotice(notice)}</span>
+      </p>
+      <p data-budget-usage className="mt-1 font-mono text-micro tabular-nums opacity-90">
+        {formatBudgetUsage(notice)}
+      </p>
+      {notice.checkpointId && !warning ? (
+        <p className="mt-1 text-micro opacity-90">
+          Restore this point from Timeline if you want to redo the step.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** VB-8: the 20-step Continue offer; continuing keeps the conversation. */
+function ContinueNotice({
+  notice,
+  onContinue,
+  canContinue,
+  disabled,
+}: {
+  notice: ContinueNoticeData;
+  onContinue?: () => void;
+  canContinue: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <div
+      data-continue-notice
+      role="status"
+      className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-ui text-warning-text"
+    >
+      <p className="flex items-start gap-2">
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          {notice.message || `Stopped after ${notice.steps} steps. Continue from here to keep going.`}
+        </span>
+      </p>
+      {canContinue && onContinue ? (
+        <Button
+          type="button"
+          size="sm"
+          className="mt-2"
+          data-continue-button
+          disabled={disabled}
+          onClick={onContinue}
+        >
+          <Play aria-hidden="true" className="size-3.5" />
+          <span>Continue</span>
+        </Button>
       ) : null}
     </div>
   );

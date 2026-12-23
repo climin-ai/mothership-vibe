@@ -57,7 +57,7 @@ func TestSettingsSeededFromDefaultsAndPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSettings: %v", err)
 	}
-	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id", "auto_compact_enabled", "ask_level", "question_max_per_run"} {
+	for _, key := range []string{"shell_enabled", "shell_timeout_seconds", "sandbox_mode", "force_max_workers", "default_provider_id", "auto_compact_enabled", "ask_level", "question_max_per_run", "session_token_budget"} {
 		if _, ok := rows[key]; !ok {
 			t.Fatalf("app_settings missing %q: %v", key, rows)
 		}
@@ -129,6 +129,8 @@ func TestSettingsPatchPartialAndValidation(t *testing.T) {
 		{AskLevel: strPtr("")},
 		{QuestionMaxPerRun: intPtr(0)},
 		{QuestionMaxPerRun: intPtr(21)},
+		{SessionTokenBudget: intPtr(-1)},
+		{SessionTokenBudget: intPtr(MaxSessionTokenBudget + 1)},
 	}
 	for _, patch := range bad {
 		_, err := svc.Patch(ctx, patch)

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -26,6 +28,10 @@ type WorkspaceDTO struct {
 	HasPAT                bool    `json:"has_pat"`
 	DefaultPermissionMode string  `json:"default_permission_mode"`
 	HasPlanMD             bool    `json:"has_plan_md"`
+	PlanCompletedCount    int     `json:"plan_completed_count"`
+	PlanRemainingCount    int     `json:"plan_remaining_count"`
+	PlanTotalCount        int     `json:"plan_total_count"`
+	PreviewEnabled        bool    `json:"preview_enabled"`
 	CreatedAt             string  `json:"created_at"`
 	UpdatedAt             string  `json:"updated_at"`
 }
@@ -55,6 +61,7 @@ type UpdateWorkspaceInput struct {
 	Name                  *string `json:"name"`
 	DefaultPermissionMode *string `json:"default_permission_mode"`
 	GithubPAT             *string `json:"github_pat"`
+	PreviewEnabled        *bool   `json:"preview_enabled"`
 }
 
 var permissionModes = map[string]bool{
@@ -77,7 +84,74 @@ func NewWorkspaceService(q *db.Queries, secretStore *secrets.Store) *WorkspaceSe
 	return &WorkspaceService{q: q, secrets: secretStore, gitBinary: "git"}
 }
 
+// planCheckboxPattern matches the top-level PLAN.md slices /next understands
+// (Python automation-py workflows/next.py TASK_LINE): column 0 only, so nested
+// checkboxes are never counted as slices.
+var planCheckboxPattern = regexp.MustCompile(`^-\s*\[( |x|X)\]\s+(.+?)\s*$`)
+var planBoldTitlePattern = regexp.MustCompile(`^\*\*(.+?)\*\*(.*)$`)
+
+// maxPlanDetectBytes matches the automation sidecar's PLAN.md size cap.
+const maxPlanDetectBytes = 1024 * 1024
+
+// CountPlanCheckboxes counts checked and total top-level PLAN.md slices in Go
+// (vibe.md VB-4). It mirrors the /next parser's task rule.
+func CountPlanCheckboxes(content string) (completed, total int) {
+	for _, raw := range strings.Split(content, "\n") {
+		line := strings.TrimRight(raw, "\r")
+		match := planCheckboxPattern.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		total++
+		if match[1] == "x" || match[1] == "X" {
+			completed++
+		}
+	}
+	return completed, total
+}
+
+// PlanTaskTitle extracts the display title of the PLAN.md slice on a 1-based
+// line (bold **Title** or the plain checkbox text), or "" when the line is not
+// a task checkbox.
+func PlanTaskTitle(content string, line int) string {
+	lines := strings.Split(content, "\n")
+	if line < 1 || line > len(lines) {
+		return ""
+	}
+	match := planCheckboxPattern.FindStringSubmatch(strings.TrimRight(lines[line-1], "\r"))
+	if match == nil {
+		return ""
+	}
+	text := strings.TrimSpace(match[2])
+	if bold := planBoldTitlePattern.FindStringSubmatch(text); bold != nil && strings.TrimSpace(bold[1]) != "" {
+		return strings.TrimSpace(bold[1])
+	}
+	return text
+}
+
+// planCountsFromDir reads <dir>/PLAN.md (regular file only, ≤ 1 MB) and counts
+// its top-level checkbox slices. Missing, symlinked or oversized files yield
+// zero counts.
+func planCountsFromDir(dir string) (completed, total int) {
+	path := filepath.Join(dir, "PLAN.md")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxPlanDetectBytes+1))
+	if err != nil || len(data) > maxPlanDetectBytes {
+		return 0, 0
+	}
+	return CountPlanCheckboxes(string(data))
+}
+
 func toWorkspaceDTO(w *db.Workspace) WorkspaceDTO {
+	planDone, planTotal := planCountsFromDir(w.LocalPath)
 	return WorkspaceDTO{
 		ID:                    w.ID,
 		Name:                  w.Name,
@@ -88,7 +162,11 @@ func toWorkspaceDTO(w *db.Workspace) WorkspaceDTO {
 		IsGitRepo:             w.IsGitRepo,
 		HasPAT:                w.GithubPATEncrypted != nil && *w.GithubPATEncrypted != "",
 		DefaultPermissionMode: w.DefaultPermissionMode,
-		HasPlanMD:             w.HasPlanMD,
+		HasPlanMD:             w.HasPlanMD || planTotal > 0,
+		PlanCompletedCount:    planDone,
+		PlanRemainingCount:    planTotal - planDone,
+		PlanTotalCount:        planTotal,
+		PreviewEnabled:        w.PreviewEnabled,
 		CreatedAt:             w.CreatedAt,
 		UpdatedAt:             w.UpdatedAt,
 	}
@@ -98,19 +176,9 @@ func toWorkspaceDTO(w *db.Workspace) WorkspaceDTO {
 func (s *WorkspaceService) detect(ctx context.Context, path string) (isGit bool, branch string, remote *string, hasPlan bool) {
 	branch = "main"
 
-	// PLAN.md with at least one checkbox slice (- [ ] / - [x]).
-	if data, err := os.ReadFile(filepath.Join(path, "PLAN.md")); err == nil && len(data) > 0 {
-		if len(data) > 256*1024 {
-			data = data[:256*1024]
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			t := strings.TrimSpace(line)
-			if strings.HasPrefix(t, "- [ ]") || strings.HasPrefix(t, "- [x]") || strings.HasPrefix(t, "- [X]") {
-				hasPlan = true
-				break
-			}
-		}
-	}
+	// PLAN.md with at least one top-level checkbox slice (- [ ] / - [x]).
+	_, planTotal := planCountsFromDir(path)
+	hasPlan = planTotal > 0
 
 	// git detection: only when a .git entry exists (dir or worktree file).
 	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
@@ -275,6 +343,9 @@ func (s *WorkspaceService) Update(ctx context.Context, id string, in UpdateWorks
 			return nil, validationErr("default_permission_mode must be folder_jail, read_only, extended_path or full_disk")
 		}
 		w.DefaultPermissionMode = mode
+	}
+	if in.PreviewEnabled != nil {
+		w.PreviewEnabled = *in.PreviewEnabled
 	}
 	if in.GithubPAT != nil {
 		pat := strings.TrimSpace(*in.GithubPAT)

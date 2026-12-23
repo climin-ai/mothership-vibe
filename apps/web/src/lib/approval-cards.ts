@@ -14,6 +14,11 @@ export interface ApprovalRequestData {
   risk?: 'low' | 'medium' | 'high';
   /** VB-1: the plain sentence for the decision (Code mode keeps `reason`). */
   plain_reason?: string;
+  /** VB-8: the repeated-failure guard renders a plain message with three choices. */
+  kind?: 'doom_loop';
+  message?: string;
+  attempts?: number;
+  options?: string[];
 }
 
 /** Pull the approval request out of a `data-approval` UI part, or `null`. */
@@ -41,6 +46,16 @@ export function readApprovalRequest(
       : {}),
     ...(typeof record.resource_pattern === 'string' && record.resource_pattern.length > 0
       ? { resource_pattern: record.resource_pattern }
+      : {}),
+    ...(record.kind === 'doom_loop' ? { kind: 'doom_loop' as const } : {}),
+    ...(typeof record.message === 'string' && record.message.length > 0
+      ? { message: record.message }
+      : {}),
+    ...(typeof record.attempts === 'number' && Number.isFinite(record.attempts) && record.attempts >= 1
+      ? { attempts: Math.floor(record.attempts) }
+      : {}),
+    ...(Array.isArray(record.options) && record.options.every((item) => typeof item === 'string')
+      ? { options: record.options as string[] }
       : {}),
   };
 }
@@ -92,5 +107,22 @@ export function approvalDecisionInput(
     tool_call_id: approval.tool_call_id,
     decision,
     ...(decision === 'approve' && remember ? { remember: true } : {}),
+  };
+}
+
+export type DoomLoopAction = 'try_another' | 'hint' | 'stop';
+
+/** VB-8 request body for a doom-loop choice; all three are a deny + guidance. */
+export function doomLoopDecisionInput(
+  approval: ApprovalRequestData,
+  action: DoomLoopAction,
+  hint?: string,
+): { tool_call_id: string; decision: 'deny'; guidance: DoomLoopAction; hint?: string } {
+  const trimmed = hint?.trim() ?? '';
+  return {
+    tool_call_id: approval.tool_call_id,
+    decision: 'deny',
+    guidance: action,
+    ...(action === 'hint' && trimmed.length > 0 ? { hint: trimmed } : {}),
   };
 }

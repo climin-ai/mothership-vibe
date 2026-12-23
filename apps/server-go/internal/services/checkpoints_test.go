@@ -147,3 +147,32 @@ func TestCheckpointCommandOrdering(t *testing.T) {
 		t.Fatal("command snapshots out of order")
 	}
 }
+
+func TestCheckpointAfterPlanStep(t *testing.T) {
+	e := newSnapshotTestEnv(t, initRepo(t))
+	ctx := context.Background()
+	if err := e.q.FinishRun(ctx, &db.RunRecord{ID: e.runID, Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, e.dir, "slice.txt", "built\n")
+	if _, err := e.svc.SavePlanStepCheckpoint(ctx, e.wsID, e.runID, "1.2 — API client"); err != nil {
+		t.Fatalf("SavePlanStepCheckpoint: %v", err)
+	}
+	items, err := e.svc.Checkpoints(ctx, e.sessionID)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("checkpoints = %+v, %v", items, err)
+	}
+	if items[0].Kind != "plan_step" || items[0].Label != "After 1.2 — API client" {
+		t.Fatalf("plan step checkpoint = %+v", items[0])
+	}
+	// The checkpoint captures the finished slice's files.
+	row, rerr := e.q.GetTurnSnapshot(ctx, items[0].ID)
+	if rerr != nil || gitOut(t, e.dir, "show", row.SnapshotRef+":slice.txt") != "built" {
+		t.Fatalf("checkpoint did not capture slice.txt: %v", rerr)
+	}
+	// Unknown run IDs are a no-op (old callers) and never fail completion.
+	snap, err := e.svc.SavePlanStepCheckpoint(ctx, e.wsID, "run_missing", "ignored")
+	if err != nil || snap != nil {
+		t.Fatalf("missing run = %v, %v; want nil, nil", snap, err)
+	}
+}

@@ -28,7 +28,7 @@ import {
  * Folder flow. Server data stays plain typed fetches.
  */
 export type AppMode = 'code' | 'chat';
-export type InspectorTab = 'context' | 'files' | 'document' | 'force' | 'timeline';
+export type InspectorTab = 'context' | 'preview' | 'files' | 'document' | 'force' | 'timeline';
 
 interface WorkspaceStoreValue {
   workspaces: WorkspaceDto[];
@@ -47,7 +47,7 @@ interface WorkspaceStoreValue {
   compactRail: boolean;
   toggleRail: () => void;
   expandRail: () => void;
-  /** Right inspector dock (Context / Files / Document / Force). */
+  /** Right inspector dock (Context / Preview / Files / Timeline / Document / Force). */
   inspectorOpen: boolean;
   inspectorTab: InspectorTab;
   toggleInspector: () => void;
@@ -161,9 +161,14 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     } catch {
       // Storage can be unavailable (private mode/quota); mode still works in memory.
     }
-    // DESIGN.md §5.6: Chat Mode closes the Files tab, Code Mode closes Document.
+    // DESIGN.md §5.6: Chat Mode closes the Files/Preview tabs, Code Mode closes Document.
     setInspectorTabState((current) => {
-      if (mode === 'chat' && (current === 'files' || current === 'timeline')) return 'context';
+      if (
+        mode === 'chat' &&
+        (current === 'files' || current === 'timeline' || current === 'preview')
+      ) {
+        return 'context';
+      }
       if (mode === 'code' && current === 'document') return 'context';
       return current;
     });
@@ -431,7 +436,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const openInspector = useCallback((tab?: InspectorTab) => {
     if (tab) {
       const mode = appModeRef.current;
-      if ((tab === 'files' || tab === 'timeline') && mode === 'chat') {
+      if ((tab === 'files' || tab === 'timeline' || tab === 'preview') && mode === 'chat') {
         setInspectorTabState('context');
       } else if (tab === 'document' && mode === 'code') {
         setInspectorTabState('context');

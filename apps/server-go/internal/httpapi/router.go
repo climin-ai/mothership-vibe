@@ -73,6 +73,8 @@ type Deps struct {
 	Plans *services.PlansService
 	// Questions owns ask_user question persistence and waiters (VB-11).
 	Questions *services.QuestionsService
+	// Preview runs and supervises app previews (VB-3; nil → preview routes 503).
+	Preview *services.PreviewService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -124,6 +126,9 @@ func NewRouter(deps Deps) http.Handler {
 		api.Get("/workspaces/{id}/plan", workspacePlanHandler(deps))
 		api.Get("/workspaces/{id}/files", workspaceFilesHandler(deps))
 		api.Get("/workspaces/{id}/file", workspaceFileHandler(deps))
+		api.Post("/workspaces/{id}/preview/start", previewStartHandler(deps))
+		api.Post("/workspaces/{id}/preview/stop", previewStopHandler(deps))
+		api.Get("/workspaces/{id}/preview", previewStatusHandler(deps))
 
 		api.Post("/automations/next", automationNextHandler(deps))
 		api.Post("/automations/next/complete", automationNextCompleteHandler(deps))

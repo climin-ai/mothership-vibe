@@ -45,9 +45,14 @@ export interface PlanCounts {
 export function planCounts(plan: PlanSummaryDto | null): PlanCounts | null {
   if (!plan) return null;
   const slices = plan.slices ?? [];
-  const completed = slices.filter((slice) => slice.checked).length;
+  // VB-4: Go counts the checkboxes; fall back to slices only for an older payload.
+  const total = typeof plan.total_count === 'number' ? plan.total_count : slices.length;
+  const completed =
+    typeof plan.completed_count === 'number'
+      ? plan.completed_count
+      : slices.filter((slice) => slice.checked).length;
   const upcoming = slices.filter((slice) => !slice.checked);
-  return { total: slices.length, completed, remaining: slices.length - completed, upcoming };
+  return { total, completed, remaining: Math.max(0, total - completed), upcoming };
 }
 
 /**

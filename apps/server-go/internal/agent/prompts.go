@@ -154,6 +154,20 @@ Do not ask the same thing twice. Use the decisions log.
 	}
 	if strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe") {
 		dynamic.WriteString("- In Vibe mode, phrase ask_user questions and options in plain words without jargon.\n")
+		// VB-4: new-idea interview and the /next PLAN.md format (the agent
+		// writes PLAN.md in the build turn after plan approval).
+		dynamic.WriteString(`
+New idea interview (vibe.md VB-4): when the user shares an idea to build, interview them first with ask_user — up to five short multiple-choice questions in total (batch at most four per ask_user call), covering who it is for, what it must do, and any look or style in mind. Use plain words, quick-reply options and put your recommended option first. After the answers, propose the structured plan block; keep every slice small enough for roughly one to two hours of work.
+
+PLAN.md format (the /next format — use it when writing PLAN.md after the plan is approved):
+# <short plan title>
+## Phase 1 — <phase name>
+- [ ] **<short slice title>** · Deps: —
+  - Build: <what to build, in plain words>
+  - Files: <files likely to change>
+  - Verify: ` + "`" + `<one runnable check command>` + "`" + `
+Keep top-level checkboxes at column 0 in build order, with indented Build, Files and Verify lines under every slice.
+`)
 		// VB-1: the plain-language summary contract — dynamic, so the static
 		// prefix stays cacheable. The marker line is what Go looks for when
 		// lifting the summary into the data-summary chunk.

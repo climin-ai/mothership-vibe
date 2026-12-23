@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Check, Close, Shield } from '@neaticons/react';
+import { AlertTriangle, Check, Close, Shield } from '@neaticons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
 import { AnimatedBadge } from '@/components/motion/animated-badge';
@@ -11,7 +12,9 @@ import {
   approvalDecisionInput,
   approvalToolLabel,
   describeApprovalTarget,
+  doomLoopDecisionInput,
   type ApprovalRequestData,
+  type DoomLoopAction,
 } from '@/lib/approval-cards';
 
 /**
@@ -34,6 +37,11 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
   const [phase, setPhase] = useState<Phase>('pending');
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // VB-8 doom-loop choices (plain message with try another / hint / stop).
+  const [hintOpen, setHintOpen] = useState(false);
+  const [hint, setHint] = useState('');
+  const [doomAction, setDoomAction] = useState<DoomLoopAction | null>(null);
+  const [pendingAction, setPendingAction] = useState<DoomLoopAction | null>(null);
 
   const submitting = phase === 'approving' || phase === 'denying';
   const resolved = phase === 'approved' || phase === 'denied';
@@ -55,6 +63,171 @@ export function ApprovalCard({ approval }: { approval: ApprovalRequestData }) {
           : 'Could not send the decision. Check the connection and try again.',
       );
     }
+  }
+
+  async function decideDoom(action: DoomLoopAction): Promise<void> {
+    if (submitting || resolved) return;
+    if (action === 'hint' && hint.trim().length === 0) return;
+    setError(null);
+    setPendingAction(action);
+    setPhase(action === 'stop' ? 'denying' : 'approving');
+    try {
+      await api.runs.approve(approval.run_id, doomLoopDecisionInput(approval, action, hint));
+      setDoomAction(action);
+      setPhase(action === 'stop' ? 'denied' : 'approved');
+    } catch (caught) {
+      setPhase('pending');
+      setError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not send your choice. Check the connection and try again.',
+      );
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
+  if (resolved && approval.kind === 'doom_loop') {
+    const stopped = doomAction === 'stop';
+    const copy =
+      doomAction === 'stop'
+        ? 'Stopped — the run was ended.'
+        : doomAction === 'hint'
+          ? 'Hint sent — the agent will try again with your hint.'
+          : 'Trying another approach.';
+    return (
+      <section
+        data-doom-loop-resolved
+        aria-label={copy}
+        className={cn(
+          'rounded-lg border bg-card px-3 py-2 shadow-highlight',
+          stopped ? 'border-error-border' : 'border-success-border',
+        )}
+      >
+        <p
+          className={cn(
+            'flex items-center gap-1.5 text-ui',
+            stopped ? 'text-error-text' : 'text-success-text',
+          )}
+        >
+          {stopped ? (
+            <Close aria-hidden="true" className="h-3.5 w-3.5" />
+          ) : (
+            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+          )}
+          <span>{copy}</span>
+        </p>
+      </section>
+    );
+  }
+
+  if (approval.kind === 'doom_loop') {
+    return (
+      <section
+        data-doom-loop-card
+        aria-label="The agent seems stuck"
+        className="overflow-hidden rounded-lg border border-warning-border bg-card shadow-highlight"
+      >
+        <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warning-text" />
+          <span className="text-ui font-medium text-foreground">Agent seems stuck</span>
+          <AnimatedBadge
+            status="warning"
+            size="sm"
+            showIcon={false}
+            className="h-5 px-2 text-micro font-medium"
+          >
+            TRY ANOTHER WAY?
+          </AnimatedBadge>
+        </header>
+        <div className="space-y-1.5 px-3 py-2.5">
+          <p className="text-ui text-foreground">
+            {approval.message || 'The agent seems stuck. Try a different approach?'}
+          </p>
+          <p className="text-micro text-muted-foreground">
+            {label}
+            {target.length > 0 ? ` · ${target}` : ''}
+            {approval.attempts ? ` · failed ${approval.attempts} times` : ''}
+          </p>
+          {hintOpen ? (
+            <Input
+              aria-label="Hint for the agent"
+              placeholder="A short hint or direction for the agent"
+              maxLength={2000}
+              value={hint}
+              disabled={submitting}
+              onChange={(event) => setHint(event.target.value)}
+            />
+          ) : null}
+        </div>
+        <footer className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
+          <Button
+            type="button"
+            size="sm"
+            data-doom-try-another
+            disabled={submitting}
+            onClick={() => void decideDoom('try_another')}
+          >
+            {pendingAction === 'try_another' ? (
+              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            ) : null}
+            <span>Try another approach</span>
+          </Button>
+          {hintOpen ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-doom-send-hint
+              disabled={submitting || hint.trim().length === 0}
+              onClick={() => void decideDoom('hint')}
+            >
+              {pendingAction === 'hint' ? (
+                <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              <span>Send hint</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-doom-give-hint
+              disabled={submitting}
+              onClick={() => setHintOpen(true)}
+            >
+              <span>Give a hint</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-doom-stop
+            disabled={submitting}
+            onClick={() => void decideDoom('stop')}
+            className="border-error-border text-error-text hover:bg-error-bg hover:text-error-text"
+          >
+            {pendingAction === 'stop' ? (
+              <Spinner aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            ) : null}
+            <span>Stop</span>
+          </Button>
+        </footer>
+        {error ? (
+          <Alert
+            variant="destructive"
+            role="alert"
+            className="rounded-none border-t border-destructive/20 px-3 py-2 text-ui"
+          >
+            <AlertIcon />
+            <AlertContent>
+              <AlertDescription className="text-current">{error}</AlertDescription>
+            </AlertContent>
+          </Alert>
+        ) : null}
+      </section>
+    );
   }
 
   if (resolved) {

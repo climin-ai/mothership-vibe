@@ -53,6 +53,10 @@ import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { VibeShell, currentVibeStep } from '@/components/canvas/VibeShell';
+import { IdeaStart } from '@/components/canvas/IdeaStart';
+import { PlanProgress } from '@/components/canvas/PlanProgress';
+import { buildPlanMdPrompt } from '@/lib/idea-start';
+import { buildContinuePrompt } from '@/lib/loop-control';
 import { PlanCard } from '@/components/canvas/PlanCard';
 import { hasSeenVibeWelcome, VibeWelcomeDialog } from '@/components/modals/VibeWelcomeDialog';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
@@ -240,6 +244,8 @@ function AgentCanvas({
     activeWorkspace,
     system,
     openInspector,
+    inspectorOpen,
+    inspectorTab,
     refresh: refreshWorkspaces,
   } = useWorkspaceStore();
   const {
@@ -416,6 +422,7 @@ function AgentCanvas({
   } | null>(null);
   /** Guards against a double-click asking the sidecar for the slice twice. */
   const nextRunBusyRef = useRef(false);
+  const [nextRunBusy, setNextRunBusy] = useState(false);
 
   /**
    * F5: draft attachments belong to the active session. A ref mirrors the state
@@ -903,6 +910,7 @@ function AgentCanvas({
   const runNextSlice = useCallback(async () => {
     if (!activeSession || !activeWorkspace || nextRunBusyRef.current) return;
     nextRunBusyRef.current = true;
+    setNextRunBusy(true);
     try {
       const result = await api.automations.next(activeWorkspace.id);
       if (!result.has_plan_md) {
@@ -943,6 +951,7 @@ function AgentCanvas({
       toast.error(message);
     } finally {
       nextRunBusyRef.current = false;
+      setNextRunBusy(false);
     }
   }, [activeSession, activeWorkspace, refreshPlan, sendPrompt]);
 
@@ -1105,20 +1114,6 @@ function AgentCanvas({
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
 
-  /** VB-0: approve the plan and move the guided flow to Build. */
-  const approveVibePlan = useCallback(async (): Promise<void> => {
-    if (!activeSession || activeSession.kind !== 'vibe') return;
-    try {
-      const approved = await api.sessions.planApprove(activeSession.id);
-      await refreshSessions();
-      setMode('build');
-      toast.success('Plan approved — building now.');
-      void approved;
-    } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
-    }
-  }, [activeSession, refreshSessions]);
-
   // VB-2: the session's current plan — refetched after every card action so
   // the override card shows approved/rejected/new-version state live.
   const [currentPlan, setCurrentPlan] = useState<PlanDto | null>(null);
@@ -1130,10 +1125,45 @@ function AgentCanvas({
       .then((plan) => setCurrentPlan(plan ?? null))
       .catch(() => setCurrentPlan(null));
   }, [activeSession?.id]);
+  /**
+   * VB-4: after a Vibe plan is approved, start a build turn that writes
+   * PLAN.md in the /next format. The mode ref is updated immediately so the
+   * very next streamed request is a build turn, not the plan-mode read-only turn.
+   */
+  const startPlanMdTurn = useCallback(() => {
+    setMode('build');
+    contextRef.current = { ...contextRef.current, mode: 'build' };
+    const prompt = buildPlanMdPrompt();
+    setDrafts([]);
+    sendPrompt(prompt, [{ type: 'text', text: prompt }]);
+  }, [sendPrompt]);
+
+  /** VB-0: approve the plan and move the guided flow to Build. */
+  const approveVibePlan = useCallback(async (): Promise<void> => {
+    if (!activeSession || activeSession.kind !== 'vibe') return;
+    try {
+      const approved = await api.sessions.planApprove(activeSession.id);
+      await refreshSessions();
+      refreshCurrentPlan();
+      setMode('build');
+      toast.success('Plan approved — building now.');
+      startPlanMdTurn();
+      void approved;
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
+    }
+  }, [activeSession, refreshSessions, refreshCurrentPlan, startPlanMdTurn]);
+
   useEffect(() => {
     setCurrentPlan(null);
     refreshCurrentPlan();
   }, [activeSession?.id, refreshCurrentPlan]);
+
+  // VB-4: load PLAN.md progress whenever a Vibe session opens.
+  useEffect(() => {
+    if (!activeWorkspace?.id || isChatMode || !isVibeMode) return;
+    void refreshPlan();
+  }, [activeWorkspace?.id, isChatMode, isVibeMode, activeSession?.id, refreshPlan]);
 
   /** VB-2: PlanCard actions — Go owns every decision (docs/API.md §6.20). */
   const handlePlanAction = useCallback(
@@ -1150,10 +1180,12 @@ function AgentCanvas({
       if (action === 'approve') {
         void api.sessions
           .planApprove(sessionId, planId)
-          .then(() => {
+          .then(async () => {
             toast.success('Plan approved — building now.');
             refreshCurrentPlan();
-            return refreshSessions();
+            await refreshSessions();
+            // VB-4: after approval in Vibe mode, let the agent write PLAN.md.
+            if (activeSession?.kind === 'vibe') startPlanMdTurn();
           })
           .catch((caught) => {
             toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
@@ -1209,7 +1241,7 @@ function AgentCanvas({
           });
       }
     },
-    [activeSession?.id, refreshSessions],
+    [activeSession?.id, activeSession?.kind, refreshSessions, startPlanMdTurn],
   );
 
   /** VB-0: "Open in Code mode" — vibe → code in place, history kept. */
@@ -1277,11 +1309,29 @@ function AgentCanvas({
                 streaming={streaming}
                 onApprovePlan={() => void approveVibePlan()}
                 onOpenInCode={() => void openInCodeMode()}
+                previewActive={inspectorOpen && inspectorTab === 'preview'}
+                onOpenPreview={() => openInspector('preview')}
                 showDetails={showToolDetails}
                 onShowDetailsChange={setShowToolDetails}
                 gitOffer={gitOffer}
                 className="w-60 shrink-0 border-e border-border p-3 @max-2xl/canvas:w-full @max-2xl/canvas:border-e-0 @max-2xl/canvas:border-b"
-              />
+              >
+                {plan?.has_plan_md ? (
+                  <PlanProgress
+                    plan={plan}
+                    streaming={streaming}
+                    busy={nextRunBusy}
+                    disabledReason={
+                      !activeSession?.plan_approved_at
+                        ? 'Approve the plan before building the next step.'
+                        : activeWorkspace && !activeWorkspace.is_git_repo
+                          ? 'Set up git first so every finished step gets a checkpoint.'
+                          : null
+                    }
+                    onBuildNext={() => void runNextSlice()}
+                  />
+                ) : null}
+              </VibeShell>
             </div>
           </div>
         ) : null}
@@ -1296,27 +1346,37 @@ function AgentCanvas({
           className="min-h-0 min-w-0 flex-1"
           viewportClassName="min-h-0 min-w-0 w-full flex-1"
         >
-          <AgentFeed
-            messages={messages as UIMessage[]}
-            status={status}
-            onQuickStart={disabled ? undefined : submit}
-            disabled={disabled || streaming}
-            attachments={sessionAttachments}
-            shellAvailable={shell.available}
-            shellLabel={shell.label}
-            chatMode={isChatMode}
-            onSendToDocument={isChatMode ? onSendToDocument : undefined}
-            workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
-            turnSnapshots={turnSnapshots}
-            onTurnReverted={handleTurnReverted}
-            liveCitations={streaming ? liveCitations : []}
-            liveAutoCompact={streaming ? liveAutoCompact : null}
-            onForkMessage={(cut) => void forkFromMessage(cut)}
-            onPlanAction={handlePlanAction}
-            planOverride={currentPlan}
-            vibeMode={isVibeMode}
-            showToolDetails={showToolDetails}
-          />
+          {isVibeMode && messages.length === 0 ? (
+            <IdeaStart
+              workspaceName={activeWorkspace?.name}
+              disabled={disabled}
+              streaming={streaming}
+              onSubmit={submit}
+            />
+          ) : (
+            <AgentFeed
+              messages={messages as UIMessage[]}
+              status={status}
+              onQuickStart={disabled ? undefined : submit}
+              disabled={disabled || streaming}
+              attachments={sessionAttachments}
+              shellAvailable={shell.available}
+              shellLabel={shell.label}
+              chatMode={isChatMode}
+              onSendToDocument={isChatMode ? onSendToDocument : undefined}
+              workspaceId={isChatMode ? null : (activeWorkspace?.id ?? null)}
+              turnSnapshots={turnSnapshots}
+              onTurnReverted={handleTurnReverted}
+              liveCitations={streaming ? liveCitations : []}
+              liveAutoCompact={streaming ? liveAutoCompact : null}
+              onForkMessage={(cut) => void forkFromMessage(cut)}
+              onPlanAction={handlePlanAction}
+              onContinue={() => submit(buildContinuePrompt())}
+              planOverride={currentPlan}
+              vibeMode={isVibeMode}
+              showToolDetails={showToolDetails}
+            />
+          )}
 
           {!isChatMode ? (
             <div

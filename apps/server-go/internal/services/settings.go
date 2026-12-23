@@ -23,6 +23,7 @@ type Settings struct {
 	AutoCompactRatio      float64 `json:"auto_compact_ratio"`
 	AskLevel              string  `json:"ask_level"`
 	QuestionMaxPerRun     int     `json:"question_max_per_run"`
+	SessionTokenBudget    int     `json:"session_token_budget"`
 }
 
 // SettingsPatch is a partial settings update; nil fields are left unchanged.
@@ -38,6 +39,7 @@ type SettingsPatch struct {
 	AutoCompactRatio      *float64 `json:"auto_compact_ratio"`
 	AskLevel              *string  `json:"ask_level"`
 	QuestionMaxPerRun     *int     `json:"question_max_per_run"`
+	SessionTokenBudget    *int     `json:"session_token_budget"`
 }
 
 // Settings bounds (docs/API.md §10.2).
@@ -54,6 +56,10 @@ const (
 	MinQuestionMaxPerRun     = 1
 	MaxQuestionMaxPerRun     = 20
 	DefaultQuestionMaxPerRun = 5
+	// VB-8: per-session token budget (0 disables app-side budgeting).
+	MinSessionTokenBudget     = 0
+	MaxSessionTokenBudget     = 100_000_000
+	DefaultSessionTokenBudget = 0
 )
 
 // SettingsService owns the app_settings table: defaults come from the
@@ -106,6 +112,9 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if defaults.QuestionMaxPerRun < MinQuestionMaxPerRun || defaults.QuestionMaxPerRun > MaxQuestionMaxPerRun {
 		defaults.QuestionMaxPerRun = DefaultQuestionMaxPerRun
+	}
+	if defaults.SessionTokenBudget < MinSessionTokenBudget || defaults.SessionTokenBudget > MaxSessionTokenBudget {
+		defaults.SessionTokenBudget = DefaultSessionTokenBudget
 	}
 
 	stored, err := q.ListSettings(ctx)
@@ -167,6 +176,9 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	if err := apply("question_max_per_run", &current.QuestionMaxPerRun, defaults.QuestionMaxPerRun); err != nil {
 		return nil, err
 	}
+	if err := apply("session_token_budget", &current.SessionTokenBudget, defaults.SessionTokenBudget); err != nil {
+		return nil, err
+	}
 	// Repair out-of-range persisted values to their defaults (fail safe).
 	if current.AutoCompactRatio < MinAutoCompactRatio || current.AutoCompactRatio > MaxAutoCompactRatio {
 		current.AutoCompactRatio = defaults.AutoCompactRatio
@@ -189,6 +201,9 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	}
 	if current.QuestionMaxPerRun < MinQuestionMaxPerRun || current.QuestionMaxPerRun > MaxQuestionMaxPerRun {
 		current.QuestionMaxPerRun = defaults.QuestionMaxPerRun
+	}
+	if current.SessionTokenBudget < MinSessionTokenBudget || current.SessionTokenBudget > MaxSessionTokenBudget {
+		current.SessionTokenBudget = defaults.SessionTokenBudget
 	}
 
 	svc := &SettingsService{q: q, onChange: onChange, current: current}
@@ -375,6 +390,14 @@ func applySettingsPatch(current Settings, patch SettingsPatch) (next Settings, c
 		}
 		next.QuestionMaxPerRun = v
 		changed["question_max_per_run"] = v
+	}
+	if patch.SessionTokenBudget != nil {
+		v := *patch.SessionTokenBudget
+		if v < MinSessionTokenBudget || v > MaxSessionTokenBudget {
+			return Settings{}, nil, false, validationErr("session_token_budget must be between %d and %d", MinSessionTokenBudget, MaxSessionTokenBudget)
+		}
+		next.SessionTokenBudget = v
+		changed["session_token_budget"] = v
 	}
 	return next, changed, defaultChanged, nil
 }

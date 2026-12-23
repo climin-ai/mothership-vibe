@@ -70,6 +70,7 @@ Local folders opened as workspaces (Code Mode). No clone-into-app flow; `local_p
 | `github_pat_encrypted` | `TEXT` | `DEFAULT NULL` | Optional AES-256-GCM encrypted GitHub PAT for PR creation/push. |
 | `default_permission_mode` | `TEXT` | `NOT NULL DEFAULT 'folder_jail' CHECK (default_permission_mode IN ('folder_jail','read_only','extended_path','full_disk'))` | Default permission mode for this workspace. |
 | `has_plan_md` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1))` | `1` if a root `PLAN.md` with runnable checkbox slices was detected. |
+| `preview_enabled` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (preview_enabled IN (0, 1))` | Migration `025`: one-time per-workspace preview/commands opt-in (vibe.md VB-3). |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp (removes from the app; never deletes files). |
@@ -458,6 +459,7 @@ erDiagram
         TEXT github_pat_encrypted
         TEXT default_permission_mode
         INTEGER has_plan_md
+        INTEGER preview_enabled
         TEXT created_at
         TEXT updated_at
         TEXT deleted_at
@@ -836,6 +838,7 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 022 | `create_plans` (VB-2) | `plans` table (§2.16: session_id/version/status/plan_json/done_steps) + `idx_plans_session` |
 | 023 | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
 | 024 | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
+| 025 | `add_workspace_preview_enabled` | vibe.md VB-3 — `workspaces.preview_enabled` (default `0`; set once by the Preview panel's Enable) |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -922,15 +925,21 @@ Index: `idx_questions_session_status ON questions(session_id, status)`.
 
 ### 8.5 `turn_snapshots` labels (vibe.md VB-6)
 
-Migration `024_add_snapshot_labels` extends §2.10 and adds `idx_snapshot_timeline(workspace_id, created_at DESC)`. Existing snapshots default to automatic turn records. New workspace checkpoints are retained under local `refs/mothership/checkpoints/<commit>` so Git garbage collection preserves the working tree and index. These refs do not move HEAD. Mirror pushes can include them. Snapshot data can include untracked non-ignored files. Keep sensitive files ignored. Restoring keeps newer rows and records another checkpoint for undo.
+Migration `024_add_snapshot_labels` extends §2.10 and adds `idx_snapshot_timeline(workspace_id, created_at DESC)`. Existing snapshots default to automatic turn records. New workspace checkpoints are retained under local `refs/mothership/checkpoints/<commit>` so Git garbage collection preserves the working tree and index. These refs do not move HEAD. Mirror pushes can include them. Snapshot data can include untracked non-ignored files. Keep sensitive files ignored. Restoring keeps newer rows and records another checkpoint for undo. VB-4 reuses `turn_snapshots` with `kind = 'plan_step'`: completing a `/next` slice with a resolvable `run_id` saves `After <slice title>` after the checkbox flip. Workspace `PLAN.md` counts (`plan_completed_count` / `plan_remaining_count` / `plan_total_count`) are derived from the file on read, not stored in SQLite.
 
-### 8.6 Settings keys (planned)
+### 8.6 Workspace preview enable (vibe.md VB-3)
+
+Migration `025_add_workspace_preview_enabled` adds `workspaces.preview_enabled` (`INTEGER NOT NULL DEFAULT 0 CHECK (preview_enabled IN (0,1))`). It is the guided one-time per-workspace opt-in; `PATCH /workspaces/{id} {"preview_enabled": true}` sets it, and `GET /workspaces` exposes it on the workspace object. Preview processes, ports and the last 200 log lines are runtime state in Go (`services.PreviewService`) — not persisted in SQLite — and stop on Stop, sidecar shutdown or workspace deletion. See [API §5.14](API.md).
+
+### 8.7 Settings keys
 
 | Key (`app_settings`) | Default | Spec |
 | :--- | :--- | :--- |
 | `ask_level` | `balanced` for Code mode; Vibe fixed `ask_a_lot` | vibe.md VB-11 |
-| `question_max_per_run` | `5` | vibe.md VB-11 |
-| `session_token_budget` | `0` (off) | vibe.md VB-8 |
+| `question_max_per_run` | `5` (1–20) | vibe.md VB-11 |
+| `session_token_budget` | `0` (off; 0–100,000,000) | vibe.md VB-8 — warning at 80%, hard stop at 100% |
+
+VB-8 reuses `turn_snapshots` with `kind = 'auto'`: a run that stops at the token budget or the 20-step limit saves `Stopped at token budget` / `Stopped after N steps` before finishing. The notice markers (`data-budget`, `data-continue`) are persisted on assistant messages; no schema migration is required.
 
 "Open Cockpit on launch" is a UI preference in `localStorage` (`mothership.preferences`), not an `app_settings` row.
 

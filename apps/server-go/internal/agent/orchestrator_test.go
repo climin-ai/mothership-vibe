@@ -353,3 +353,124 @@ func TestPerRequestRegistryOverridesTools(t *testing.T) {
 		t.Fatalf("tool output = %q, want custom output", output)
 	}
 }
+
+func TestTokenBudgetWarningAndHardStop(t *testing.T) {
+	root := workspaceWithFile(t)
+	// A 90 / 100 run completes normally but emits the 80% warning.
+	srv := newScriptedServer(t, []string{
+		`{"choices":[{"delta":{"content":"Almost there."}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":60,"completion_tokens":30}}`,
+	})
+	orch := NewOrchestrator(testClient(), tools.NewRegistry())
+	var events []Event
+	res, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: srv.baseURL(), Model: "m", WorkspaceRoot: root,
+		Messages:    []Message{{Role: "user", Content: "hello"}},
+		TokenBudget: 100,
+		OnEvent:     func(ev Event) { events = append(events, ev) },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.FinishReason != "stop" {
+		t.Fatalf("finish = %q, want stop", res.FinishReason)
+	}
+	var budgetEvents []BudgetEvent
+	for _, ev := range events {
+		if ev.Type == "budget" && ev.Budget != nil {
+			budgetEvents = append(budgetEvents, *ev.Budget)
+		}
+	}
+	if len(budgetEvents) != 1 || budgetEvents[0].Event != "warning" || budgetEvents[0].TokensUsed != 90 ||
+		budgetEvents[0].TokenBudget != 100 || budgetEvents[0].CostUSD != nil || budgetEvents[0].Message == "" {
+		t.Fatalf("budget events = %+v", budgetEvents)
+	}
+
+	// Cross 100%: hard stop before any tool call from that model response.
+	stopSrv := newScriptedServer(t, []string{
+		`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_budget","type":"function","function":{"name":"list_files","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":80,"completion_tokens":40}}`,
+	})
+	var stopEvents []Event
+	stopOrch := NewOrchestrator(testClient(), tools.NewRegistry())
+	stopRes, err := stopOrch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: stopSrv.baseURL(), Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "go"}}, TokenBudget: 100, BudgetUsed: 0,
+		OnEvent: func(ev Event) { stopEvents = append(stopEvents, ev) },
+	})
+	if err != nil {
+		t.Fatalf("Run stop: %v", err)
+	}
+	if stopRes.FinishReason != FinishReasonBudgetExceeded || stopRes.Steps != 1 {
+		t.Fatalf("stop result = steps:%d finish:%q", stopRes.Steps, stopRes.FinishReason)
+	}
+	var kinds []string
+	sawToolResult := false
+	for _, ev := range stopEvents {
+		if ev.Type == "budget" && ev.Budget != nil {
+			kinds = append(kinds, ev.Budget.Event)
+		}
+		if ev.Type == "tool_result" {
+			sawToolResult = true
+		}
+	}
+	if strings.Join(kinds, ",") != "warning,stopped" {
+		t.Fatalf("budget events = %v, want warning,stopped", kinds)
+	}
+	if sawToolResult {
+		t.Fatal("a tool ran after the budget was exceeded")
+	}
+	if stopSrv.count() != 1 {
+		t.Fatalf("provider requests = %d, want 1", stopSrv.count())
+	}
+
+	// Already over budget before the run: stop without calling the provider.
+	preSrv := newScriptedServer(t, []string{`{"choices":[{"delta":{"content":"never"}}]}`})
+	preOrch := NewOrchestrator(testClient(), tools.NewRegistry())
+	var preStopped bool
+	preRes, err := preOrch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: preSrv.baseURL(), Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "hi"}}, TokenBudget: 100, BudgetUsed: 100,
+		OnEvent: func(ev Event) {
+			if ev.Type == "budget" && ev.Budget != nil && ev.Budget.Event == "stopped" {
+				preStopped = true
+			}
+		},
+	})
+	if err != nil || preRes.FinishReason != FinishReasonBudgetExceeded || !preStopped || preSrv.count() != 0 {
+		t.Fatalf("preflight budget = res:%+v err:%v stopped:%v requests:%d", preRes, err, preStopped, preSrv.count())
+	}
+}
+
+func TestApprovalStopRunEndsTurnImmediately(t *testing.T) {
+	root := workspaceWithFile(t)
+	srv := newScriptedServer(t,
+		[]string{
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_stop","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"missing.txt\"}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+		},
+		[]string{`{"choices":[{"delta":{"content":"should not run"}}]}`},
+	)
+	orch := NewOrchestrator(testClient(), tools.NewRegistry())
+	var blocked string
+	res, err := orch.Run(context.Background(), RunRequest{
+		ProviderBaseURL: srv.baseURL(), Model: "m", WorkspaceRoot: root,
+		Messages: []Message{{Role: "user", Content: "x"}},
+		OnApproval: func(context.Context, ApprovalRequest) ApprovalResult {
+			return ApprovalResult{Approved: false, ApprovalStatus: "denied", Blocked: "doom_loop", Reason: "Stopped by the user.", StopRun: true}
+		},
+		OnEvent: func(ev Event) {
+			if ev.Type == "tool_result" && ev.Blocked == "doom_loop" {
+				blocked = ev.Blocked
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.FinishReason != FinishReasonStopped || srv.count() != 1 || blocked != "doom_loop" {
+		t.Fatalf("result = finish:%q requests:%d blocked:%q", res.FinishReason, srv.count(), blocked)
+	}
+}

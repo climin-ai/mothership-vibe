@@ -18,6 +18,7 @@ import { ContextPanel } from '@/components/inspector/ContextPanel';
 import { FilesPanel } from '@/components/inspector/FilesPanel';
 import { DocumentPanel } from '@/components/inspector/DocumentPanel';
 import { TimelinePanel } from '@/components/inspector/TimelinePanel';
+import { PreviewPanel } from '@/components/inspector/PreviewPanel';
 import { ForcePanel } from '@/components/inspector/ForcePanel';
 
 const MIN_INSPECTOR_WIDTH = 300;
@@ -35,8 +36,8 @@ function clampInspectorWidth(value: number): number {
 /**
  * Right inspector (DESIGN.md §5.6): docked inside the main panel at `xl+`
  * (`w-[360px]`, `w-[440px]` on Document, resizable 300–560) and an overlay
- * below `xl`. Tabs: Context · Files · Document (Chat only) · Force (when a
- * Force run exists).
+ * below `xl`. Tabs: Context · Preview (Code/Vibe) · Files · Timeline ·
+ * Document (Chat only) · Force (when a Force run exists).
  */
 export function Inspector({
   draft,
@@ -74,12 +75,15 @@ export function Inspector({
 
   useEffect(() => () => stopResizeRef.current?.(), []);
 
-  // Switching to Chat Mode closes the Files tab; Code Mode closes Document.
+  // Switching to Chat Mode closes the Files/Preview tabs; Code Mode closes Document.
   useEffect(() => {
     if (inspectorTab === 'timeline' && !timelineSession) setInspectorTab('context');
-    if (appMode === 'chat' && inspectorTab === 'files') setInspectorTab('context');
+    if (appMode === 'chat' && (inspectorTab === 'files' || inspectorTab === 'preview')) {
+      setInspectorTab('context');
+    }
+    if (inspectorTab === 'preview' && !activeWorkspace) setInspectorTab('context');
     if (appMode === 'code' && inspectorTab === 'document') setInspectorTab('context');
-  }, [appMode, inspectorTab, setInspectorTab, timelineSession]);
+  }, [activeWorkspace, appMode, inspectorTab, setInspectorTab, timelineSession]);
 
   const isRtl = useCallback((): boolean => {
     const aside = asideRef.current;
@@ -139,6 +143,9 @@ export function Inspector({
     activeSession?.kind === 'force';
   const tabs: Array<{ id: InspectorTab; label: string }> = [
     { id: 'context', label: 'Context' },
+    ...(appMode === 'code' && activeWorkspace
+      ? [{ id: 'preview' as const, label: 'Preview' }]
+      : []),
     ...(appMode === 'code' ? [{ id: 'files' as const, label: 'Files' }] : []),
     ...(appMode === 'chat' ? [{ id: 'document' as const, label: 'Document' }] : []),
     ...(timelineSession ? [{ id: 'timeline' as const, label: 'Timeline' }] : []),
@@ -223,6 +230,8 @@ export function Inspector({
       <div key={inspectorTab} id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere]">
         {inspectorTab === 'context' ? (
           <ContextPanel />
+        ) : inspectorTab === 'preview' ? (
+          <PreviewPanel />
         ) : inspectorTab === 'files' ? (
           <FilesPanel onOpenDocument={() => openInspector('document')} />
         ) : inspectorTab === 'timeline' && timelineSession ? (

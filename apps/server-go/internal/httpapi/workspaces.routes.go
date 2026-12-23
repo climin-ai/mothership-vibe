@@ -109,6 +109,9 @@ func deleteWorkspaceHandler(deps Deps) http.HandlerFunc {
 			writeServiceError(w, err)
 			return
 		}
+		if deps.Preview != nil {
+			deps.Preview.StopWorkspace(id)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "deleted_at": deletedAt, "files_deleted": false})
 	}
 }
@@ -158,11 +161,17 @@ func workspacePlanHandler(deps Deps) http.HandlerFunc {
 				VerifyCommand: task.VerifyCommand,
 			})
 		}
+		completedCount, totalCount := 0, 0
+		if content != nil {
+			completedCount, totalCount = services.CountPlanCheckboxes(*content)
+		}
 		writeJSON(w, http.StatusOK, workspacePlanResponse{
-			HasPlanMD: res.HasPlanMD,
-			Path:      automation.PlanFileName,
-			Slices:    slices,
-			Next:      toAutomationSliceDTO(res.Slice),
+			HasPlanMD:      res.HasPlanMD,
+			Path:           automation.PlanFileName,
+			Slices:         slices,
+			Next:           toAutomationSliceDTO(res.Slice),
+			CompletedCount: completedCount,
+			TotalCount:     totalCount,
 		})
 	}
 }

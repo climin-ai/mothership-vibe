@@ -259,3 +259,26 @@ func TestDefaultToolSpecsForceTools(t *testing.T) {
 		}
 	}
 }
+
+func TestVibePromptIncludesIdeaInterviewAndPlanMdFormat(t *testing.T) {
+	_, dynamic := BuildSystemPrompt(PromptOptions{
+		Mode: "plan", SessionKind: "vibe", AskLevel: "ask_a_lot", QuestionCap: 5,
+		ToolNames: []string{"ask_user", "write_file", "list_files"},
+	})
+	for _, want := range []string{
+		"New idea interview",
+		"up to five short multiple-choice questions in total",
+		"ask_user",
+		"who it is for",
+		"PLAN.md format",
+		"- [ ] **<short slice title>**",
+		"- Build:",
+		"- Files:",
+		"- Verify:",
+		"one to two hours",
+	} {
+		if !strings.Contains(dynamic, want) {
+			t.Errorf("vibe dynamic prompt missing %q:\n%s", want, dynamic)
+		}
+	}
+}

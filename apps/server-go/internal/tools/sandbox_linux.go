@@ -491,6 +491,17 @@ func seccompFilterFile() (*os.File, error) {
 // with --seccomp. The returned cleanup func removes the temporary mask sources
 // and must be called after the command finishes.
 func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath string) ([]string, []*os.File, func(), error) {
+	return bwrapArgsWithNetwork(shPath, command, cwd, workspace, plan, exePath, false)
+}
+
+// bwrapArgsWithNetwork is bwrapArgs with an explicit network-namespace switch.
+// run_command keeps its private network namespace (shareNet=false); the
+// preview supervisor shares the host network namespace (shareNet=true) so a
+// dev server bound to loopback is reachable from the host webview. Every other
+// layer (filesystem binds, protected masks, Landlock, seccomp, PID namespace)
+// stays engaged. This is the exception recorded in docs/SECURITY.md and
+// vibe.md §8.
+func bwrapArgsWithNetwork(shPath, command, cwd, workspace string, plan SandboxPlan, exePath string, shareNet bool) ([]string, []*os.File, func(), error) {
 	noop := func() {}
 	args := []string{
 		"--die-with-parent",
@@ -498,7 +509,11 @@ func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath
 		"--unshare-pid",
 		"--unshare-ipc",
 		"--unshare-uts",
-		"--unshare-net",
+	}
+	if !shareNet {
+		args = append(args, "--unshare-net")
+	}
+	args = append(args,
 		"--unshare-cgroup-try",
 		"--ro-bind", "/usr", "/usr",
 		"--ro-bind-try", "/bin", "/bin",
@@ -510,7 +525,7 @@ func bwrapArgs(shPath, command, cwd, workspace string, plan SandboxPlan, exePath
 		"--dev", "/dev",
 		"--proc", "/proc",
 		"--bind", workspace, workspace,
-	}
+	)
 	maskArgs, maskCleanup, err := protectedMountArgs(workspace)
 	if err != nil {
 		return nil, nil, noop, err
@@ -656,6 +671,20 @@ func protectedMountArgs(workspace string) ([]string, func(), error) {
 // the command runs directly in cwd (only for the explicit "off" mode; callers
 // decide whether that is acceptable).
 func BuildSandboxedShell(plan SandboxPlan, command, cwd, workspace string, env []string) (*exec.Cmd, []*os.File, func(), error) {
+	return buildSandboxedShell(plan, command, cwd, workspace, env, false)
+}
+
+// BuildPreviewShell is BuildSandboxedShell for app previews: it shares the
+// host network namespace so the preview server's loopback listener is
+// reachable from the webview, while keeping bubblewrap's filesystem
+// containment, protected-path masks, Landlock and seccomp layers. The preview
+// service still runs only loopback-bound commands with scrubbed env and kills
+// the whole process group on stop.
+func BuildPreviewShell(plan SandboxPlan, command, cwd, workspace string, env []string) (*exec.Cmd, []*os.File, func(), error) {
+	return buildSandboxedShell(plan, command, cwd, workspace, env, true)
+}
+
+func buildSandboxedShell(plan SandboxPlan, command, cwd, workspace string, env []string, shareNet bool) (*exec.Cmd, []*os.File, func(), error) {
 	shPath, err := exec.LookPath("sh")
 	if err != nil {
 		return nil, nil, nil, errors.New("sh is not available")
@@ -678,7 +707,7 @@ func BuildSandboxedShell(plan SandboxPlan, command, cwd, workspace string, env [
 		}
 		env = append(append([]string(nil), env...), sandboxHelperEnv+"=1", sandboxHelperRWEnv+"="+workspace)
 	}
-	argv, files, cleanup, err := bwrapArgs(shPath, command, cwd, workspace, plan, exePath)
+	argv, files, cleanup, err := bwrapArgsWithNetwork(shPath, command, cwd, workspace, plan, exePath, shareNet)
 	if err != nil {
 		return nil, nil, nil, err
 	}

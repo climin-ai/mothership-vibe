@@ -33,6 +33,9 @@ const RESTART_WINDOW: Duration = Duration::from_secs(60);
 const RESTART_COOLDOWN: Duration = Duration::from_secs(2);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Grace period after closing the Go sidecar's stdin liveness pipe before
+/// force-killing it, so it can stop Force runs and preview process groups.
+const SIDECAR_SHUTDOWN_GRACE: Duration = Duration::from_millis(1500);
 
 /// How to launch a sidecar: the executable (or interpreter), its arguments and
 /// optional working directory.
@@ -835,11 +838,12 @@ impl Supervisor {
     fn kill_current(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         // Dropping stdin closes the liveness pipe first; the sidecar exits on
-        // EOF, then we make sure the process is gone.
+        // EOF and stops its Force runs and preview process groups. Give it a
+        // short grace period before force-killing so app exit leaves no orphan
+        // dev server behind.
         inner.stdin.take();
         if let Some(mut child) = inner.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            wait_or_kill(&mut child, SIDECAR_SHUTDOWN_GRACE);
         }
         inner.port = None;
         inner.token = None;
@@ -859,6 +863,23 @@ impl Supervisor {
     fn set_error(&self, msg: String) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.last_error = Some(msg);
+    }
+}
+
+/// Wait up to `grace` for a child to exit after its stdin was closed, then
+/// kill and reap it.
+fn wait_or_kill(child: &mut Child, grace: Duration) {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+        }
     }
 }
 
@@ -1390,6 +1411,42 @@ HTTPServer(("127.0.0.1", int(os.environ["VIBE_AUTOMATION_PORT"])), H).serve_fore
         sup.shutdown();
         assert!(!sup.automation_info().running);
         assert!(sup.automation_endpoint().is_none());
+    }
+
+    #[test]
+    fn wait_or_kill_gives_stdin_eof_a_graceful_exit() {
+        let mut child = Command::new("sh")
+            .args(["-c", "cat >/dev/null; exit 0"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sh");
+        drop(child.stdin.take());
+        let started = Instant::now();
+        wait_or_kill(&mut child, Duration::from_secs(2));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "child that exits on stdin EOF should not wait for the grace deadline"
+        );
+        assert!(child.try_wait().expect("try_wait").is_some());
+    }
+
+    #[test]
+    fn wait_or_kill_kills_a_child_that_ignores_stdin_eof() {
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        drop(child.stdin.take());
+        let started = Instant::now();
+        wait_or_kill(&mut child, Duration::from_millis(200));
+        assert!(started.elapsed() >= Duration::from_millis(150));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(child.try_wait().expect("try_wait").is_some());
     }
 
     #[test]

@@ -78,6 +78,7 @@ export const workspaceUpdateSchema = z
     name: z.string().trim().min(1).max(120).optional(),
     default_permission_mode: permissionModeSchema.optional(),
     github_pat: z.string().trim().min(1).nullable().optional(),
+    preview_enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -118,6 +119,12 @@ export interface WorkspaceDto {
   has_pat: boolean;
   default_permission_mode: PermissionMode;
   has_plan_md: boolean;
+  /** VB-4: checked, unchecked and total top-level PLAN.md slices, counted in Go. */
+  plan_completed_count: number;
+  plan_remaining_count: number;
+  plan_total_count: number;
+  /** VB-3: one-time per-workspace opt-in for app previews. */
+  preview_enabled: boolean;
   created_at: string;
   updated_at: string;
 }

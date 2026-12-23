@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
 // planScript builds one fake-LLM script: a plan-mode reply ending with the
@@ -224,5 +226,77 @@ func TestVibePlanRejectChangesNothing(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &plan)
 	if plan.Status != "rejected" {
 		t.Fatalf("plan status = %s, want rejected", plan.Status)
+	}
+}
+
+// TestVibeIdeaProducesValidPlanMd (vibe.md VB-4): after the plan is approved,
+// a Vibe build turn writes PLAN.md in the /next format; Go counts the
+// checkboxes and exposes them on workspace details.
+func TestVibeIdeaProducesValidPlanMd(t *testing.T) {
+	planContent := `# Habit tracker plan
+
+## Phase 1 — First slice
+
+- [ ] **1.1 — Habit form** · Deps: —
+  - Build: add a form that saves a habit name.
+  - Files: src/App.tsx
+  - Verify: ` + "`npm test`" + `
+- [ ] **1.2 — Weekly dashboard** · Deps: 1.1
+  - Build: show seven day boxes with completion state.
+  - Files: src/Dashboard.tsx
+  - Verify: ` + "`npm test`" + `
+`
+	args, _ := json.Marshal(map[string]any{"path": "PLAN.md", "content": planContent})
+	writeScript := []string{
+		`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"plan_write","type":"function","function":{"name":"write_file","arguments":` + quoteGo(string(args)) + `}}]}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+	}
+	writeScript = append(writeScript, vibeTextTurn("Wrote PLAN.md.")...)
+	llm := newFakeLLM(t, planScript("Here is the plan.", goodPlan), writeScript)
+	env := newChatTestEnv(t)
+	sessionID, workspaceID := setupVibePlanEnv(t, env, llm)
+
+	// The idea turn proposes the structured plan (interview answers would have
+	// come through ask_user; VB-11 covers that pause/resume path).
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat",
+		vibeChatBody(sessionID, workspaceID, "I have a new idea: a habit tracker for our running club", "plan", "")))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"type":"data-plan"`) {
+		t.Fatalf("idea plan turn = %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/sessions/"+sessionID+"/plan/approve", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("approve = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// The follow-up build turn writes PLAN.md (the UI starts this turn after approval).
+	rec = httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/chat",
+		vibeChatBody(sessionID, workspaceID, "The plan is approved. Write PLAN.md in the project root now in the exact /next format.", "build", "")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("write PLAN.md turn = %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	env.router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+workspaceID, ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("workspace get = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var ws services.WorkspaceDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &ws)
+	if ws.PlanCompletedCount != 0 || ws.PlanTotalCount != 2 || !ws.HasPlanMD {
+		t.Fatalf("workspace plan details = %+v", ws)
+	}
+	content, err := os.ReadFile(filepath.Join(ws.LocalPath, "PLAN.md"))
+	if err != nil {
+		t.Fatalf("PLAN.md not written: %v", err)
+	}
+	completed, total := services.CountPlanCheckboxes(string(content))
+	if completed != 0 || total != 2 {
+		t.Fatalf("PLAN.md counts = %d/%d, want 0/2:\n%s", completed, total, content)
+	}
+	if !strings.Contains(string(content), "- Build:") || !strings.Contains(string(content), "- Files:") || !strings.Contains(string(content), "- Verify:") {
+		t.Fatalf("PLAN.md missing Build/Files/Verify lines:\n%s", content)
 	}
 }

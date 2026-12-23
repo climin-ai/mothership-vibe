@@ -872,6 +872,11 @@ ALTER TABLE turn_snapshots ADD COLUMN kind TEXT NOT NULL DEFAULT 'auto' CHECK(ki
 ALTER TABLE turn_snapshots ADD COLUMN scope TEXT NOT NULL DEFAULT 'turn' CHECK(scope IN ('turn','timeline','worker'));
 CREATE INDEX idx_snapshot_timeline ON turn_snapshots(workspace_id, created_at DESC);`,
 	},
+	{
+		ID: "025_add_workspace_preview_enabled",
+		SQL: `
+ALTER TABLE workspaces ADD COLUMN preview_enabled INTEGER NOT NULL DEFAULT 0 CHECK(preview_enabled IN (0,1));`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

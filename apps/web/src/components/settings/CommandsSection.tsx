@@ -18,12 +18,12 @@ export interface CommandsSectionProps {
   healthLoading: boolean;
   timeoutDraft: string;
   onTimeoutDraftChange: (value: string) => void;
-  shellSaving: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions' | null;
+  shellSaving: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions' | 'budget' | null;
   shellError: string | null;
   shellNotice: string | null;
   onApplyPatch: (
     patch: SettingsPatch,
-    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions',
+    kind: 'toggle' | 'timeout' | 'mode' | 'auto_compact' | 'questions' | 'budget',
   ) => void;
   onSaveTimeout: () => void;
 }
@@ -384,6 +384,60 @@ export function CommandsSection({
                     )}
                   >
                     {cap}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </SettingCard>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <SettingGroupLabel>Budget &amp; loops</SettingGroupLabel>
+        <SettingCard className="divide-y divide-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-48">
+              <p className="text-ui font-medium text-foreground">Session token budget</p>
+              <p className="mt-1 text-micro text-muted-foreground">
+                “Stop after about X” — warns at 80% and stops the run at 100%. Off means no
+                app-side budget; you still see tokens used and the 20-step Continue prompt.
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Session token budget"
+              className="flex flex-wrap gap-1.5"
+            >
+              {[
+                { value: 0, label: 'Off' },
+                { value: 100_000, label: '100k' },
+                { value: 250_000, label: '250k' },
+                { value: 500_000, label: '500k' },
+                { value: 1_000_000, label: '1M' },
+              ].map((option) => {
+                const selected =
+                  (appSettings?.session_token_budget ?? 0) === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    data-session-budget-option={option.value}
+                    disabled={!appSettings || shellSaving !== null}
+                    onClick={() => {
+                      if (appSettings && !selected) {
+                        onApplyPatch({ session_token_budget: option.value }, 'budget');
+                      }
+                    }}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60',
+                      selected
+                        ? 'border-primary-border bg-primary-surface text-primary-text'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {option.label}
                   </button>
                 );
               })}

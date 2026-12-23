@@ -269,3 +269,23 @@ func globMatch(pattern, value []rune) bool {
 	}
 	return pi == len(pattern)
 }
+
+// Doom-loop guidance (vibe.md VB-8): the plain message and the three choices
+// offered when repeated identical failing calls trip the loop guard.
+const (
+	DoomLoopPlainMessage = "The agent seems stuck. Try a different approach?"
+	DoomLoopTryAnother   = "try_another"
+	DoomLoopHint         = "hint"
+	DoomLoopStop         = "stop"
+)
+
+// ValidDoomLoopGuidance reports whether value is one of the three doom-loop
+// choices. An empty value is allowed (it behaves like try_another).
+func ValidDoomLoopGuidance(value string) bool {
+	switch strings.TrimSpace(value) {
+	case "", DoomLoopTryAnother, DoomLoopHint, DoomLoopStop:
+		return true
+	default:
+		return false
+	}
+}

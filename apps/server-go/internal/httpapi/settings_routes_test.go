@@ -79,12 +79,13 @@ func TestSettingsRoutesAndLiveSystem(t *testing.T) {
 	rec = httptest.NewRecorder()
 	router.ServeHTTP(rec, authedRequest(http.MethodPatch, "/api/v1/settings", jsonBody(map[string]any{
 		"shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "off", "auto_compact_enabled": true,
+		"session_token_budget": 250000,
 	})))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH /settings = %d (%s)", rec.Code, rec.Body.String())
 	}
 	patched := decodeBody[services.Settings](t, rec)
-	if !patched.ShellEnabled || !patched.AutoCompactEnabled || patched.ShellTimeoutSeconds != 120 || patched.SandboxMode != "off" {
+	if !patched.ShellEnabled || !patched.AutoCompactEnabled || patched.ShellTimeoutSeconds != 120 || patched.SandboxMode != "off" || patched.SessionTokenBudget != 250000 {
 		t.Fatalf("PATCH result = %+v", patched)
 	}
 
@@ -121,6 +122,8 @@ func TestSettingsRoutesAndLiveSystem(t *testing.T) {
 		`{"shell_timeout_seconds":601}`,
 		`{"sandbox_mode":"invalid"}`,
 		`{"shell_enabled":true,"unknown":1}`,
+		`{"session_token_budget":-1}`,
+		`{"session_token_budget":100000001}`,
 		`{`,
 	} {
 		rec = httptest.NewRecorder()

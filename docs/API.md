@@ -236,11 +236,13 @@ Response envelope for every list:
       "local_path": "/home/zvirox/Projects/Mother Ship/Mothership Vibe", "default_branch": "main",
       "remote_url": "https://github.com/climin-ai/mothership-vibe", "is_git_repo": true, "has_pat": true,
       "default_permission_mode": "folder_jail", "has_plan_md": true,
+      "plan_completed_count": 12, "plan_remaining_count": 19, "plan_total_count": 31, "preview_enabled": false,
       "created_at": "2026-12-19T09:55:00.000Z", "updated_at": "2026-12-19T09:55:00.000Z" }
   ],
   "next_cursor": null, "has_more": false
 }
 ```
+`plan_completed_count`, `plan_remaining_count` and `plan_total_count` are Go-counted from the workspace's top-level `PLAN.md` checkboxes (vibe.md VB-4), refreshed on every read; a folder without `PLAN.md` reports `0`/`0`/`0` with `has_plan_md: false`.
 * **Errors:** `400`, `401`, `500`.
 
 ### 5.2 `POST /api/v1/workspaces`
@@ -261,12 +263,13 @@ Response envelope for every list:
 * **Errors:** `404`, `401`.
 
 ### 5.4 `PATCH /api/v1/workspaces/{id}`
-* **Purpose:** Rename, change default permission mode, set/rotate the GitHub PAT.
+* **Purpose:** Rename, change default permission mode, set/rotate the GitHub PAT, and set the one-time per-workspace preview opt-in (`preview_enabled`, vibe.md VB-3).
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 B2/E5 · `workspaces`.
 * **Request body (partial):**
 ```json
-{ "name": "my-app-v2", "default_permission_mode": "read_only", "github_pat": "ghp_..." }
+{ "name": "my-app-v2", "default_permission_mode": "read_only", "github_pat": "ghp_...", "preview_enabled": true }
 ```
+`preview_enabled` defaults to `false` on a new workspace; the Preview panel's guided Enable button sets it once per workspace. Preview commands also require the deployment setting `shell_enabled` and (in Vibe mode) an active sandbox layer (§5.14).
 * **200 response:** updated workspace object.
 * **Errors:** `400` (bad mode), `404`, `409` (name collision), `401`, `500`.
 
@@ -374,12 +377,12 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 I2 · `workspaces` (`has_plan_md`; Go reads the workspace `PLAN.md` through its jailed read — `O_NOFOLLOW`, regular file only, ≤ 1 MB — and the Python automation sidecar parses the checkboxes, P4.3).
 * **200 response:**
 ```json
-{ "has_plan_md": true, "path": "PLAN.md",
+{ "has_plan_md": true, "path": "PLAN.md", "completed_count": 1, "total_count": 2,
   "slices": [ { "line": 12, "title": "M2.2 Scaffold apps/server-go", "checked": true, "phase": "Phase 2 — Go API" },
               { "line": 13, "title": "M2.3 Port SQLite schema", "checked": false, "phase": "Phase 2 — Go API", "verify_command": "go test ./..." } ],
   "next": { "line": 13, "title": "M2.3 Port SQLite schema", "phase": "Phase 2 — Go API", "verify_command": "go test ./..." } }
 ```
-`slices` lists every top-level task in file order (`line`, `title`, `checked`, optional `phase`/`verify_command`); `next` is the first unchecked slice or `null`. A workspace without `PLAN.md` returns `has_plan_md: false`, `slices: []`, `next: null`. The queue always reflects the file on disk (a completed slice shows `checked: true` on the next read).
+`slices` lists every top-level task in file order (`line`, `title`, `checked`, optional `phase`/`verify_command`); `next` is the first unchecked slice or `null`. `completed_count` / `total_count` are counted in Go from the same top-level checkboxes (VB-4) so the progress bar matches the checklist. A workspace without `PLAN.md` returns `has_plan_md: false`, `slices: []`, `next: null`, `completed_count: 0`, `total_count: 0`. The queue always reflects the file on disk (a completed slice shows `checked: true` on the next read).
 * **Errors:** `404` (workspace), `422 UNPROCESSABLE` (`PLAN.md` is a symlink/non-regular file or larger than 1 MB), `503` (automation sidecar unavailable), `401`.
 
 ### 5.13 `POST /api/v1/workspaces/{id}/git/init`
@@ -387,6 +390,14 @@ The reviewed snapshot must still be current (`409` when files changed since the 
 * **Auth:** Bearer token. **Maps to:** PRD V2.13, cockpit.md C3 · `workspaces`. Go runs `git init` through the workspace service with the scrubbed git env and a 10 s timeout, then re-detects branch/remote/`PLAN.md` and updates the row.
 * **200 response:** the refreshed `WorkspaceDTO` with `is_git_repo: true`. A stale row whose folder already gained a `.git` just re-detects (idempotent re-detect).
 * **Errors:** `404` (unknown workspace), `409 CONFLICT` (already a git repository), `500` (git failed), `401`.
+
+### 5.14 Preview (vibe.md VB-3)
+
+One live preview per workspace, supervised by Go (`internal/services/preview.go`). A workspace must first be enabled once via `PATCH /workspaces/{id}` `{"preview_enabled": true}` (the Preview panel's guided first-run Enable; defaults to `0`). Detection order: `package.json` scripts `dev` then `start` (Vite/Next/Astro get explicit loopback host/port arguments; `pnpm-lock.yaml`/`yarn.lock` select the package manager), Python `app.py` / `manage.py` (`runserver 127.0.0.1:<port> --noreload`) / `main.py`, then a static `index.html` served in-process by Go. Commands use the same `run_command` sandbox and `ScrubbedEnv` allowlist plus loopback `HOST`/`PORT` and sandbox cache dirs, a 2 GiB address-space cap (`NODE_OPTIONS` also caps old space at 384 MiB), a 30 s startup timeout, and process-group kill on Stop, sidecar shutdown or workspace delete. The preview bwrap sandbox shares the host network namespace so the loopback listener is reachable from the webview while filesystem/PID/Landlock/seccomp layers remain engaged (exception recorded in `docs/SECURITY.md` §3.14). `PORT` is assigned from a free loopback port; a different port discovered in stdout/stderr (e.g. Vite) updates `url`. Logs keep the last 200 lines. In a Vibe session (`session_id` of a `vibe` session) command previews require an active sandbox layer; without one the preview falls back to a static `index.html` when present and explains why in the logs. Every preview reports `risk: "medium"` and its plain reason.
+
+* `POST /api/v1/workspaces/{id}/preview/start` — body optional: `{ "command"?: "…", "session_id"?: "sess_…" }` (empty body allowed). A custom command passes the same denylist/protected-path check as `run_command`. **200:** `{ "preview_id": "pv_…", "url": "http://127.0.0.1:<port>", "status": "starting", "risk": "medium", "risk_reason": "Dev servers can run arbitrary code from dependencies. Keep them inside the sandbox.", "command"?: "npm run dev", "kind"?: "node" | "python" | "static" | "custom", "sandbox_layer"?: "bwrap+landlock+seccomp" }`. Static previews become `running` immediately; command previews become `running` once the loopback port accepts connections (read `GET` for the live state). **Errors:** `400` (malformed body, unknown `session_id` or session in another workspace), `404` (unknown workspace), `409` (preview not enabled / already starting or running / deployment commands disabled), `422` (nothing detected to run with `details.reason: "nothing_to_run"`, blocked command, or Vibe no sandbox with no `index.html` — `details.reason: "no_sandbox"`, `details.static_available`), `503` (preview service/start unavailable), `401`.
+* `POST /api/v1/workspaces/{id}/preview/stop` — kills the process group (or closes the static server); `{ "stopped": true }`; a no-op when nothing is running. **Errors:** `404` (unknown workspace), `503`, `401`.
+* `GET /api/v1/workspaces/{id}/preview` — status + last log lines: `{ "preview_id"?: "pv_…", "status": "starting" | "running" | "stopped" | "failed", "url": "http://127.0.0.1:<port>" | null, "logs": ["…"], "risk": "medium", "risk_reason": "…", "command"?: "…", "kind"?: "…", "sandbox_layer"?: "…" }`. With no preview yet or after Stop: `status: "stopped"`, `url: null`, `logs: []`. **Errors:** `404`, `503`, `401`.
 
 ---
 
@@ -659,10 +670,12 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
   - `data-citation` — `{ "type"?: "...", "cited_text"?: "...", "url"?: "...", "title"?: "...", "document_title"?: "..." }`; emitted from native `/v1/messages` `citations_delta` chunks and persisted in assistant `parts_json`
   - `data-summary` — `{ "changed": "...", "why": "...", "check": "..." }`; VB-1, **Vibe mode only**: the plain end-of-turn summary Go lifts from the model's fixed `--- summary ---` block (missing block → the normal message stands); emitted before the final `data-run` and persisted as a `data-summary` part in the assistant message's `parts_json` so the card survives reloads
   - `data-compact` — `{ "event": "compact_recommended" | "auto_compacted", "context_tokens": 112000, "context_limit": 128000, "summary"?: "..." }`; emitted when the pre-flight context estimate crosses the compaction threshold (`compact_recommended`, UI prompts the user to compact) or after mid-run auto-compaction (`auto_compacted`, includes `summary` and persists as a collapsible marker row in the thread)
+  - `data-budget` — `{ "event": "warning" | "stopped", "tokens_used": 800, "token_budget": 1000, "cost_usd": null, "message": "…" }`; VB-8 per-session token budget (`app_settings.session_token_budget`): warning at 80%, hard stop at 100% (`finishReason: "budget_exceeded"`, clear message, checkpoint saved when the workspace is a git repo). `cost_usd` is `null` until model pricing is known (V2.6); the UI then shows tokens instead.
+  - `data-continue` — `{ "reason": "max_steps", "steps": 20, "message": "…", "checkpoint_id": "ts_..." | null }`; VB-8: the per-run step limit (`max_steps`, default 20; Chat Mode 5) finished with a checkpoint and the UI offers Continue, which starts a new run from the same conversation.
   - `data-run` — `{ "run_id": "run_...", "status": "running" | "completed" | "aborted" | "failed", "error_code": null }`
-  - (planned — vibe.md, see §15) `data-question` (VB-11), budget warning/stop chunks (VB-8) — same `{"type":"data-…","data":…}` shape
+  - `data-question` (VB-11, see §15.5) — `{ "question_id", "session_id", "run_id", "questions": [...] }`; the run pauses in `waiting_user` until `POST /api/v1/questions/{id}/answer`
   - `error` — `{ "code": "...", "message": "..." }` then stream closes
-  - `finish` — terminal chunk
+  - `finish` — terminal chunk; `finishReason` is `stop`, `max_steps`, `budget_exceeded`, or `stopped` (user chose Stop on a doom-loop prompt)
   Example (first lines):
   ```
   data: {"type":"data-run","data":{"run_id":"run_01J...","status":"running"}}
@@ -686,7 +699,7 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 ```json
 { "tool_call_id": "call_1", "decision": "approve", "remember": true }
 ```
-`decision`: `approve` | `deny`; `remember: true` creates a session-scoped `approval_grants` row (only for `approve`). Besides tool calls, the stream emits one `data-approval` for a workspace's `hooks.json` before any hook runs: `tool_name: "hooks"`, `tool_call_id: "hooks_<sha256[:12]>"`, `args: { path: "hooks.json", sha256: "<hex>", hooks: <n> }`, `resource_pattern: "hooks.json sha256:<hash>"` (approving with `remember` binds the grant to that hash, so editing the file re-prompts).
+`decision`: `approve` | `deny`; `remember: true` creates a session-scoped `approval_grants` row (only for `approve`). Doom-loop approvals (VB-8) carry `"kind": "doom_loop"`, `"message": "The agent seems stuck. Try a different approach?"`, `"attempts"` and `"options": ["try_another","hint","stop"]`; answer them with `decision: "deny"` plus one of `"guidance": "try_another" | "hint" | "stop"` (and `"hint": "…"` for the hint option, 1–2000 chars). `try_another`/`hint` feed the guidance back to the model as a blocked `doom_loop` tool result; `stop` ends the run with `finishReason: "stopped"`. Besides tool calls, the stream emits one `data-approval` for a workspace's `hooks.json` before any hook runs: `tool_name: "hooks"`, `tool_call_id: "hooks_<sha256[:12]>"`, `args: { path: "hooks.json", sha256: "<hex>", hooks: <n> }`, `resource_pattern: "hooks.json sha256:<hash>"` (approving with `remember` binds the grant to that hash, so editing the file re-prompts).
 * **200 response:**
 ```json
 { "run_id": "run_...", "tool_call_id": "call_1", "decision": "approve", "approval_status": "approved", "grant_id": "gr_..." }
@@ -725,8 +738,8 @@ Chat Mode: `"kind": "chat"` and `workspace_id: null`. `model_id` defaults to the
 * **Purpose:** Mark a slice checkbox checked after the agent turn succeeded.
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 I2, Flow 4 · `workspaces` (`has_plan_md`).
 * **Request body:** `{ "workspace_id": "ws_...", "line": 13, "run_id": "run_..." }`
-* **200 response:** `{ "workspace_id": "ws_...", "line": 13, "checked": true, "next": { "line": 14, "title": "M2.4 …", "phase": "…", "verify_command": "…" } }` (`next` is `null` when that was the last unchecked slice).
-* **Implementation (P4.2/P4.3):** Go reads `PLAN.md` (jailed read), calls the Python sidecar's `POST /automations/next/complete` with the text + `line`, then writes the returned `content` back atomically through its jailed write (temp file in the workspace root + rename; the existing file must be a regular file and keeps its mode). Python's flip is idempotent and reports `changed: false` when the line was already `- [x]`; Go maps that to the `409 CONFLICT` below (and returns `409` when the line is not a task checkbox or there is no PLAN.md).
+* **200 response:** `{ "workspace_id": "ws_...", "line": 13, "checked": true, "next": { "line": 14, "title": "M2.4 …", "phase": "…", "verify_command": "…" }, "checkpoint_id": "ts_..." }` (`next` is `null` when that was the last unchecked slice).
+* **Implementation (P4.2/P4.3):** Go reads `PLAN.md` (jailed read), calls the Python sidecar's `POST /automations/next/complete` with the text + `line`, then writes the returned `content` back atomically through its jailed write (temp file in the workspace root + rename; the existing file must be a regular file and keeps its mode). Python's flip is idempotent and reports `changed: false` when the line was already `- [x]`; Go maps that to the `409 CONFLICT` below (and returns `409` when the line is not a task checkbox or there is no PLAN.md). **VB-4 checkpoint:** when `run_id` resolves to a run whose session belongs to this workspace and the workspace is a git repository, Go also saves a named `plan_step` checkpoint (`After <slice title>`) capturing the finished tree and returns its `checkpoint_id`; a missing run or non-git workspace skips the checkpoint without failing the completion.
 * **Errors:** `400` (malformed body / missing `workspace_id` / `line < 1`), `404` (workspace), `409 CONFLICT` (line already checked / does not match the slice / no PLAN.md), `422 UNPROCESSABLE` (line out of range / PLAN.md not a regular file or too large), `503`, `401`.
 
 ### 8.3 Internal Python sidecar API (Go → Python, not exposed to the SPA)
@@ -921,7 +934,8 @@ The captain runs in the main workspace with `read_only` permission and its own t
 ```json
 { "shell_enabled": false, "shell_timeout_seconds": 60, "sandbox_mode": "auto",
   "force_max_workers": 8, "force_default_workers": 3, "force_wall_clock_seconds": 1800,
-  "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.85 }
+  "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.85,
+  "ask_level": "balanced", "question_max_per_run": 5, "session_token_budget": 0 }
 ```
 * **Errors:** `401`, `500`.
 
@@ -930,9 +944,9 @@ The captain runs in the main workspace with `read_only` permission and its own t
 * **Auth:** Bearer token. **Maps to:** PRD §5.1 E3/G5 · `app_settings`.
 * **Request body (partial):**
 ```json
-{ "shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "bwrap", "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.8 }
+{ "shell_enabled": true, "shell_timeout_seconds": 120, "sandbox_mode": "bwrap", "default_provider_id": "prov_climin", "auto_compact_enabled": false, "auto_compact_ratio": 0.8, "ask_level": "balanced", "question_max_per_run": 5, "session_token_budget": 250000 }
 ```
-Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` and `auto_compact_enabled` strict booleans; `auto_compact_ratio` 0.5–0.95; `default_provider_id` must be non-empty and name an existing (non-deleted) provider — the change runs through the provider service first (`providers.is_default` is cleared on the others and set on the new one) and is rejected with `404 NOT_FOUND` when the provider does not exist, leaving the settings untouched. Provider-side default changes (`POST/PATCH/DELETE /providers`) mirror back into `app_settings.default_provider_id`, so `GET /settings` and `GET /system` always agree with `providers.is_default`.
+Validated: `shell_timeout_seconds` 1–600; `sandbox_mode` `auto|off|bwrap`; `shell_enabled` and `auto_compact_enabled` strict booleans; `auto_compact_ratio` 0.5–0.95; `ask_level` `ask_a_lot|balanced|autonomous`; `question_max_per_run` 1–20; `session_token_budget` 0–100000000 (`0` = off; VB-8 per-session warning at 80% / stop at 100%); `default_provider_id` must be non-empty and name an existing (non-deleted) provider — the change runs through the provider service first (`providers.is_default` is cleared on the others and set on the new one) and is rejected with `404 NOT_FOUND` when the provider does not exist, leaving the settings untouched. Provider-side default changes (`POST/PATCH/DELETE /providers`) mirror back into `app_settings.default_provider_id`, so `GET /settings` and `GET /system` always agree with `providers.is_default`.
 * **200 response:** full settings object.
 * **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND` (unknown `default_provider_id`), `401`, `500`.
 
@@ -975,7 +989,7 @@ Force runs have their own in-run budgets (worker count, turns per worker, wall-c
 1. **URL prefix is the version:** all routes live under `/api/v1`. There is no header-based versioning.
 2. **Additive changes stay in v1:** new endpoints, new optional request fields, new response fields, new enum values that clients can ignore (clients must tolerate unknown fields and unknown enum values). A new required field or a changed field meaning is **breaking**.
 3. **Breaking changes → `/api/v2`:** route removal/rename, response shape change, enum narrowing, auth model change. v1 remains served until the app ships a migration (desktop app: old and new sidecar are never mixed — the SPA and sidecar ship together, but the rule still applies to the documented contract).
-4. **SSE event schema:** `data-run` / `data-approval` / `data-telemetry` / `data-compact` / `error` / `finish` chunk `type` values are versioned with the API; new chunk types are additive. The UI Message Stream chunk shapes follow the pinned `ai` / `@ai-sdk/react` version in `apps/web/package.json`.
+4. **SSE event schema:** `data-run` / `data-approval` / `data-telemetry` / `data-compact` / `data-budget` / `data-continue` / `data-question` / `error` / `finish` chunk `type` values are versioned with the API; new chunk types are additive. The UI Message Stream chunk shapes follow the pinned `ai` / `@ai-sdk/react` version in `apps/web/package.json`.
 5. **Deprecation:** a deprecated v1 endpoint returns `Deprecation: true` and `Sunset: <date>` headers and keeps working for at least one minor release. No deprecated endpoints exist at v1.0.
 6. **Contract tests:** `packages/shared` Zod schemas are the TS reference; Go structs mirror them and golden tests (`internal/httpapi/__tests__`) assert response shapes. Any PRD feature or DATABASE table change updates this file and the shared schemas together.
 7. **Error format is frozen:** `{ "error": { "code", "message", "details"? } }` with the codes in §1.3 is part of the v1 contract and cannot change without `/api/v2`.
@@ -1008,7 +1022,7 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | `POST /chat` | §5.1 C1–C4 | `sessions`, `messages`, `runs`, `tool_calls`, `turn_snapshots`, `attachments` |
 | `POST /runs/{id}/stop`, `GET /runs/{id}`, `GET /runs/{id}/tool-calls` | §5.1 C1–C2 | `runs`, `tool_calls` |
 | `POST /runs/{id}/approvals` | §5.1 E1–E2 | `tool_calls`, `approval_grants` |
-| `POST /automations/next`, `/automations/next/complete` | §5.1 I2 | `workspaces` (+ `app_settings` read) |
+| `POST /automations/next`, `/automations/next/complete` | §5.1 I2 | `workspaces`, `turn_snapshots` (VB-4 plan_step checkpoint) (+ `app_settings` read) |
 | `POST /force`, `GET /force`, `GET /force/{id}`, `DELETE /force/{id}` | §5.1 D1–D8 | `force_runs`, `force_members`, `sessions` |
 | `GET /force/{id}/stream`, `POST /force/{id}/message`, `POST /force/{id}/stop` | §5.1 D3/D5/D6 | `force_board`, `force_members`, `force_runs`, `runs` |
 | `POST /force/{id}/apply` | §5.1 D7 | `force_runs`, `force_members`, `turn_snapshots`, `workspaces` |
@@ -1017,8 +1031,8 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 | Tauri `vibe_bootstrap`, `pick_folder`, `keyring_status`, `notify` | §5.1 A1/A2/B1/E5 | — (bridge; flagged) |
 | `GET /usage/summary`, `DELETE /usage` | PRD §5.1 G1, L8 (promoted), cockpit.md C2 | `runs`, `sessions` |
 | `GET/PATCH /sessions/{id}/plan`, `POST /sessions/{id}/plan/approve\|reject\|progress`, `POST /sessions/{id}/convert` | PRD V2.13, vibe.md VB-0/VB-2 | `plans`, `sessions`, `messages` |
-| *(planned)* `POST /questions/{id}/answer` | PRD V2.13, vibe.md VB-11 | `questions`, `tool_calls`, `runs` |
-| *(planned)* `POST /workspaces/{id}/preview/start\|stop`, `GET /workspaces/{id}/preview` | PRD V2.13, vibe.md VB-3 | — (process + logs; flagged) |
+| `POST /questions/{id}/answer`, `GET /sessions/{id}/questions` | PRD V2.13, vibe.md VB-11 | `questions`, `tool_calls`, `runs` |
+| `POST /workspaces/{id}/preview/start\|stop`, `GET /workspaces/{id}/preview` | PRD V2.13, vibe.md VB-3 | `workspaces` (`preview_enabled`); process + logs in memory (flagged) |
 | *(planned)* `GET /workspaces/{id}/ship-review`, `POST /workspaces/{id}/github/device…` | PRD V2.13, vibe.md VB-5/VB-7 | `workspaces`, `pull_requests` |
 | `GET /sessions/{id}/checkpoints`, `POST /sessions/{id}/checkpoints`, `POST …/restore` | PRD V2.13, vibe.md VB-6 | `turn_snapshots`, `sessions` |
 
@@ -1035,15 +1049,13 @@ Every endpoint maps to at least one PRD feature and at least one table (or is ex
 
 ## 15. Vibe Mode contracts and proposals
 
-These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13, §6.18–§6.20); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
+These routes are specified by the binding proposal [vibe.md](../vibe.md) and scheduled in `PLAN.md` Phase 7 (VB-3, VB-5, VB-6, VB-7, VB-8, VB-11). The shipped Cockpit and Vibe routes live in the numbered sections above (§5.13–§5.14, §6.18–§6.20); when a slice ships, move its route there and keep this list as the index. All of them use the same loopback + exact `Host` + bearer-token checks as every other `/api/v1` route and the standard error envelope.
 
 ### 15.1 `POST /api/v1/questions/{id}/answer` (vibe.md VB-11)
 * **Purpose:** Answer (or skip) a pending `ask_user` question; resumes the paused run. **Body:** `{ "answers": [{ "id": "q1", "selected": ["SQLite (Recommended)"], "other": null, "delegated": false }] }` or `{ "skipped": true }`. Go validates chosen labels against the stored payload (free text length cap). **200:** `{ "question_id", "status": "answered" | "skipped", "answers": [...] }`. **Errors:** `400`, `404`, `409` (already answered / expired), `422` (unknown option), `401`.
 
-### 15.2 Preview (vibe.md VB-3)
-* `POST /api/v1/workspaces/{id}/preview/start` — detect and start the app preview (`{ "command"?: "…" }`); `{ "preview_id", "url": "http://127.0.0.1:<port>", "status": "starting" }`; **Errors:** `409` (already running / commands disabled), `422` (no sandbox layer / nothing to run), `503`.
-* `POST /api/v1/workspaces/{id}/preview/stop` — stop the process group; `{ "stopped": true }`.
-* `GET /api/v1/workspaces/{id}/preview` — status + last log lines; `{ "status": "running" | "stopped" | "failed", "url": "…" | null, "logs": ["…"] }`.
+### 15.2 Preview (vibe.md VB-3, implemented)
+Built: see §5.14 for `POST /api/v1/workspaces/{id}/preview/start`, `POST .../preview/stop` and `GET .../preview`, and §5.4 for the per-workspace `preview_enabled` setting.
 
 ### 15.3 Safety review & shipping (vibe.md VB-5, VB-7)
 * `GET /api/v1/workspaces/{id}/ship-review` — `{ "blocked": true, "findings": [{ "severity": "high" | "medium" | "low", "file": "src/a.ts", "line": 12, "title": "Possible API key", "plain_explanation": "…", "suggested_fix": "…", "kind": "secret" | "dependency" | "audit" }], "dependencies": [{ "name": "express", "change": "added" }] }` — secrets are never printed, only file/line/type; Go sets `blocked` for high-severity secrets.
@@ -1062,11 +1074,11 @@ Restore writes the saved working tree and index while keeping HEAD and all timel
 
 A missing name or confirmation returns 400. Unknown or foreign checkpoints return 404. Active runs, missing objects, protected changes, nested workspace roots and conflicting files return 409. A non-Git workspace cannot capture a checkpoint (422).
 
-### 15.5 Questions & tool contract (vibe.md VB-11 built; VB-8 planned)
+### 15.5 Questions & tool contract (vibe.md VB-11 and VB-8 built)
 * `data-question` — **built (VB-11):** `{ "question_id": "q_…", "session_id": "sess_…", "run_id": "run_…", "questions": [{ "id", "header", "question", "options": [{ "label", "description" }], "multi_select": false }] }`; the run pauses in `waiting_user` until `POST /api/v1/questions/{id}/answer`.
 * `POST /api/v1/questions/{id}/answer` — **built (VB-11):** `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }] }` or `{ "skipped": true }`. Returns `{ "question", "resumed", "continuation_prompt" }` (`404` unknown id, `409` no longer pending, `400` invalid option/text). When `resumed` is `false` (after restart), the UI starts a continuation turn using `continuation_prompt`.
 * `GET /api/v1/sessions/{id}/questions` — **built (VB-11):** `{ "items": [], "pending": QuestionDTO | null, "decisions": [] }` (powers restart recovery and the Context tab Decisions log).
-* Budget chunks — `data-budget` warning at 80% and stop at 100% (VB-8, planned).
+* `data-budget` (VB-8, built) — `{ "event": "warning" | "stopped", "tokens_used", "token_budget", "cost_usd": null, "message" }`; `data-continue` — `{ "reason": "max_steps", "steps", "message", "checkpoint_id": "ts_…" | null }`. A budget or step-limit stop saves a `turn_snapshots` checkpoint (`Stopped at token budget` / `Stopped after N steps`) and persists the notice as a marker part; `POST /runs/{id}/approvals` carries `guidance`/`hint` for the doom-loop choices (`try_another` | `hint` | `stop`).
 * 8th tool `ask_user` — **built (VB-11):** schema in `packages/shared/src/tools.schema.ts`; Go validator/registry in `internal/tools/ask_user.go`; result `{ "answers": [{ "id", "selected": [], "other": null, "delegated": false }], "skipped": false }`. The locked tool set is now **7 + `ask_user`**.
 * Settings (`GET`/`PATCH /api/v1/settings`) — **built (VB-11):** `ask_level` (`ask_a_lot` | `balanced` | `autonomous`; Vibe mode fixed at `ask_a_lot`) and `question_max_per_run` (`1`–`20`, default `5`).
 

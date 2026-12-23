@@ -67,6 +67,47 @@ type ChatHandler struct {
 	// approvalMu serializes approval decisions (find → remember grant →
 	// resolve) so a grant is persisted before the waiting run continues.
 	approvalMu sync.Mutex
+	// guidanceMu guards doom-loop guidance (try another approach / hint / stop)
+	// attached to a pending approval decision (vibe.md VB-8).
+	guidanceMu sync.Mutex
+	guidance   map[string]approvalGuidance
+}
+
+type approvalGuidance struct {
+	Action string
+	Hint   string
+}
+
+func guidanceKey(runID, toolCallID string) string {
+	return runID + "\x00" + toolCallID
+}
+
+func (h *ChatHandler) setApprovalGuidance(runID, toolCallID string, g approvalGuidance) {
+	h.guidanceMu.Lock()
+	defer h.guidanceMu.Unlock()
+	if h.guidance == nil {
+		h.guidance = make(map[string]approvalGuidance)
+	}
+	h.guidance[guidanceKey(runID, toolCallID)] = g
+}
+
+func (h *ChatHandler) takeApprovalGuidance(runID, toolCallID string) approvalGuidance {
+	h.guidanceMu.Lock()
+	defer h.guidanceMu.Unlock()
+	key := guidanceKey(runID, toolCallID)
+	g := h.guidance[key]
+	delete(h.guidance, key)
+	return g
+}
+
+func (h *ChatHandler) clearApprovalGuidance(runID string) {
+	h.guidanceMu.Lock()
+	defer h.guidanceMu.Unlock()
+	for key := range h.guidance {
+		if strings.HasPrefix(key, runID+"\x00") {
+			delete(h.guidance, key)
+		}
+	}
 }
 
 func NewChatHandler(deps ChatDeps) *ChatHandler {
@@ -635,6 +676,10 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			askLevel = "balanced"
 		}
 	}
+	sessionTokenBudget := 0
+	if h.deps.Settings != nil {
+		sessionTokenBudget = h.deps.Settings.Snapshot().SessionTokenBudget
+	}
 	decisionsLog := ""
 	if h.deps.Questions != nil && session.Kind != "chat" {
 		if decisions, derr := h.deps.Questions.DecisionsForSession(ctx, session.ID); derr == nil {
@@ -880,7 +925,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !json.Valid(argsPayload) {
 				argsPayload = json.RawMessage("{}")
 			}
-			emitter.DataApproval(map[string]any{
+			approvalPayload := map[string]any{
 				"run_id":           runID,
 				"tool_call_id":     call.ToolCallID,
 				"tool_name":        call.ToolName,
@@ -889,7 +934,16 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"risk":             policy.RiskFor(call.ToolName, decision.Rule),
 				"plain_reason":     policy.PlainReason(decision.Rule, decision.Source),
 				"resource_pattern": approval.Pattern,
-			})
+			}
+			if decision.Source == "doom_loop" {
+				// VB-8: a plain message with three choices instead of a generic
+				// "approve this exact call" card.
+				approvalPayload["kind"] = "doom_loop"
+				approvalPayload["message"] = policy.DoomLoopPlainMessage
+				approvalPayload["attempts"] = repeatCounts[sig]
+				approvalPayload["options"] = []string{policy.DoomLoopTryAnother, policy.DoomLoopHint, policy.DoomLoopStop}
+			}
+			emitter.DataApproval(approvalPayload)
 			// SSE keep-alive while the stream pauses on the decision: comment
 			// frames carry no event but push bytes through the wire, so
 			// intermediaries (and WebKitGTK's incremental response delivery,
@@ -913,14 +967,31 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			select {
 			case d, ok := <-decisionCh:
 				if ok && d == policy.DecisionApprove {
+					h.takeApprovalGuidance(runID, call.ToolCallID)
 					return agent.ApprovalResult{Approved: true, ApprovalStatus: "approved"}
 				}
-				return agent.ApprovalResult{
+				guidance := h.takeApprovalGuidance(runID, call.ToolCallID)
+				result := agent.ApprovalResult{
 					Approved:       false,
 					ApprovalStatus: "denied",
 					Blocked:        "approval_required",
 					Reason:         "Approval denied by the user",
 				}
+				if decision.Source == "doom_loop" {
+					// VB-8: the three plain options — try another approach,
+					// give a hint, or stop the run.
+					result.Blocked = "doom_loop"
+					switch guidance.Action {
+					case policy.DoomLoopHint:
+						result.Reason = fmt.Sprintf("The user gave this hint: %s. Try again using this hint and do not repeat the exact same call.", guidance.Hint)
+					case policy.DoomLoopStop:
+						result.Reason = "Stopped by the user because the agent seemed stuck."
+						result.StopRun = true
+					default:
+						result.Reason = "The user asked you to try a different approach. Do not repeat this exact call — change your approach or explain what you need."
+					}
+				}
+				return result
 			case <-callCtx.Done():
 				h.deps.Approvals.DiscardRun(runID)
 				return agent.ApprovalResult{
@@ -1021,8 +1092,26 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var stoppedBudget *agent.BudgetEvent
 	onEvent := func(ev agent.Event) {
 		switch ev.Type {
+		case "budget":
+			if ev.Budget == nil {
+				return
+			}
+			if ev.Budget.Event == "warning" {
+				emitter.DataBudget(map[string]any{
+					"event":        "warning",
+					"tokens_used":  ev.Budget.TokensUsed,
+					"token_budget": ev.Budget.TokenBudget,
+					"cost_usd":     ev.Budget.CostUSD,
+					"message":      ev.Budget.Message,
+				})
+			} else if ev.Budget.Event == "stopped" {
+				// Emitted after the run so the checkpoint id can ride along.
+				copy := *ev.Budget
+				stoppedBudget = &copy
+			}
 		case "step":
 			emitter.StartStep()
 		case "text":
@@ -1156,6 +1245,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		SessionStart:     sessionStart,
 		OnTurnStart:      onTurnStart,
 		OnEvent:          onEvent,
+		TokenBudget:      sessionTokenBudget,
+		BudgetUsed:       session.TotalTokens,
 	})
 	// The run is over: nothing may stay pending (aborted/undecided approvals
 	// become denied rows, and the manager forgets the run).
@@ -1168,11 +1259,70 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	h.deps.Approvals.DiscardRun(runID)
+	h.clearApprovalGuidance(runID)
 	if h.deps.Questions != nil {
 		if runErr != nil {
 			h.deps.Questions.ExpireForRun(context.Background(), runID)
 		} else {
 			h.deps.Questions.DiscardRun(runID)
+		}
+	}
+
+	// VB-8: budget stop / step limit — save a checkpoint and build the notice
+	// payloads emitted as data-budget / data-continue and persisted as marker
+	// parts so reloads keep the clear message and Continue button.
+	var continueNotice map[string]any
+	var budgetNotice map[string]any
+	if runErr == nil {
+		loopStop := res.FinishReason == agent.FinishReasonMaxSteps || res.FinishReason == agent.FinishReasonBudgetExceeded
+		if loopStop {
+			label := "Stopped at token budget"
+			if res.FinishReason == agent.FinishReasonMaxSteps {
+				label = fmt.Sprintf("Stopped after %d steps", res.Steps)
+			}
+			var checkpointID *string
+			if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo {
+				if snap, serr := h.deps.Snapshots.SaveCheckpoint(ctx, session.ID, label, "auto"); serr != nil {
+					slog.Warn("checkpoint after loop stop could not be saved", "session", session.ID, "error", serr)
+				} else if snap != nil {
+					id := snap.ID
+					checkpointID = &id
+				}
+			}
+			if res.FinishReason == agent.FinishReasonMaxSteps {
+				msg := fmt.Sprintf("Stopped after %d steps — that's the per-run limit. Continue from the same conversation to keep going.", res.Steps)
+				if checkpointID != nil {
+					msg += " A checkpoint was saved so you can restore it from Timeline."
+				}
+				continueNotice = map[string]any{
+					"reason":        "max_steps",
+					"steps":         res.Steps,
+					"message":       msg,
+					"checkpoint_id": checkpointID,
+				}
+			} else {
+				tokensUsed := session.TotalTokens + res.Usage.InputTokens + res.Usage.OutputTokens
+				msg := "This session reached its token budget, so the run stopped. Raise the session token budget in Settings to continue."
+				var cost *float64
+				if stoppedBudget != nil {
+					tokensUsed = stoppedBudget.TokensUsed
+					cost = stoppedBudget.CostUSD
+					if strings.TrimSpace(stoppedBudget.Message) != "" {
+						msg = stoppedBudget.Message
+					}
+				}
+				if checkpointID != nil {
+					msg += " A checkpoint was saved so you can restore it from Timeline."
+				}
+				budgetNotice = map[string]any{
+					"event":         "stopped",
+					"tokens_used":   tokensUsed,
+					"token_budget":  sessionTokenBudget,
+					"cost_usd":      cost,
+					"message":       msg,
+					"checkpoint_id": checkpointID,
+				}
+			}
 		}
 	}
 
@@ -1202,7 +1352,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// stands and the shell's coarse approval button remains.
 	proposedPlan := (*agent.PlanJSON)(nil)
 	var proposedPlanDTO *services.PlanDTO
-	if session.Kind == "vibe" && mode == "plan" && runErr == nil {
+	if session.Kind == "vibe" && mode == "plan" && runErr == nil && res.FinishReason != agent.FinishReasonBudgetExceeded {
 		splitLastPlan := func() (*agent.PlanJSON, *agent.PlanBlockParseError) {
 			for i := len(res.NewMessages) - 1; i >= 0; i-- {
 				if res.NewMessages[i].Role != "assistant" {
@@ -1248,6 +1398,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				RunID:            runID,
 				Prompt:           promptText,
 				OnEvent:          onEvent,
+				TokenBudget:      sessionTokenBudget,
+				BudgetUsed:       session.TotalTokens + res.Usage.InputTokens + res.Usage.OutputTokens,
 			})
 			if runErr2 != nil {
 				slog.Warn("plan retry run failed", "error", runErr2)
@@ -1377,6 +1529,34 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		i = next
 	}
 
+	// Persist the VB-8 notices as marker messages (empty content + data part)
+	// so the budget stop message and the Continue button survive reloads.
+	insertNotice := func(partType string, payload map[string]any) {
+		if payload == nil {
+			return
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		parts, err := json.Marshal([]storedPart{{Type: partType, Data: raw}})
+		if err != nil {
+			return
+		}
+		partsStr := string(parts)
+		_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+			ID:        newMessageID("msg"),
+			SessionID: session.ID,
+			RunID:     &runID,
+			Role:      "assistant",
+			Content:   "",
+			PartsJSON: &partsStr,
+			CreatedAt: nextStamp(),
+		})
+	}
+	insertNotice("data-continue", continueNotice)
+	insertNotice("data-budget", budgetNotice)
+
 	// --- Finalize run + session ------------------------------------------------
 	run.InputTokens = res.Usage.InputTokens
 	run.OutputTokens = res.Usage.OutputTokens
@@ -1447,6 +1627,12 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if proposedPlanDTO != nil {
 		emitter.DataPlan(proposedPlanDTO)
+	}
+	if continueNotice != nil {
+		emitter.DataContinue(continueNotice)
+	}
+	if budgetNotice != nil {
+		emitter.DataBudget(budgetNotice)
 	}
 	emitter.DataRun(map[string]any{"run_id": run.ID, "status": status, "error_code": nil})
 	emitter.Finish(finishReason)
@@ -1554,6 +1740,9 @@ type approvalRequestBody struct {
 	ToolCallID string `json:"tool_call_id"`
 	Decision   string `json:"decision"`
 	Remember   bool   `json:"remember"`
+	// VB-8 doom-loop guidance: try_another | hint | stop (deny only).
+	Guidance string `json:"guidance"`
+	Hint     string `json:"hint"`
 }
 
 // ResolveApproval serves POST /api/v1/runs/{id}/approvals (docs/API.md §7.3):
@@ -1583,6 +1772,24 @@ func (h *ChatHandler) ResolveApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeValidationError, "decision must be approve or deny", nil)
 		return
 	}
+	guidanceAction := strings.TrimSpace(body.Guidance)
+	hint := strings.TrimSpace(body.Hint)
+	if decision == policy.DecisionDeny && guidanceAction != "" {
+		if !policy.ValidDoomLoopGuidance(guidanceAction) {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "guidance must be try_another, hint or stop", nil)
+			return
+		}
+		if guidanceAction == policy.DoomLoopHint {
+			if hint == "" {
+				writeError(w, http.StatusBadRequest, CodeValidationError, "hint is required when guidance is hint", nil)
+				return
+			}
+			if len(hint) > 2000 {
+				writeError(w, http.StatusBadRequest, CodeValidationError, "hint must be at most 2000 characters", nil)
+				return
+			}
+		}
+	}
 	if _, err := h.deps.Queries.GetRun(r.Context(), runID); err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(w, http.StatusNotFound, CodeNotFound, "Run not found", nil)
@@ -1606,6 +1813,9 @@ func (h *ChatHandler) ResolveApproval(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var grantID *string
+	if decision == policy.DecisionDeny && guidanceAction != "" {
+		h.setApprovalGuidance(runID, toolCallID, approvalGuidance{Action: guidanceAction, Hint: hint})
+	}
 	if decision == policy.DecisionApprove && body.Remember {
 		grant, gerr := h.deps.Queries.EnsureApprovalGrant(r.Context(), approval.SessionID, approval.Tool, approval.Pattern)
 		if gerr != nil {
@@ -1617,10 +1827,12 @@ func (h *ChatHandler) ResolveApproval(w http.ResponseWriter, r *http.Request) {
 
 	_, outcome, rerr := h.deps.Approvals.ResolveCall(runID, toolCallID, decision)
 	if rerr != nil {
+		h.takeApprovalGuidance(runID, toolCallID)
 		writeError(w, http.StatusBadRequest, CodeValidationError, rerr.Error(), nil)
 		return
 	}
 	if outcome != policy.ResolveAccepted {
+		h.takeApprovalGuidance(runID, toolCallID)
 		writeError(w, http.StatusConflict, CodeConflict, "Approval already decided or the stream is no longer waiting", nil)
 		return
 	}
@@ -1634,6 +1846,9 @@ func (h *ChatHandler) ResolveApproval(w http.ResponseWriter, r *http.Request) {
 		"tool_call_id":    toolCallID,
 		"decision":        string(decision),
 		"approval_status": approvalStatus,
+	}
+	if guidanceAction != "" {
+		resp["guidance"] = guidanceAction
 	}
 	if grantID != nil {
 		resp["grant_id"] = *grantID

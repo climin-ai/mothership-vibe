@@ -146,7 +146,7 @@ An exception needs a short note in the PR: what rule is bent, why there is no al
 | Python automation sidecar | Done (P4.1–P4.6; Phase 4 DoD met) |
 | Force runtime | Built (P5.1–P5.9) |
 | Cockpit landing dashboard (cockpit.md C0–C3) | Built |
-| Vibe Mode (vibe.md VB-0…VB-11) | VB-0 through VB-2 built, VB-3 through VB-11 planned |
+| Vibe Mode (vibe.md VB-0…VB-11) | VB-0 through VB-4, VB-6, VB-8 and VB-11 built; VB-5, VB-7, VB-9, VB-10 planned |
 | MCP and LSP clients | MCP package exists, runtime wiring gated by HD-8. LSP planned |
 | Skills and plugins | Developer router vendored. App skills planned in Phase 15. Phase 16 evaluates plugin isolation |
 | Rust sandbox helper | Optional, later |

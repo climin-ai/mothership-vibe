@@ -77,6 +77,39 @@ func (s *SnapshotService) SaveCheckpoint(ctx context.Context, id, label, kind st
 	return s.captureLocked(ctx, ws.ID, id, "", label, kind, "timeline", "")
 }
 
+// SavePlanStepCheckpoint records a named plan_step checkpoint after a /next
+// slice finishes (vibe.md VB-4). runID identifies the session; an unknown run
+// or a session from another workspace is a no-op so completion stays
+// idempotent. Non-git workspaces also no-op (SaveCheckpoint skips plan_step).
+func (s *SnapshotService) SavePlanStepCheckpoint(ctx context.Context, workspaceID, runID, title string) (*TurnSnapshotDTO, error) {
+	runID = strings.TrimSpace(runID)
+	if runID == "" {
+		return nil, nil
+	}
+	run, err := s.q.GetRun(ctx, runID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.q.GetSession(ctx, run.SessionID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if session.WorkspaceID == nil || *session.WorkspaceID != workspaceID {
+		return nil, nil
+	}
+	label := "After PLAN.md step"
+	if trimmed := strings.TrimSpace(title); trimmed != "" {
+		label = "After " + trimmed
+	}
+	return s.SaveCheckpoint(ctx, run.SessionID, label, "plan_step")
+}
+
 // Never persist the command itself. It can contain credentials.
 var installCommand = regexp.MustCompile(`\b(npm|pnpm|yarn|bun|pip3?|uv|cargo|go|apt(-get)?|dnf|gem|composer)\s+(install|add|ci|i|get)\b`)
 

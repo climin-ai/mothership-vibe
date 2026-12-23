@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/automation"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
 func automationClientOr503(w http.ResponseWriter, deps Deps) (*automation.Client, bool) {
@@ -145,10 +147,11 @@ type automationCompleteInput struct {
 }
 
 type automationCompleteResponse struct {
-	WorkspaceID string              `json:"workspace_id"`
-	Line        int                 `json:"line"`
-	Checked     bool                `json:"checked"`
-	Next        *automationSliceDTO `json:"next"`
+	WorkspaceID  string              `json:"workspace_id"`
+	Line         int                 `json:"line"`
+	Checked      bool                `json:"checked"`
+	Next         *automationSliceDTO `json:"next"`
+	CheckpointID *string             `json:"checkpoint_id,omitempty"`
 }
 
 // POST /api/v1/automations/next/complete (docs/API.md §8.2)
@@ -211,11 +214,26 @@ func automationNextCompleteHandler(deps Deps) http.HandlerFunc {
 			writeAutomationError(w, err)
 			return
 		}
+		// VB-4: every finished slice gets a named plan_step checkpoint Sam can
+		// restore from the timeline. run_id resolves the session; a missing run
+		// (old callers/tests) or non-git workspace is skipped.
+		var checkpointID *string
+		if deps.Snapshots != nil && strings.TrimSpace(in.RunID) != "" {
+			title := services.PlanTaskTitle(*content, in.Line)
+			snap, cerr := deps.Snapshots.SavePlanStepCheckpoint(r.Context(), ws.ID, in.RunID, title)
+			if cerr != nil {
+				slog.Warn("plan step checkpoint could not be saved", "workspace", ws.ID, "line", in.Line, "error", cerr)
+			} else if snap != nil {
+				id := snap.ID
+				checkpointID = &id
+			}
+		}
 		writeJSON(w, http.StatusOK, automationCompleteResponse{
-			WorkspaceID: ws.ID,
-			Line:        res.Line,
-			Checked:     true,
-			Next:        toAutomationSliceDTO(res.Next),
+			WorkspaceID:  ws.ID,
+			Line:         res.Line,
+			Checked:      true,
+			Next:         toAutomationSliceDTO(res.Next),
+			CheckpointID: checkpointID,
 		})
 	}
 }
@@ -230,8 +248,10 @@ type workspacePlanTaskDTO struct {
 }
 
 type workspacePlanResponse struct {
-	HasPlanMD bool                   `json:"has_plan_md"`
-	Path      string                 `json:"path"`
-	Slices    []workspacePlanTaskDTO `json:"slices"`
-	Next      *automationSliceDTO    `json:"next"`
+	HasPlanMD      bool                   `json:"has_plan_md"`
+	Path           string                 `json:"path"`
+	Slices         []workspacePlanTaskDTO `json:"slices"`
+	Next           *automationSliceDTO    `json:"next"`
+	CompletedCount int                    `json:"completed_count"`
+	TotalCount     int                    `json:"total_count"`
 }

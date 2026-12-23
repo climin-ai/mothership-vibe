@@ -1,4 +1,11 @@
-import { checkpointCreatedSchema, checkpointListSchema, checkpointRestoreSchema } from '@mothership/shared';
+import {
+  checkpointCreatedSchema,
+  checkpointListSchema,
+  checkpointRestoreSchema,
+  previewStartResponseSchema,
+  previewStatusResponseSchema,
+  previewStopResponseSchema,
+} from '@mothership/shared';
 import { getBootstrap } from '@/lib/bootstrap';
 import { ForceStreamParser, parseForceStreamEvent } from '@/lib/force-stream';
 import type {
@@ -16,6 +23,10 @@ import type {
   UsageRange,
   UsageSummary,
   WorkspaceDto,
+  PreviewStartInput,
+  PreviewStartResponse,
+  PreviewStatusResponse,
+  PreviewStopResponse,
 } from '@mothership/shared';
 
 /**
@@ -205,6 +216,7 @@ export interface UpdateWorkspaceInput {
   name?: string;
   default_permission_mode?: PermissionMode;
   github_pat?: string | null;
+  preview_enabled?: boolean;
 }
 
 export interface CreateSessionInput {
@@ -296,6 +308,8 @@ export interface AppSettings {
   auto_compact_ratio: number;
   ask_level: 'ask_a_lot' | 'balanced' | 'autonomous';
   question_max_per_run: number;
+  /** VB-8: per-session token budget; 0 disables app-side budgeting. */
+  session_token_budget: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -569,6 +583,9 @@ export interface PlanSummaryDto {
   slices: PlanTaskDto[];
   /** The first unchecked slice, or null when every task is checked. */
   next: PlanTaskDto | null;
+  /** VB-4: Go-counted totals matching the checkboxes above. */
+  completed_count: number;
+  total_count: number;
 }
 
 /** One slice returned by POST /automations/next (docs/API.md §8.1). */
@@ -592,6 +609,8 @@ export interface AutomationCompleteResult {
   line: number;
   checked: boolean;
   next: AutomationSliceDto | null;
+  /** VB-4: named plan_step checkpoint saved after the slice (when run_id resolved). */
+  checkpoint_id?: string | null;
 }
 
 export interface WorkspaceFileEntry {
@@ -1017,6 +1036,24 @@ export const api = {
       );
     },
     plan: (id: string) => get<PlanSummaryDto>(`/workspaces/${encodeURIComponent(id)}/plan`),
+    /** VB-3: live preview status + last log lines (docs/API.md §5.14). */
+    preview: async (id: string): Promise<PreviewStatusResponse> =>
+      previewStatusResponseSchema.parse(
+        await get(`/workspaces/${encodeURIComponent(id)}/preview`),
+      ),
+    /** VB-3: detect (or run the given command) and start one preview. */
+    previewStart: async (
+      id: string,
+      input: PreviewStartInput = {},
+    ): Promise<PreviewStartResponse> =>
+      previewStartResponseSchema.parse(
+        await post(`/workspaces/${encodeURIComponent(id)}/preview/start`, input),
+      ),
+    /** VB-3: stop the preview process group. */
+    previewStop: async (id: string): Promise<PreviewStopResponse> =>
+      previewStopResponseSchema.parse(
+        await post(`/workspaces/${encodeURIComponent(id)}/preview/stop`, {}),
+      ),
     createPr: (id: string, input: CreatePullRequestInput) =>
       post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
     /**

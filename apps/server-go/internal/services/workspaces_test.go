@@ -92,6 +92,21 @@ func TestRegisterGitRepoWithPlan(t *testing.T) {
 	if out.Name != "Demo Repo" || out.Slug != "demo-repo" {
 		t.Fatalf("name/slug = %q/%q", out.Name, out.Slug)
 	}
+	// VB-4: workspace details carry Go-counted PLAN.md progress.
+	if out.PlanCompletedCount != 1 || out.PlanRemainingCount != 1 || out.PlanTotalCount != 2 {
+		t.Fatalf("plan counts = %d/%d/%d, want 1/1/2", out.PlanCompletedCount, out.PlanRemainingCount, out.PlanTotalCount)
+	}
+	// The counts refresh live when PLAN.md changes on disk.
+	if err := os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n\n- [x] **Done**\n- [ ] **Open**\n- [X] **Also done**\n  - [ ] **Nested is not a slice**\n"), 0o644); err != nil {
+		t.Fatalf("rewrite PLAN.md: %v", err)
+	}
+	refreshed, err := svc.Get(ctx, out.ID)
+	if err != nil {
+		t.Fatalf("Get refreshed: %v", err)
+	}
+	if refreshed.PlanCompletedCount != 2 || refreshed.PlanRemainingCount != 1 || refreshed.PlanTotalCount != 3 {
+		t.Fatalf("refreshed plan counts = %d/%d/%d, want 2/1/3", refreshed.PlanCompletedCount, refreshed.PlanRemainingCount, refreshed.PlanTotalCount)
+	}
 }
 
 func TestPLANWithoutCheckboxesIsNotDetected(t *testing.T) {
@@ -105,6 +120,29 @@ func TestPLANWithoutCheckboxesIsNotDetected(t *testing.T) {
 	}
 	if out.HasPlanMD {
 		t.Fatal("PLAN.md without checkboxes must not set has_plan_md")
+	}
+	if out.PlanCompletedCount != 0 || out.PlanRemainingCount != 0 || out.PlanTotalCount != 0 {
+		t.Fatalf("plan counts without slices = %d/%d/%d, want 0/0/0", out.PlanCompletedCount, out.PlanRemainingCount, out.PlanTotalCount)
+	}
+}
+
+func TestPlanCheckboxCountingMatchesNextParser(t *testing.T) {
+	content := "# Plan\n\n- [x] **1.1 — Done** · Deps: —\n- [ ] **1.2 — Next** · Deps: 1.1\n  - [ ] **nested ignored**\n- [X] Plain done\n- [ ] plain open\n"
+	completed, total := CountPlanCheckboxes(content)
+	if completed != 2 || total != 4 {
+		t.Fatalf("CountPlanCheckboxes = %d/%d, want 2/4", completed, total)
+	}
+	if got := PlanTaskTitle(content, 3); got != "1.1 — Done" {
+		t.Fatalf("PlanTaskTitle bold = %q", got)
+	}
+	if got := PlanTaskTitle(content, 4); got != "1.2 — Next" {
+		t.Fatalf("PlanTaskTitle deps = %q", got)
+	}
+	if got := PlanTaskTitle(content, 6); got != "Plain done" {
+		t.Fatalf("PlanTaskTitle plain = %q", got)
+	}
+	if got := PlanTaskTitle(content, 5); got != "" {
+		t.Fatalf("nested checkbox title = %q, want empty", got)
 	}
 }
 
