@@ -30,10 +30,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: apps/desktop/src-tauri
+      # Run cargo-audit directly: the RustSec check-run action needs
+      # `checks: write`, which this least-privilege workflow avoids.
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
 
   pnpm-audit:
     runs-on: ubuntu-24.04
