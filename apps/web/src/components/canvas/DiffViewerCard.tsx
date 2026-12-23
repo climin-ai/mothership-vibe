@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Refresh } from '@neaticons/react';
+import { ChevronRight, Lightbulb, Refresh } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import { StatefulButton } from '@/components/motion/button';
 import { FileDiff } from '@/components/agents/file-diff';
@@ -20,13 +20,19 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { useWorkspaceStore } from '@/store/workspace-store';
+import { buildExplainDiffPrompt } from '@/lib/explain';
 
 /**
  * Working-tree changes (DESIGN.md §5.3, §6.2): a collapsible card with the
  * changed files, the unified diff preview and a guarded Discard changes action.
  * Committing, pushing and opening pull requests belong to the agent's shell.
  */
-export function DiffViewerCard() {
+export function DiffViewerCard({
+  onExplain,
+}: {
+  /** VB-9: queue a read-only explanation prompt for these changes. */
+  onExplain?: (prompt: string) => void;
+} = {}) {
   const { activeWorkspace } = useWorkspaceStore();
   const { diff, diffLoading, diffLoaded, diffError, refreshDiff, refreshFiles, refreshPlan } =
     useInspectorStore();
@@ -265,6 +271,22 @@ export function DiffViewerCard() {
           ) : null}
 
           <div className="flex items-center justify-end gap-2 border-t border-border bg-sidebar px-3 py-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-explain-diff
+              disabled={!onExplain || reverting}
+              title={
+                !onExplain
+                  ? 'Start a session before explaining changes'
+                  : 'Explain these changes in plain words (read-only)'
+              }
+              onClick={() => onExplain?.(buildExplainDiffPrompt(diff.files ?? []))}
+            >
+              <Lightbulb aria-hidden="true" className="size-3.5" />
+              <span>Explain this</span>
+            </Button>
             <Button
               type="button"
               variant="outline"

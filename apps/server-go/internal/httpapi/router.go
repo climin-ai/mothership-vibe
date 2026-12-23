@@ -75,6 +75,11 @@ type Deps struct {
 	Questions *services.QuestionsService
 	// Preview runs and supervises app previews (VB-3; nil → preview routes 503).
 	Preview *services.PreviewService
+	// Safety scans diffs for secrets/dependencies and gates shipping (VB-5;
+	// nil → ship-review routes 503).
+	Safety *services.SafetyService
+	// GitHubLogin drives the VB-7 GitHub device flow (nil → device routes 503).
+	GitHubLogin *services.GitHubLoginService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -116,11 +121,16 @@ func NewRouter(deps Deps) http.Handler {
 		api.Patch("/workspaces/{id}", updateWorkspaceHandler(deps))
 		api.Delete("/workspaces/{id}", deleteWorkspaceHandler(deps))
 		api.Get("/workspaces/{id}/diff", workspaceDiffHandler(deps))
+		api.Get("/workspaces/{id}/ship-review", shipReviewHandler(deps))
+		api.Post("/workspaces/{id}/ship-review/audit", shipReviewAuditHandler(deps))
 		api.Post("/workspaces/{id}/revert", revertWorkspaceHandler(deps))
 		api.Get("/sessions/{id}/checkpoints", checkpointsHandler(deps))
 		api.Post("/sessions/{id}/checkpoints", checkpointsHandler(deps))
 		api.Post("/sessions/{id}/checkpoints/{checkpoint_id}/restore", checkpointsHandler(deps))
 		api.Post("/workspaces/{id}/git/init", initWorkspaceGitHandler(deps))
+		api.Post("/workspaces/{id}/github/device", githubDeviceStartHandler(deps))
+		api.Post("/workspaces/{id}/github/device/poll", githubDevicePollHandler(deps))
+		api.Post("/workspaces/{id}/export/zip", exportWorkspaceZipHandler(deps))
 		api.Post("/workspaces/{id}/pr", createPRHandler(deps))
 		api.Get("/workspaces/{id}/prs", listPRsHandler(deps))
 		api.Get("/workspaces/{id}/plan", workspacePlanHandler(deps))

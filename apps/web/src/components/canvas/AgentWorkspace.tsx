@@ -34,6 +34,7 @@ import {
   readyAttachmentParts,
   uploadErrorMessage,
   validateDraftFile,
+  validateMatchDesignFile,
   type DraftAttachment,
 } from '@/lib/attachment-drafts';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -55,8 +56,10 @@ import { AgentFeed } from '@/components/canvas/AgentFeed';
 import { VibeShell, currentVibeStep } from '@/components/canvas/VibeShell';
 import { IdeaStart } from '@/components/canvas/IdeaStart';
 import { PlanProgress } from '@/components/canvas/PlanProgress';
+import { ShipChecklist } from '@/components/canvas/ShipChecklist';
 import { buildPlanMdPrompt } from '@/lib/idea-start';
 import { buildContinuePrompt } from '@/lib/loop-control';
+import { buildExplainCommandPrompt, parseExplainCommand } from '@/lib/explain';
 import { PlanCard } from '@/components/canvas/PlanCard';
 import { hasSeenVibeWelcome, VibeWelcomeDialog } from '@/components/modals/VibeWelcomeDialog';
 import { ForceSummaryCard } from '@/components/canvas/ForceSummaryCard';
@@ -265,6 +268,11 @@ function AgentCanvas({
     queuedPrompt,
     queuedPromptSessionId,
     setQueuedPrompt,
+    queuedExplainPrompt,
+    queuedExplainSessionId,
+    setQueuedExplainPrompt,
+    designAttachmentId,
+    setDesignAttachmentId,
     setStreaming,
     setLiveMode,
     setLivePermissionMode,
@@ -272,7 +280,7 @@ function AgentCanvas({
     setPendingQuestion,
     refreshSessionQuestions,
   } = useSessionStore();
-  const { refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
+  const { diff, refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
   const force = useForceStore();
 
   // P5.7: Force launch configuration (worker stepper + budgets). The worker
@@ -496,6 +504,10 @@ function AgentCanvas({
             ...current.filter((entry) => entry.id !== metadata.id),
             metadata,
           ]);
+          // VB-10: remember the design screenshot for the before/after preview.
+          if (draft.purpose === 'design' && metadata.kind === 'image') {
+            setDesignAttachmentId(metadata.id);
+          }
         })
         .catch((caught: unknown) => {
           if (activeSessionIdRef.current !== sessionId) return;
@@ -506,18 +518,23 @@ function AgentCanvas({
           });
         });
     },
-    [updateDraft],
+    [setDesignAttachmentId, updateDraft],
   );
 
   const addFiles = useCallback(
-    (files: File[]) => {
+    (files: File[], options?: { purpose?: 'design' }) => {
       if (!activeSessionIdRef.current || files.length === 0) return;
 
       const next: DraftAttachment[] = [];
 
       for (const file of files) {
         const existing = [...draftsRef.current, ...next];
-        const validation = validateDraftFile(file, existing);
+        // VB-10: "Match this design" accepts images only; other attachments
+        // keep the normal text/image validation.
+        const validation =
+          options?.purpose === 'design'
+            ? validateMatchDesignFile(file, existing)
+            : validateDraftFile(file, existing);
 
         draftCounter.current += 1;
         const localId = `draft-${draftCounter.current}`;
@@ -544,6 +561,9 @@ function AgentCanvas({
           kind: validation.kind,
           status: 'uploading',
           progress: 0,
+          ...(options?.purpose === 'design' && validation.kind === 'image'
+            ? { purpose: 'design' as const }
+            : {}),
         });
       }
 
@@ -556,25 +576,35 @@ function AgentCanvas({
     [startUpload],
   );
 
-  const removeAttachment = useCallback((localId: string) => {
-    const target = draftsRef.current.find((draft) => draft.localId === localId);
-    if (!target) return;
+  const removeAttachment = useCallback(
+    (localId: string) => {
+      const target = draftsRef.current.find((draft) => draft.localId === localId);
+      if (!target) return;
 
-    if (target.status === 'uploading') target.abort?.();
-    if (target.id) void deleteAttachment(target.id);
+      if (target.status === 'uploading') target.abort?.();
+      if (target.id) void deleteAttachment(target.id);
+      if (target.id && target.id === designAttachmentId) setDesignAttachmentId(null);
 
-    setDrafts((current) => current.filter((draft) => draft.localId !== localId));
-  }, []);
+      setDrafts((current) => current.filter((draft) => draft.localId !== localId));
+    },
+    [designAttachmentId, setDesignAttachmentId],
+  );
 
   const retryAttachment = useCallback(
     (localId: string) => {
       const target = draftsRef.current.find((draft) => draft.localId === localId);
       if (!target) return;
 
-      const validation = validateDraftFile(
-        target.file,
-        draftsRef.current.filter((draft) => draft.localId !== localId),
-      );
+      const validation =
+        target.purpose === 'design'
+          ? validateMatchDesignFile(
+              target.file,
+              draftsRef.current.filter((draft) => draft.localId !== localId),
+            )
+          : validateDraftFile(
+              target.file,
+              draftsRef.current.filter((draft) => draft.localId !== localId),
+            );
 
       if (validation.error) {
         updateDraft(localId, { status: 'error', error: validation.error });
@@ -591,6 +621,8 @@ function AgentCanvas({
    * The transport is built once, so per-request context is read from a ref that
    * always holds the latest selection.
    */
+  /** VB-9: set for the next request only; Go forces read-only for explain turns. */
+  const explainNextRef = useRef(false);
   const contextRef = useRef<{
     session_id: string;
     workspace_id: string | undefined;
@@ -625,16 +657,21 @@ function AgentCanvas({
         // Desktop bootstrap (P0.5): absolute loopback URL + bearer token.
         api: apiUrl('/chat'),
         headers: authHeaders(),
-        prepareSendMessagesRequest: ({ messages }) => ({
-          body: {
-            ...contextRef.current,
-            ...(contextRef.current.provider_id
-              ? { provider_id: contextRef.current.provider_id }
-              : {}),
-            ...(contextRef.current.model_id ? { model_id: contextRef.current.model_id } : {}),
-            messages,
-          },
-        }),
+        prepareSendMessagesRequest: ({ messages }) => {
+          const explain = explainNextRef.current;
+          explainNextRef.current = false;
+          return {
+            body: {
+              ...contextRef.current,
+              ...(explain ? { explain: true } : {}),
+              ...(contextRef.current.provider_id
+                ? { provider_id: contextRef.current.provider_id }
+                : {}),
+              ...(contextRef.current.model_id ? { model_id: contextRef.current.model_id } : {}),
+              messages,
+            },
+          };
+        },
       }),
     [],
   );
@@ -901,6 +938,19 @@ function AgentCanvas({
   );
 
   /**
+   * VB-9: send one explanation turn with `explain: true`. Go forces the turn
+   * to read-only permissions and adds the beginner explanation guidance.
+   */
+  const sendExplainPrompt = useCallback(
+    (prompt: string) => {
+      explainNextRef.current = true;
+      setDrafts([]);
+      sendPrompt(prompt, [{ type: 'text', text: prompt }]);
+    },
+    [sendPrompt],
+  );
+
+  /**
    * P4.4 — `Run /next`: ask Go for the next unchecked PLAN.md slice
    * (POST /automations/next), send its bounded prompt context as the turn's
    * prompt, and remember the slice so the completion effect can check its box
@@ -1006,6 +1056,20 @@ function AgentCanvas({
        */
       const attachmentPending = attachmentsBlockReason(draftsRef.current);
       const attachmentParts = readyAttachmentParts(draftsRef.current);
+      // VB-9: `/explain <file|error|text>` sends a read-only explanation turn.
+      const explainCommand = parseExplainCommand(text);
+      if (explainCommand) {
+        if (!explainCommand.target) {
+          setInput('/explain ');
+          window.requestAnimationFrame(() => {
+            document.getElementById('composer-input')?.focus();
+          });
+          return;
+        }
+        const explainPrompt = buildExplainCommandPrompt(explainCommand.target, activeSession?.kind);
+        if (explainPrompt) sendExplainPrompt(explainPrompt);
+        return;
+      }
       // P5.7: Force mode (or `/force <goal>`) launches a multi-agent run.
       const forceGoal = isChatMode ? null : forceGoalFromInput(mode, text);
       if (forceGoal !== null) {
@@ -1062,6 +1126,7 @@ function AgentCanvas({
       isChatMode,
       mode,
       sendPrompt,
+      sendExplainPrompt,
       runNextSlice,
       launchForce,
       shell,
@@ -1091,6 +1156,24 @@ function AgentCanvas({
     }
     submit(prompt);
   }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
+
+  /** VB-9: "Explain this" queued from a file, error or diff action. */
+  useEffect(() => {
+    if (!queuedExplainPrompt) return;
+    const prompt = queuedExplainPrompt;
+    if (queuedExplainSessionId !== (activeSession?.id ?? null)) {
+      setQueuedExplainPrompt(null);
+      return;
+    }
+    setQueuedExplainPrompt(null);
+    sendExplainPrompt(prompt);
+  }, [
+    queuedExplainPrompt,
+    queuedExplainSessionId,
+    activeSession?.id,
+    setQueuedExplainPrompt,
+    sendExplainPrompt,
+  ]);
 
   /**
    * Fork the conversation from a reply (docs/API.md §6.17): the server copies
@@ -1141,6 +1224,7 @@ function AgentCanvas({
   /** VB-0: approve the plan and move the guided flow to Build. */
   const approveVibePlan = useCallback(async (): Promise<void> => {
     if (!activeSession || activeSession.kind !== 'vibe') return;
+    if (!activeSession.plan_approved_at && currentPlan?.status !== 'proposed') return;
     try {
       const approved = await api.sessions.planApprove(activeSession.id);
       await refreshSessions();
@@ -1152,7 +1236,7 @@ function AgentCanvas({
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : 'Could not approve the plan.');
     }
-  }, [activeSession, refreshSessions, refreshCurrentPlan, startPlanMdTurn]);
+  }, [activeSession, currentPlan?.status, refreshSessions, refreshCurrentPlan, startPlanMdTurn]);
 
   useEffect(() => {
     setCurrentPlan(null);
@@ -1251,6 +1335,38 @@ function AgentCanvas({
     if (converted) toast.success('Opened in Code mode — history and checkpoints kept.');
   }, [activeSession, convertVibeToCode]);
 
+  /**
+   * VB-5: Ship checklist Commit — creates the reviewed commit through the PR
+   * route; Go blocks high-severity secrets unless ShipChecklist passes the
+   * typed confirmation phrase.
+   */
+  const commitShip = useCallback(
+    async (overrideConfirmation?: string): Promise<void> => {
+      if (!activeWorkspace || !activeSession) return;
+      const result = await refreshDiff();
+      const snapshotId = result.diff?.snapshot_id ?? diff?.snapshot_id ?? null;
+      if (!snapshotId) {
+        throw new Error('There are no changes to commit.');
+      }
+      try {
+        // VB-7 Save and share: Go derives the plain title/body/commit message
+        // from the latest VB-1 summary; the VB-5 safety gate still applies.
+        await api.workspaces.createPr(activeWorkspace.id, {
+          snapshot_id: snapshotId,
+          session_id: activeSession.id,
+          ...(overrideConfirmation ? { override_confirmation: overrideConfirmation } : {}),
+        });
+        toast.success('Saved and shared — pull request opened.');
+        await refreshDiff();
+      } catch (caught) {
+        throw new Error(
+          caught instanceof ApiClientError ? caught.message : 'Could not save and share.',
+        );
+      }
+    },
+    [activeWorkspace, activeSession, refreshDiff, diff?.snapshot_id],
+  );
+
   // C3: a non-git Vibe folder is offered `git init` — once per session visit,
   // only on the offer button's consent (Go runs it, never the UI).
   const [gitOfferDismissed, setGitOfferDismissed] = useState(false);
@@ -1306,6 +1422,7 @@ function AgentCanvas({
                   planApproved: Boolean(activeSession?.plan_approved_at),
                 })}
                 planApproved={Boolean(activeSession?.plan_approved_at)}
+                canApprovePlan={currentPlan?.status === 'proposed'}
                 streaming={streaming}
                 onApprovePlan={() => void approveVibePlan()}
                 onOpenInCode={() => void openInCodeMode()}
@@ -1330,6 +1447,26 @@ function AgentCanvas({
                     }
                     onBuildNext={() => void runNextSlice()}
                   />
+                ) : null}
+                {activeWorkspace && activeWorkspace.is_git_repo ? (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <ShipChecklist
+                      workspaceId={activeWorkspace.id}
+                      refreshKey={diff?.snapshot_id ?? 'clean'}
+                      disabled={disabled || streaming}
+                      workspaceName={activeWorkspace.name}
+                      hasGitHubToken={activeWorkspace.has_pat}
+                      onFixIt={(prompt) => {
+                        setQueuedPrompt(prompt);
+                        toast.success('Fix requested — sent to the agent.');
+                      }}
+                      onGitHubConnected={() => {
+                        void refreshWorkspaces();
+                        toast.success('GitHub connected — ready to save and share.');
+                      }}
+                      onCommit={commitShip}
+                    />
+                  </div>
                 ) : null}
               </VibeShell>
             </div>
@@ -1372,6 +1509,7 @@ function AgentCanvas({
               onForkMessage={(cut) => void forkFromMessage(cut)}
               onPlanAction={handlePlanAction}
               onContinue={() => submit(buildContinuePrompt())}
+              onExplain={setQueuedExplainPrompt}
               planOverride={currentPlan}
               vibeMode={isVibeMode}
               showToolDetails={showToolDetails}
@@ -1391,9 +1529,9 @@ function AgentCanvas({
         </MessageScroller>
       </div>
 
-      <div className="max-h-[60dvh] shrink-0 overflow-y-auto overscroll-contain">
+      <div className="max-h-[65dvh] shrink-0 overflow-y-auto overscroll-contain">
         {isVibeMode && currentPlan ? (
-          <div className={cn('mx-auto w-full px-6 pb-2 sm:px-8', CANVAS_MAX_WIDTH)}>
+          <div className={cn('mx-auto max-h-[28dvh] w-full overflow-y-auto overscroll-contain px-6 pb-2 sm:px-8', CANVAS_MAX_WIDTH)}>
             <PlanCard
               plan={currentPlan}
               streaming={streaming}

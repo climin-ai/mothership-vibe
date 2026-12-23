@@ -1,6 +1,6 @@
 # vibe.md — Building Mothership Vibe for Vibe Coders
 
-**Status:** Proposal (binding spec) — shipped: Cockpit C0–C3 and Vibe mode VB-0…VB-4, VB-6, VB-8 and VB-11 are built (see `PLAN.md` Phase 7); remaining Vibe features VB-5, VB-7, VB-9 and VB-10 are tracked below and in `PLAN.md`.
+**Status:** Proposal (binding spec) — shipped: Cockpit C0–C3 and all Vibe mode features VB-0…VB-11 are built (see `PLAN.md` Phase 7).
 **Related docs:** `PRD.md`, `ARCHITECTURE.md`, `PLAN.md`, `languages.md` (who owns what), `future-requirements.md` (RAG, skills), `cockpit.md` (the landing dashboard where users pick a mode).
 
 **How to read this file:** every feature (VB-0 to VB-11) has the same parts: goal, what the user sees, how to build it, data and API changes, and acceptance criteria. File and folder names follow the current repo layout. Where I have not checked that something exists, it says "verify".

@@ -17,3 +17,5 @@ export * from './usage.schema.js';
 export * from './plan.schema.js';
 export * from './checkpoint.schema.js';
 export * from './preview.schema.js';
+export * from './safety.schema.js';
+export * from './shipping.schema.js';

@@ -531,7 +531,36 @@ func TestPreviewVibeRequiresSandboxAndFallsBackToStatic(t *testing.T) {
 	_, _ = svc.Stop(ctx, id2)
 }
 
-func TestPreviewSandboxedVibeLoopback(t *testing.T) {
+func TestPreviewVibeRequiresSandboxWithoutSessionID(t *testing.T) {
+	svc, q := newPreviewTestEnv(t, true, "off", nil)
+	ctx := context.Background()
+	wsID, _ := seedPreviewWorkspace(t, q, map[string]string{
+		"package.json": `{"scripts":{"start":"node server.js"}}`,
+		"server.js":    "require('http').createServer((q,s)=>s.end('x')).listen(process.env.PORT, '127.0.0.1')",
+	}, true)
+	if err := q.CreateSession(ctx, &db.Session{ID: "sess_vibe_nosid", WorkspaceID: &wsID, Kind: "vibe", Title: "v", ModelID: "m", Mode: "plan"}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	// Omitting session_id must not bypass the Vibe sandbox requirement.
+	for _, in := range []PreviewStartInput{{}, {Command: "node server.js"}} {
+		_, err := svc.Start(ctx, wsID, in)
+		var se *ServiceError
+		if !errors.As(err, &se) || !errors.Is(se.Kind, ErrUnprocessable) || se.Details["reason"] != "no_sandbox" {
+			t.Fatalf("vibe workspace without session_id err = %#v", err)
+		}
+	}
+	// Naming a non-Vibe session in the same workspace must not bypass it either.
+	if err := q.CreateSession(ctx, &db.Session{ID: "sess_code_same_ws", WorkspaceID: &wsID, Kind: "code", Title: "c", ModelID: "m", Mode: "build"}); err != nil {
+		t.Fatalf("CreateSession code: %v", err)
+	}
+	_, err := svc.Start(ctx, wsID, PreviewStartInput{SessionID: "sess_code_same_ws"})
+	var se *ServiceError
+	if !errors.As(err, &se) || !errors.Is(se.Kind, ErrUnprocessable) || se.Details["reason"] != "no_sandbox" {
+		t.Fatalf("code session in vibe workspace err = %#v", err)
+	}
+}
+
+func TestPreviewVibeSandboxedVibeLoopback(t *testing.T) {
 	caps := tools.DetectSandboxCapabilities()
 	if !caps.Bwrap {
 		t.Skip("bwrap not installed")

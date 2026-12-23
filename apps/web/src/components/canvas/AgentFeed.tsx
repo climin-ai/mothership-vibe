@@ -31,6 +31,7 @@ import {
 } from '@/lib/compact-events';
 import { CitationList, type CitationItem } from '@/components/agents/citations';
 import { runIdOfMessage, type TurnSnapshotInfo } from '@/lib/diff-review';
+import { stripVibeControlBlocks } from '@/lib/vibe-blocks';
 import type { RevertTurnResult } from '@/lib/api';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
@@ -118,6 +119,8 @@ interface AgentFeedProps {
   ) => void;
   /** VB-8: Continue after the per-run step limit (starts a fresh run with context). */
   onContinue?: () => void;
+  /** VB-9: queue a read-only explanation prompt from a diff card. */
+  onExplain?: (prompt: string) => void;
 }
 
 const QUICK_STARTS = [
@@ -456,12 +459,15 @@ function AssistantMessageText({
   text,
   streaming = false,
   onSendToDocument,
+  glossary = false,
 }: {
   text: string;
   /** Live while this message is the streaming reply. */
   streaming?: boolean;
   /** Code blocks keep their own Send to document action. */
   onSendToDocument?: (markdown: string) => void;
+  /** VB-9: Vibe mode explains jargon with the shared glossary tooltips. */
+  glossary?: boolean;
 }) {
   const preferences = usePreferences();
   const [expanded, setExpanded] = useState(false);
@@ -476,6 +482,7 @@ function AssistantMessageText({
         streaming={streaming}
         className="text-body text-foreground"
         onSendToDocument={onSendToDocument}
+        glossary={glossary}
       />
       {preferences.collapseLongMessages && isLong ? (
         <button
@@ -504,6 +511,7 @@ export function AgentFeed({
   planOverride,
   onPlanAction,
   onContinue,
+  onExplain,
   onSendToDocument,
   turnSnapshots,
   workspaceId = null,
@@ -656,15 +664,18 @@ export function AgentFeed({
                     }
 
                     if (isTextPart(part)) {
-                      if (part.text.trim().length === 0) return null;
+                      const displayText =
+                        !isUser && vibeMode ? stripVibeControlBlocks(part.text) : part.text;
+                      if (displayText.trim().length === 0) return null;
 
                       if (!isUser) {
                         return (
                           <AssistantMessageText
                             key={`${message.id}-text-${index}`}
-                            text={part.text}
+                            text={displayText}
                             streaming={message.id === liveMessageId}
                             onSendToDocument={chatMode ? onSendToDocument : undefined}
+                            glossary={vibeMode}
                           />
                         );
                       }
@@ -886,6 +897,7 @@ export function AgentFeed({
                   info={turnInfo}
                   onReverted={onTurnReverted}
                   vibeMode={vibeMode}
+                  onExplain={onExplain}
                 />
               </div>
             ) : null}

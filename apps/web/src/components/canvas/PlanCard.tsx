@@ -8,7 +8,7 @@ import type { PlanDto, PlanRisk, PlanStepDto } from '@mothership/shared';
 const RISK_CLASS: Record<PlanRisk, string> = {
   low: 'border-success-border bg-success-bg text-success-text',
   medium: 'border-warning-border bg-warning-bg text-warning-text',
-  high: 'border-error-border bg-error-border bg-error-bg text-error-text',
+  high: 'border-error-border bg-error-bg text-error-text',
 };
 
 const RISK_LABEL: Record<PlanRisk, string> = {
@@ -143,7 +143,7 @@ export function PlanCard({
               </span>
               {step.risk ? (
                 <span
-                  className={cn('shrink-0 rounded-full border px-2 py-0.5 text-micro', RISK_CLASS[step.risk])}
+                  className={cn('shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-micro', RISK_CLASS[step.risk])}
                 >
                   {RISK_LABEL[step.risk]}
                 </span>

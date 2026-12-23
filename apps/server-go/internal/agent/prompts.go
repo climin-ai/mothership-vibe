@@ -33,7 +33,11 @@ type PromptOptions struct {
 	QuestionCap int
 	// DecisionsLog is the formatted session decisions summary injected dynamically (VB-11).
 	DecisionsLog string
-	Now          time.Time
+	// Explain adds the VB-9 beginner explanation contract (short, plain
+	// words, one everyday analogy, offer a deeper version). The chat route
+	// forces read-only permissions for explain turns.
+	Explain bool
+	Now     time.Time
 }
 
 // vibeSummaryMarker is the fixed line the model ends a Vibe turn with so Go
@@ -74,6 +78,9 @@ func BuildSystemPrompt(opts PromptOptions) (string, string) {
 		}
 		chatDynamic.WriteString("Environment:\n")
 		chatDynamic.WriteString("- Current time (UTC): " + now.UTC().Format("2006-01-02 15:04") + "\n")
+		if opts.Explain {
+			chatDynamic.WriteString("\n" + explainPromptGuidance(false))
+		}
 		return static.String(), chatDynamic.String()
 	}
 
@@ -152,7 +159,7 @@ Do not ask the same thing twice. Use the decisions log.
 			dynamic.WriteString("- Maximum ask_user calls this run: " + strconv.Itoa(opts.QuestionCap) + "\n")
 		}
 	}
-	if strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe") {
+	if strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe") && !opts.Explain {
 		dynamic.WriteString("- In Vibe mode, phrase ask_user questions and options in plain words without jargon.\n")
 		// VB-4: new-idea interview and the /next PLAN.md format (the agent
 		// writes PLAN.md in the build turn after plan approval).
@@ -190,6 +197,10 @@ This turn proposes a plan. End your reply with exactly this block (valid JSON, o
 `)
 		}
 	}
+	if opts.Explain {
+		vibe := strings.EqualFold(strings.TrimSpace(opts.SessionKind), "vibe")
+		dynamic.WriteString("\n" + explainPromptGuidance(vibe))
+	}
 	if dl := strings.TrimSpace(opts.DecisionsLog); dl != "" {
 		dynamic.WriteString("\n" + dl + "\n")
 	}
@@ -199,6 +210,19 @@ This turn proposes a plan. End your reply with exactly this block (valid JSON, o
 		dynamic.WriteString("\n")
 	}
 	return static.String(), dynamic.String()
+}
+
+// explainPromptGuidance is the VB-9 explanation contract shared by every
+// session kind; Vibe adds the shared glossary words explicitly.
+func explainPromptGuidance(vibe bool) string {
+	var b strings.Builder
+	b.WriteString("Explanation mode (vibe.md VB-9): explain for a beginner in short, plain words. ")
+	b.WriteString("Start with what it does and why it matters, give one everyday analogy, and at the end offer a deeper explanation if the user wants one. ")
+	b.WriteString("Do not change files or run commands. Avoid jargon; if a technical term is unavoidable, explain it in a few words.\n")
+	if vibe {
+		b.WriteString("In Vibe mode never leave jargon unexplained — the shared glossary words commit, branch, dependency, port, build, sandbox, checkpoint, diff and shell are available as tooltips, and anything else technical needs a plain phrase next to it.\n")
+	}
+	return b.String()
 }
 
 // CombinedSystemPrompt joins the static and dynamic parts into one system

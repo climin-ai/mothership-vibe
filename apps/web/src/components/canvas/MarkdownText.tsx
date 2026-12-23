@@ -1,6 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { CodeBlock as BeuiCodeBlock, type CodeBlockStatus } from '@/components/agents/code-block';
 import { fenceLanguage } from '@/lib/code-language';
+import { GlossaryText } from '@/components/agents/glossary-text';
 import { usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import {
@@ -22,11 +23,14 @@ export function MarkdownText({
   className,
   streaming = false,
   onSendToDocument,
+  glossary = false,
 }: {
   text: string;
   className?: string;
   streaming?: boolean;
   onSendToDocument?: (markdown: string) => void;
+  /** VB-9: wrap shared glossary terms in tooltips (Vibe explanations). */
+  glossary?: boolean;
 }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
 
@@ -39,6 +43,7 @@ export function MarkdownText({
           index={index}
           streaming={streaming && index === blocks.length - 1}
           onSendToDocument={onSendToDocument}
+          glossary={glossary}
         />
       ))}
     </div>
@@ -50,11 +55,13 @@ function MarkdownBlockView({
   index,
   streaming = false,
   onSendToDocument,
+  glossary = false,
 }: {
   block: MarkdownBlock;
   index: number;
   streaming?: boolean;
   onSendToDocument?: (markdown: string) => void;
+  glossary?: boolean;
 }) {
   const prefix = `b${index}`;
 
@@ -67,18 +74,18 @@ function MarkdownBlockView({
             ? 'text-ui font-medium text-foreground'
             : 'text-body font-medium text-foreground';
       if (block.level === 1) {
-        return <h1 className={className}>{renderInline(block.children, `${prefix}-h`)}</h1>;
+        return <h1 className={className}>{renderInline(block.children, `${prefix}-h`, glossary)}</h1>;
       }
       if (block.level === 2) {
-        return <h2 className={className}>{renderInline(block.children, `${prefix}-h`)}</h2>;
+        return <h2 className={className}>{renderInline(block.children, `${prefix}-h`, glossary)}</h2>;
       }
-      return <h3 className={className}>{renderInline(block.children, `${prefix}-h`)}</h3>;
+      return <h3 className={className}>{renderInline(block.children, `${prefix}-h`, glossary)}</h3>;
     }
 
     case 'paragraph':
       return (
         <p className="whitespace-pre-wrap break-words text-body text-foreground">
-          {renderInline(block.children, `${prefix}-p`)}
+          {renderInline(block.children, `${prefix}-p`, glossary)}
         </p>
       );
 
@@ -99,7 +106,7 @@ function MarkdownBlockView({
       );
       const items = block.items.map((item, itemIndex) => (
         <li key={`${prefix}-li-${itemIndex}`} className="break-words">
-          {renderInline(item, `${prefix}-li-${itemIndex}`)}
+          {renderInline(item, `${prefix}-li-${itemIndex}`, glossary)}
         </li>
       ));
       return block.ordered ? (
@@ -126,7 +133,7 @@ function MarkdownBlockView({
                       alignClass(block.align[cellIndex]),
                     )}
                   >
-                    {renderInline(cell, `${prefix}-th-${cellIndex}`)}
+                    {renderInline(cell, `${prefix}-th-${cellIndex}`, glossary)}
                   </th>
                 ))}
               </tr>
@@ -142,7 +149,7 @@ function MarkdownBlockView({
                         alignClass(block.align[cellIndex]),
                       )}
                     >
-                      {renderInline(cell, `${prefix}-td-${rowIndex}-${cellIndex}`)}
+                      {renderInline(cell, `${prefix}-td-${rowIndex}-${cellIndex}`, glossary)}
                     </td>
                   ))}
                 </tr>
@@ -160,24 +167,28 @@ function alignClass(align: MarkdownAlign | undefined): string {
   return 'text-start';
 }
 
-function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
+function renderInline(nodes: MarkdownInline[], keyPrefix: string, glossary = false): ReactNode[] {
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`;
 
     if (node.type === 'text') {
-      return <Fragment key={key}>{node.text}</Fragment>;
+      return (
+        <Fragment key={key}>
+          {glossary ? <GlossaryText text={node.text} /> : node.text}
+        </Fragment>
+      );
     }
     if (node.type === 'bold') {
       return (
         <strong key={key} className="font-semibold text-foreground">
-          {renderInline(node.children, key)}
+          {renderInline(node.children, key, glossary)}
         </strong>
       );
     }
     if (node.type === 'italic') {
       return (
         <em key={key} className="italic">
-          {renderInline(node.children, key)}
+          {renderInline(node.children, key, glossary)}
         </em>
       );
     }

@@ -5,6 +5,10 @@ import {
   previewStartResponseSchema,
   previewStatusResponseSchema,
   previewStopResponseSchema,
+  shipAuditResponseSchema,
+  shipReviewSchema,
+  githubDevicePollSchema,
+  githubDeviceStartSchema,
 } from '@mothership/shared';
 import { getBootstrap } from '@/lib/bootstrap';
 import { ForceStreamParser, parseForceStreamEvent } from '@/lib/force-stream';
@@ -27,6 +31,11 @@ import type {
   PreviewStartResponse,
   PreviewStatusResponse,
   PreviewStopResponse,
+  ShipAuditInput,
+  ShipAuditResponse,
+  ShipReview,
+  GitHubDevicePoll,
+  GitHubDeviceStart,
 } from '@mothership/shared';
 
 /**
@@ -182,6 +191,46 @@ async function requestText(
   const match = /filename="([^"]+)"/.exec(disposition);
   return {
     text: await response.text(),
+    filename: match ? match[1]! : null,
+    contentType: response.headers.get('Content-Type') ?? '',
+  };
+}
+
+async function requestBlob(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ blob: Blob; filename: string | null; contentType: string }> {
+  const headers = new Headers(init.headers);
+  const boot = getBootstrap();
+  const base = boot?.apiBaseUrl ?? '';
+  if (boot?.token) headers.set('Authorization', `Bearer ${boot.token}`);
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), {
+      ...init,
+      headers,
+      credentials: base ? 'omit' : 'include',
+    });
+  } catch {
+    throw new ApiClientError(0, null, 'Could not reach the server.');
+  }
+  if (!response.ok) {
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      body = null;
+    }
+    throw new ApiClientError(
+      response.status,
+      body as ApiErrorBody | null,
+      `Request failed with status ${response.status}`,
+    );
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    blob: await response.blob(),
     filename: match ? match[1]! : null,
     contentType: response.headers.get('Content-Type') ?? '',
   };
@@ -622,10 +671,21 @@ export interface WorkspaceFileEntry {
 export interface CreatePullRequestInput {
   session_id?: string;
   snapshot_id: string;
-  branch_name: string;
-  commit_message: string;
-  pr_title: string;
+  branch_name?: string;
+  commit_message?: string;
+  pr_title?: string;
   pr_body?: string;
+  title?: string;
+  body?: string;
+  /** VB-5: typed confirmation needed to override a high-severity secret block. */
+  override_confirmation?: string;
+}
+
+/** VB-7: a downloaded workspace zip (/workspaces/{id}/export/zip). */
+export interface WorkspaceExportFile {
+  filename: string;
+  blob: Blob;
+  contentType: string;
 }
 
 export interface ShippedPullRequest {
@@ -1056,6 +1116,35 @@ export const api = {
       ),
     createPr: (id: string, input: CreatePullRequestInput) =>
       post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
+    /** VB-5: deterministic secret scan + new-dependency listing (docs/API.md §5.15). */
+    shipReview: async (id: string): Promise<ShipReview> =>
+      shipReviewSchema.parse(await get(`/workspaces/${encodeURIComponent(id)}/ship-review`)),
+    /** VB-5: read-only security-audit review turn (docs/API.md §5.16). */
+    shipAudit: async (id: string, input: ShipAuditInput = {}): Promise<ShipAuditResponse> =>
+      shipAuditResponseSchema.parse(
+        await post(`/workspaces/${encodeURIComponent(id)}/ship-review/audit`, input),
+      ),
+    /** VB-7: start GitHub's OAuth device flow (docs/API.md §5.17). */
+    githubDeviceStart: async (id: string): Promise<GitHubDeviceStart> =>
+      githubDeviceStartSchema.parse(
+        await post(`/workspaces/${encodeURIComponent(id)}/github/device`, {}),
+      ),
+    /** VB-7: poll the device flow; the token is stored on the workspace, never returned. */
+    githubDevicePoll: async (id: string): Promise<GitHubDevicePoll> =>
+      githubDevicePollSchema.parse(
+        await post(`/workspaces/${encodeURIComponent(id)}/github/device/poll`, {}),
+      ),
+    /** VB-7: download an archive of tracked files (no .git, .env* or ignored files). */
+    exportZip: async (id: string): Promise<WorkspaceExportFile> => {
+      const result = await requestBlob(`/workspaces/${encodeURIComponent(id)}/export/zip`, {
+        method: 'POST',
+      });
+      return {
+        filename: result.filename ?? `workspace-${id}.zip`,
+        blob: result.blob,
+        contentType: result.contentType || 'application/zip',
+      };
+    },
     /**
      * P2.10: the diff since a turn's pre-turn snapshot — what the turn changed
      * (docs/API.md §5.8, `turn_snapshot_id`). Lockfiles come back collapsed and

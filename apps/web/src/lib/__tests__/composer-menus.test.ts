@@ -62,6 +62,7 @@ describe('G2 slash commands', () => {
     expect(commands).toEqual([
       '/next',
       '/compact',
+      '/explain',
       '/diff',
       '/clear',
       '/build',

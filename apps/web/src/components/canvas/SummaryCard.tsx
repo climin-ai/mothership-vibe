@@ -1,26 +1,8 @@
 import { Check, Eye, Wrench } from '@neaticons/react';
-import { Tooltip } from '@/components/motion/tooltip';
-import { glossaryTerm } from '@/lib/glossary';
+import { GlossaryText } from '@/components/agents/glossary-text';
 import { cn } from '@/lib/utils';
 
-/** VB-1: a jargon word with its plain-language tooltip (glossary.ts). */
-export function GlossaryTerm({ term, className }: { term: string; className?: string }) {
-  const explanation = glossaryTerm(term);
-  if (!explanation) return <span className={className}>{term}</span>;
-  return (
-    <Tooltip content={explanation} side="top">
-      <span
-        tabIndex={0}
-        className={cn(
-          'cursor-help border-b border-dashed border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-          className,
-        )}
-      >
-        {term}
-      </span>
-    </Tooltip>
-  );
-}
+export { GlossaryTerm } from '@/components/agents/glossary-text';
 
 export interface VibeSummaryData {
   changed?: string;
@@ -64,7 +46,10 @@ export function SummaryCard({ summary, className }: { summary: VibeSummaryData; 
             <dt className="sr-only">{row.label}</dt>
             <dd className="min-w-0 flex-1">
               <span className="font-medium">{row.label}</span>
-              <span className="text-muted-foreground"> — {summary[row.key]}</span>
+              <span className="text-muted-foreground">
+                {' — '}
+                <GlossaryText text={summary[row.key] ?? ''} />
+              </span>
             </dd>
           </div>
         ))}

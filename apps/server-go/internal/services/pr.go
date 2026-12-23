@@ -50,6 +50,9 @@ type PRCreateInput struct {
 	CommitMessage string `json:"commit_message"`
 	PRTitle       string `json:"pr_title"`
 	PRBody        string `json:"pr_body"`
+	// VB-5: typed confirmation needed to override a high-severity secret
+	// block ("ship anyway").
+	OverrideConfirmation string `json:"override_confirmation"`
 }
 
 // PRDTO is the 201 body of POST /workspaces/{id}/pr and one row of
@@ -80,6 +83,10 @@ type PRService struct {
 	secrets   *secrets.Store
 	snapshots *SnapshotService
 
+	// Safety is the VB-5 ship-review gate; when set, high-severity secrets
+	// found in the reviewed diff block commit unless overridden with the
+	// typed confirmation phrase.
+	Safety *SafetyService
 	// GitHubAPIBase overrides the GitHub REST base URL (tests).
 	GitHubAPIBase string
 	// PushURL overrides the git push target (tests and live smoke runs point
@@ -244,7 +251,7 @@ func (s *PRService) Create(ctx context.Context, workspaceID string, in PRCreateI
 		row = pending
 	} else {
 		// --- Revalidate the reviewed snapshot against the working tree --------
-		review, _, targetTree, rverr := s.snapshots.reviewWithTrees(ctx, workspaceID, DiffOptions{})
+		review, baseTree, targetTree, rverr := s.snapshots.reviewWithTrees(ctx, workspaceID, DiffOptions{})
 		if rverr != nil {
 			return nil, rverr
 		}
@@ -257,6 +264,25 @@ func (s *PRService) Create(ctx context.Context, workspaceID string, in PRCreateI
 			return nil, serviceErrDetails(ErrConflict, validateDetails,
 				"This review is too large to ship. Remove some changes and refresh.")
 		}
+		// Protected files (.env*, .git, hooks.json, …) never ship: they are
+		// filtered out of the review diff, so they would otherwise bypass both
+		// the visible change list and the secret scan.
+		protectedPaths, perr := changedProtectedTreePaths(ctx, s.snapshots, repoRoot, baseTree, targetTree)
+		if perr != nil {
+			return nil, serviceErrDetails(ErrInternal, validateDetails,
+				"Could not verify the reviewed files: %s", perr.Error())
+		}
+		if len(protectedPaths) > 0 {
+			details := map[string]any{
+				"stage":     "safety_review",
+				"blocked":   true,
+				"retryable": false,
+				"reason":    "protected_path",
+				"protected": protectedPaths,
+			}
+			return nil, serviceErrDetails(ErrPolicyBlocked, details,
+				"This change includes a protected file (%s), which cannot be shipped. Remove it from the changes and add it to .gitignore, then try again.", protectedPaths[0])
+		}
 		if review.Clean {
 			return nil, serviceErrDetails(ErrConflict, validateDetails, "There are no changes to ship.")
 		}
@@ -266,6 +292,13 @@ func (s *PRService) Create(ctx context.Context, workspaceID string, in PRCreateI
 		if head := s.snapshots.head(ctx, repoRoot); head != review.Head {
 			return nil, serviceErrDetails(ErrConflict, validateDetails,
 				"HEAD has moved since this review. Refresh the review and try again.")
+		}
+
+		// --- VB-5 safety gate (Go decides the block) --------------------------
+		if s.Safety != nil {
+			if serr := s.Safety.checkForShip(ctx, workspaceID, repoRoot, review, baseTree, targetTree, in.OverrideConfirmation); serr != nil {
+				return nil, serr
+			}
 		}
 
 		var sessionID *string
@@ -284,14 +317,27 @@ func (s *PRService) Create(ctx context.Context, workspaceID string, in PRCreateI
 		}
 
 		title = strings.TrimSpace(firstNonEmpty(in.Title, in.PRTitle))
-		commitMessage := strings.TrimSpace(firstNonEmpty(in.CommitMessage, title))
+		commitMessage := strings.TrimSpace(in.CommitMessage)
+		body = strings.TrimSpace(firstNonEmpty(in.Body, in.PRBody))
+		if title == "" && commitMessage == "" {
+			// VB-7 Save and share: derive the plain message from the latest
+			// VB-1 summary instead of asking the user for commit copy.
+			derivedTitle, derivedBody, derivedCommit := s.plainShipCopy(ctx, workspaceID, sessionID, ws.Name)
+			title = derivedTitle
+			commitMessage = derivedCommit
+			if body == "" {
+				body = derivedBody
+			}
+		}
+		if commitMessage == "" {
+			commitMessage = title
+		}
 		if commitMessage == "" {
 			commitMessage = "chore: apply agent changes"
 		}
 		if title == "" {
 			title = commitMessage
 		}
-		body = strings.TrimSpace(firstNonEmpty(in.Body, in.PRBody))
 		branchName = strings.TrimSpace(in.BranchName)
 		if branchName == "" {
 			branchName = defaultPRBranch(ws)

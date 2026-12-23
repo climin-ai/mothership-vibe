@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -142,6 +143,68 @@ func listPRsHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newListResponse(items, next))
+	}
+}
+
+// POST /api/v1/workspaces/{id}/github/device (docs/API.md §5.17, VB-7)
+//
+// Starts GitHub's OAuth device flow. The access token is never returned; the
+// response carries only the user code, verification URL and timing, while the
+// device_code polling secret stays server-side.
+func githubDeviceStartHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.GitHubLogin == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "GitHub login service unavailable", nil)
+			return
+		}
+		start, err := deps.GitHubLogin.StartDevice(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, start)
+	}
+}
+
+// POST /api/v1/workspaces/{id}/github/device/poll (docs/API.md §5.18, VB-7)
+//
+// Polls GitHub once. On success the token is encrypted on the workspace and
+// the response is only { "status": "authorized" }.
+func githubDevicePollHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.GitHubLogin == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "GitHub login service unavailable", nil)
+			return
+		}
+		poll, err := deps.GitHubLogin.PollDevice(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, poll)
+	}
+}
+
+// POST /api/v1/workspaces/{id}/export/zip (docs/API.md §5.19, VB-7)
+//
+// Archives the tracked files (`git ls-files`) of the workspace, excluding
+// .git, every .env* file, symlinks and files outside the repository.
+func exportWorkspaceZipHandler(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc, ok := snapshotServiceOr503(w, deps)
+		if !ok {
+			return
+		}
+		exp, err := svc.ExportZip(r.Context(), chi.URLParam(r, "id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", exp.ContentType)
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exp.Filename))
+		w.Header().Set("Content-Length", strconv.Itoa(len(exp.Body)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(exp.Body)
 	}
 }
 

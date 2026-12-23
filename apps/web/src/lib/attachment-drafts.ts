@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_IMAGE_EXTENSIONS,
   ATTACHMENT_LIMITS,
   attachmentExtension,
   attachmentKindForName,
@@ -35,6 +36,8 @@ export interface DraftAttachment {
   error?: string;
   /** A pending upload can be aborted (session switch, remove). */
   abort?: () => void;
+  /** VB-10: the image was attached via "Match this design" (before/after preview). */
+  purpose?: 'design';
 }
 
 export interface DraftFileLike {
@@ -185,4 +188,70 @@ export function uploadErrorMessage(error: unknown): string {
 
 export function kindLabel(kind: AttachmentKind | null): string {
   return kind ? kindLabels[kind] : 'file';
+}
+
+// ---------------------------------------------------------------------------
+// VB-10 — Screenshot-to-UI ("Match this design")
+// ---------------------------------------------------------------------------
+
+/** File picker filter for the design screenshot (images only). */
+export const MATCH_DESIGN_ACCEPT = ATTACHMENT_IMAGE_EXTENSIONS.join(',');
+
+/** Prompt template set when the user picks a design screenshot. */
+export const MATCH_DESIGN_PROMPT = [
+  'Match this design. Rebuild the UI to match the attached screenshot as closely as possible — layout, spacing, typography, colours, borders and interactive states.',
+  "Reuse the project's existing components and design tokens, and keep the current behaviour working.",
+  'If a design or UI skill is available (for example a built-in FR-3 skill), use it.',
+  'Run the preview before and after so I can compare.',
+].join(' ');
+
+/** Keep what the user typed, then append the Match this design template once. */
+export function buildMatchDesignPrompt(existing: string): string {
+  const trimmed = existing.trim();
+  if (!trimmed) return MATCH_DESIGN_PROMPT;
+  if (trimmed.includes(MATCH_DESIGN_PROMPT)) return trimmed;
+  return `${trimmed}\n\n${MATCH_DESIGN_PROMPT}`;
+}
+
+/** Validate a Match this design screenshot (image kind + the normal limits). */
+export function validateMatchDesignFile(
+  file: DraftFileLike,
+  existing: DraftAttachment[],
+): DraftValidation {
+  const validation = validateDraftFile(file, existing);
+  if (validation.error) return validation;
+  if (validation.kind !== 'image') {
+    return {
+      ...validation,
+      error: 'Choose a PNG, JPG or WebP screenshot for Match this design',
+    };
+  }
+  return validation;
+}
+
+/** True when a sendable image draft is attached. */
+export function hasImageAttachment(drafts: DraftAttachment[]): boolean {
+  return drafts.some((draft) => draft.kind === 'image' && draft.status !== 'error');
+}
+
+/** Clear vision-gate sentence shown when an image is attached to a text-only model. */
+export function visionGateMessage(modelLabel: string): string {
+  const label = modelLabel.trim() || 'This model';
+  return `${label} cannot read images. Remove the image or switch to a vision model to send a screenshot.`;
+}
+
+export interface VisionModelCandidate {
+  id: string;
+  label: string;
+  supports_vision?: boolean;
+}
+
+/** Pick another model in the list that advertises vision support. */
+export function findVisionModel<T extends VisionModelCandidate>(
+  models: T[],
+  currentModelId: string | null,
+): T | null {
+  return (
+    models.find((model) => model.supports_vision === true && model.id !== currentModelId) ?? null
+  );
 }

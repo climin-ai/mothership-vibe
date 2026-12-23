@@ -9,6 +9,7 @@ mod notifications;
 mod supervisor;
 mod tray;
 
+use std::process::Stdio;
 use std::sync::Arc;
 
 use bootstrap::BootstrapInfo;
@@ -64,6 +65,52 @@ fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
 }
 
+/// Validates a URL the SPA asks the OS to open (VB-7 GitHub login): only
+/// http(s) URLs without whitespace or control characters are accepted.
+fn validate_external_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("URL is empty or too long".into());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("URL contains invalid characters".into());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err("Only http(s) URLs can be opened".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Opens an external http(s) URL in the user's default browser (GitHub device
+/// login verification page). The URL is passed as an argv argument, never
+/// through a shell.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let target = validate_external_url(&url)?;
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg(&target);
+        c
+    } else if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", &target]);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&target);
+        c
+    };
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let status = command
+        .status()
+        .map_err(|error| format!("Could not open the browser: {error}"))?;
+    if !status.success() {
+        return Err("Could not open the browser.".into());
+    }
+    Ok(())
+}
+
 fn main() {
     // `--version` / `-V` prints the package version and exits headless (used by
     // the release-workflows container smoke tests and packagers).
@@ -110,6 +157,7 @@ fn main() {
             window_toggle_maximize,
             window_close,
             window_start_dragging,
+            open_external,
             dialogs::pick_folder,
             notifications::vibe_notify,
         ])
@@ -122,4 +170,37 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn validate_external_url_allows_http_and_https() {
+        assert_eq!(
+            validate_external_url("https://github.com/login/device").unwrap(),
+            "https://github.com/login/device"
+        );
+        assert_eq!(
+            validate_external_url("http://127.0.0.1:47613/verify").unwrap(),
+            "http://127.0.0.1:47613/verify"
+        );
+    }
+
+    #[test]
+    fn validate_external_url_rejects_other_schemes_and_control_chars() {
+        for bad in [
+            "",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://github.com/a b",
+            "https://github.com/a\nhttps://evil.test",
+            "--argument",
+        ] {
+            if validate_external_url(bad).is_ok() {
+                panic!("expected invalid URL: {bad:?}");
+            }
+        }
+    }
 }

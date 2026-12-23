@@ -83,7 +83,7 @@ Per-provider API keys are **not** env vars: they are entered in Settings → Pro
 
 **Why we use it.** One-click **Commit & Open PR** creates a branch, pushes the reviewed snapshot and opens a GitHub PR; `GET /workspaces/{id}/prs` shows history (PRD §5.1 H2, docs/API.md §5.9–5.10).
 
-**Env variables.** None. The GitHub PAT is entered per workspace (Settings → Workspaces → PAT), encrypted (`workspaces.github_pat_encrypted`) with the keyring master key, and never returned.
+**Env variables.** `VIBE_GITHUB_CLIENT_ID` (inherited env; OAuth app client id for the device flow — empty disables device login and leaves the PAT path). The GitHub token is either obtained through the OAuth device flow (`POST /workspaces/{id}/github/device` + `/poll`, with `open_external` in the Rust shell opening the verification page) or pasted as a PAT; in both cases it is stored encrypted (`workspaces.github_pat_encrypted`) with the keyring master key and never returned or logged.
 
 **SDK / package.** None — Go `net/http` + JSON. Endpoints used: `POST https://api.github.com/repos/{owner}/{repo}/pulls`; push uses the `git` CLI (§2.3).
 
@@ -98,7 +98,8 @@ Per-provider API keys are **not** env vars: they are entered in Settings → Pro
 | `apps/server-go/internal/services/pr.go` | `PRProvider` interface + GitHub REST implementation: create PR, list PRs, error mapping, pending-PR recovery |
 | `apps/server-go/internal/services/diff.go` | Snapshot-bound review (`snapshot_id`), lockfile collapse, 250 KB cap |
 | `apps/server-go/internal/services/git.go` | Branch/commit/push via `git` CLI (token injected via env for the push process only) |
-| `apps/server-go/internal/httpapi/diff.routes.go` | `GET /workspaces/{id}/diff`, `POST /workspaces/{id}/pr`, `GET /workspaces/{id}/prs`, `POST /workspaces/{id}/revert` |
+| `apps/server-go/internal/services/github_login.go` | GitHub OAuth device flow (start/poll, encrypted workspace token, never returned/logged) |
+| `apps/server-go/internal/httpapi/diff.routes.go` | `GET /workspaces/{id}/diff`, `POST /workspaces/{id}/pr`, `GET /workspaces/{id}/prs`, `POST /workspaces/{id}/revert`, `POST /workspaces/{id}/github/device`, `POST .../github/device/poll`, `POST /workspaces/{id}/export/zip` |
 
 **Webhooks / retries / idempotency / errors**
 - **No inbound webhooks.** PR status (`open`/`merged`/`closed`) is stored at creation and refreshed on demand when PR history is fetched; no public listener exists (loopback-only app).

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Play, Refresh, Stop } from '@neaticons/react';
+import { AlertTriangle, Image, Lightbulb, Play, Refresh, Stop } from '@neaticons/react';
 import type {
   PreviewKind,
   PreviewRisk,
@@ -7,7 +7,10 @@ import type {
   PreviewStatusResponse,
 } from '@mothership/shared';
 import { api } from '@/lib/api';
+import { attachmentPreviewUrl } from '@/lib/attachments';
+import { useAttachmentBlobUrl } from '@/lib/attachment-blob';
 import { buildPreviewFixPrompt, isPreviewErrorLine } from '@/lib/preview';
+import { buildExplainErrorPrompt } from '@/lib/explain';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -64,7 +67,12 @@ export function PreviewPanel() {
     openSettings,
     refresh: refreshWorkspaces,
   } = useWorkspaceStore();
-  const { activeSession, setQueuedPrompt } = useSessionStore();
+  const { activeSession, setQueuedPrompt, setQueuedExplainPrompt, designAttachmentId } =
+    useSessionStore();
+  const { blobUrl: designBlobUrl } = useAttachmentBlobUrl(
+    designAttachmentId ?? '',
+    Boolean(designAttachmentId),
+  );
   const workspaceId = activeWorkspace?.id ?? null;
   // Only a session that belongs to this workspace can gate Vibe mode or
   // receive the "Fix this error" prompt.
@@ -80,6 +88,7 @@ export function PreviewPanel() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [frameKey, setFrameKey] = useState(0);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const seqRef = useRef(0);
   const busyRef = useRef(false);
@@ -96,6 +105,7 @@ export function PreviewPanel() {
     setLoadError(null);
     setActionError(null);
     setFrameKey(0);
+    setCompareOpen(false);
   }, [workspaceId]);
 
   const loadStatus = useCallback(async (): Promise<void> => {
@@ -209,6 +219,12 @@ export function PreviewPanel() {
     if (!logs.length || !previewSession) return;
     setQueuedPrompt(buildPreviewFixPrompt(logs));
     toast.success('Error sent to the agent.');
+  }
+
+  /** VB-9: explain the preview error in a read-only turn (no disk changes). */
+  function explainError(): void {
+    if (!logs.length || !previewSession) return;
+    setQueuedExplainPrompt(buildExplainErrorPrompt(logs));
   }
 
   if (!activeWorkspace) {
@@ -458,26 +474,71 @@ export function PreviewPanel() {
             >
               {preview.url}
             </a>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Reload preview"
-              title="Reload preview"
-              onClick={() => setFrameKey((current) => current + 1)}
-            >
-              <Refresh aria-hidden="true" className="size-3.5" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              {designAttachmentId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  data-compare-design
+                  aria-pressed={compareOpen}
+                  title="Compare the attached design with the live preview"
+                  onClick={() => setCompareOpen((current) => !current)}
+                >
+                  <Image aria-hidden="true" className="size-3" />
+                  <span>{compareOpen ? 'Live preview' : 'Before / after'}</span>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Reload preview"
+                title="Reload preview"
+                onClick={() => setFrameKey((current) => current + 1)}
+              >
+                <Refresh aria-hidden="true" className="size-3.5" />
+              </Button>
+            </div>
           </div>
-          <iframe
-            key={`${preview.url}-${frameKey}`}
-            data-preview-iframe
-            title={`App preview: ${activeWorkspace.name}`}
-            src={preview.url}
-            sandbox={PREVIEW_FRAME_SANDBOX}
-            referrerPolicy="no-referrer"
-            className="h-80 min-h-64 w-full rounded-md border border-border bg-background"
-          />
+          {compareOpen && designAttachmentId ? (
+            <div data-before-after className="grid gap-2 @[420px]:grid-cols-2">
+              <figure className="flex min-w-0 flex-col gap-1">
+                <figcaption className="text-micro text-muted-foreground">
+                  Before · design reference
+                </figcaption>
+                <img
+                  src={designBlobUrl ?? attachmentPreviewUrl(designAttachmentId)}
+                  alt="Design reference screenshot"
+                  className="max-h-80 w-full rounded-md border border-border bg-background object-contain"
+                />
+              </figure>
+              <figure className="flex min-w-0 flex-col gap-1">
+                <figcaption className="text-micro text-muted-foreground">
+                  After · live preview
+                </figcaption>
+                <iframe
+                  key={`${preview.url}-${frameKey}`}
+                  data-preview-iframe
+                  title={`App preview: ${activeWorkspace.name}`}
+                  src={preview.url}
+                  sandbox={PREVIEW_FRAME_SANDBOX}
+                  referrerPolicy="no-referrer"
+                  className="h-80 min-h-64 w-full rounded-md border border-border bg-background"
+                />
+              </figure>
+            </div>
+          ) : (
+            <iframe
+              key={`${preview.url}-${frameKey}`}
+              data-preview-iframe
+              title={`App preview: ${activeWorkspace.name}`}
+              src={preview.url}
+              sandbox={PREVIEW_FRAME_SANDBOX}
+              referrerPolicy="no-referrer"
+              className="h-80 min-h-64 w-full rounded-md border border-border bg-background"
+            />
+          )}
         </div>
       ) : null}
 
@@ -522,24 +583,44 @@ export function PreviewPanel() {
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-micro text-muted-foreground">Logs</h4>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-fix-error
-            disabled={!previewSession || logs.length === 0 || !hasErrorSignal}
-            title={
-              !previewSession
-                ? 'Open a session in this workspace to send the error to the agent'
-                : logs.length === 0
-                  ? 'No logs to send yet'
-                  : undefined
-            }
-            onClick={fixError}
-          >
-            <AlertTriangle aria-hidden="true" className="size-3" />
-            <span>Fix this error</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-explain-error
+              disabled={!previewSession || logs.length === 0}
+              title={
+                !previewSession
+                  ? 'Open a session in this workspace to explain the error'
+                  : logs.length === 0
+                    ? 'No logs to explain yet'
+                    : 'Explain this error in plain words (read-only)'
+              }
+              onClick={explainError}
+            >
+              <Lightbulb aria-hidden="true" className="size-3" />
+              <span>Explain this error</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-fix-error
+              disabled={!previewSession || logs.length === 0 || !hasErrorSignal}
+              title={
+                !previewSession
+                  ? 'Open a session in this workspace to send the error to the agent'
+                  : logs.length === 0
+                    ? 'No logs to send yet'
+                    : undefined
+              }
+              onClick={fixError}
+            >
+              <AlertTriangle aria-hidden="true" className="size-3" />
+              <span>Fix this error</span>
+            </Button>
+          </div>
         </div>
         <div
           ref={logsRef}

@@ -93,6 +93,7 @@ type chatTestEnv struct {
 	snapshots   *services.SnapshotService
 	prs         *services.PRService
 	attachments *services.AttachmentsService
+	githubLogin *services.GitHubLoginService
 	dataDir     string
 }
 
@@ -151,6 +152,8 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		snapshotSvc = services.NewSnapshotService(q)
 	}
 	prSvc := services.NewPRService(q, store, snapshotSvc)
+	prSvc.Safety = chatDeps.Safety
+	githubLogin := services.NewGitHubLoginService(q, workspaceSvc)
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
@@ -159,8 +162,10 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		PRs:         prSvc,
 		Attachments: attachmentSvc,
 		Plans:       chatDeps.Plans,
+		Safety:      chatDeps.Safety,
+		GitHubLogin: githubLogin,
 	})
-	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc, attachments: attachmentSvc, dataDir: dataDir}
+	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc, attachments: attachmentSvc, githubLogin: githubLogin, dataDir: dataDir}
 }
 
 func (e *chatTestEnv) setupSession(t *testing.T, baseURL string, kind string) (sessionID, workspaceID string) {

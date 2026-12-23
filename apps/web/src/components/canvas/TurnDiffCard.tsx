@@ -20,6 +20,7 @@ import {
   type TurnSnapshotInfo,
 } from '@/lib/diff-review';
 import { usePreferences } from '@/lib/preferences';
+import { buildExplainDiffPrompt } from '@/lib/explain';
 import { cn } from '@/lib/utils';
 
 /**
@@ -38,6 +39,8 @@ export interface TurnDiffCardProps {
   onReverted?: (result: RevertTurnResult) => void;
   /** VB-1: Vibe mode shows the plain file summary first; code is a toggle. */
   vibeMode?: boolean;
+  /** VB-9: queue an explanation turn for this diff (read-only). */
+  onExplain?: (prompt: string) => void;
 }
 
 function turnDiffErrorMessage(caught: unknown): string {
@@ -88,7 +91,13 @@ function TurnDiffFileRow({ file }: { file: TurnDiffFile }) {
   );
 }
 
-export function TurnDiffCard({ workspaceId, info, onReverted, vibeMode = false }: TurnDiffCardProps) {
+export function TurnDiffCard({
+  workspaceId,
+  info,
+  onReverted,
+  vibeMode = false,
+  onExplain,
+}: TurnDiffCardProps) {
   const [diff, setDiff] = useState<TurnDiffResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -173,6 +182,34 @@ export function TurnDiffCard({ workspaceId, info, onReverted, vibeMode = false }
         ) : null}
 
         <span className="flex-1" />
+
+        {diff && !diff.clean && changedFiles.length > 0 ? (
+          <button
+            type="button"
+            data-explain-diff
+            disabled={!onExplain || loading}
+            onClick={() =>
+              onExplain?.(
+                buildExplainDiffPrompt(
+                  changedFiles.map((file) => ({
+                    path: file.path,
+                    additions: file.additions,
+                    deletions: file.deletions,
+                    status: file.status,
+                  })),
+                ),
+              )
+            }
+            title={
+              !onExplain
+                ? 'Start a session before explaining changes'
+                : 'Explain this change in plain words (read-only)'
+            }
+            className="shrink-0 rounded-md px-2 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Explain
+          </button>
+        ) : null}
 
         {revertable ? (
           <button

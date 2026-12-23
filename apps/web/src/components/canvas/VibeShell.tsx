@@ -17,8 +17,8 @@ import { cn } from '@/lib/utils';
  * VB-0: the Vibe shell's guided stepper (vibe.md — Idea, Plan, Build,
  * Preview, Ship) with the "Open in Code mode" escape hatch. The current step
  * derives from the session's own state (first prompt, plan approval, mode);
- * Preview opens the inspector's live preview (VB-3) and Ship stays upcoming
- * until VB-5 lands.
+ * Preview opens the inspector's live preview (VB-3); Ship's "Ready to ship?"
+ * checklist (VB-5) lives under the steps.
  */
 export type VibeStep = 'idea' | 'plan' | 'build' | 'preview' | 'ship';
 
@@ -45,6 +45,8 @@ const STEP_META: Record<
 export interface VibeShellProps {
   step: VibeStep;
   planApproved: boolean;
+  /** VB-2: a proposed plan is ready to approve (hides the coarse fallback). */
+  canApprovePlan?: boolean;
   streaming: boolean;
   /** Approves the plan and moves to Build (Go: POST /sessions/{id}/plan/approve). */
   onApprovePlan: () => void;
@@ -72,6 +74,7 @@ export interface VibeShellProps {
 export function VibeShell({
   step,
   planApproved,
+  canApprovePlan = false,
   streaming,
   onApprovePlan,
   onOpenInCode,
@@ -88,7 +91,7 @@ export function VibeShell({
     label: string;
     detail: string;
     icon: typeof Lightbulb;
-    state: 'done' | 'active' | 'todo' | 'later';
+    state: 'done' | 'active' | 'todo';
   }> = [
     (() => {
       const meta = STEP_META.idea;
@@ -140,7 +143,7 @@ export function VibeShell({
       label: 'Ship',
       detail: 'Safety review before anything leaves',
       icon: Send,
-      state: 'later',
+      state: 'todo',
     },
   ];
 
@@ -157,19 +160,17 @@ export function VibeShell({
             entry.state === 'active'
               ? 'border-primary-border bg-primary-surface'
               : 'border-border bg-card',
-            entry.state === 'later' && 'opacity-60',
           );
           const content = (
             <>
               <span
                 aria-hidden="true"
                 className={cn(
-                  'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-medium',
+                  'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-micro leading-none font-medium',
                   entry.state === 'done' && 'border-success-border bg-success-bg text-success-text',
                   entry.state === 'active' &&
                     'border-primary-border bg-primary text-primary-foreground',
                   entry.state === 'todo' && 'border-border bg-muted text-muted-foreground',
-                  entry.state === 'later' && 'border-border bg-muted text-muted-foreground',
                 )}
               >
                 {entry.state === 'done' ? (
@@ -186,13 +187,8 @@ export function VibeShell({
                       Approved
                     </span>
                   ) : null}
-                  {entry.state === 'later' ? (
-                    <span className="rounded border border-border bg-muted px-1.5 py-px text-micro font-normal text-muted-foreground">
-                      Coming soon
-                    </span>
-                  ) : null}
                 </span>
-                <span className="block truncate text-micro text-muted-foreground">
+                <span className="block text-micro leading-snug text-muted-foreground">
                   {entry.detail}
                 </span>
               </span>
@@ -256,7 +252,7 @@ export function VibeShell({
             </div>
           </div>
         ) : null}
-        {step === 'plan' && !planApproved ? (
+        {step === 'plan' && !planApproved && canApprovePlan ? (
           <Button type="button" size="sm" disabled={streaming} onClick={onApprovePlan}>
             <Check aria-hidden="true" className="size-4" />
             <span>Approve plan &amp; build</span>

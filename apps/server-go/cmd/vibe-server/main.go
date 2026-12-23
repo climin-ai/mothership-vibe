@@ -194,7 +194,11 @@ func run() error {
 	snapshotSvc := services.NewSnapshotService(queries)
 	previewSvc := services.NewPreviewService(queries, settingsSvc, registry)
 	plansSvc.SetSnapshots(snapshotSvc)
+	safetySvc := services.NewSafetyService(queries, snapshotSvc)
+	githubLoginSvc := services.NewGitHubLoginService(queries, workspaceSvc)
+	githubLoginSvc.ClientID = cfg.GitHubClientID
 	prSvc := services.NewPRService(queries, secretStore, snapshotSvc)
+	prSvc.Safety = safetySvc
 	prSvc.GitHubAPIBase = cfg.GitHubAPIBase
 	prSvc.PushURL = cfg.GitHubPushURL
 	attachmentSvc := services.NewAttachmentsService(queries, cfg.DataDir)
@@ -276,6 +280,7 @@ func run() error {
 		Sessions:     sessionSvc,
 		Plans:        plansSvc,
 		Questions:    questionsSvc,
+		Safety:       safetySvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -320,6 +325,8 @@ func run() error {
 		Plans:               plansSvc,
 		Questions:           questionsSvc,
 		Preview:             previewSvc,
+		Safety:              safetySvc,
+		GitHubLogin:         githubLoginSvc,
 	})
 	server := &http.Server{
 		Handler:           router,

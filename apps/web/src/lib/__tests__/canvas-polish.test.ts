@@ -37,7 +37,7 @@ describe('canvas polish — one width, aligned composer, per-turn changes', () =
     // The canvas shows per-turn change cards only; the working-tree diff and
     // its Discard action live in the inspector Files tab.
     expect(workspace).not.toContain('<DiffViewerCard');
-    expect(filesPanel).toContain('<DiffViewerCard />');
+    expect(filesPanel).toContain('<DiffViewerCard');
   });
 
   it('renders the response action row: copy, fork, rating and time', () => {

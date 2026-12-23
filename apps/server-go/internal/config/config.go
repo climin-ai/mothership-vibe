@@ -53,6 +53,10 @@ type Config struct {
 	// default empty = canonical https://github.com/<owner>/<repo>.git). Tests
 	// and live smoke runs point it at a local bare repository.
 	GitHubPushURL string
+	// GitHubClientID is the OAuth app client id for the GitHub device login
+	// (VIBE_GITHUB_CLIENT_ID, optional; empty disables device login and keeps
+	// the personal-access-token path).
+	GitHubClientID string
 	// AutomationURL and AutomationToken point at the Python automation sidecar
 	// (VIBE_AUTOMATION_URL / VIBE_AUTOMATION_TOKEN, loopback only). Both empty
 	// means the automation routes answer 503.
@@ -186,6 +190,9 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			return nil, fmt.Errorf("VIBE_GITHUB_API_BASE: must be an http(s) URL, got %q", v)
 		}
 		cfg.GitHubAPIBase = strings.TrimRight(raw, "/")
+	}
+	if v, ok := lookup("VIBE_GITHUB_CLIENT_ID"); ok {
+		cfg.GitHubClientID = strings.TrimSpace(v)
 	}
 	if v, ok := lookup("VIBE_GITHUB_PUSH_URL"); ok && strings.TrimSpace(v) != "" {
 		raw := strings.TrimSpace(v)

@@ -17,11 +17,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ArrowUp, ChevronDown, Sparkles, Plus, Stop } from '@neaticons/react';
+import { ArrowUp, ChevronDown, Image, Sparkles, Plus, Stop } from '@neaticons/react';
 import { BorderBeam } from 'border-beam';
 import { MetalFx, useMetalBend } from 'metal-fx';
 import {
   getContextLimit,
+  isVisionSupported,
   REASONING_EFFORT_LABELS,
   SESSION_MODE_LABELS,
   type PermissionMode,
@@ -33,6 +34,7 @@ import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
 import { api } from '@/lib/api';
 import { subscribeSettingsChanged } from '@/lib/settings-sync';
 import { visibleCodeModes } from '@/lib/next-slice';
+import { fallbackModelOptions } from '@/lib/model-filters';
 import {
   filterFileMentions,
   filterSlashCommands,
@@ -61,7 +63,12 @@ import { ForceLaunchRow } from '@/components/composer/ForceLaunchRow';
 import { ATTACHMENT_ACCEPT, pastedImageName, renamedFile } from '@/lib/attachments';
 import {
   attachmentsBlockReason,
+  buildMatchDesignPrompt,
+  findVisionModel,
+  hasImageAttachment,
   hasReadyAttachments,
+  MATCH_DESIGN_ACCEPT,
+  visionGateMessage,
   type DraftAttachment,
 } from '@/lib/attachment-drafts';
 
@@ -125,8 +132,8 @@ interface FloatingComposerProps {
   failed: boolean;
   /** F5: the draft attachments for the active session. */
   drafts?: DraftAttachment[];
-  /** F5: picked, dropped or pasted files to upload. */
-  onAddFiles?: (files: File[]) => void;
+  /** F5/VB-10: picked, dropped or pasted files to upload (design purpose for Match this design). */
+  onAddFiles?: (files: File[], options?: { purpose?: 'design' }) => void;
   onRemoveAttachment?: (localId: string) => void;
   onRetryAttachment?: (localId: string) => void;
   /** P5.7: Force launch row (worker stepper, budgets) shown in Force mode. */
@@ -259,7 +266,7 @@ export function FloatingComposer({
   force,
 }: FloatingComposerProps) {
   const { telemetry, telemetryLoaded, telemetryLoading, refreshTelemetry } = useInspectorStore();
-  const { selectedProvider, selectedModelId } = useSessionStore();
+  const { selectedProvider, selectedModelId, selectModel } = useSessionStore();
 
   // The meter is always visible, so the composer needs the run telemetry even
   // when the inspector has never been opened: fetch it once (the store caches).
@@ -282,6 +289,21 @@ export function FloatingComposer({
   const liveModel = catalog?.id === providerId
     ? catalog.data.find((item) => item.id === selectedModelId)
     : undefined;
+  // VB-10 vision gate: live `/models` list wins; the shared static catalog is
+  // the fail-closed fallback (unknown/custom models cannot accept images).
+  const modelOptions = catalog?.id === providerId
+    ? catalog.data
+    : selectedProvider
+      ? fallbackModelOptions(selectedProvider)
+      : [];
+  const visionSupported = liveModel?.supports_vision ??
+    (selectedProvider && selectedModelId
+      ? isVisionSupported(selectedProvider.slug, selectedModelId)
+      : false);
+  const imageAttached = hasImageAttachment(drafts);
+  const visionBlocked = imageAttached && !visionSupported;
+  const visionCandidate = findVisionModel(modelOptions, selectedModelId);
+  const modelName = liveModel?.label ?? modelLabel;
   const lastRun = latestCompletedRun(telemetry?.runs);
   const sameModel = lastRun?.model_id === selectedModelId &&
     (!lastRun?.provider_id || lastRun.provider_id === providerId);
@@ -315,6 +337,7 @@ export function FloatingComposer({
     [],
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const designInputRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
@@ -435,9 +458,11 @@ export function FloatingComposer({
   );
   const slashMatches = useMemo(() => {
     const commands = slash ? filterSlashCommands(slash.query, hasPlanMd) : [];
-    return chatMode
-      ? commands.filter((command) => command.command === '/compact' || command.command === '/clear')
-      : commands;
+    if (!chatMode) return commands;
+    const chatCommands = commands.filter(
+      (command) => command.command === '/compact' || command.command === '/clear',
+    );
+    return [...chatCommands, ...commands.filter((command) => command.command === '/explain')];
   }, [slash, chatMode, hasPlanMd]);
   const menuKind: 'file' | 'slash' | null = menuDismissed
     ? null
@@ -494,7 +519,8 @@ export function FloatingComposer({
     !disabled &&
     !streaming &&
     !attachmentBlock &&
-    !forceBlocked;
+    !forceBlocked &&
+    !visionBlocked;
 
   const attachmentsDisabled = disabled || streaming || forceMode;
 
@@ -542,6 +568,15 @@ export function FloatingComposer({
       setSlashCompleted(completed);
       previousValueRef.current = completed;
       onChange(completed);
+    } else if (command.action === 'explain') {
+      // VB-9: prefill the command so the user can type a file path or paste
+      // an error after it; submitting /explain sends a read-only explain turn.
+      const next = '/explain ';
+      pendingCaretRef.current = next.length;
+      setCaret(next.length);
+      setSlashCompleted(next);
+      previousValueRef.current = next;
+      onChange(next);
     } else {
       setSlashCompleted(null);
       setCaret(0);
@@ -616,6 +651,24 @@ export function FloatingComposer({
     onAddFiles(Array.from(files));
   }
 
+  /** VB-10: attach the chosen design screenshot and set the prompt template. */
+  function pickDesignFile(files: FileList | null): void {
+    if (!files || files.length === 0 || !onAddFiles) return;
+    const file = files[0];
+    if (!file) return;
+    onAddFiles([file], { purpose: 'design' });
+    onChange(buildMatchDesignPrompt(value));
+    textareaRef.current?.focus();
+  }
+
+  function switchToVisionModel(): void {
+    if (visionCandidate && selectedProvider) {
+      selectModel(selectedProvider.id, visionCandidate.id);
+      return;
+    }
+    if (modelChipRef.current) onOpenProviderModal(modelChipRef.current);
+  }
+
   /** F5: drop is scoped to the composer; anything dropped outside is ignored. */
   function handleDragEnter(event: DragEvent<HTMLFormElement>): void {
     if (attachmentsDisabled || !onAddFiles) return;
@@ -682,6 +735,25 @@ export function FloatingComposer({
             className="rounded-md border border-primary-border px-2.5 py-1 text-ui font-medium text-primary-text transition-colors duration-150 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Add key
+          </button>
+        </div>
+      ) : null}
+      {visionBlocked ? (
+        <div
+          data-vision-gate
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-ui text-warning-text"
+        >
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            {visionGateMessage(modelName)}
+          </span>
+          <button
+            type="button"
+            data-switch-vision-model
+            onClick={switchToVisionModel}
+            className="shrink-0 rounded-md border border-warning-border bg-card px-2.5 py-1 text-ui font-medium text-warning-text transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {visionCandidate ? `Switch to ${visionCandidate.label}` : 'Choose a vision model'}
           </button>
         </div>
       ) : null}
@@ -886,6 +958,36 @@ export function FloatingComposer({
             >
               <Plus aria-hidden="true" className="h-4 w-4" />
             </button>
+
+            {!chatMode ? (
+              <>
+                <input
+                  ref={designInputRef}
+                  type="file"
+                  accept={MATCH_DESIGN_ACCEPT}
+                  className="sr-only"
+                  aria-label="Choose a design screenshot"
+                  tabIndex={-1}
+                  disabled={attachmentsDisabled || !onAddFiles}
+                  onChange={(event) => {
+                    pickDesignFile(event.target.files);
+                    event.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  data-match-design
+                  aria-label="Match this design"
+                  title="Attach a screenshot and set a prompt to match it"
+                  disabled={attachmentsDisabled || !onAddFiles}
+                  onClick={() => designInputRef.current?.click()}
+                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border px-3 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Image aria-hidden="true" className="h-4 w-4" />
+                  <span className="hidden sm:inline">Match this design</span>
+                </button>
+              </>
+            ) : null}
 
             {!chatMode && vibeMode ? (
               <span

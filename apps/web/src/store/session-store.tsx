@@ -66,6 +66,13 @@ interface SessionStoreValue {
   /** Session that created the queued prompt, so it cannot run in another session. */
   queuedPromptSessionId: string | null;
   setQueuedPrompt: (prompt: string | null) => void;
+  /** VB-9: "Explain this" prompt queued from a file, error or diff action. */
+  queuedExplainPrompt: string | null;
+  queuedExplainSessionId: string | null;
+  setQueuedExplainPrompt: (prompt: string | null) => void;
+  /** VB-10: the attached design screenshot for the before/after preview comparison. */
+  designAttachmentId: string | null;
+  setDesignAttachmentId: (id: string | null) => void;
   setSessionQuery: (query: string) => void;
   setProviderModalOpen: (open: boolean) => void;
   openProviderModal: (trigger?: HTMLElement | null) => void;
@@ -202,6 +209,11 @@ export function SessionProvider({
     prompt: string;
     sessionId: string | null;
   } | null>(null);
+  const [queuedExplainState, setQueuedExplainState] = useState<{
+    prompt: string;
+    sessionId: string | null;
+  } | null>(null);
+  const [designAttachmentId, setDesignAttachmentId] = useState<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   activeSessionIdRef.current = activeSessionId;
   const openTabIdsRef = useRef<string[]>([]);
@@ -242,9 +254,15 @@ export function SessionProvider({
 
   const queuedPrompt = queuedPromptState?.prompt ?? null;
   const queuedPromptSessionId = queuedPromptState?.sessionId ?? null;
+  const queuedExplainPrompt = queuedExplainState?.prompt ?? null;
+  const queuedExplainSessionId = queuedExplainState?.sessionId ?? null;
 
   const setQueuedPrompt = useCallback((prompt: string | null) => {
     setQueuedPromptState(prompt ? { prompt, sessionId: activeSessionIdRef.current } : null);
+  }, []);
+
+  const setQueuedExplainPrompt = useCallback((prompt: string | null) => {
+    setQueuedExplainState(prompt ? { prompt, sessionId: activeSessionIdRef.current } : null);
   }, []);
 
   // A queued action must never survive a session switch and fire in another thread.
@@ -253,6 +271,10 @@ export function SessionProvider({
     setQueuedPromptState((current) =>
       current && current.sessionId === activeSessionId ? current : null,
     );
+    setQueuedExplainState((current) =>
+      current && current.sessionId === activeSessionId ? current : null,
+    );
+    setDesignAttachmentId(null);
   }, [activeSessionId]);
 
   const handleFailure = useCallback(
@@ -794,6 +816,11 @@ export function SessionProvider({
       queuedPrompt,
       queuedPromptSessionId,
       setQueuedPrompt,
+      queuedExplainPrompt,
+      queuedExplainSessionId,
+      setQueuedExplainPrompt,
+      designAttachmentId,
+      setDesignAttachmentId,
       setSessionQuery,
       setProviderModalOpen,
       setReasoningEffort,
@@ -845,6 +872,11 @@ export function SessionProvider({
       queuedPrompt,
       queuedPromptSessionId,
       setQueuedPrompt,
+      queuedExplainPrompt,
+      queuedExplainSessionId,
+      setQueuedExplainPrompt,
+      designAttachmentId,
+      setDesignAttachmentId,
       selectModel,
       selectProvider,
       persistSelection,

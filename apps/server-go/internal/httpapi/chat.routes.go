@@ -55,6 +55,8 @@ type ChatDeps struct {
 	// Sessions, when set, supplies the continuation SessionDTO returned by
 	// POST /sessions/{id}/compact.
 	Sessions *services.SessionService
+	// Safety runs the VB-5 ship-review scan/audit (nil → audit route errors).
+	Safety *services.SafetyService
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -130,14 +132,17 @@ type uiMessage struct {
 }
 
 type chatRequestBody struct {
-	SessionID       string      `json:"session_id"`
-	WorkspaceID     *string     `json:"workspace_id"`
-	ProviderID      *string     `json:"provider_id"`
-	ModelID         *string     `json:"model_id"`
-	Mode            *string     `json:"mode"`
-	ReasoningEffort *string     `json:"reasoning_effort"`
-	PermissionMode  *string     `json:"permission_mode"`
-	Messages        []uiMessage `json:"messages"`
+	SessionID       string  `json:"session_id"`
+	WorkspaceID     *string `json:"workspace_id"`
+	ProviderID      *string `json:"provider_id"`
+	ModelID         *string `json:"model_id"`
+	Mode            *string `json:"mode"`
+	ReasoningEffort *string `json:"reasoning_effort"`
+	PermissionMode  *string `json:"permission_mode"`
+	// VB-9 Explain mode: forces this turn to read_only (Go decides) and adds
+	// the beginner explanation contract to the dynamic system prompt.
+	Explain  bool        `json:"explain"`
+	Messages []uiMessage `json:"messages"`
 }
 
 // storedPart is one UIMessage part stored in messages.parts_json for
@@ -510,6 +515,12 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Vibe rule 1: folder jail only, whatever the request says.
 		permission = "folder_jail"
 	}
+	if body.Explain {
+		// VB-9: Explain mode always runs read-only in Go — the model cannot
+		// write files or run commands for an explain turn, whatever the
+		// session, mode or requested permission.
+		permission = string(policy.ModeReadOnly)
+	}
 	effort := session.ReasoningEffort
 	if body.ReasoningEffort != nil && strings.TrimSpace(*body.ReasoningEffort) != "" {
 		effort = strings.TrimSpace(*body.ReasoningEffort)
@@ -699,12 +710,13 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		AskLevel:       askLevel,
 		QuestionCap:    questionCap,
 		DecisionsLog:   decisionsLog,
+		Explain:        body.Explain,
 		Now:            time.Now(),
 	})
 	systemPrompt := agent.CombinedSystemPrompt(staticPrompt, dynamicPrompt)
 	// VB-2: an approved plan rides the dynamic prompt with step progress, so
 	// build turns follow it step by step.
-	if h.deps.Plans != nil {
+	if h.deps.Plans != nil && !body.Explain {
 		if approvedPlan, planErr := h.deps.Plans.ApprovedPlan(ctx, session.ID); planErr == nil && approvedPlan != nil {
 			systemPrompt += h.deps.Plans.InjectApprovedPrompt(approvedPlan)
 		}
@@ -1010,7 +1022,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// tree + index before any hook or model call. Capture failures are logged
 	// and never block the run (revert is then simply unavailable for the turn).
 	var onTurnStart func(context.Context)
-	if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo {
+	if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo && !body.Explain {
 		ctx = h.deps.Snapshots.WithCommandCheckpoints(ctx, workspace.ID, session.ID, "")
 		onTurnStart = func(callCtx context.Context) {
 			if _, serr := h.deps.Snapshots.CaptureTurn(callCtx, workspace.ID, session.ID, runID, promptText); serr != nil {

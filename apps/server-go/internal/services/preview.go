@@ -440,6 +440,19 @@ func (s *PreviewService) Start(ctx context.Context, workspaceID string, in Previ
 		}
 		requireSandbox = sess.Kind == "vibe"
 	}
+	// Vibe rule 6 (vibe.md VB-3/VB-0): a Vibe workspace may not run an app
+	// command without an active sandbox layer. The mode lives on sessions, so
+	// check the workspace too — omitting session_id (or naming a Code session)
+	// must not bypass the requirement from a Vibe workspace.
+	if !requireSandbox {
+		vibeSessions, _, lerr := s.q.ListSessions(ctx, db.ListParams{Limit: 1}, db.SessionFilter{
+			WorkspaceID: workspaceID,
+			Kind:        "vibe",
+		})
+		if lerr != nil || len(vibeSessions) > 0 {
+			requireSandbox = true
+		}
+	}
 
 	root, err := tools.CanonicalRoot(ws.LocalPath)
 	if err != nil {

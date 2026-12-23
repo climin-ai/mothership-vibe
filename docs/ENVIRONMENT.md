@@ -42,6 +42,7 @@ The complete environment-variable reference (mirrors `ARCHITECTURE.md` §6.2). R
 | `VIBE_SHELL_TIMEOUT_SECONDS` | `60` | Per-call shell timeout seed (1–600; Settings overrides) |
 | `VIBE_SANDBOX_MODE` | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, `bwrap`; `auto`/`bwrap` fail closed without bwrap; engaged layers reported by `GET /system` |
 | `VIBE_GITHUB_API_BASE` | `https://api.github.com` | GitHub REST base URL for the PR shipper (tests/smoke point it at a local fake) |
+| `VIBE_GITHUB_CLIENT_ID` | unset | OAuth app client id for the GitHub device login (VB-7); empty disables device login (422) and keeps the personal-access-token path usable |
 | `VIBE_GITHUB_PUSH_URL` | unset | Overrides the PR push target (default: canonical `https://github.com/<owner>/<repo>.git`; `url.*.insteadOf` rewrites are refused) |
 
 ## Python sidecar (`vibe-automation`)

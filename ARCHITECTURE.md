@@ -498,6 +498,7 @@ No telemetry, no analytics, no vendor login. Everything else stays on the machin
 | `VIBE_SHELL_TIMEOUT_SECONDS` | Go (inherited env) / Settings | `60` | Per-call shell timeout (1–600) |
 | `VIBE_SANDBOX_MODE` | Go (inherited env) / Settings | `auto` | `auto` (bwrap+Landlock+seccomp when available), `off`, or `bwrap`; `auto`/`bwrap` fail closed when bwrap is missing; engaged layers reported by `GET /system` as `shell.layers`. The bwrap sandbox has no network namespace (`--unshare-net`), a private tmpfs `/tmp`, and masks protected workspace paths (`.git/hooks`, `.git/config`, `.env*`, `.envrc`, `.gitconfig`, `hooks.json`) read-only |
 | `VIBE_GITHUB_API_BASE` | Go (inherited env) | `https://api.github.com` | GitHub REST base URL for the PR shipper; tests and live smoke point it at a local fake GitHub server |
+| `VIBE_GITHUB_CLIENT_ID` | Go (inherited env) | unset | OAuth app client id for the GitHub device login (VB-7); empty disables device login (422) and keeps the personal-access-token path |
 | `VIBE_GITHUB_PUSH_URL` | Developer (tests/smoke) | unset | Overrides the PR push target (default: canonical `https://github.com/<owner>/<repo>.git`); tests and live smoke point it at a local bare repository |
 | `VIBE_DEV_ORIGINS` | Rust (debug builds only) / dev runner | unset | `1` = accept the Vite dev-server origins in CORS (`http(s)://localhost:5173`, `http://127.0.0.1:5173`); release builds allow only the Tauri custom protocol origins |
 | `VIBE_FORCE_MAX_WORKERS` | Rust | `8` | Upper bound on parallel Force workers |

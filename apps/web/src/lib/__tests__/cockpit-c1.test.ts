@@ -37,6 +37,16 @@ describe('Cockpit C1 — folder step, Continue link, launch preference', () => {
     expect(page).toContain('await createSession(workspaceId)');
   });
 
+  it('continues the chosen mode after provider setup and opens Code, not Vibe', () => {
+    expect(page).toContain('pendingMode');
+    expect(page).toContain("setPendingMode('chat')");
+    expect(page).toContain("setPendingMode('code')");
+    expect(page).toContain("setPendingMode('vibe')");
+    expect(page).toContain('selectSession(existingCode.id)');
+    // The pending intent only fires after Settings closes with a key present.
+    expect(page).toContain('if (!pendingMode || settingsOpen) return;');
+  });
+
   it('shows the header Continue link for the most recent session across modes', () => {
     expect(page).toContain('data-cockpit-continue');
     expect(page).toContain('Continue: {latestSession.title}');

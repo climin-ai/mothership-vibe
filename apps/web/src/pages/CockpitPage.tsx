@@ -65,6 +65,9 @@ export function CockpitPage() {
   const openFolderFlow = useOpenFolder();
 
   const [startingMode, setStartingMode] = useState<'chat' | 'code' | 'vibe' | null>(null);
+  // The mode whose Start led to provider setup; once a key is saved and
+  // Settings closes, the chosen mode continues instead of leaving a dead end.
+  const [pendingMode, setPendingMode] = useState<'chat' | 'code' | 'vibe' | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   // VB-0: whether the folder picker was opened for a Vibe start (the session
   // created after the pick is a vibe session, not a code one).
@@ -157,9 +160,11 @@ export function CockpitPage() {
   const startChat = useCallback(async (): Promise<void> => {
     if (startingMode) return;
     if (!hasProviderKey) {
+      setPendingMode('chat');
       openSettings(null, 'providers');
       return;
     }
+    setPendingMode(null);
     setStartingMode('chat');
     try {
       setAppMode('chat');
@@ -173,19 +178,49 @@ export function CockpitPage() {
   const startCode = useCallback((): void => {
     if (startingMode) return;
     if (!hasProviderKey) {
+      setPendingMode('code');
       openSettings(null, 'providers');
       return;
     }
-    setAppMode('code');
+    setPendingMode(null);
     setVibePickerIntent(false);
     if (activeWorkspace) {
-      // Already coding in a folder: straight back to it.
-      setView('workspace');
+      // Already in a folder: open its Code session — never a Vibe session.
+      const existingCode = sessions.find(
+        (session) => session.kind === 'code' && session.workspace_id === activeWorkspace.id,
+      );
+      if (existingCode) {
+        setAppMode('code');
+        selectSession(existingCode.id);
+        setView('workspace');
+        return;
+      }
+      setAppMode('code');
+      setStartingMode('code');
+      void (async () => {
+        try {
+          const created = await createSession(activeWorkspace.id);
+          if (created) setView('workspace');
+        } finally {
+          setStartingMode(null);
+        }
+      })();
       return;
     }
     // C1: the folder step — recent workspaces + the native Open folder flow.
+    setAppMode('code');
     setFolderPickerOpen(true);
-  }, [activeWorkspace, hasProviderKey, openSettings, setAppMode, setView, startingMode]);
+  }, [
+    activeWorkspace,
+    createSession,
+    hasProviderKey,
+    openSettings,
+    selectSession,
+    sessions,
+    setAppMode,
+    setView,
+    startingMode,
+  ]);
 
   /** C1: continue a session — select its workspace + tab and open the canvas. */
   const continueSession = useCallback(
@@ -218,10 +253,12 @@ export function CockpitPage() {
         setView('workspace');
         return;
       }
-      const hasCodeSession = sessions.some(
+      const existingCode = sessions.find(
         (session) => session.kind === 'code' && session.workspace_id === workspaceId,
       );
-      if (!hasCodeSession && selectedProvider) {
+      if (existingCode) {
+        selectSession(existingCode.id);
+      } else if (selectedProvider) {
         await createSession(workspaceId);
       }
       setFolderPickerOpen(false);
@@ -230,6 +267,7 @@ export function CockpitPage() {
     [
       createSession,
       createVibeSession,
+      selectSession,
       selectWorkspace,
       selectedProvider,
       sessions,
@@ -243,9 +281,11 @@ export function CockpitPage() {
   const startVibe = useCallback((): void => {
     if (startingMode) return;
     if (!hasProviderKey) {
+      setPendingMode('vibe');
       openSettings(null, 'providers');
       return;
     }
+    setPendingMode(null);
     setAppMode('code');
     if (activeWorkspace) {
       // Already working in a folder: the guided session starts in it.
@@ -294,6 +334,23 @@ export function CockpitPage() {
       setView('workspace');
     }
   }, [createVibeSession, openFolderFlow, setAppMode, setView, vibePickerIntent]);
+
+  // cockpit.md C1: when a Start click first opened provider setup, continue
+  // into the chosen mode after a key is saved and Settings closes (or drop the
+  // intent when it closes without a key).
+  useEffect(() => {
+    if (!pendingMode || settingsOpen) return;
+    const mode = pendingMode;
+    setPendingMode(null);
+    if (!hasProviderKey) return;
+    if (mode === 'chat') {
+      void startChat();
+    } else if (mode === 'code') {
+      startCode();
+    } else {
+      startVibe();
+    }
+  }, [hasProviderKey, pendingMode, settingsOpen, startChat, startCode, startVibe]);
 
   // Keys 1 / 2 / 3 start the matching mode while the Cockpit is visible and
   // no dialog, palette, or text field owns the keyboard.

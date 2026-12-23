@@ -60,6 +60,20 @@ export async function windowStartDrag(): Promise<void> {
 }
 
 /**
+ * Opens an external http(s) URL in the OS browser (VB-7 GitHub device login).
+ * Inside Tauri this calls the Rust `open_external` command (validated http(s)
+ * only, argv-safe); in plain browser dev it opens a new tab.
+ */
+export async function openExternal(url: string): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (isTauri()) {
+    await invoke<void>('open_external', { url });
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/**
  * Shows a native desktop notification through the Rust shell
  * (`vibe_notify`). No-op outside Tauri; rejects when the OS notification
  * service is unavailable so callers can ignore it.

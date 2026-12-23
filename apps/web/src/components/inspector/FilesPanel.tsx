@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Refresh, ChevronRight, Download, FileText, Folder, Edit, Play } from '@neaticons/react';
+import { Refresh, ChevronRight, Download, FileText, Folder, Edit, Lightbulb, Play } from '@neaticons/react';
 import { Spinner } from '@/components/ui/spinner';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { api, type WorkspaceFilePreview } from '@/lib/api';
 import { planCounts } from '@/lib/next-slice';
+import { buildExplainFilePrompt } from '@/lib/explain';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
 import { buildWorkspaceTree, type WorkspaceTreeNode } from '@/lib/file-tree';
@@ -89,7 +90,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
     requestedFilePath,
     requestFilePreview,
   } = useInspectorStore();
-  const { activeSession, setQueuedPrompt } = useSessionStore();
+  const { activeSession, setQueuedPrompt, setQueuedExplainPrompt } = useSessionStore();
   void onOpenDocument;
 
   const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
@@ -247,6 +248,12 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
     setQueuedPrompt(`@${selectedPath} `);
   }
 
+  /** VB-9: explain the selected file in a read-only turn (no disk changes). */
+  function explainFile(): void {
+    if (!previewReady || !selectedPath || !activeSession) return;
+    setQueuedExplainPrompt(buildExplainFilePrompt(selectedPath));
+  }
+
   const hasPlanFile =
     filesLoaded && files.some((file) => file.path === 'PLAN.md' && file.type === 'file');
   const counts = planCounts(plan);
@@ -364,6 +371,23 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
                   className="inline-flex min-h-6 items-center rounded-md border border-border bg-card px-2.5 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
                 >
                   Insert @path in prompt
+                </button>
+                <button
+                  type="button"
+                  data-explain-file
+                  disabled={!previewReady || !activeSession}
+                  onClick={explainFile}
+                  title={
+                    !activeSession
+                      ? 'Start a session before explaining a file'
+                      : !previewReady
+                        ? 'Wait for the file preview to load'
+                        : 'Explain this file in plain words (read-only)'
+                  }
+                  className="inline-flex min-h-6 items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-micro text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
+                >
+                  <Lightbulb aria-hidden="true" className="h-3 w-3" />
+                  <span>Explain this</span>
                 </button>
               </div>
             </div>
@@ -513,7 +537,7 @@ export function FilesPanel({ onOpenDocument }: { onOpenDocument?: () => void }) 
             </p>
             {/* The full unified diff + guarded Discard changes — the canvas
                 keeps only the per-turn change cards. */}
-            <DiffViewerCard />
+            <DiffViewerCard onExplain={setQueuedExplainPrompt} />
           </>
         )}
       </section>
