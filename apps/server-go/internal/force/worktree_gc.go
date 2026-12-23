@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,6 +96,13 @@ func (m *WorktreeManager) saveManifestLocked(mf worktreeManifest) error {
 }
 
 func (m *WorktreeManager) recordWorktree(repoRoot string, wt Worktree) {
+	if _, ok := m.appOwnedWorktreePath(wt.RunID, wt.WorkerName, wt.Path); !ok {
+		return
+	}
+	repoRoot = validateRepoRoot(repoRoot)
+	if repoRoot == "" {
+		return
+	}
 	manifestMu.Lock()
 	defer manifestMu.Unlock()
 	mf := m.loadManifestLocked()
@@ -152,10 +160,89 @@ func (m *WorktreeManager) forgetWorker(runID, workerName string) {
 	_ = m.saveManifestLocked(mf)
 }
 
+// pathWithin reports whether candidate is root or a descendant of root.
+func pathWithin(root, candidate string) bool {
+	root = filepath.Clean(root)
+	candidate = filepath.Clean(candidate)
+	if candidate == root {
+		return true
+	}
+	rel, err := filepath.Rel(root, candidate)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// hasSymlinkComponent reports whether any component strictly below root down
+// to target (inclusive) is a symlink. It uses Lstat and never follows links;
+// a missing component is safe because nothing below it can exist without `..`.
+func hasSymlinkComponent(root, target string) bool {
+	root = filepath.Clean(root)
+	target = filepath.Clean(target)
+	if !pathWithin(root, target) {
+		return true
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return true
+	}
+	if rel == "." {
+		return false
+	}
+	cur := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." || part == ".." {
+			return true
+		}
+		cur = filepath.Join(cur, part)
+		info, lerr := os.Lstat(cur)
+		if errors.Is(lerr, os.ErrNotExist) {
+			return false
+		}
+		if lerr != nil {
+			return true
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// appOwnedWorktreePath validates that runID and workerName are well-formed and
+// that path is exactly the app-owned worktree path for them. Traversal,
+// foreign paths and symlink components below dataDir are rejected so cleanup
+// can never delete outside <dataDir>/force/<run_id>/worktrees/<worker>.
+func (m *WorktreeManager) appOwnedWorktreePath(runID, workerName, path string) (string, bool) {
+	if validateRunID(runID) != nil || validateWorkerName(workerName) != nil {
+		return "", false
+	}
+	expected := filepath.Clean(m.WorktreePath(runID, workerName))
+	if filepath.Clean(path) != expected {
+		return "", false
+	}
+	if hasSymlinkComponent(m.dataDir, expected) {
+		return "", false
+	}
+	return expected, true
+}
+
+// validateRepoRoot accepts only an absolute path from persisted metadata;
+// callers still resolve it through git before using it.
+func validateRepoRoot(repoRoot string) string {
+	repoRoot = strings.TrimSpace(repoRoot)
+	if repoRoot == "" || !filepath.IsAbs(repoRoot) {
+		return ""
+	}
+	return filepath.Clean(repoRoot)
+}
+
 // ReconcileOrphans removes clean, unregistered/orphaned Force worktrees left
 // behind after a crash, while preserving any run in knownRunIDs and refusing
 // to delete dirty or symlink-containing directories (which are reported in
-// OrphanReport.Kept instead).
+// OrphanReport.Kept instead). Only app-owned worktree paths with valid run and
+// worker names are touched; worker branches are never deleted.
 func (m *WorktreeManager) ReconcileOrphans(ctx context.Context, knownRunIDs map[string]bool) (OrphanReport, error) {
 	var report OrphanReport
 
@@ -169,35 +256,51 @@ func (m *WorktreeManager) ReconcileOrphans(ctx context.Context, knownRunIDs map[
 	seenPaths := make(map[string]bool, len(manifestEntries))
 
 	for _, e := range manifestEntries {
-		seenPaths[e.Path] = true
-		if e.RepoRoot != "" {
-			knownRepos[e.RunID] = e.RepoRoot
+		// Ignore tampered/corrupt entries instead of trusting their paths.
+		if validateRunID(e.RunID) != nil || validateWorkerName(e.WorkerName) != nil {
+			report.Kept = append(report.Kept, "invalid manifest entry skipped")
+			continue
+		}
+		path := filepath.Clean(m.WorktreePath(e.RunID, e.WorkerName))
+		if filepath.Clean(e.Path) != path {
+			report.Kept = append(report.Kept, "foreign manifest path skipped")
+			continue
+		}
+		if hasSymlinkComponent(m.dataDir, path) {
+			report.Kept = append(report.Kept, fmt.Sprintf("%s (symlink in worktree path)", path))
+			keptEntries = append(keptEntries, e)
+			continue
+		}
+		seenPaths[path] = true
+		repoRoot := validateRepoRoot(e.RepoRoot)
+		if repoRoot != "" {
+			knownRepos[e.RunID] = repoRoot
 		}
 		if knownRunIDs[e.RunID] {
 			keptEntries = append(keptEntries, e)
 			continue
 		}
-		if _, err := os.Lstat(e.Path); errors.Is(err, os.ErrNotExist) {
-			if e.RepoRoot != "" {
-				_ = services.PruneWorktrees(ctx, m.gitBinary, e.RepoRoot)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			if repoRoot != "" {
+				_ = services.PruneWorktrees(ctx, m.gitBinary, repoRoot)
 			}
 			continue
 		}
 		var rmErr error
-		if e.RepoRoot != "" {
-			if root, rerr := services.RepoRoot(ctx, m.gitBinary, e.RepoRoot); rerr == nil {
-				rmErr = m.removeWorktree(ctx, root, e.Path, false)
+		if repoRoot != "" {
+			if root, rerr := services.RepoRoot(ctx, m.gitBinary, repoRoot); rerr == nil {
+				rmErr = m.removeWorktree(ctx, root, path, false)
 				if rmErr == nil {
 					_ = services.PruneWorktrees(ctx, m.gitBinary, root)
 				}
 			} else {
-				rmErr = safeRemoveWorktreeDir(e.Path, false)
+				rmErr = safeRemoveWorktreeDir(path, false)
 			}
 		} else {
-			rmErr = safeRemoveWorktreeDir(e.Path, false)
+			rmErr = safeRemoveWorktreeDir(path, false)
 		}
 		if rmErr != nil {
-			report.Kept = append(report.Kept, fmt.Sprintf("%s (%v)", e.Path, rmErr))
+			report.Kept = append(report.Kept, fmt.Sprintf("%s (%v)", path, rmErr))
 			keptEntries = append(keptEntries, e)
 			continue
 		}
@@ -222,14 +325,26 @@ func (m *WorktreeManager) ReconcileOrphans(ctx context.Context, knownRunIDs map[
 			continue
 		}
 		wtDir := m.WorktreesDir(runID)
+		if hasSymlinkComponent(m.dataDir, wtDir) {
+			continue
+		}
 		workers, rerr := os.ReadDir(wtDir)
 		if rerr != nil {
 			continue
 		}
-		repoRoot := knownRepos[runID]
+		repoRoot := ""
+		if raw := knownRepos[runID]; raw != "" {
+			if root, rerr := services.RepoRoot(ctx, m.gitBinary, raw); rerr == nil {
+				repoRoot = root
+			}
+		}
 		for _, w := range workers {
-			p := filepath.Join(wtDir, w.Name())
-			if seenPaths[p] {
+			// Only app-owned worker directories are eligible.
+			if !w.IsDir() || !workerPattern.MatchString(w.Name()) {
+				continue
+			}
+			p, ok := m.appOwnedWorktreePath(runID, w.Name(), filepath.Join(wtDir, w.Name()))
+			if !ok || seenPaths[p] {
 				continue
 			}
 			var rmErr error

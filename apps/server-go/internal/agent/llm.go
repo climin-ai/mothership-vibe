@@ -141,6 +141,7 @@ type OpenAIClient struct {
 func NewOpenAIClient() *OpenAIClient {
 	return &OpenAIClient{
 		HTTP: &http.Client{
+			CheckRedirect: NoRedirect,
 			Transport: &http.Transport{
 				ResponseHeaderTimeout: 60 * time.Second,
 				IdleConnTimeout:       90 * time.Second,
@@ -293,6 +294,9 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 
 		resp, derr := c.HTTP.Do(httpReq)
 		if derr != nil {
+			if errors.Is(derr, ErrProviderRedirect) {
+				return ChatResult{}, ErrProviderRedirect
+			}
 			lastErr = derr
 			if ctx.Err() != nil || attempt == retries {
 				return ChatResult{}, fmt.Errorf("provider request failed: %w", lastErr)

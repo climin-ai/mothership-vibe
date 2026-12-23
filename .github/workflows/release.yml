@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
@@ -14,7 +14,10 @@ jobs:
     # exactly three x86_64 packages from one nfpm manifest — .deb, .rpm and
     # .pkg.tar.zst (Arch / CachyOS) — plus SHA256SUMS (and .sig when signed).
     # AppImage, Flatpak, Snap, plain tarballs and AUR are retired.
-    uses: zvirox/release-workflows/.github/workflows/linux-release.yml@v1
+    # Pinned to the reviewed v1 commit SHA (HD-6); Dependabot keeps the pin fresh.
+    permissions:
+      contents: write
+    uses: zvirox/release-workflows/.github/workflows/linux-release.yml@798312cb883e7f7e74ffe4f90428bc30cd13ded8 # v1
     with:
       app_name: ${{ github.event.repository.name }}
       package_manager: pnpm

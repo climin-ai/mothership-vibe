@@ -64,8 +64,15 @@ func TestRunGitErrorAndTimeoutMessages(t *testing.T) {
 	}
 
 	// A command that outlives its timeout reports "git <subcommand> timed out".
-	if _, err := exec.LookPath("sleep"); err == nil {
-		_, _, err = RunGit(ctx, "sleep", t.TempDir(), 50*time.Millisecond, nil, "5")
+	// RunGit always prepends git hardening flags, so use a small fake git
+	// executable that ignores them and blocks instead of a non-git binary.
+	if _, err := exec.LookPath("sh"); err == nil {
+		fakeGit := filepath.Join(t.TempDir(), "fake-git")
+		script := "#!/bin/sh\nexec sleep 5\n"
+		if err := os.WriteFile(fakeGit, []byte(script), 0o755); err != nil {
+			t.Fatalf("write fake git: %v", err)
+		}
+		_, _, err = RunGit(ctx, fakeGit, t.TempDir(), 50*time.Millisecond, nil, "status")
 		if err == nil || !strings.Contains(err.Error(), "timed out") {
 			t.Fatalf("timed-out RunGit err = %v", err)
 		}

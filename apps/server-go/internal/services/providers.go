@@ -248,7 +248,7 @@ func (s *ProviderService) setDefaultQuiet(ctx context.Context, id string) (*Prov
 // NewProviderService wires the service. client may be nil (10s default).
 func NewProviderService(q *db.Queries, secretStore *secrets.Store, client *http.Client) *ProviderService {
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: agent.NoRedirect}
 	}
 	return &ProviderService{
 		q:              q,
@@ -705,8 +705,10 @@ func (s *ProviderService) fetchLiveModelsWithProtocol(ctx context.Context, baseU
 	if err != nil {
 		return nil, fmt.Errorf("invalid model endpoint")
 	}
+	// Always enforce the shared no-redirect policy, even when the injected
+	// client (or a test server client) has its own CheckRedirect.
 	client := *s.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.CheckRedirect = agent.NoRedirect
 	seen := map[string]bool{}
 	out := make([]ModelOption, 0)
 	for page := 0; page < 100; page++ {
@@ -758,7 +760,7 @@ func fetchCatalogPage(ctx context.Context, client *http.Client, modelsURL string
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, agent.NormalizeProviderError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

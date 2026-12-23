@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/secrets"
 )
@@ -116,7 +117,7 @@ func NewPRService(q *db.Queries, secretStore *secrets.Store, snapshots *Snapshot
 		GitHubAPIBase: DefaultGitHubAPIBase,
 		RetryBase:     prRetryBase,
 		PushTimeout:   prPushTimeout,
-		client:        &http.Client{Timeout: 30 * time.Second},
+		client:        &http.Client{Timeout: 30 * time.Second, CheckRedirect: agent.NoRedirect},
 		idem:          make(map[string]prIdempotencyEntry),
 		now:           time.Now,
 	}
@@ -611,7 +612,7 @@ func (s *PRService) httpClient() *http.Client {
 	if s.client != nil {
 		return s.client
 	}
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: agent.NoRedirect}
 }
 
 // createGitHubPR opens the pull request via GitHub REST
@@ -638,6 +639,10 @@ func (s *PRService) createGitHubPR(ctx context.Context, pat, owner, repo, title,
 
 		resp, derr := s.httpClient().Do(req)
 		if derr != nil {
+			if errors.Is(derr, agent.ErrProviderRedirect) {
+				return 0, "", serviceErrDetails(ErrPolicyBlocked, details(false),
+					"GitHub redirected the request; redirects are not allowed.")
+			}
 			if ctx.Err() != nil {
 				return 0, "", serviceErrDetails(ErrServiceUnavailable, details(true),
 					"Creating the pull request was cancelled. The branch is still pushed; retry to finish it.")

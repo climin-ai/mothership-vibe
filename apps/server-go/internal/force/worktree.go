@@ -339,6 +339,13 @@ func (m *WorktreeManager) EnsureRun(ctx context.Context, workspacePath, runID st
 			return services.ValidationErr("duplicate worker name %q", w.Name)
 		}
 		seen[w.Name] = true
+		expectedPath := filepath.Clean(m.WorktreePath(runID, w.Name))
+		if filepath.Clean(w.Path) != expectedPath || hasSymlinkComponent(m.dataDir, expectedPath) {
+			return services.ValidationErr("worker %s worktree path is not app-owned", w.Name)
+		}
+		if w.Branch != BranchName(runID, w.Name) {
+			return services.ValidationErr("worker %s branch is not app-owned", w.Name)
+		}
 	}
 	repoRoot, err := m.GuardWorkspace(ctx, workspacePath)
 	if err != nil {

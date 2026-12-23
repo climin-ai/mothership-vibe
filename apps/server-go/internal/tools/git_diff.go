@@ -60,7 +60,6 @@ func (t *gitDiffTool) Execute(ctx context.Context, root string, rawArgs json.Raw
 
 	base := []string{
 		"--no-pager",
-		"-c", "core.fsmonitor=false",
 		"diff",
 		"--no-color",
 		"--no-ext-diff",
@@ -155,10 +154,18 @@ func clipUTF8(s string, max int) string {
 	return s[:cut]
 }
 
-// runGit runs git in dir with an environment scrubbed of repository-redirecting
-// and interactive variables. It returns stdout, stderr and the run error.
+// runGit runs git in dir with repository hooks/fsmonitor disabled and an
+// environment scrubbed of repository-redirecting and interactive variables. It
+// returns stdout, stderr and the run error.
+func gitArgs(args []string) []string {
+	hardening := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	out := make([]string, 0, len(hardening)+len(args))
+	out = append(out, hardening...)
+	return append(out, args...)
+}
+
 func runGit(ctx context.Context, gitPath, dir string, args []string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, gitPath, args...)
+	cmd := exec.CommandContext(ctx, gitPath, gitArgs(args)...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv()
 	var stdout, stderr bytes.Buffer

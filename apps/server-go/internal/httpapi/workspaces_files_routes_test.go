@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -207,5 +209,105 @@ func TestWorkspaceFilesRoutes(t *testing.T) {
 	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+created.ID+"/file?path=blob.bin", ""))
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("binary status = %d, want 422", rec.Code)
+	}
+}
+
+// HD-2: the preview reads at most workspaceFileScanBytes+1, so a sparse multi-
+// GB file does not allocate the whole file; exact-limit and over-limit text
+// keep the existing truncation behaviour and protected paths stay hidden.
+func TestWorkspaceFilePreviewBoundedRead(t *testing.T) {
+	router := newWorkspaceRouter(t)
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodPost, "/api/v1/workspaces", jsonBody(map[string]any{"local_path": dir})))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	// Sparse 3 GiB file whose first bytes are NUL → binary 422 (or 200 if the
+	// policy ever changes), with bounded allocations.
+	sparse := filepath.Join(dir, "sparse.log")
+	f, err := os.Create(sparse)
+	if err != nil {
+		t.Fatalf("create sparse: %v", err)
+	}
+	if err := f.Truncate(3 << 30); err != nil {
+		_ = f.Close()
+		t.Fatalf("truncate: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+created.ID+"/file?path=sparse.log", ""))
+	runtime.ReadMemStats(&after)
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusOK {
+		t.Fatalf("sparse preview status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 16<<20 {
+		t.Fatalf("sparse preview allocated %d bytes, want < 16 MiB", grew)
+	}
+
+	// Exact scan limit: 200, no synthetic continuation line.
+	if err := os.WriteFile(filepath.Join(dir, "exact.txt"), []byte(strings.Repeat("a", workspaceFileScanBytes)), 0o644); err != nil {
+		t.Fatalf("write exact: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+created.ID+"/file?path=exact.txt", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("exact preview status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var exact struct {
+		Content    string `json:"content"`
+		Truncated  bool   `json:"truncated"`
+		TotalLines int    `json:"total_lines"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &exact); err != nil {
+		t.Fatalf("decode exact: %v", err)
+	}
+	if exact.TotalLines != 1 || !exact.Truncated || len(exact.Content) != workspaceFileMaxBytes {
+		t.Fatalf("exact preview = total_lines %d truncated %v len %d", exact.TotalLines, exact.Truncated, len(exact.Content))
+	}
+
+	// One byte over the scan limit: line-count floor marker is preserved.
+	if err := os.WriteFile(filepath.Join(dir, "over.txt"), []byte(strings.Repeat("a", workspaceFileScanBytes+1)), 0o644); err != nil {
+		t.Fatalf("write over: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+created.ID+"/file?path=over.txt", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("over preview status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var over struct {
+		Truncated  bool `json:"truncated"`
+		TotalLines int  `json:"total_lines"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &over); err != nil {
+		t.Fatalf("decode over: %v", err)
+	}
+	if over.TotalLines != 2 || !over.Truncated {
+		t.Fatalf("over preview = total_lines %d truncated %v", over.TotalLines, over.Truncated)
+	}
+
+	// Protected files never preview, even when huge.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("SECRET=1\n"), 0o644); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/workspaces/"+created.ID+"/file?path=.env", ""))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("protected preview status = %d, want 404", rec.Code)
 	}
 }

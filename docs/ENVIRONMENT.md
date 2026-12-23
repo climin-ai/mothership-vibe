@@ -28,7 +28,7 @@ The complete environment-variable reference (mirrors `ARCHITECTURE.md` §6.2). R
 | `VIBE_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error` |
 | `VIBE_DEV` | unset | `1` = dev paths (run Go/Python from source, load the Vite dev server) |
 | `VIBE_WEB_DIST` | built `apps/web/dist` | SPA assets directory (dev override) |
-| `VIBE_DEV_ORIGINS` | unset | `1` = CORS also accepts the Vite dev origins (`http(s)://localhost:5173`, `http://127.0.0.1:5173`) — **debug builds only**; release builds allow only the Tauri protocol origins |
+| `VIBE_DEV_ORIGINS` | unset | `1` = CORS also accepts the Vite dev origins (`http(s)://localhost:5173`, `http://127.0.0.1:5173`) — **debug builds only**; the debug Tauri shell and `scripts/dev-web.mjs` set it, while the release shell removes any inherited value before spawning the sidecar and release builds allow only the Tauri protocol origins (HD-5) |
 
 ## Go sidecar (`vibe-server`)
 

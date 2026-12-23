@@ -412,35 +412,35 @@ The local specs below govern design and acceptance. This tracked queue carries t
 
 Source: `HARDENING.md Part A`.
 
-- [ ] **HD-1 — Isolate Git operations from repository hooks** · Deps: none
+- [x] **HD-1 — Isolate Git operations from repository hooks** · Deps: none
   - Build: Set hooksPath to /dev/null and fsmonitor to false on every Git invocation, including stdin and Force paths. Preserve existing authentication settings.
   - Files: Go services/git.go, Force and tools Git callers, internal/securitytest, docs/TESTING.md.
   - Verify: MV-016 and MV-017 exercise both helpers with harmless local fixtures. Neither callback runs and ordinary Git operations succeed.
-- [ ] **HD-2 — Bound Files preview reads** · Deps: none
+- [x] **HD-2 — Bound Files preview reads** · Deps: none
   - Build: Read at most the 2 MiB preview limit plus one byte after path validation. Preserve truncation and binary handling.
   - Files: Go httpapi/workspaces.files.routes.go and handler tests.
   - Verify: Preview a sparse 3 GiB file with less than 16 MiB allocated. Check exact-limit and protected files.
-- [ ] **HD-3 — Reject provider redirects** · Deps: none
+- [x] **HD-3 — Reject provider redirects** · Deps: none
   - Build: Apply a shared no-redirect policy to both protocols and model discovery. Return a clear error without credentials.
   - Files: Go agent/{llm,messages_client}.go, services/providers.go and tests.
   - Verify: A local 307 fixture receives one request and its destination receives none. Check direct streaming still works.
-- [ ] **HD-4 — Validate citation links** · Deps: none
+- [x] **HD-4 — Validate citation links** · Deps: none
   - Build: Keep only absolute HTTP(S) URLs and cap citation fields in Go. Render other sources as plain text in React.
   - Files: Go agent/stream.go, messages_client.go, web components/agents/citations.tsx and tests.
   - Verify: Cover missing, relative and unsupported URLs, long titles and valid links in Go and Vitest.
-- [ ] **HD-5 — Enforce debug-only origins** · Deps: none
+- [x] **HD-5 — Enforce debug-only origins** · Deps: none
   - Build: Remove inherited VIBE_DEV_ORIGINS from the release sidecar environment and keep the debug opt-in.
   - Files: desktop/src-tauri/src/supervisor.rs, Go httpapi/router_test.go, docs/ENVIRONMENT.md.
   - Verify: Launch release with the variable set and confirm dev origins fail while desktop requests and debug opt-in work.
-- [ ] **HD-6 — Limit release workflow permissions** · Deps: none
+- [x] **HD-6 — Limit release workflow permissions** · Deps: none
   - Build: Pin the reusable workflow to a reviewed SHA, default to read access and scope write access to publishing. Configure dependency updates and document upstream branch and tag protections.
   - Files: .github/workflows/release.yml, dependency update configuration, docs/SECURITY.md.
   - Verify: Review effective permissions and pin, verify upstream protections and run the release build without publishing.
-- [ ] **HD-7 — Reconcile security documentation** · Deps: HD-1, HD-2, HD-3, HD-4, HD-5, HD-6
+- [x] **HD-7 — Reconcile security documentation** · Deps: HD-1, HD-2, HD-3, HD-4, HD-5, HD-6
   - Build: Describe verified preview, Force cleanup, provider, citation, MCP and origin behavior. Correct stale checkpoint comments and flag future transcript sharing.
   - Files: docs/SECURITY.md, Go force/runtime.go.
   - Verify: Trace each claim to a test or caller and distinguish proposed controls from deployed ones.
-- [ ] **HD-9 — Close review and CI coverage gaps** · Deps: HD-3
+- [x] **HD-9 — Close review and CI coverage gaps** · Deps: HD-3
   - Build: Run the Go suite on the declared toolchain. Check worktree cleanup ownership and containment, provider parity and dependency changes since v0.2.1. Add path resolution fuzz coverage and CI checks for Go, Cargo, pnpm and Python.
   - Files: .github/workflows/, Go force/worktree_gc.go, agent/llm.go, tools tests, docs/TESTING.md.
   - Verify: Record all four scanner results, review outcomes and Go test results. Confirm path containment on symlink, Unicode and traversal fixtures.

@@ -16,6 +16,22 @@ import (
 // passes a non-positive timeout.
 const DefaultGitTimeout = 15 * time.Second
 
+// gitHardening is applied to every app-run git command. Repository hooks and
+// fsmonitor never run: both execute commands named by files inside an
+// untrusted folder. Use -c flags rather than GIT_CONFIG_* env vars so PR push
+// auth (GIT_CONFIG_COUNT in pr.go) is preserved.
+var gitHardening = []string{
+	"-c", "core.fsmonitor=false",
+	"-c", "core.hooksPath=/dev/null",
+}
+
+// gitArgs prepends gitHardening to args without mutating either slice.
+func gitArgs(args []string) []string {
+	out := make([]string, 0, len(gitHardening)+len(args))
+	out = append(out, gitHardening...)
+	return append(out, args...)
+}
+
 // ErrNotGitRepository is returned by RepoRoot when the directory is not inside
 // a git work tree.
 var ErrNotGitRepository = errors.New("not a git repository")
@@ -91,7 +107,7 @@ func RunGit(ctx context.Context, binary, dir string, timeout time.Duration, extr
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, GitBinary(binary), args...)
+	cmd := exec.CommandContext(runCtx, GitBinary(binary), gitArgs(args)...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -311,7 +327,7 @@ func runGitWithStdin(ctx context.Context, binary, dir string, timeout time.Durat
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, GitBinary(binary), args...)
+	cmd := exec.CommandContext(runCtx, GitBinary(binary), gitArgs(args)...)
 	if dir != "" {
 		cmd.Dir = dir
 	}

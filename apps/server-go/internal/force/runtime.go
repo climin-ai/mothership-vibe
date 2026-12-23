@@ -444,8 +444,9 @@ func (r *Runtime) Start(ctx context.Context, in LaunchInput) (*RunDTO, error) {
 		modelID = provider.DefaultModel
 	}
 
-	// Workspace guard: git repository, at least one commit (a dirty tree is
-	// checkpoint-committed by CreateRun).
+	// Workspace guard: git repository, at least one commit. A dirty tree is
+	// captured into a detached base snapshot commit by CreateRun; HEAD and the
+	// user's real index are never modified.
 	if _, err := r.deps.Worktrees.GuardWorkspace(ctx, ws.LocalPath); err != nil {
 		return nil, err
 	}

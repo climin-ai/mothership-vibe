@@ -99,6 +99,26 @@ function citationTargetId(prefix: string, citationId: string) {
   return `${prefix}-${citationId.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 }
 
+/**
+ * Returns an href only for absolute http(s) URLs. Provider-supplied citations
+ * can carry arbitrary schemes (`file:`, `data:`, `javascript:`), so anything
+ * else renders as a plain row without a link (HARDENING HD-4).
+ */
+export function safeHref(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function Citation({
   citationId,
   index,
@@ -134,7 +154,7 @@ export function CitationFavicon({
   icon?: ReactNode;
   className?: string;
 }) {
-  const favicon = useFavicon(icon ? undefined : url);
+  const favicon = useFavicon(icon ? undefined : safeHref(url));
 
   return (
     <span
@@ -196,9 +216,10 @@ function CitationRow({
   idPrefix: string;
   highlighted: boolean;
 }) {
+  const href = safeHref(citation.url);
   const content = (
     <>
-      <CitationFavicon url={citation.url} icon={citation.icon} />
+      <CitationFavicon url={href} icon={citation.icon} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="truncate text-sm font-medium text-foreground/80 transition-colors group-hover/citation:text-foreground">
           {citation.title}
@@ -213,7 +234,7 @@ function CitationRow({
         <span className="grid size-5 place-items-center rounded-full bg-foreground/[0.05] text-[11px] font-medium tabular-nums text-muted-foreground">
           {index}
         </span>
-        {citation.url ? (
+        {href ? (
           <ExternalLink className="size-3.5 text-muted-foreground/40 transition-colors group-hover/citation:text-muted-foreground" />
         ) : null}
       </span>
@@ -227,10 +248,10 @@ function CitationRow({
   );
   const id = citationTargetId(idPrefix, citation.id);
 
-  return citation.url ? (
+  return href ? (
     <a
       id={id}
-      href={citation.url}
+      href={href}
       target="_blank"
       rel="noreferrer noopener"
       className={className}

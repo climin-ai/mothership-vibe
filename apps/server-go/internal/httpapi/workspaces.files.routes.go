@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -288,14 +289,21 @@ func workspaceFileHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		raw, err := os.ReadFile(path)
+		f, err := os.Open(path)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not read the file", nil)
 			return
 		}
+		defer f.Close()
+		raw, err := io.ReadAll(io.LimitReader(f, workspaceFileScanBytes+1))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not read the file", nil)
+			return
+		}
+		tooBig := len(raw) > workspaceFileScanBytes
 		scan := raw
-		if len(scan) > workspaceFileScanBytes {
-			scan = scan[:workspaceFileScanBytes]
+		if tooBig {
+			scan = raw[:workspaceFileScanBytes]
 		}
 		for _, b := range scan {
 			if b == 0 {
@@ -305,7 +313,7 @@ func workspaceFileHandler(deps Deps) http.HandlerFunc {
 		}
 
 		allLines := strings.Split(strings.TrimRight(string(scan), "\n"), "\n")
-		if len(raw) > len(scan) {
+		if tooBig {
 			// Bigger than the scan budget: the line count is a floor.
 			allLines = append(allLines, "…")
 		}

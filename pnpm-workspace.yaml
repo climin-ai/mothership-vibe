@@ -9,3 +9,8 @@ allowBuilds:
   # @ui-sdk/core ships no install/postinstall script (only build/test), so this
   # approves nothing executable — it only stops pnpm blocking the install.
   '@ui-sdk/core': true
+# HD-9: @ai-sdk/provider-utils@3 declares undici ^5.29.0, which has open
+# advisories; force the patched 6.x line (same Agent/fetch API) until the SDK
+# upgrades its dependency.
+overrides:
+  '@ai-sdk/provider-utils>undici': 6.29.2

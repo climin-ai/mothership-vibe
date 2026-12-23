@@ -213,6 +213,17 @@ fn resolve_binary(resource_dir: Option<PathBuf>) -> PathBuf {
 /// 4. `vibe-automation` in the app's resource directory,
 /// 5. (debug builds only) dev fallback: `apps/automation-py/.venv/bin/python
 ///    -m vibe_automation`, then the system interpreter.
+/// Applies the dev-origin CORS opt-in to a sidecar command. Debug builds set
+/// `VIBE_DEV_ORIGINS=1`; release builds explicitly remove any inherited value
+/// so a shell export cannot unlock the Vite origins (HD-5).
+fn configure_dev_origin_env(cmd: &mut Command, debug_build: bool) {
+    if debug_build {
+        cmd.env("VIBE_DEV_ORIGINS", "1");
+    } else {
+        cmd.env_remove("VIBE_DEV_ORIGINS");
+    }
+}
+
 fn resolve_automation_program(resource_dir: Option<&Path>) -> Program {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -548,10 +559,10 @@ impl Supervisor {
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
         // Development builds accept the Vite dev-server origins; release builds
-        // allow only the Tauri custom protocol origins.
-        if cfg!(debug_assertions) {
-            cmd.env("VIBE_DEV_ORIGINS", "1");
-        }
+        // allow only the Tauri custom protocol origins. Strip any inherited
+        // VIBE_DEV_ORIGINS in release builds so a shell export cannot open the
+        // CORS gate (HD-5).
+        configure_dev_origin_env(&mut cmd, cfg!(debug_assertions));
 
         let mut child = cmd.spawn()?;
 
@@ -1008,6 +1019,32 @@ mod tests {
         assert_eq!(expand_home("~/data", "/home/u"), PathBuf::from("/home/u/data"));
         assert_eq!(expand_home("~", "/home/u"), PathBuf::from("/home/u"));
         assert_eq!(expand_home("/abs/path", "/home/u"), PathBuf::from("/abs/path"));
+    }
+
+    #[test]
+    fn dev_origin_env_is_opt_in_for_debug_and_removed_for_release() {
+        let mut debug_cmd = Command::new("/nonexistent");
+        configure_dev_origin_env(&mut debug_cmd, true);
+        let debug_env = debug_cmd
+            .get_envs()
+            .find(|(key, _)| *key == "VIBE_DEV_ORIGINS");
+        assert_eq!(
+            debug_env,
+            Some((std::ffi::OsStr::new("VIBE_DEV_ORIGINS"), Some(std::ffi::OsStr::new("1"))))
+        );
+
+        let mut release_cmd = Command::new("/nonexistent");
+        // Simulate an inherited shell export before the release policy runs.
+        release_cmd.env("VIBE_DEV_ORIGINS", "1");
+        configure_dev_origin_env(&mut release_cmd, false);
+        let release_env = release_cmd
+            .get_envs()
+            .find(|(key, _)| *key == "VIBE_DEV_ORIGINS");
+        assert_eq!(
+            release_env,
+            Some((std::ffi::OsStr::new("VIBE_DEV_ORIGINS"), None)),
+            "release builds must explicitly remove inherited VIBE_DEV_ORIGINS"
+        );
     }
 
     #[test]

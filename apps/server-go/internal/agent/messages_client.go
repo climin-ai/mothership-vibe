@@ -39,6 +39,7 @@ type MessagesClient struct {
 func NewMessagesClient() *MessagesClient {
 	return &MessagesClient{
 		HTTP: &http.Client{
+			CheckRedirect: NoRedirect,
 			Transport: &http.Transport{
 				ResponseHeaderTimeout: 60 * time.Second,
 				IdleConnTimeout:       90 * time.Second,
@@ -267,6 +268,9 @@ func (c *MessagesClient) StreamChat(ctx context.Context, req ChatRequest, onEven
 
 		resp, derr := c.HTTP.Do(httpReq)
 		if derr != nil {
+			if errors.Is(derr, ErrProviderRedirect) {
+				return ChatResult{}, ErrProviderRedirect
+			}
 			lastErr = derr
 			if ctx.Err() != nil || attempt == retries {
 				return ChatResult{}, fmt.Errorf("provider request failed: %w", lastErr)
@@ -313,7 +317,7 @@ func (c *MessagesClient) CountTokens(ctx context.Context, req ChatRequest) (int,
 	c.setHeaders(httpReq, req.APIKey, false)
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		return 0, err
+		return 0, NormalizeProviderError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -454,7 +458,7 @@ func parseMessagesSSE(body io.ReadCloser, onEvent func(StreamEvent)) (ChatResult
 				result.ThinkingSignature += ev.Delta.Signature
 			case "citations_delta":
 				if ev.Delta.Citation != nil {
-					cit := *ev.Delta.Citation
+					cit := sanitizeCitation(*ev.Delta.Citation)
 					result.Citations = append(result.Citations, cit)
 					emit(StreamEvent{Type: EventCitationDelta, Citation: &cit})
 				}

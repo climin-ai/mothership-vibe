@@ -119,7 +119,7 @@ func (s *SnapshotService) git(ctx context.Context, dir string, extraEnv []string
 func (s *SnapshotService) gitCapped(ctx context.Context, dir string, limit int, args ...string) (stdout []byte, total int, stderr string, err error) {
 	runCtx, cancel := context.WithTimeout(ctx, snapshotGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, s.gitBinary, args...)
+	cmd := exec.CommandContext(runCtx, s.gitBinary, gitArgs(args)...)
 	cmd.Dir = dir
 	cmd.Env = snapshotGitEnv()
 	buf := &cappedBytes{limit: limit}
@@ -180,7 +180,7 @@ func (s *SnapshotService) head(ctx context.Context, repoRoot string) string {
 func (s *SnapshotService) emptyTree(ctx context.Context, repoRoot string) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, snapshotGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, s.gitBinary, "hash-object", "-t", "tree", "-w", "--stdin")
+	cmd := exec.CommandContext(runCtx, s.gitBinary, gitArgs([]string{"hash-object", "-t", "tree", "-w", "--stdin"})...)
 	cmd.Dir = repoRoot
 	cmd.Env = snapshotGitEnv()
 	cmd.Stdin = strings.NewReader("")

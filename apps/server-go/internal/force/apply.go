@@ -237,7 +237,7 @@ func (run *runtimeRun) commitWorkerWork(m *memberCtx) {
 	msg := fmt.Sprintf("force(%s): %s work", run.plan.runID, m.row.Name)
 	if _, _, err := services.RunGit(ctx, gitBinary, m.root, timeout, nil,
 		"-c", "user.name=Mothership Vibe", "-c", "user.email=vibe@localhost",
-		"commit", "-q", "-m", msg); err != nil {
+		"commit", "--no-verify", "-q", "-m", msg); err != nil {
 		slog.Warn("force: worker work could not be committed", "run", run.plan.runID, "member", m.row.Name, "error", err)
 	}
 }
