@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { permissionModeSchema, sessionModeSchema } from './workspace.schema.js';
 import { reasoningEffortSchema } from './provider.schema.js';
+import { modelRolesOptionSchema } from './model-roles.schema.js';
 
 /**
  * Streaming chat contract (docs/API.md §3.5).
@@ -117,6 +118,11 @@ export const chatRequestSchema = z
     reasoning_effort: reasoningEffortSchema.optional(),
     permission_mode: permissionModeSchema.optional(),
     context_chips: z.array(z.string()).optional(),
+    // Phase 9 MR-1: validated per-turn role override and direct-executor flag.
+    model_roles: modelRolesOptionSchema,
+    skip_planner: z.boolean().optional(),
+    // Phase 9 MR-3: pause after a validated Brief for optional user review.
+    brief_review: z.boolean().optional(),
     messages: z.array(uiMessageSchema).min(1),
   })
   .strict();

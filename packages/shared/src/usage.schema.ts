@@ -54,6 +54,8 @@ export const usageSummarySchema = z.object({
   by_provider: z.array(usageSliceSchema),
   by_model: z.array(usageSliceSchema),
   by_mode: z.array(usageSliceSchema),
+  /** Phase 9 MR-6: usage by logical model role (fallback keeps its role). */
+  by_role: z.array(usageSliceSchema),
 });
 export type UsageSummary = z.infer<typeof usageSummarySchema>;
 

@@ -29,6 +29,10 @@ export interface Preferences {
   notifications: boolean;
   defaultComposerMode: DefaultComposerMode;
   defaultReasoningEffort: ReasoningEffort;
+  /** Phase 9 MR-5: pause after a validated Code Brief so it can be reviewed. */
+  briefReview: boolean;
+  /** Phase 9 MR-5: automatic correction rounds after verification (0–2). */
+  correctionLimit: number;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -41,6 +45,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   notifications: true,
   defaultComposerMode: 'build',
   defaultReasoningEffort: 'default',
+  briefReview: false,
+  correctionLimit: 2,
 };
 
 /** G8: clamp any persisted or dragged sidebar width to the documented bounds. */
@@ -89,6 +95,10 @@ export function parsePreferences(raw: unknown): Preferences {
     (REASONING_EFFORTS as readonly string[]).includes(record.defaultReasoningEffort)
       ? (record.defaultReasoningEffort as ReasoningEffort)
       : DEFAULT_PREFERENCES.defaultReasoningEffort;
+  const correctionLimit =
+    typeof record.correctionLimit === 'number' && Number.isFinite(record.correctionLimit)
+      ? Math.min(2, Math.max(0, Math.round(record.correctionLimit)))
+      : DEFAULT_PREFERENCES.correctionLimit;
 
   return {
     sidebarWidth: clampSidebarWidth(record.sidebarWidth),
@@ -103,6 +113,8 @@ export function parsePreferences(raw: unknown): Preferences {
     notifications: booleanOr(record.notifications, DEFAULT_PREFERENCES.notifications),
     defaultComposerMode,
     defaultReasoningEffort,
+    briefReview: booleanOr(record.briefReview, DEFAULT_PREFERENCES.briefReview),
+    correctionLimit,
   };
 }
 

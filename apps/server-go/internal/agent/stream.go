@@ -192,6 +192,30 @@ func (e *Emitter) DataApproval(data any) {
 	e.write(map[string]any{"type": "data-approval", "data": data})
 }
 
+// RoleStart emits a Phase 9 MR-4 role-start chunk (role, attempt, optional
+// Brief revision) before a role's model calls begin.
+func (e *Emitter) RoleStart(data any) {
+	e.write(map[string]any{"type": "role-start", "data": data})
+}
+
+// RoleEnd emits a Phase 9 MR-4 role-end chunk with the role outcome and, for
+// the Executor, the change summary and changed files.
+func (e *Emitter) RoleEnd(data any) {
+	e.write(map[string]any{"type": "role-end", "data": data})
+}
+
+// DataFallback emits one Phase 9 MR-2 fallback switch or visible skip:
+// source, destination and reason (docs/API.md §7.1).
+func (e *Emitter) DataFallback(data any) {
+	e.write(map[string]any{"type": "data-fallback", "data": data})
+}
+
+// DataBrief emits one Phase 9 MR-3 validated planning Brief, open questions,
+// review pause or raw-prompt fallback notice (docs/API.md §7.1).
+func (e *Emitter) DataBrief(data any) {
+	e.write(map[string]any{"type": "data-brief", "data": data})
+}
+
 // DataCompact emits a context-compaction advisory or auto-compaction notice
 // (docs/API.md §7.1): event is "compact_recommended" or "auto_compacted".
 func (e *Emitter) DataCompact(data any) {

@@ -38,6 +38,9 @@ func TestChatProfile(t *testing.T) {
 	if profile.StrictPermissions {
 		t.Fatal("chat create/PATCH keeps historic permission leniency; the turn is forced read_only")
 	}
+	if len(profile.AllowedRoles) != 0 || profile.AllowsRole("fallback") {
+		t.Fatalf("chat must not allow model roles: %v", profile.AllowedRoles)
+	}
 }
 
 func TestCodeProfile(t *testing.T) {
@@ -63,6 +66,17 @@ func TestCodeProfile(t *testing.T) {
 		if !profile.AllowsPermission(perm) {
 			t.Fatalf("code must allow permission %s", perm)
 		}
+	}
+	if len(profile.AllowedRoles) != len(ModelRoleSlots) {
+		t.Fatalf("code allowed roles = %v, want all %v", profile.AllowedRoles, ModelRoleSlots)
+	}
+	for _, role := range ModelRoleSlots {
+		if !profile.AllowsRole(role) {
+			t.Fatalf("code must allow role %s", role)
+		}
+	}
+	if profile.AllowsRole("planner") {
+		t.Fatal("only canonical role slots are allowed")
 	}
 }
 
@@ -97,5 +111,8 @@ func TestVibeProfile(t *testing.T) {
 	}
 	if profile.AskLevel != "ask_a_lot" || profile.SummaryStyle != "plain" {
 		t.Fatalf("vibe ask/summary = %s / %s, want ask_a_lot / plain", profile.AskLevel, profile.SummaryStyle)
+	}
+	if len(profile.AllowedRoles) != 0 || profile.AllowsRole("fallback") {
+		t.Fatalf("vibe must not allow model roles: %v", profile.AllowedRoles)
 	}
 }

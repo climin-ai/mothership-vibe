@@ -34,7 +34,10 @@ export function isRenderableFeedPart(part: UIMessage['parts'][number]): boolean 
     type === 'data-approval-request' ||
     type === 'data-question' ||
     type === 'data-budget' ||
-    type === 'data-continue'
+    type === 'data-continue' ||
+    type === 'data-brief' ||
+    type === 'data-fallback' ||
+    type === 'data-report'
   ) {
     return true;
   }

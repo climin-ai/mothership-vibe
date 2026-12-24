@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  hasModelRoleAssignments,
+  modelRolesOptionSchema,
+  type ModelRole,
+  type ModelRoles,
+} from './model-roles.schema.js';
 
 /**
  * A workspace slug is exactly one directory segment under WORKSPACES_DIR and is
@@ -139,6 +145,7 @@ export const sessionCreateSchema = z
     mode: sessionModeSchema.optional(),
     reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
     permission_mode: permissionModeSchema.optional(),
+    model_roles: modelRolesOptionSchema,
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -170,6 +177,13 @@ export const sessionCreateSchema = z
         message: 'Vibe sessions require a workspace_id',
       });
     }
+    if (value.kind !== 'code' && hasModelRoleAssignments(value.model_roles)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['model_roles'],
+        message: 'Model roles are only supported for Code sessions',
+      });
+    }
   });
 
 export const sessionUpdateSchema = z
@@ -180,6 +194,7 @@ export const sessionUpdateSchema = z
     mode: sessionModeSchema.optional(),
     reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
     permission_mode: permissionModeSchema.optional(),
+    model_roles: modelRolesOptionSchema,
   })
   .strict();
 
@@ -205,6 +220,10 @@ export interface SessionDto {
   compacted_at?: string | null;
   /** Vibe plan approval stamp (docs/API.md §6.19); null until approved. */
   plan_approved_at?: string | null;
+  /** Phase 9 MR-1: role slots this session kind accepts (Code only; [] for Chat/Vibe/Force). */
+  allowed_roles?: ModelRole[];
+  /** Phase 9 MR-1: per-session model role assignments; null when roles are off. */
+  model_roles?: ModelRoles | null;
   /** Force membership (present on Force sessions; null/undefined otherwise). */
   force_run_id?: string | null;
   force_role?: 'coordinator' | 'worker' | null;

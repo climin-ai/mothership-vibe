@@ -453,27 +453,27 @@ Source: local `HARDENING.md` Part B and [PRD V2.15](PRD.md). All slices below ar
 
 ### 9A · Configure and route model calls
 
-- [ ] **MR-1 — Store role assignments and enforce eligibility** · Deps: HD-3
+- [x] **MR-1 — Store role assignments and enforce eligibility** · Deps: HD-3
   - Build: Define Orchestrator, Executor, Verifier, Judge, Memory and Fallback slots. Store defaults and per-session overrides. Allow shared model IDs with independent contexts. Go validates allowed_roles, keeps the Executor as the session model and clears incompatible assignments on conversion.
   - Files: Go db/, agent/profiles.go, services/sessions.go, httpapi/, packages/shared, docs/API.md and docs/DATABASE.md.
   - Verify: Round-trip and fork Code settings. Reject incomplete assignments and Chat or Vibe overrides with 422. Ignore stale disallowed settings and preserve legacy sessions.
-- [ ] **MR-2 — Recover a failed provider call** · Deps: MR-1
+- [x] **MR-2 — Recover a failed provider call** · Deps: MR-1
   - Build: Limit fallback to an explicitly selected compatible model. Discard partial output, emit data-fallback and use a five-minute provider breaker. Retry only the failed model call within its original role and permissions.
   - Files: Go agent/roles.go, provider clients, shared events, docs/API.md and docs/SECURITY.md.
   - Verify: Cover exhausted retries, throttling, outages and context limits. Skip auth failures, denied actions, refusals, incompatible inputs and cancellation. Test one-hop recovery, breaker expiry and zero tool replays.
-- [ ] **MR-3 — Produce a validated planning Brief** · Deps: MR-1, MR-2
+- [x] **MR-3 — Produce a validated planning Brief** · Deps: MR-1, MR-2
   - Build: Use a read-only Orchestrator with up to six turns. Preserve follow-up context and optional Brief review. Pause for questions, allow one format repair and disclose raw-prompt fallback. Support /direct for one turn.
   - Files: Go agent/roles.go, httpapi/chat.routes.go, packages/shared and docs/API.md.
   - Verify: Enforce 16 KiB, 20 steps and 30 files. Reject unknown fields, exclude protected paths and prove a Brief cannot change permissions. Exercise questions, edits, bypass and invalid output.
-- [ ] **MR-4 — Hand off to the existing execution loop** · Deps: MR-3
+- [x] **MR-4 — Hand off to the existing execution loop** · Deps: MR-3
   - Build: Deliver the original request verbatim with the validated Brief as guidance. Use the existing tools, snapshot and approval flow. Emit role-start and role-end, return a change summary and preserve the last Brief and report for follow-ups.
   - Files: Go agent/{roles,orchestrator}.go, httpapi/chat.routes.go, packages/shared and docs/API.md.
   - Verify: The original request takes precedence on conflict. Approvals still pause, cancellation stops the turn and no second planner review or retry loop runs here.
-- [ ] **MR-5 — Configure roles in the composer** · Deps: MR-4
+- [x] **MR-5 — Configure roles in the composer** · Deps: MR-4
   - Build: Add Settings defaults, per-session presets, keyboard-accessible selectors, optional Brief approval, role labels and fallback notices. Explain provider data sharing, model compatibility, estimated cost when known and configurable correction limits. Hide unavailable capabilities.
   - Files: Web settings, composer and canvas components, session store, DESIGN.md.
   - Verify: Exercise one shared model and distinct providers, warnings, explicit consent and keyboard navigation. Snapshot unchanged Chat, Vibe and single-model views.
-- [ ] **MR-6 — Reconcile usage by role and attempt** · Deps: MR-5, C2
+- [x] **MR-6 — Reconcile usage by role and attempt** · Deps: MR-5, C2
   - Build: Link each model call to its parent turn, logical role, attempt and fallback origin. Aggregate in Go and extend existing Cockpit usage with by_role. Preserve unknown cost as null.
   - Files: Go db/ and usage services, packages/shared, web Cockpit, cockpit.md, docs/API.md and docs/DATABASE.md.
   - Verify: Include failed calls with reported usage, corrections and fallbacks exactly once. Reconcile provider, role and total views. Store no prompt, response or tool output in usage.

@@ -13,6 +13,7 @@ import { StatefulButton } from '@/components/motion/button';
 import { Alert, AlertContent, AlertDescription, AlertIcon } from '@/components/motion/alert';
 import { AnimatedBadge } from '@/components/motion/animated-badge';
 import { Checkbox } from '@/components/motion/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/motion/collapsible';
 import {
   Select,
   SelectContent,
@@ -45,6 +46,8 @@ import { buildProviderCreateInput } from '@/lib/provider-form';
 import { cn } from '@/lib/utils';
 import { isVisibleElement } from '@/lib/focus';
 import { useSessionStore } from '@/store/session-store';
+import { ModelRolesConfig } from '@/components/roles/ModelRolesConfig';
+import { inferRolePreset, ROLE_PRESET_LABELS } from '@/lib/model-roles-ui';
 
 /**
  * Provider & Model selector (DESIGN.md §6.4).
@@ -66,6 +69,8 @@ export function ModelProviderModal() {
     persistSelection,
     setReasoningEffort,
     refreshProviders,
+    activeSession,
+    updateSessionRoles,
   } = useSessionStore();
 
   const [query, setQuery] = useState('');
@@ -885,6 +890,51 @@ export function ModelProviderModal() {
                 Stored encrypted and never shown again.
               </p>
             </div>
+          ) : null}
+
+          {activeSession?.kind === 'code' ? (
+            <section
+              data-role-config-section
+              className="border-t border-border px-4 py-3"
+            >
+              <Collapsible defaultOpen={Boolean(activeSession.model_roles)}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="label-micro text-muted-foreground">Model roles</p>
+                    <p className="mt-0.5 text-micro text-muted-foreground">
+                      Optional for this Code session. The single model stays the default; roles never change permissions.
+                    </p>
+                  </div>
+                  <CollapsibleTrigger
+                    aria-label={`Model roles: ${ROLE_PRESET_LABELS[inferRolePreset(activeSession.model_roles)]}`}
+                    className="rounded-md border border-border bg-card px-2.5 py-1 text-ui text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    <span>{ROLE_PRESET_LABELS[inferRolePreset(activeSession.model_roles)]}</span>
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent>
+                  <div className="mt-3">
+                    <ModelRolesConfig
+                      key={activeSession.id}
+                      mode="session"
+                      providers={providers}
+                      modelsByProvider={providerModels}
+                      roles={activeSession.model_roles ?? null}
+                      executor={
+                        activeSession.provider_id && activeSession.model_id
+                          ? { provider_id: activeSession.provider_id, model_id: activeSession.model_id }
+                          : selectedProvider && selectedModelId
+                            ? { provider_id: selectedProvider.id, model_id: selectedModelId }
+                            : null
+                      }
+                      onSave={async (roles) => {
+                        await updateSessionRoles(activeSession.id, roles);
+                      }}
+                    />
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            </section>
           ) : null}
         </div>
 

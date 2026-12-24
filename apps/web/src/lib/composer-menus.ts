@@ -323,7 +323,7 @@ export function inferTextEdit(
   return { start: prefix, end: previousValue.length - suffix };
 }
 
-export type SlashAction = 'next' | 'compact' | 'diff' | 'clear' | 'mode' | 'explain';
+export type SlashAction = 'next' | 'compact' | 'diff' | 'clear' | 'mode' | 'explain' | 'direct';
 
 export interface SlashCommand {
   command: string;
@@ -347,6 +347,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     command: '/explain',
     description: 'Explain a file, error or change in plain words (read-only)',
     action: 'explain',
+  },
+  {
+    command: '/direct',
+    description: 'Run once with the Executor directly, skipping planning',
+    action: 'direct',
   },
   {
     command: '/diff',

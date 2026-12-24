@@ -36,6 +36,7 @@ import type {
   ShipReview,
   GitHubDevicePoll,
   GitHubDeviceStart,
+  ModelRoles,
 } from '@mothership/shared';
 
 /**
@@ -277,6 +278,8 @@ export interface CreateSessionInput {
   mode?: SessionDto['mode'];
   reasoning_effort?: string;
   permission_mode?: PermissionMode;
+  /** Phase 9 MR-1: optional model role map (Code only; null/{} disables roles). */
+  model_roles?: ModelRoles | null;
 }
 
 export interface ChatRequestBody {
@@ -287,6 +290,9 @@ export interface ChatRequestBody {
   mode?: SessionDto['mode'];
   reasoning_effort?: string;
   permission_mode?: PermissionMode;
+  model_roles?: ModelRoles | null;
+  skip_planner?: boolean;
+  brief_review?: boolean;
   messages: unknown[];
 }
 
@@ -359,6 +365,8 @@ export interface AppSettings {
   question_max_per_run: number;
   /** VB-8: per-session token budget; 0 disables app-side budgeting. */
   session_token_budget: number;
+  /** Phase 9 MR-1: default role map for new Code sessions (null = roles off). */
+  model_roles_default?: ModelRoles | null;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -1351,6 +1359,7 @@ export const api = {
         mode?: SessionDto['mode'];
         reasoning_effort?: string;
         permission_mode?: PermissionMode;
+        model_roles?: ModelRoles | null;
       },
     ) => patch<SessionDto>(`/sessions/${encodeURIComponent(id)}`, input),
     remove: (id: string) =>

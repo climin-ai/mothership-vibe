@@ -37,6 +37,11 @@ type SessionDTO struct {
 	// CompactedAt is set once this session has been compacted into a
 	// continuation session.
 	CompactedAt *string `json:"compacted_at"`
+	// Phase 9 MR-1: model-role configuration. allowed_roles is derived from the
+	// agent profile (Code has the six slots; Chat/Vibe/Force are empty);
+	// model_roles is null when roles are off or the session is legacy.
+	AllowedRoles []string          `json:"allowed_roles"`
+	ModelRoles   *agent.ModelRoles `json:"model_roles"`
 }
 
 // MessageDTO is one message returned by GET /sessions/{id}/messages.
@@ -84,6 +89,9 @@ type CreateSessionInput struct {
 	Mode            *string `json:"mode"`
 	ReasoningEffort *string `json:"reasoning_effort"`
 	PermissionMode  *string `json:"permission_mode"`
+	// Phase 9 MR-1: optional model role map; omitted inherits the Code default,
+	// null/{} disables roles for this session.
+	ModelRoles agent.ModelRolesOption `json:"model_roles"`
 }
 
 // ForkSessionInput is the body of POST /sessions/{id}/fork (docs/API.md §6.17):
@@ -104,6 +112,8 @@ type UpdateSessionInput struct {
 	Mode            *string `json:"mode"`
 	ReasoningEffort *string `json:"reasoning_effort"`
 	PermissionMode  *string `json:"permission_mode"`
+	// Phase 9 MR-1: omitted leaves roles unchanged; null/{} clears them.
+	ModelRoles agent.ModelRolesOption `json:"model_roles"`
 }
 
 // SessionFilter narrows GET /sessions.
@@ -143,6 +153,8 @@ func toSessionDTO(s *db.Session) SessionDTO {
 		ParentSessionID: s.ParentSessionID,
 		CompactedAt:     s.CompactedAt,
 		PlanApprovedAt:  s.PlanApprovedAt,
+		AllowedRoles:    agent.AllowedRolesForKind(s.Kind),
+		ModelRoles:      sessionModelRolesDTO(s.Kind, s.ModelRolesJSON, s.ProviderID, s.ModelID),
 	}
 }
 
@@ -226,15 +238,51 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 		return nil, validationErr("%s sessions cannot target a workspace", sessionKindLabel(kind))
 	}
 
-	provider, err := s.resolveProvider(ctx, in.ProviderID)
-	if err != nil {
-		return nil, err
+	// Phase 9 MR-1: decode/validate model role assignments before resolving the
+	// executor provider/model, because an explicit executor slot is kept as
+	// the session's provider/model.
+	explicitRoles, rolesPresent, rerr := decodeModelRolesOption(in.ModelRoles)
+	if rerr != nil {
+		return nil, rerr
+	}
+	if explicitRoles != nil && !explicitRoles.IsEmpty() && len(profile.AllowedRoles) == 0 {
+		return nil, unprocessableErr("model_roles are not allowed for %s sessions", sessionKindLabel(kind))
 	}
 
-	modelID := provider.DefaultModel
-	if in.ModelID != nil {
-		if m := strings.TrimSpace(*in.ModelID); m != "" {
-			modelID = m
+	var provider *db.Provider
+	var modelID string
+	if explicitRoles != nil && explicitRoles.Executor != nil {
+		exec := explicitRoles.Executor
+		if !exec.IsComplete() {
+			return nil, unprocessableErr("model_roles.executor requires both provider_id and model_id")
+		}
+		execProviderID := strings.TrimSpace(exec.ProviderID)
+		execModelID := strings.TrimSpace(exec.ModelID)
+		if in.ProviderID != nil && strings.TrimSpace(*in.ProviderID) != "" && strings.TrimSpace(*in.ProviderID) != execProviderID {
+			return nil, unprocessableErr("model_roles.executor must match provider_id")
+		}
+		if in.ModelID != nil && strings.TrimSpace(*in.ModelID) != "" && strings.TrimSpace(*in.ModelID) != execModelID {
+			return nil, unprocessableErr("model_roles.executor must match model_id")
+		}
+		p, perr := s.q.GetProvider(ctx, execProviderID)
+		if perr != nil {
+			if errors.Is(perr, db.ErrNotFound) {
+				return nil, unprocessableErr("model_roles.executor refers to an unknown provider %q", execProviderID)
+			}
+			return nil, perr
+		}
+		provider = p
+		modelID = execModelID
+	} else {
+		provider, err = s.resolveProvider(ctx, in.ProviderID)
+		if err != nil {
+			return nil, err
+		}
+		modelID = provider.DefaultModel
+		if in.ModelID != nil {
+			if m := strings.TrimSpace(*in.ModelID); m != "" {
+				modelID = m
+			}
 		}
 	}
 
@@ -296,6 +344,31 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 	}
 	provID := provider.ID
 
+	var effectiveRoles *agent.ModelRoles
+	if kind == "code" {
+		if rolesPresent {
+			effectiveRoles = explicitRoles
+			if effectiveRoles != nil && !effectiveRoles.IsEmpty() {
+				if err := validateIncomingModelRoles(ctx, s.q, kind, effectiveRoles, &executorRef{ProviderID: provID, ModelID: modelID}); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			// Omitted model_roles inherits the app_settings default for new
+			// Code sessions; explicit null/{} opts out for this session.
+			effectiveRoles = defaultCodeModelRoles(ctx, s.q)
+		}
+		if effectiveRoles != nil && !effectiveRoles.IsEmpty() {
+			effectiveRoles = effectiveRoles.Clone()
+			if effectiveRoles.Executor != nil {
+				effectiveRoles.Executor = &agent.ModelRoleAssignment{ProviderID: provID, ModelID: modelID}
+			}
+			effectiveRoles = sanitizeModelRoles(profile, effectiveRoles)
+		} else {
+			effectiveRoles = nil
+		}
+	}
+
 	sess := &db.Session{
 		ID:              newID("sess"),
 		WorkspaceID:     workspaceID,
@@ -306,6 +379,7 @@ func (s *SessionService) Create(ctx context.Context, in CreateSessionInput) (*Se
 		Mode:            mode,
 		ReasoningEffort: effort,
 		PermissionMode:  permission,
+		ModelRolesJSON:  marshalModelRoles(effectiveRoles),
 	}
 	if err := s.q.CreateSession(ctx, sess); err != nil {
 		return nil, mapConstraintErr(err, "Session could not be created")
@@ -379,6 +453,19 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 		}
 		return nil, err
 	}
+	profile, profileErr := agent.ForKind(sess.Kind)
+
+	// Phase 9 MR-1: decode/validate model roles first; an explicit executor
+	// slot is kept equal to the session's provider/model.
+	explicitRoles, rolesPresent, rerr := decodeModelRolesOption(in.ModelRoles)
+	if rerr != nil {
+		return nil, rerr
+	}
+	if explicitRoles != nil && !explicitRoles.IsEmpty() {
+		if profileErr != nil || len(profile.AllowedRoles) == 0 {
+			return nil, unprocessableErr("model_roles are not allowed for %s sessions", sessionKindLabel(sess.Kind))
+		}
+	}
 
 	if in.Title != nil {
 		title := strings.TrimSpace(*in.Title)
@@ -387,27 +474,52 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 		}
 		sess.Title = title
 	}
-	if in.ProviderID != nil {
-		provider, perr := s.resolveProvider(ctx, in.ProviderID)
+	executorFromRoles := explicitRoles != nil && explicitRoles.Executor != nil
+	if executorFromRoles {
+		exec := explicitRoles.Executor
+		if !exec.IsComplete() {
+			return nil, unprocessableErr("model_roles.executor requires both provider_id and model_id")
+		}
+		execProviderID := strings.TrimSpace(exec.ProviderID)
+		execModelID := strings.TrimSpace(exec.ModelID)
+		if in.ProviderID != nil && strings.TrimSpace(*in.ProviderID) != "" && strings.TrimSpace(*in.ProviderID) != execProviderID {
+			return nil, unprocessableErr("model_roles.executor must match provider_id")
+		}
+		if in.ModelID != nil && strings.TrimSpace(*in.ModelID) != "" && strings.TrimSpace(*in.ModelID) != execModelID {
+			return nil, unprocessableErr("model_roles.executor must match model_id")
+		}
+		p, perr := s.q.GetProvider(ctx, execProviderID)
 		if perr != nil {
+			if errors.Is(perr, db.ErrNotFound) {
+				return nil, unprocessableErr("model_roles.executor refers to an unknown provider %q", execProviderID)
+			}
 			return nil, perr
 		}
-		provID := provider.ID
+		provID := p.ID
 		sess.ProviderID = &provID
-		// Changing provider with an omitted model_id resolves to the provider's
-		// default_model (docs/DATABASE.md §2.1).
-		if in.ModelID == nil {
-			sess.ModelID = provider.DefaultModel
+		sess.ModelID = execModelID
+	} else {
+		if in.ProviderID != nil {
+			provider, perr := s.resolveProvider(ctx, in.ProviderID)
+			if perr != nil {
+				return nil, perr
+			}
+			provID := provider.ID
+			sess.ProviderID = &provID
+			// Changing provider with an omitted model_id resolves to the provider's
+			// default_model (docs/DATABASE.md §2.1).
+			if in.ModelID == nil {
+				sess.ModelID = provider.DefaultModel
+			}
+		}
+		if in.ModelID != nil {
+			m := strings.TrimSpace(*in.ModelID)
+			if m == "" {
+				return nil, validationErr("model_id must not be empty")
+			}
+			sess.ModelID = m
 		}
 	}
-	if in.ModelID != nil {
-		m := strings.TrimSpace(*in.ModelID)
-		if m == "" {
-			return nil, validationErr("model_id must not be empty")
-		}
-		sess.ModelID = m
-	}
-	profile, profileErr := agent.ForKind(sess.Kind)
 	if in.Mode != nil {
 		m := strings.TrimSpace(*in.Mode)
 		// Profile-driven (VB-0): every kind validates its modes through its
@@ -445,6 +557,42 @@ func (s *SessionService) Update(ctx context.Context, id string, in UpdateSession
 			return nil, validationErr("%s sessions only allow permission mode %s", sess.Kind, strings.Join(profile.AllowedPermissions, ", "))
 		}
 		sess.PermissionMode = p
+	}
+
+	if rolesPresent {
+		if explicitRoles == nil || explicitRoles.IsEmpty() {
+			sess.ModelRolesJSON = nil
+		} else {
+			ex := &executorRef{ModelID: sess.ModelID}
+			if sess.ProviderID != nil {
+				ex.ProviderID = *sess.ProviderID
+			}
+			if err := validateIncomingModelRoles(ctx, s.q, sess.Kind, explicitRoles, ex); err != nil {
+				return nil, err
+			}
+			roles := explicitRoles.Clone()
+			if roles.Executor != nil {
+				roles.Executor = &agent.ModelRoleAssignment{ProviderID: ex.ProviderID, ModelID: ex.ModelID}
+			}
+			roles = sanitizeModelRoles(profile, roles)
+			sess.ModelRolesJSON = marshalModelRoles(roles)
+		}
+	} else if sess.ModelRolesJSON != nil {
+		// Provider/model changes keep an explicit executor slot synchronized;
+		// stale/disallowed stored roles are ignored and normalized.
+		if profileErr != nil || len(profile.AllowedRoles) == 0 {
+			sess.ModelRolesJSON = nil
+		} else {
+			roles := sanitizeModelRoles(profile, agent.ParseStoredModelRoles(*sess.ModelRolesJSON))
+			if roles != nil && roles.Executor != nil {
+				prov := ""
+				if sess.ProviderID != nil {
+					prov = *sess.ProviderID
+				}
+				roles.Executor = &agent.ModelRoleAssignment{ProviderID: prov, ModelID: sess.ModelID}
+			}
+			sess.ModelRolesJSON = marshalModelRoles(roles)
+		}
 	}
 
 	if err := s.q.UpdateSession(ctx, sess); err != nil {
@@ -520,6 +668,10 @@ func (s *SessionService) ConvertToCode(ctx context.Context, id string) (*Session
 	}
 	sess.Kind = "code"
 	sess.Mode = "build"
+	// Conversion clears role assignments that were incompatible with the old
+	// kind (Vibe has no allowed roles; stale JSON must never survive a kind
+	// change). Code roles can be configured explicitly afterwards.
+	sess.ModelRolesJSON = nil
 	if err := s.q.UpdateSession(ctx, sess); err != nil {
 		return nil, mapConstraintErr(err, "Session could not be updated")
 	}
@@ -625,6 +777,7 @@ func (s *SessionService) Fork(ctx context.Context, id string, in ForkSessionInpu
 		ReasoningEffort: sess.ReasoningEffort,
 		PermissionMode:  sess.PermissionMode,
 		ParentSessionID: &parentID,
+		ModelRolesJSON:  ModelRolesForCopy(sess.Kind, sess.ModelRolesJSON, derefString(sess.ProviderID), sess.ModelID),
 	}
 
 	// The session row and every copied message go in as one transaction, so a

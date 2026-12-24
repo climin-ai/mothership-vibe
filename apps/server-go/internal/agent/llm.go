@@ -80,13 +80,21 @@ type Citation struct {
 
 // ChatRequest is one streaming chat-completions call.
 type ChatRequest struct {
-	BaseURL         string
-	Protocol        string
+	BaseURL  string
+	Protocol string
+	// ProviderID identifies the selected provider for usage accounting; the
+	// wire clients ignore it.
+	ProviderID      string
 	APIKey          string
 	Model           string
 	ReasoningEffort string
 	Messages        []Message
 	Tools           []ToolSpec
+	// RetryAfterLimit is set by FallbackClient when a fallback is available:
+	// a retryable 429 whose Retry-After exceeds this threshold fails fast
+	// instead of sleeping, so fallback can take over (HARDENING.md §B.6).
+	// Zero preserves the client's historic retry behavior (roles off).
+	RetryAfterLimit time.Duration
 }
 
 // ChatResult is the completed assistant turn.
@@ -203,6 +211,7 @@ type chatCompletionChunk struct {
 		} `json:"prompt_tokens_details"`
 	} `json:"usage"`
 	Error *struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -215,9 +224,95 @@ type chatCompletionChunk struct {
 // callers stop and let the user resume later.
 type ProviderLimitError struct {
 	Message string
+	// StatusCode is the final HTTP status (429, 402 or the status whose body
+	// carried a quota/credit message); 0 when unknown.
+	StatusCode int
+	// RetryAfter is the provider hint when the call failed fast on a long
+	// Retry-After (HARDENING.md §B.6).
+	RetryAfter time.Duration
 }
 
 func (e *ProviderLimitError) Error() string { return e.Message }
+
+// ProviderHTTPError carries the HTTP status of a terminal provider failure so
+// callers (fallback, tests) can classify it without parsing the message. The
+// Error string is unchanged from the historic plain-error format.
+type ProviderHTTPError struct {
+	StatusCode int
+	Body       string
+	RetryAfter time.Duration
+	Message    string
+}
+
+func (e *ProviderHTTPError) Error() string { return e.Message }
+
+// ContextLengthError reports that the provider rejected the request because
+// the transcript exceeds the model's context window. Fallback only triggers
+// when the fallback model has a larger known window.
+type ContextLengthError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *ContextLengthError) Error() string { return e.Message }
+
+// ProviderStreamError reports an in-band SSE error frame from a provider
+// (for example Anthropic's overloaded_error). The error text matches the
+// historic "provider error: …" message.
+type ProviderStreamError struct {
+	Type    string
+	Message string
+}
+
+func (e *ProviderStreamError) Error() string { return e.Message }
+
+// ErrStreamInterrupted is returned when a provider closes an SSE stream
+// before a finish reason or terminal marker arrived.
+var ErrStreamInterrupted = errors.New("stream ended unexpectedly")
+
+// ProviderHTTPFailure builds the typed error for one non-200 provider
+// response while preserving the historic error message format.
+func ProviderHTTPFailure(status int, body string) error {
+	message := fmt.Sprintf("provider returned HTTP %d%s", status, formatProviderMessage(body))
+	if IsContextLengthFailure(status, body) {
+		return &ContextLengthError{StatusCode: status, Message: message}
+	}
+	if isProviderLimitStatus(status) || isProviderLimitBody(body) {
+		return &ProviderLimitError{Message: message, StatusCode: status}
+	}
+	return &ProviderHTTPError{StatusCode: status, Body: body, Message: message}
+}
+
+// IsContextLengthFailure reports whether an HTTP error response means the
+// prompt exceeded the model's context window.
+func IsContextLengthFailure(status int, body string) bool {
+	if status != http.StatusBadRequest && status != http.StatusRequestEntityTooLarge && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	return isContextLengthText(strings.ToLower(body))
+}
+
+func isContextLengthText(lower string) bool {
+	for _, pattern := range []string{
+		"context_length_exceeded",
+		"context length exceeded",
+		"maximum context length",
+		"context window",
+		"context length",
+		"prompt is too long",
+		"input is too long",
+		"too many tokens",
+		"token count exceeds",
+		"exceeds the maximum number of tokens",
+		"maximum number of tokens",
+		"token limit exceeded",
+	} {
+		if strings.Contains(lower, pattern) {
+			return true
+		}
+	}
+	return false
+}
 
 // providerLimitStatuses are the HTTP statuses that always mean an account
 // limit: 429 Too Many Requests (after retries) and 402 Payment Required.
@@ -318,7 +413,14 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 			msg = msg[:300]
 		}
 		lastStatus, lastBody = resp.StatusCode, msg
-		lastErr = fmt.Errorf("provider returned HTTP %d%s", resp.StatusCode, formatProviderMessage(msg))
+		lastErr = ProviderHTTPFailure(resp.StatusCode, msg)
+		// HARDENING.md §B.6: a throttling 429 with a long Retry-After fails
+		// fast when a fallback is available so fallback can take over.
+		if resp.StatusCode == http.StatusTooManyRequests && req.RetryAfterLimit > 0 {
+			if delay, ok := retryAfterHeaderDelay(resp.Header); ok && delay > req.RetryAfterLimit {
+				return ChatResult{}, withRetryAfter(lastErr, delay)
+			}
+		}
 		retryable := shouldRetryStatus(resp.StatusCode, resp.Header)
 		if !retryable || attempt == retries || ctx.Err() != nil {
 			return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
@@ -331,10 +433,32 @@ func (c *OpenAIClient) StreamChat(ctx context.Context, req ChatRequest, onEvent 
 // providerLimitOrLast wraps the terminal error in a *ProviderLimitError when
 // the final response showed an account-level limit.
 func providerLimitOrLast(status int, body string, lastErr error) error {
+	var ctxErr *ContextLengthError
+	if errors.As(lastErr, &ctxErr) {
+		return lastErr
+	}
 	if isProviderLimitStatus(status) || isProviderLimitBody(body) {
-		return &ProviderLimitError{Message: lastErr.Error()}
+		var limit *ProviderLimitError
+		if errors.As(lastErr, &limit) {
+			if limit.StatusCode == 0 {
+				limit.StatusCode = status
+			}
+			return lastErr
+		}
+		return &ProviderLimitError{Message: lastErr.Error(), StatusCode: status}
 	}
 	return lastErr
+}
+
+// withRetryAfter attaches the Retry-After hint to a limit error (creating a
+// ProviderLimitError if the underlying error was plain).
+func withRetryAfter(err error, delay time.Duration) error {
+	var limit *ProviderLimitError
+	if errors.As(err, &limit) {
+		limit.RetryAfter = delay
+		return limit
+	}
+	return &ProviderLimitError{Message: err.Error(), StatusCode: http.StatusTooManyRequests, RetryAfter: delay}
 }
 
 func formatProviderMessage(msg string) string {
@@ -363,26 +487,36 @@ const maxBackoffDelay = 8 * time.Second
 // `Retry-After` (numeric seconds or HTTP-date), falling back to exponential
 // backoff capped at 8s with 0–25% downward jitter to prevent thundering herds.
 func retryDelay(base time.Duration, attempt int, headers http.Header) time.Duration {
-	if headers != nil {
-		if rawMS := strings.TrimSpace(headers.Get("retry-after-ms")); rawMS != "" {
-			if ms, err := strconv.ParseFloat(rawMS, 64); err == nil && ms >= 0 {
-				return clampDuration(time.Duration(ms*float64(time.Millisecond)), maxRetryDelay)
-			}
-		}
-		if rawAfter := strings.TrimSpace(headers.Get("Retry-After")); rawAfter != "" {
-			if secs, err := strconv.ParseFloat(rawAfter, 64); err == nil && secs >= 0 {
-				return clampDuration(time.Duration(secs*float64(time.Second)), maxRetryDelay)
-			}
-			if when, err := http.ParseTime(rawAfter); err == nil {
-				d := time.Until(when)
-				if d < 0 {
-					d = 0
-				}
-				return clampDuration(d, maxRetryDelay)
-			}
-		}
+	if d, ok := retryAfterHeaderDelay(headers); ok {
+		return clampDuration(d, maxRetryDelay)
 	}
 	return jitteredBackoff(base, attempt, rand.Float64())
+}
+
+// retryAfterHeaderDelay parses retry-after-ms / Retry-After (seconds or an
+// HTTP date) without clamping, so callers can compare it to a threshold.
+func retryAfterHeaderDelay(headers http.Header) (time.Duration, bool) {
+	if headers == nil {
+		return 0, false
+	}
+	if rawMS := strings.TrimSpace(headers.Get("retry-after-ms")); rawMS != "" {
+		if ms, err := strconv.ParseFloat(rawMS, 64); err == nil && ms >= 0 {
+			return time.Duration(ms * float64(time.Millisecond)), true
+		}
+	}
+	if rawAfter := strings.TrimSpace(headers.Get("Retry-After")); rawAfter != "" {
+		if secs, err := strconv.ParseFloat(rawAfter, 64); err == nil && secs >= 0 {
+			return time.Duration(secs * float64(time.Second)), true
+		}
+		if when, err := http.ParseTime(rawAfter); err == nil {
+			d := time.Until(when)
+			if d < 0 {
+				d = 0
+			}
+			return d, true
+		}
+	}
+	return 0, false
 }
 
 // jitteredBackoff computes exponential backoff capped at maxBackoffDelay with
@@ -461,7 +595,7 @@ func parseSSEStream(body io.ReadCloser, onEvent func(StreamEvent)) (ChatResult, 
 			continue // ignore malformed keep-alive frames
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
-			return result, fmt.Errorf("provider error: %s", chunk.Error.Message)
+			return result, &ProviderStreamError{Type: chunk.Error.Type, Message: "provider error: " + chunk.Error.Message}
 		}
 		if chunk.Usage != nil {
 			result.Usage = Usage{
@@ -519,7 +653,7 @@ func parseSSEStream(body io.ReadCloser, onEvent func(StreamEvent)) (ChatResult, 
 		return result, fmt.Errorf("stream interrupted: %w", err)
 	}
 	if !sawDone && result.FinishReason == "" {
-		return result, errors.New("stream ended unexpectedly")
+		return result, ErrStreamInterrupted
 	}
 
 	// Collect tool calls in index order.

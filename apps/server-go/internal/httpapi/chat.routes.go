@@ -57,6 +57,9 @@ type ChatDeps struct {
 	Sessions *services.SessionService
 	// Safety runs the VB-5 ship-review scan/audit (nil → audit route errors).
 	Safety *services.SafetyService
+	// FallbackBreaker optionally shares the Phase 9 MR-2 per-provider circuit
+	// breaker across handlers (nil → NewChatHandler creates a 5-minute one).
+	FallbackBreaker *agent.ProviderBreaker
 }
 
 // ChatHandler serves POST /api/v1/chat: one streaming agent turn, and
@@ -73,6 +76,9 @@ type ChatHandler struct {
 	// attached to a pending approval decision (vibe.md VB-8).
 	guidanceMu sync.Mutex
 	guidance   map[string]approvalGuidance
+	// fallbackBreaker is the shared per-provider five-minute circuit breaker
+	// used by the explicitly selected Fallback role (Phase 9 MR-2).
+	fallbackBreaker *agent.ProviderBreaker
 }
 
 type approvalGuidance struct {
@@ -116,7 +122,11 @@ func NewChatHandler(deps ChatDeps) *ChatHandler {
 	if deps.Approvals == nil {
 		deps.Approvals = policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	}
-	return &ChatHandler{deps: deps, active: make(map[string]bool)}
+	breaker := deps.FallbackBreaker
+	if breaker == nil {
+		breaker = agent.NewProviderBreaker(agent.DefaultFallbackBreakerTTL)
+	}
+	return &ChatHandler{deps: deps, active: make(map[string]bool), fallbackBreaker: breaker}
 }
 
 type uiPart struct {
@@ -139,6 +149,12 @@ type chatRequestBody struct {
 	Mode            *string `json:"mode"`
 	ReasoningEffort *string `json:"reasoning_effort"`
 	PermissionMode  *string `json:"permission_mode"`
+	// Phase 9 MR-1: validated per-turn role override and direct-executor flag.
+	ModelRoles  agent.ModelRolesOption `json:"model_roles"`
+	SkipPlanner bool                   `json:"skip_planner"`
+	// Phase 9 MR-3: pause after a validated planning Brief for optional review.
+	BriefReview bool `json:"brief_review"`
+
 	// VB-9 Explain mode: forces this turn to read_only (Go decides) and adds
 	// the beginner explanation contract to the dynamic system prompt.
 	Explain  bool        `json:"explain"`
@@ -146,8 +162,8 @@ type chatRequestBody struct {
 }
 
 // storedPart is one UIMessage part stored in messages.parts_json for
-// assistant messages (AI SDK v5 shapes) so the UI can replay tool cards and
-// history can be rebuilt.
+// assistant messages (AI SDK v5 shapes) so the UI can replay tool cards,
+// notices and validated planning Briefs, and history can be rebuilt.
 type storedPart struct {
 	Type       string          `json:"type"` // "text", "tool-<name>", "data-citation", or "data-compact"
 	Text       string          `json:"text,omitempty"`
@@ -583,6 +599,20 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ModelID != nil && strings.TrimSpace(*body.ModelID) != "" {
 		modelID = strings.TrimSpace(*body.ModelID)
+	}
+
+	// Phase 9 MR-1: validate optional per-turn model role overrides and
+	// skip_planner before any run row or provider call (422 on invalid/unsupported).
+	if rerr := services.ValidateChatRoleOverrides(ctx, h.deps.Queries, session.Kind, body.ModelRoles, body.SkipPlanner, body.BriefReview, provider.ID, modelID); rerr != nil {
+		writeServiceError(w, rerr)
+		return
+	}
+	// Phase 9 MR-2: the effective role map for this turn (explicit override or
+	// stored Code roles) decides whether an explicitly selected Fallback runs.
+	effectiveRoles, roleErr := services.EffectiveChatModelRoles(ctx, h.deps.Queries, session.Kind, session.ModelRolesJSON, body.ModelRoles)
+	if roleErr != nil {
+		writeServiceError(w, roleErr)
+		return
 	}
 
 	// --- Vision gate: images need a vision-capable model ----------------------
@@ -1022,12 +1052,15 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// tree + index before any hook or model call. Capture failures are logged
 	// and never block the run (revert is then simply unavailable for the turn).
 	var onTurnStart func(context.Context)
+	var turnSnapshotID string
 	if h.deps.Snapshots != nil && workspace != nil && workspace.IsGitRepo && !body.Explain {
 		ctx = h.deps.Snapshots.WithCommandCheckpoints(ctx, workspace.ID, session.ID, "")
 		onTurnStart = func(callCtx context.Context) {
-			if _, serr := h.deps.Snapshots.CaptureTurn(callCtx, workspace.ID, session.ID, runID, promptText); serr != nil {
+			if snap, serr := h.deps.Snapshots.CaptureTurn(callCtx, workspace.ID, session.ID, runID, promptText); serr != nil {
 				slog.Warn("turn snapshot could not be captured — revert is unavailable for this turn",
 					"workspace", workspace.ID, "run_id", runID, "error", serr)
+			} else if snap != nil {
+				turnSnapshotID = snap.ID
 			}
 		}
 	}
@@ -1143,6 +1176,15 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		case "tool_call_delta":
 			emitter.ToolInputDelta(ev.ToolCallID, ev.Arguments)
+		case "role_start":
+			emitter.RoleStart(roleStartPayload(runID, &ev))
+		case "role_end":
+			emitter.RoleEnd(roleEndPayload(runID, &ev))
+		case "fallback":
+			if ev.Fallback == nil {
+				return
+			}
+			emitter.DataFallback(fallbackEventPayload(runID, ev.Step, ev.Fallback))
 		case "compact_recommended", "auto_compacted":
 			payload := map[string]any{
 				"event":          ev.Type,
@@ -1233,33 +1275,114 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	res, runErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
-		ProviderBaseURL:  provider.BaseURL,
-		ProviderProtocol: provider.Protocol,
-		APIKey:           apiKey,
-		Model:            modelID,
-		ReasoningEffort:  effort,
-		SystemPrompt:     systemPrompt,
-		Messages:         history,
-		WorkspaceRoot:    workspaceRoot,
-		Tools:            toolSpecs,
-		MaxSteps:         maxSteps,
-		ContextLimit:     contextLimit,
-		AutoCompact:      autoCompact,
-		AutoCompactRatio: autoCompactRatio,
-		OnApproval:       onApproval,
-		OnAskUser:        onAskUser,
-		QuestionCap:      questionCap,
-		Hooks:            hooks,
-		SessionID:        session.ID,
-		RunID:            runID,
-		Prompt:           promptText,
-		SessionStart:     sessionStart,
-		OnTurnStart:      onTurnStart,
-		OnEvent:          onEvent,
-		TokenBudget:      sessionTokenBudget,
-		BudgetUsed:       session.TotalTokens,
-	})
+	var res agent.RunResult
+	var runErr error
+	var plannerUsage agent.Usage
+	plannerContextTokens := 0
+	skipExecutor := false
+	var activeBrief *agent.Brief
+	executorBriefVersion := 0
+	var changeSummary *agent.ChangeSummary
+	// Phase 9 MR-3: Code roles with an Orchestrator (and no /direct bypass)
+	// produce a validated planning Brief before execution. Roles-off, Chat,
+	// Vibe, Force and /direct turns keep the existing single-model path.
+	rolesEnabled := session.Kind == "code" && effectiveRoles != nil
+	plannerActive := rolesEnabled && !body.SkipPlanner &&
+		effectiveRoles.Orchestrator != nil && h.deps.Orchestrator != nil
+	if plannerActive {
+		plannerRes, plannerErr := h.producePlanningBrief(ctx, session, effectiveRoles, workspaceRoot, workspaceName, mode, effort, promptText, runID, history, body.BriefReview, emitter)
+		plannerUsage = plannerRes.Usage
+		plannerContextTokens = plannerRes.ContextTokens
+		if plannerErr != nil {
+			runErr = plannerErr
+			res = agent.RunResult{Usage: plannerRes.Usage, ContextTokens: plannerRes.ContextTokens}
+			skipExecutor = true
+		} else {
+			emitter.DataBrief(plannerRes.Event)
+			if raw, merr := json.Marshal(plannerRes.Event); merr == nil {
+				parts, _ := json.Marshal([]storedPart{{Type: "data-brief", Data: raw}})
+				partsStr := string(parts)
+				_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+					ID:        newMessageID("msg"),
+					SessionID: session.ID,
+					RunID:     &runID,
+					Role:      "assistant",
+					Content:   "",
+					PartsJSON: &partsStr,
+					CreatedAt: nextStamp(),
+				})
+			}
+			if plannerRes.Pause {
+				res = agent.RunResult{
+					Usage:         plannerRes.Usage,
+					ContextTokens: plannerRes.ContextTokens,
+					FinishReason:  plannerRes.FinishReason,
+				}
+				skipExecutor = true
+			} else if plannerRes.Event.Brief != nil {
+				activeBrief = plannerRes.Event.Brief
+				executorBriefVersion = activeBrief.Version
+			}
+		}
+	}
+	if !skipExecutor {
+		var fallbackConfig *agent.FallbackConfig
+		if session.Kind == "code" && effectiveRoles != nil && effectiveRoles.Fallback != nil {
+			fallbackConfig = h.resolveFallbackConfig(ctx, effectiveRoles.Fallback, provider.ID, contextLimit)
+		}
+		// Phase 9 MR-4: hand the validated Brief to the existing execution loop
+		// as guidance in the system prompt; the original user request remains
+		// verbatim in Messages (HARDENING.md §B.5).
+		executorPrompt := systemPrompt
+		if activeBrief != nil {
+			executorPrompt += "\n\n" + agent.BuildExecutorBriefPrompt(activeBrief)
+		}
+		executorRole := ""
+		if rolesEnabled {
+			executorRole = agent.ModelRoleExecutor
+		}
+		execRes, execErr := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
+			ProviderBaseURL:  provider.BaseURL,
+			ProviderProtocol: provider.Protocol,
+			ProviderID:       provider.ID,
+			APIKey:           apiKey,
+			Model:            modelID,
+			ReasoningEffort:  effort,
+			SystemPrompt:     executorPrompt,
+			Messages:         history,
+			WorkspaceRoot:    workspaceRoot,
+			Tools:            toolSpecs,
+			MaxSteps:         maxSteps,
+			ContextLimit:     contextLimit,
+			AutoCompact:      autoCompact,
+			AutoCompactRatio: autoCompactRatio,
+			OnApproval:       onApproval,
+			OnAskUser:        onAskUser,
+			QuestionCap:      questionCap,
+			Hooks:            hooks,
+			SessionID:        session.ID,
+			RunID:            runID,
+			Prompt:           promptText,
+			SessionStart:     sessionStart,
+			OnTurnStart:      onTurnStart,
+			OnEvent:          onEvent,
+			TokenBudget:      sessionTokenBudget,
+			BudgetUsed:       session.TotalTokens + plannerUsage.InputTokens + plannerUsage.OutputTokens,
+			Fallback:         fallbackConfig,
+			Role:             executorRole,
+			RoleAttempt:      1,
+			RoleBriefVersion: executorBriefVersion,
+			OnModelCall:      h.recordModelCall,
+		})
+		addPlannerUsage(&execRes.Usage, plannerUsage)
+		if execRes.ContextTokens == 0 {
+			execRes.ContextTokens = plannerContextTokens
+		}
+		res, runErr = execRes, execErr
+		if execErr == nil && rolesEnabled {
+			changeSummary = h.buildChangeSummary(ctx, runID, workspace, executorBriefVersion, execRes, turnSnapshotID)
+		}
+	}
 	// The run is over: nothing may stay pending (aborted/undecided approvals
 	// become denied rows, and the manager forgets the run).
 	for _, rowID := range pendingRows {
@@ -1394,6 +1517,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res2, runErr2 := h.deps.Orchestrator.Run(ctx, agent.RunRequest{
 				ProviderBaseURL:  provider.BaseURL,
 				ProviderProtocol: provider.Protocol,
+				ProviderID:       provider.ID,
 				APIKey:           apiKey,
 				Model:            modelID,
 				ReasoningEffort:  effort,
@@ -1412,6 +1536,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				OnEvent:          onEvent,
 				TokenBudget:      sessionTokenBudget,
 				BudgetUsed:       session.TotalTokens + res.Usage.InputTokens + res.Usage.OutputTokens,
+				OnModelCall:      h.recordModelCall,
 			})
 			if runErr2 != nil {
 				slog.Warn("plan retry run failed", "error", runErr2)
@@ -1568,6 +1693,23 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	insertNotice("data-continue", continueNotice)
 	insertNotice("data-budget", budgetNotice)
+	// Phase 9 MR-4: persist the executor change summary so follow-up planning
+	// reuses the last Brief and report as context.
+	if changeSummary != nil {
+		if raw, merr := json.Marshal(changeSummary); merr == nil {
+			parts, _ := json.Marshal([]storedPart{{Type: "data-report", Data: raw}})
+			partsStr := string(parts)
+			_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+				ID:        newMessageID("msg"),
+				SessionID: session.ID,
+				RunID:     &runID,
+				Role:      "assistant",
+				Content:   "",
+				PartsJSON: &partsStr,
+				CreatedAt: nextStamp(),
+			})
+		}
+	}
 
 	// --- Finalize run + session ------------------------------------------------
 	run.InputTokens = res.Usage.InputTokens

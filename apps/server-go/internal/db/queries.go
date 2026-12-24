@@ -473,20 +473,23 @@ type Session struct {
 	// approval route writes it; the turn route refuses build turns while it
 	// is NULL). Always NULL for code/chat/force sessions.
 	PlanApprovedAt *string
+	// ModelRolesJSON is the nullable per-session model-role map (Phase 9
+	// MR-1). NULL means roles are off; legacy sessions keep NULL.
+	ModelRolesJSON *string
 }
 
 const sessionCols = `id, workspace_id, kind, force_run_id, force_role, branch_name, worktree_path,
 	provider_id, title, model_id, mode, reasoning_effort, permission_mode, total_tokens,
 	total_cost_usd, last_activity_at, created_at, updated_at, deleted_at, parent_session_id,
-	compacted_at, plan_approved_at`
+	compacted_at, plan_approved_at, model_roles_json`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var s Session
-	var ws, forceRun, forceRole, branch, worktree, prov, deleted, parent, compacted, planApproved sql.NullString
+	var ws, forceRun, forceRole, branch, worktree, prov, deleted, parent, compacted, planApproved, modelRoles sql.NullString
 	if err := row.Scan(&s.ID, &ws, &s.Kind, &forceRun, &forceRole, &branch, &worktree, &prov,
 		&s.Title, &s.ModelID, &s.Mode, &s.ReasoningEffort, &s.PermissionMode, &s.TotalTokens,
 		&s.TotalCostUSD, &s.LastActivityAt, &s.CreatedAt, &s.UpdatedAt, &deleted, &parent,
-		&compacted, &planApproved); err != nil {
+		&compacted, &planApproved, &modelRoles); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -502,6 +505,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	s.ParentSessionID = fromNullString(parent)
 	s.CompactedAt = fromNullString(compacted)
 	s.PlanApprovedAt = fromNullString(planApproved)
+	s.ModelRolesJSON = fromNullString(modelRoles)
 	return &s, nil
 }
 
@@ -535,13 +539,13 @@ func (q *Queries) CreateSession(ctx context.Context, s *Session) error {
 		INSERT INTO sessions (id, workspace_id, kind, force_run_id, force_role, branch_name,
 			worktree_path, provider_id, title, model_id, mode, reasoning_effort, permission_mode,
 			total_tokens, total_cost_usd, last_activity_at, created_at, updated_at,
-			parent_session_id, compacted_at, plan_approved_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			parent_session_id, compacted_at, plan_approved_at, model_roles_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
 		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
 		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
 		s.LastActivityAt, s.CreatedAt, s.UpdatedAt, nullString(s.ParentSessionID),
-		nullString(s.CompactedAt), nullString(s.PlanApprovedAt))
+		nullString(s.CompactedAt), nullString(s.PlanApprovedAt), nullString(s.ModelRolesJSON))
 	return err
 }
 
@@ -607,13 +611,13 @@ func (q *Queries) UpdateSession(ctx context.Context, s *Session) error {
 			branch_name = ?, worktree_path = ?, provider_id = ?, title = ?, model_id = ?,
 			mode = ?, reasoning_effort = ?, permission_mode = ?, total_tokens = ?, total_cost_usd = ?,
 			last_activity_at = ?, updated_at = ?, parent_session_id = ?, compacted_at = ?,
-			plan_approved_at = ?
+			plan_approved_at = ?, model_roles_json = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		nullString(s.WorkspaceID), s.Kind, nullString(s.ForceRunID), nullString(s.ForceRole),
 		nullString(s.BranchName), nullString(s.WorktreePath), nullString(s.ProviderID), s.Title,
 		s.ModelID, s.Mode, s.ReasoningEffort, s.PermissionMode, s.TotalTokens, s.TotalCostUSD,
 		s.LastActivityAt, s.UpdatedAt, nullString(s.ParentSessionID), nullString(s.CompactedAt),
-		nullString(s.PlanApprovedAt), s.ID)
+		nullString(s.PlanApprovedAt), nullString(s.ModelRolesJSON), s.ID)
 	if err != nil {
 		return err
 	}
@@ -2330,4 +2334,118 @@ func (q *Queries) WorkspaceHasActiveRun(ctx context.Context, id string) (bool, e
  WHERE s.workspace_id=? AND r.status IN ('running','waiting_user')
  UNION ALL SELECT 1 FROM force_runs WHERE workspace_id=? AND status IN ('planning','running'))`, id, id).Scan(&busy)
 	return busy, err
+}
+
+// Phase 9 MR-6 — per-model-call usage accounting. Rows carry only provider,
+// model, logical role, attempt, fallback relationship, status and token/cost
+// columns; no prompt, response or tool output text is stored.
+type ModelCallRecord struct {
+	ID                  string
+	SessionID           string
+	ParentRunID         string
+	Role                string
+	Attempt             int
+	ProviderID          *string
+	ModelID             string
+	Status              string
+	InputTokens         int
+	OutputTokens        int
+	CacheReadTokens     int
+	CacheCreationTokens int
+	CostUSD             *float64
+	FallbackOfCallID    *string
+	CreatedAt           string
+	UpdatedAt           string
+}
+
+func nullFloatValue(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func fromNullFloat(n sql.NullFloat64) *float64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Float64
+	return &v
+}
+
+// CreateModelCall inserts one underlying model call row.
+func (q *Queries) CreateModelCall(ctx context.Context, r *ModelCallRecord) error {
+	now := nowUTC()
+	if r.CreatedAt == "" {
+		r.CreatedAt = now
+	}
+	if r.UpdatedAt == "" {
+		r.UpdatedAt = r.CreatedAt
+	}
+	if r.Role == "" {
+		r.Role = "executor"
+	}
+	if r.Attempt <= 0 {
+		r.Attempt = 1
+	}
+	if r.Status == "" {
+		r.Status = "completed"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO model_calls (id, session_id, parent_run_id, role, attempt, provider_id, model_id,
+			status, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd,
+			fallback_of_call_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.SessionID, r.ParentRunID, r.Role, r.Attempt, nullString(r.ProviderID), r.ModelID,
+		r.Status, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheCreationTokens,
+		nullFloatValue(r.CostUSD), nullString(r.FallbackOfCallID), r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+const modelCallCols = `id, session_id, parent_run_id, role, attempt, provider_id, model_id,
+	status, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd,
+	fallback_of_call_id, created_at, updated_at`
+
+func scanModelCall(row interface{ Scan(...any) error }) (*ModelCallRecord, error) {
+	var r ModelCallRecord
+	var provider, fallback sql.NullString
+	var cost sql.NullFloat64
+	if err := row.Scan(&r.ID, &r.SessionID, &r.ParentRunID, &r.Role, &r.Attempt, &provider,
+		&r.ModelID, &r.Status, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
+		&r.CacheCreationTokens, &cost, &fallback, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	r.ProviderID = fromNullString(provider)
+	r.CostUSD = fromNullFloat(cost)
+	r.FallbackOfCallID = fromNullString(fallback)
+	return &r, nil
+}
+
+// ListModelCalls returns a session's model calls in chronological order.
+func (q *Queries) ListModelCalls(ctx context.Context, sessionID string) ([]ModelCallRecord, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+modelCallCols+` FROM model_calls WHERE session_id = ?
+		 ORDER BY created_at ASC, id ASC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ModelCallRecord
+	for rows.Next() {
+		row, serr := scanModelCall(rows)
+		if serr != nil {
+			return nil, serr
+		}
+		out = append(out, *row)
+	}
+	return out, rows.Err()
+}
+
+// GetModelCall returns one model call row by id.
+func (q *Queries) GetModelCall(ctx context.Context, id string) (*ModelCallRecord, error) {
+	row := q.db.QueryRowContext(ctx, `SELECT `+modelCallCols+` FROM model_calls WHERE id = ?`, id)
+	return scanModelCall(row)
 }

@@ -47,7 +47,14 @@ type Profile struct {
 	// Whether shell execution is disabled unless a sandbox layer is engaged
 	// (Vibe rule 6; enforced per turn in the chat route).
 	RequiresSandboxForShell bool
+	// Model role slots this profile may configure (Phase 9 MR-1). Empty means
+	// roles are unsupported (Chat, Vibe); Code opts into all slots. A role
+	// assignment grants no capabilities beyond the profile's normal policy.
+	AllowedRoles []string
 }
+
+// AllModelRoles is the full Phase 9 role set, in canonical slot order.
+var AllModelRoles = append([]string(nil), ModelRoleSlots...)
 
 // CodeModes are the composer modes a Code session may use.
 var CodeModes = []string{"build", "plan", "next", "ask"}
@@ -82,6 +89,7 @@ var profiles = map[string]Profile{
 		AskLevel:           "normal",
 		SummaryStyle:       "developer",
 		RequiresWorkspace:  true,
+		AllowedRoles:       AllModelRoles,
 	},
 	"vibe": {
 		Kind:                    "vibe",
@@ -126,6 +134,18 @@ func (p Profile) AllowsPermission(mode string) bool {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	for _, allowed := range p.AllowedPermissions {
 		if allowed == mode {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsRole reports whether the profile accepts a model role slot. Chat and
+// Vibe have no role slots; Code accepts the six Phase 9 slots.
+func (p Profile) AllowsRole(role string) bool {
+	role = strings.ToLower(strings.TrimSpace(role))
+	for _, allowed := range p.AllowedRoles {
+		if allowed == role {
 			return true
 		}
 	}

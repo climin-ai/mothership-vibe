@@ -138,6 +138,8 @@ interface FloatingComposerProps {
   onRetryAttachment?: (localId: string) => void;
   /** P5.7: Force launch row (worker stepper, budgets) shown in Force mode. */
   force?: ComposerForceConfig;
+  /** Phase 9 MR-5: active model-role preset label (null keeps single-model chip unchanged). */
+  rolePresetLabel?: string | null;
 }
 
 /** Resolved appearance ('dark' | 'light') observed from the document root class. */
@@ -264,6 +266,7 @@ export function FloatingComposer({
   onRemoveAttachment,
   onRetryAttachment,
   force,
+  rolePresetLabel = null,
 }: FloatingComposerProps) {
   const { telemetry, telemetryLoaded, telemetryLoading, refreshTelemetry } = useInspectorStore();
   const { selectedProvider, selectedModelId, selectModel } = useSessionStore();
@@ -457,7 +460,10 @@ export function FloatingComposer({
     [mention, workspaceFiles],
   );
   const slashMatches = useMemo(() => {
-    const commands = slash ? filterSlashCommands(slash.query, hasPlanMd) : [];
+    const allCommands = slash ? filterSlashCommands(slash.query, hasPlanMd) : [];
+    const commands = allCommands.filter(
+      (command) => command.action !== 'direct' || (!chatMode && !vibeMode),
+    );
     if (!chatMode) return commands;
     const chatCommands = commands.filter(
       (command) => command.command === '/compact' || command.command === '/clear',
@@ -572,6 +578,14 @@ export function FloatingComposer({
       // VB-9: prefill the command so the user can type a file path or paste
       // an error after it; submitting /explain sends a read-only explain turn.
       const next = '/explain ';
+      pendingCaretRef.current = next.length;
+      setCaret(next.length);
+      setSlashCompleted(next);
+      previousValueRef.current = next;
+      onChange(next);
+    } else if (command.action === 'direct') {
+      // Phase 9 MR-3/MR-5: `/direct <request>` runs one turn without planning.
+      const next = '/direct ';
       pendingCaretRef.current = next.length;
       setCaret(next.length);
       setSlashCompleted(next);
@@ -1048,6 +1062,14 @@ export function FloatingComposer({
               <span className="min-w-0 max-w-[140px] truncate font-mono text-code text-foreground">
                 {liveModel?.label ?? modelLabel}
               </span>
+              {rolePresetLabel ? (
+                <span
+                  data-role-preset-label
+                  className="hidden shrink-0 rounded-full border border-primary-border bg-primary-surface px-1.5 py-0.5 text-micro text-primary-text @xl/composer:inline"
+                >
+                  {rolePresetLabel}
+                </span>
+              ) : null}
               <span className="hidden shrink-0 text-code text-muted-foreground @2xl/composer:inline">
                 {REASONING_EFFORT_LABELS[reasoningEffort]}
               </span>

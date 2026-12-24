@@ -23,7 +23,7 @@
 
 - C0–C3 are built (`PLAN.md` Phase 7): `apps/web/src/pages/CockpitPage.tsx` with the three live mode cards and three shortcut cards, `components/cockpit/{ModeCard,ShortcutCard,FolderPicker}.tsx`, `store/app-view-store.tsx` (`view: 'cockpit' | 'workspace'`) and the `openCockpitOnLaunch` preference.
 - Settings is a full-pane dialog (`SettingsDialog.tsx`) with sections General, Appearance, Shortcuts, AI providers, Models, Projects, Commands, Security, Usage and About; `openSettings(trigger?, section?)` opens directly on a section via the shared `SETTINGS_SECTIONS` (`lib/settings-sections.ts`).
-- Usage is real (`GET /api/v1/usage/summary`): the Usage shortcut card shows 7-day tokens + meter and Settings → Usage shows the range selector, per-day table and breakdowns. `cost` stays `null` (`unavailable`) until pricing exists.
+- Usage is real (`GET /api/v1/usage/summary`): the Usage shortcut card shows 7-day tokens + meter and Settings → Usage shows the range selector, per-day table and breakdowns (provider, model, role, mode). `cost` stays `null` (`unavailable`) until pricing exists.
 - The Vibe card is live since VB-0: `vibe` session kind, one-time welcome, and a non-git folder offers `git init` with consent via `POST /workspaces/{id}/git/init` (C3).
 - **Verified against the repo on 2026-12-20** — the `runs` columns, theme preference API, providers/workspaces/sessions API shapes, `openSettings`, Welcome Tour gating and card tokens are recorded at the end of section 14.
 
@@ -167,7 +167,7 @@ The set of three is fixed for now. Making the shortcuts user-configurable is a l
 
 **UI**
 - **Small card:** total tokens for 7 days, a tiny meter, and a "View details" action.
-- **Usage section in Settings:** range selector, totals, a per-day chart, and breakdowns by provider, model and mode. Charts need a text alternative or table for screen readers.
+- **Usage section in Settings:** range selector, totals, a per-day chart, and breakdowns by provider, model, role and mode. Charts need a text alternative or table for screen readers.
 - **Empty state:** "No usage yet. Start a session to see it here."
 
 **Privacy and retention.** Usage aggregates stay local and contain no prompt or response text. Clear usage history updates the `usage_cleared_at` marker without deleting runs. A configurable retention period remains an open design question.
@@ -291,4 +291,4 @@ Checked against the repo; the build steps in section 7 and the build order in se
 
 ### Planned Phase 9 usage extension
 
-MR-6 extends C2 with a per-role breakdown. Reuse the existing range selector and reset marker. Go counts model calls once, including reported usage for retries and fallback, and returns null for unknown costs. Keep transcripts, criteria and evidence out of the aggregation.
+**MR-6 (built):** C2 is extended with a per-role breakdown (`by_role`) over per-call `model_calls` rows linked to parent turn, logical role, attempt and fallback relationship (legacy runs without call rows remain included once). Reuse the existing range selector and reset marker. Go counts each underlying model call once, including reported usage for failed calls, corrections and fallback (fallback preserves its logical role), and returns null for unknown costs. Provider, model, mode, role and total views reconcile. No prompts, responses, tool output, transcripts, criteria or evidence are stored in usage.

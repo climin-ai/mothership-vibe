@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
 )
 
@@ -24,22 +25,26 @@ type Settings struct {
 	AskLevel              string  `json:"ask_level"`
 	QuestionMaxPerRun     int     `json:"question_max_per_run"`
 	SessionTokenBudget    int     `json:"session_token_budget"`
+	// Phase 9 MR-1: default model role map for new Code sessions (null = roles
+	// off). Only IDs are stored; the pointer keeps Settings comparable in tests.
+	ModelRolesDefault *agent.ModelRoles `json:"model_roles_default"`
 }
 
 // SettingsPatch is a partial settings update; nil fields are left unchanged.
 type SettingsPatch struct {
-	ShellEnabled          *bool    `json:"shell_enabled"`
-	ShellTimeoutSeconds   *int     `json:"shell_timeout_seconds"`
-	SandboxMode           *string  `json:"sandbox_mode"`
-	ForceMaxWorkers       *int     `json:"force_max_workers"`
-	ForceDefaultWorkers   *int     `json:"force_default_workers"`
-	ForceWallClockSeconds *int     `json:"force_wall_clock_seconds"`
-	DefaultProviderID     *string  `json:"default_provider_id"`
-	AutoCompactEnabled    *bool    `json:"auto_compact_enabled"`
-	AutoCompactRatio      *float64 `json:"auto_compact_ratio"`
-	AskLevel              *string  `json:"ask_level"`
-	QuestionMaxPerRun     *int     `json:"question_max_per_run"`
-	SessionTokenBudget    *int     `json:"session_token_budget"`
+	ShellEnabled          *bool                  `json:"shell_enabled"`
+	ShellTimeoutSeconds   *int                   `json:"shell_timeout_seconds"`
+	SandboxMode           *string                `json:"sandbox_mode"`
+	ForceMaxWorkers       *int                   `json:"force_max_workers"`
+	ForceDefaultWorkers   *int                   `json:"force_default_workers"`
+	ForceWallClockSeconds *int                   `json:"force_wall_clock_seconds"`
+	DefaultProviderID     *string                `json:"default_provider_id"`
+	AutoCompactEnabled    *bool                  `json:"auto_compact_enabled"`
+	AutoCompactRatio      *float64               `json:"auto_compact_ratio"`
+	AskLevel              *string                `json:"ask_level"`
+	QuestionMaxPerRun     *int                   `json:"question_max_per_run"`
+	SessionTokenBudget    *int                   `json:"session_token_budget"`
+	ModelRolesDefault     agent.ModelRolesOption `json:"model_roles_default"`
 }
 
 // Settings bounds (docs/API.md §10.2).
@@ -179,6 +184,23 @@ func NewSettingsService(ctx context.Context, q *db.Queries, defaults Settings, o
 	if err := apply("session_token_budget", &current.SessionTokenBudget, defaults.SessionTokenBudget); err != nil {
 		return nil, err
 	}
+	// Phase 9 MR-1: model_roles_default is stored as JSON (or null). Corrupt,
+	// stale or disallowed defaults are ignored/repaired to null rather than
+	// breaking boot; new Code sessions then start with roles off.
+	if raw, ok := stored["model_roles_default"]; !ok {
+		if err := q.SetSetting(ctx, "model_roles_default", "null"); err != nil {
+			return nil, err
+		}
+	} else {
+		storedRoles := agent.ParseStoredModelRoles(raw)
+		current.ModelRolesDefault = sanitizeStoredModelRoles(ctx, q, "code", storedRoles)
+		want := encodeModelRolesSetting(current.ModelRolesDefault)
+		if strings.TrimSpace(raw) != want {
+			if err := q.SetSetting(ctx, "model_roles_default", want); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// Repair out-of-range persisted values to their defaults (fail safe).
 	if current.AutoCompactRatio < MinAutoCompactRatio || current.AutoCompactRatio > MaxAutoCompactRatio {
 		current.AutoCompactRatio = defaults.AutoCompactRatio
@@ -269,9 +291,32 @@ func (s *SettingsService) Patch(ctx context.Context, patch SettingsPatch) (Setti
 	hook := s.onDefaultProvider
 	s.mu.RUnlock()
 
+	// Phase 9 MR-1: validate model_roles_default before touching settings.
+	var rolesSet bool
+	var rolesValue *agent.ModelRoles
+	if patch.ModelRolesDefault.Set {
+		decoded, _, rerr := decodeModelRolesOption(patch.ModelRolesDefault)
+		if rerr != nil {
+			return Settings{}, rerr
+		}
+		if decoded != nil && !decoded.IsEmpty() {
+			// Defaults apply to new Code sessions; executor may be supplied
+			// later by the session's provider/model, so no executor hint here.
+			if err := validateIncomingModelRoles(ctx, s.q, "code", decoded, nil); err != nil {
+				return Settings{}, err
+			}
+		}
+		rolesSet = true
+		rolesValue = decoded
+	}
+
 	next, changed, defaultChanged, err := applySettingsPatch(current, patch)
 	if err != nil {
 		return Settings{}, err
+	}
+	if rolesSet {
+		next.ModelRolesDefault = rolesValue
+		changed["model_roles_default"] = rolesValue
 	}
 	if defaultChanged && hook != nil {
 		if err := hook(ctx, next.DefaultProviderID); err != nil {

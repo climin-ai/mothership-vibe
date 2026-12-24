@@ -102,6 +102,7 @@ Code Mode sessions under a workspace, repo-free Chat Mode sessions (`workspace_i
 | `parent_session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE SET NULL` (nullable, migration `014`) | Source session of a `/compact` continuation; `NULL` for ordinary sessions. |
 | `compacted_at` | `TEXT` | `DEFAULT NULL` (migration `014`) | When this session was compacted into a continuation session. |
 | `plan_approved_at` | `TEXT` | `DEFAULT NULL` (migration `021`) | Vibe plan-approval stamp (`POST /sessions/{id}/plan/approve`); build turns are refused while `NULL`. Always `NULL` for code/chat/force sessions. |
+| `model_roles_json` | `TEXT` | `DEFAULT NULL` (migration `026`) | Phase 9 MR-1 per-session model-role map (`orchestrator`, `executor`, `verifier`, `judge`, `memory`, `fallback`) with provider/model IDs only. `NULL` means roles off (all legacy rows). |
 
 Constraint: `CHECK (kind <> 'force' OR (workspace_id IS NOT NULL AND force_run_id IS NOT NULL))` — a Force session must belong to a workspace and a Force run.
 
@@ -143,7 +144,32 @@ Telemetry and execution metrics for every streaming agent turn (`POST /api/v1/ch
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run start timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run completion/update timestamp (UTC). |
 
-**Usage aggregation (C2, docs/API.md §6.18):** `GET /api/v1/usage/summary` aggregates this table (totals, `by_day` on the UTC day of `created_at`, `by_provider` via a LEFT JOIN to `providers`, `by_model`, `by_mode` via `sessions.kind`). It reads only counts and token/cost columns — no prompt or response text. `DELETE /api/v1/usage` never deletes run rows (messages and telemetry reference them); it stamps `app_settings["usage_cleared_at"]` (RFC3339, millisecond layout) and summaries exclude runs with `created_at` at or before the marker. `cost` aggregates to `null` unless at least one run in the group carries `cost_usd > 0`.
+**Usage aggregation (C2/MR-6, docs/API.md §6.18):** `GET /api/v1/usage/summary` aggregates per-model-call rows from `model_calls` (§2.5.1) and includes legacy `runs` rows that have no recorded calls exactly once (unified view). It reads only counts and token/cost columns — no prompt or response text. `DELETE /api/v1/usage` never deletes run or call rows; it stamps `app_settings["usage_cleared_at"]` (RFC3339, millisecond layout) and summaries exclude rows with `created_at` at or before the marker. `cost` aggregates to `null` unless at least one row in the group carries a priced cost (`cost_usd > 0` for legacy runs; non-null priced `cost_usd` for calls). `totals.runs` counts the unified call rows (model calls, including failed calls with reported usage; a legacy run row counts once as an executor call). `by_role` groups by logical role; fallback calls keep their original role.
+
+### 2.5.1 `model_calls`
+
+One row per underlying provider model call (Phase 9 MR-6). Only identifiers, role/attempt, status and token/cost counters are stored — never prompt, response or tool text.
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Unique model-call id (`mc_...`). |
+| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Session that owns the parent turn. |
+| `parent_run_id` | `TEXT` | `NOT NULL REFERENCES runs(id) ON DELETE CASCADE` | Parent turn run row (planner, executor, verifier, judge, memory shares it). |
+| `role` | `TEXT` | `NOT NULL DEFAULT 'executor' CHECK (role IN ('orchestrator','executor','verifier','judge','memory','fallback'))` | Logical model role; a fallback call keeps the role whose call failed. |
+| `attempt` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK (attempt >= 1)` | Logical attempt number (e.g., planner format repair is attempt 2; later corrections increment it). |
+| `provider_id` | `TEXT` | `REFERENCES providers(id) ON DELETE SET NULL` | Actual provider called. |
+| `model_id` | `TEXT` | `NOT NULL` | Actual model called. |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'completed' CHECK (status IN ('completed','failed','aborted'))` | Call outcome; failed calls with reported usage are included in usage. |
+| `input_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (input_tokens >= 0)` | Reported input tokens. |
+| `output_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (output_tokens >= 0)` | Reported output tokens. |
+| `cache_read_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0)` | Reported cache-read tokens. |
+| `cache_creation_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (cache_creation_tokens >= 0)` | Reported cache-creation tokens. |
+| `cost_usd` | `REAL` | `DEFAULT NULL CHECK (cost_usd IS NULL OR cost_usd >= 0)` | Priced USD cost; `NULL` means unknown (never rendered as `0`). |
+| `fallback_of_call_id` | `TEXT` | `REFERENCES model_calls(id) ON DELETE SET NULL` | Failed primary call this call fell back from (HARDENING §B.7 `fallback_of_run_id` relationship). |
+| `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Call time (UTC) used for range/clear/day filters. |
+| `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update time (UTC). |
+
+Indexes: `idx_model_calls_parent_run (parent_run_id)`, `idx_model_calls_session_created (session_id, created_at)`, `idx_model_calls_created (created_at)`. Migration `027_add_model_calls` also backfills existing `runs` rows as `mc_legacy_<run_id>` executor calls.
 
 ### 2.6 `tool_calls`
 Audit log of every tool invocation during a run — the 7 locked tools plus the 5 Force board/task tools.
@@ -839,6 +865,8 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 023 | `create_questions` | vibe.md VB-11 — `questions` table + `(session_id, status)` index |
 | 024 | `add_snapshot_labels` | vibe.md VB-6 — `turn_snapshots.label` + `turn_snapshots.kind` (`auto`/`manual`/`plan_step`) |
 | 025 | `add_workspace_preview_enabled` | vibe.md VB-3 — `workspaces.preview_enabled` (default `0`; set once by the Preview panel's Enable) |
+| 026 | `add_session_model_roles` | Phase 9 MR-1 — nullable `sessions.model_roles_json` (role → provider/model IDs only; `NULL` = roles off, legacy sessions preserved) |
+| 027 | `add_model_calls` | Phase 9 MR-6 — `model_calls` table + indexes (§2.5.1), backfilling legacy `runs` rows as `mc_legacy_<run_id>` executor calls |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -938,14 +966,15 @@ Migration `025_add_workspace_preview_enabled` adds `workspaces.preview_enabled` 
 | `ask_level` | `balanced` for Code mode; Vibe fixed `ask_a_lot` | vibe.md VB-11 |
 | `question_max_per_run` | `5` (1–20) | vibe.md VB-11 |
 | `session_token_budget` | `0` (off; 0–100,000,000) | vibe.md VB-8 — warning at 80%, hard stop at 100% |
+| `model_roles_default` | `null` (roles off) | Phase 9 MR-1 — isolated `model_roles` JSON applied to new Code sessions when `model_roles` is omitted; only provider/model IDs stored |
 
 VB-8 reuses `turn_snapshots` with `kind = 'auto'`: a run that stops at the token budget or the 20-step limit saves `Stopped at token budget` / `Stopped after N steps` before finishing. The notice markers (`data-budget`, `data-continue`) are persisted on assistant messages; no schema migration is required.
 
 "Open Cockpit on launch" is a UI preference in `localStorage` (`mothership.preferences`), not an `app_settings` row.
 
-## 9. Proposed Phase 9 storage
+## 9. Phase 9 storage
 
-No migration is reserved by this plan. MR-1 adds nullable `sessions.model_roles_json` and defaults in `app_settings`. Keep Executor IDs in existing provider and model fields. Store references only.
+MR-1 (built) adds migration `026_add_session_model_roles`: nullable `sessions.model_roles_json` and the `app_settings.model_roles_default` key. Executor IDs stay in the existing `sessions.provider_id`/`model_id` fields; when an explicit `executor` role is present it is kept synchronized with them. Only provider/model IDs are stored. `NULL` keeps roles off and preserves legacy sessions; stored roles disallowed by the current profile are ignored on read.
 
 MR-6 links a call to its logical role, parent turn, attempt and fallback origin. Count chargeable calls once even if the parent summarizes them. Use the existing usage-clear marker. Keep redacted Brief revisions, candidate digests, evidence references and human review records separate from usage aggregates. MR-14 persists the remaining correction budget and atomically reserves each round. Reuse existing Force member and task IDs. MR-15 needs no second memory table. MA-2 and MA-3 own durable lessons.
 

@@ -877,6 +877,54 @@ CREATE INDEX idx_snapshot_timeline ON turn_snapshots(workspace_id, created_at DE
 		SQL: `
 ALTER TABLE workspaces ADD COLUMN preview_enabled INTEGER NOT NULL DEFAULT 0 CHECK(preview_enabled IN (0,1));`,
 	},
+	{
+		// Phase 9 MR-1: per-session model role assignments (orchestrator,
+		// executor mirror, verifier, judge, memory, fallback). NULL means roles
+		// are off and preserves legacy sessions; app_settings.model_roles_default
+		// holds the default map for new Code sessions.
+		ID: "026_add_session_model_roles",
+		SQL: `
+ALTER TABLE sessions ADD COLUMN model_roles_json TEXT DEFAULT NULL;`,
+	},
+	{
+		// Phase 9 MR-6: one row per underlying model call so usage can be
+		// reconciled by provider, logical role, attempt and fallback origin.
+		// Token/cost columns only — no prompts, responses or tool output.
+		ID: "027_add_model_calls",
+		SQL: `
+CREATE TABLE model_calls (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  parent_run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'executor'
+    CHECK (role IN ('orchestrator', 'executor', 'verifier', 'judge', 'memory', 'fallback')),
+  attempt INTEGER NOT NULL DEFAULT 1 CHECK (attempt >= 1),
+  provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+  model_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'completed'
+    CHECK (status IN ('completed', 'failed', 'aborted')),
+  input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_creation_tokens >= 0),
+  cost_usd REAL DEFAULT NULL CHECK (cost_usd IS NULL OR cost_usd >= 0),
+  fallback_of_call_id TEXT REFERENCES model_calls(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX idx_model_calls_parent_run ON model_calls(parent_run_id);
+CREATE INDEX idx_model_calls_session_created ON model_calls(session_id, created_at);
+CREATE INDEX idx_model_calls_created ON model_calls(created_at);
+INSERT INTO model_calls (id, session_id, parent_run_id, role, attempt, provider_id, model_id,
+  status, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd,
+  created_at, updated_at)
+SELECT 'mc_legacy_' || r.id, r.session_id, r.id, 'executor', 1, r.provider_id, r.model_id,
+  CASE WHEN r.status IN ('failed', 'aborted') THEN r.status ELSE 'completed' END,
+  r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_creation_tokens,
+  CASE WHEN r.cost_usd > 0 THEN r.cost_usd ELSE NULL END,
+  r.created_at, r.updated_at
+FROM runs r;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

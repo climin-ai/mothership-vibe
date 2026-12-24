@@ -41,6 +41,14 @@ import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicat
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
 import { ReasoningText } from '@/components/agents/loading-states/reasoning-text';
 import { SummaryCard } from '@/components/canvas/SummaryCard';
+import { BriefCard } from '@/components/canvas/BriefCard';
+import { FallbackNotice } from '@/components/canvas/FallbackNotice';
+import { ChangeSummaryCard } from '@/components/canvas/ChangeSummaryCard';
+import {
+  readBriefEvent,
+  readChangeSummary,
+  readFallbackEvent,
+} from '@/lib/role-events';
 import {
   formatBudgetNotice,
   formatBudgetUsage,
@@ -121,6 +129,8 @@ interface AgentFeedProps {
   onContinue?: () => void;
   /** VB-9: queue a read-only explanation prompt from a diff card. */
   onExplain?: (prompt: string) => void;
+  /** Phase 9 MR-5: approve a paused Brief review turn and continue. */
+  onApproveBrief?: () => void;
 }
 
 const QUICK_STARTS = [
@@ -512,6 +522,7 @@ export function AgentFeed({
   onPlanAction,
   onContinue,
   onExplain,
+  onApproveBrief,
   onSendToDocument,
   turnSnapshots,
   workspaceId = null,
@@ -822,6 +833,42 @@ export function AgentFeed({
                               ? (stepId, done) => onPlanAction?.('progress', plan.id, undefined, undefined, stepId, done)
                               : undefined
                           }
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-brief') {
+                      const briefEvent = readBriefEvent(part as { type?: unknown; data?: unknown });
+                      if (!briefEvent) return null;
+                      return (
+                        <BriefCard
+                          key={`${message.id}-brief-${index}`}
+                          event={briefEvent}
+                          canApprove={messageIndex === visibleMessages.length - 1}
+                          onApprove={onApproveBrief}
+                          disabled={disabled}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-fallback') {
+                      const fallbackEvent = readFallbackEvent(part as { type?: unknown; data?: unknown });
+                      if (!fallbackEvent) return null;
+                      return (
+                        <FallbackNotice
+                          key={`${message.id}-fallback-${index}`}
+                          event={fallbackEvent}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-report') {
+                      const summary = readChangeSummary(part as { type?: unknown; data?: unknown });
+                      if (!summary) return null;
+                      return (
+                        <ChangeSummaryCard
+                          key={`${message.id}-report-${index}`}
+                          summary={summary}
                         />
                       );
                     }

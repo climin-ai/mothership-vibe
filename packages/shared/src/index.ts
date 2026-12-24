@@ -19,3 +19,6 @@ export * from './checkpoint.schema.js';
 export * from './preview.schema.js';
 export * from './safety.schema.js';
 export * from './shipping.schema.js';
+export * from './model-roles.schema.js';
+export * from './brief.schema.js';
+export * from './role-events.schema.js';

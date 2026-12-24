@@ -63,6 +63,7 @@ describe('G2 slash commands', () => {
       '/next',
       '/compact',
       '/explain',
+      '/direct',
       '/diff',
       '/clear',
       '/build',

@@ -19,7 +19,8 @@ import { initialPermissionMode, persistPermission } from '@/lib/session-defaults
 import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
 import { shellState } from '@/lib/capabilities';
-import { CANVAS_MAX_WIDTH } from '@/lib/preferences';
+import { CANVAS_MAX_WIDTH, usePreferences } from '@/lib/preferences';
+import { parseDirectCommand, roleSummaryLabel } from '@/lib/model-roles-ui';
 import { notifyRunComplete } from '@/lib/notifications';
 import { notifyDesktop } from '@/lib/desktop';
 import {
@@ -281,7 +282,10 @@ function AgentCanvas({
     refreshSessionQuestions,
   } = useSessionStore();
   const { diff, refreshDiff, refreshTelemetry, refreshPlan, plan } = useInspectorStore();
+  const preferences = usePreferences();
   const force = useForceStore();
+  /** Phase 9 MR-3/MR-5: set for the next request only when `/direct` is used. */
+  const skipPlannerNextRef = useRef(false);
 
   // P5.7: Force launch configuration (worker stepper + budgets). The worker
   // count starts from Settings until the operator changes it.
@@ -631,6 +635,7 @@ function AgentCanvas({
     mode: SessionMode;
     permission_mode: PermissionMode;
     reasoning_effort: ReasoningEffort;
+    brief_review: boolean;
   }>({
     session_id: activeSession?.id ?? '',
     workspace_id: isChatMode ? undefined : (activeWorkspace?.id ?? ''),
@@ -639,6 +644,7 @@ function AgentCanvas({
     mode: isChatMode ? 'chat' : mode,
     permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
+    brief_review: activeSession?.kind === 'code' && preferences.briefReview,
   });
 
   contextRef.current = {
@@ -649,6 +655,7 @@ function AgentCanvas({
     mode: isChatMode ? 'chat' : mode,
     permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
+    brief_review: activeSession?.kind === 'code' && preferences.briefReview,
   };
 
   const transport = useMemo(
@@ -660,10 +667,15 @@ function AgentCanvas({
         prepareSendMessagesRequest: ({ messages }) => {
           const explain = explainNextRef.current;
           explainNextRef.current = false;
+          const skipPlanner = skipPlannerNextRef.current;
+          skipPlannerNextRef.current = false;
+          const { brief_review, ...base } = contextRef.current;
           return {
             body: {
-              ...contextRef.current,
+              ...base,
               ...(explain ? { explain: true } : {}),
+              ...(skipPlanner ? { skip_planner: true } : {}),
+              ...(brief_review ? { brief_review: true } : {}),
               ...(contextRef.current.provider_id
                 ? { provider_id: contextRef.current.provider_id }
                 : {}),
@@ -1068,6 +1080,46 @@ function AgentCanvas({
         }
         const explainPrompt = buildExplainCommandPrompt(explainCommand.target, activeSession?.kind);
         if (explainPrompt) sendExplainPrompt(explainPrompt);
+        return;
+      }
+      // Phase 9 MR-3/MR-5: `/direct <request>` bypasses the planner for this turn.
+      const directCommand =
+        !isChatMode && activeSession?.kind === 'code' && mode !== 'force'
+          ? parseDirectCommand(text)
+          : null;
+      if (directCommand) {
+        if (!directCommand.target) {
+          setInput('/direct ');
+          window.requestAnimationFrame(() => {
+            document.getElementById('composer-input')?.focus();
+          });
+          return;
+        }
+        const directShellError = shellSubmissionError(directCommand.target, shell);
+        if (directShellError) {
+          setError(directShellError);
+          return;
+        }
+        const directAttempt = runSubmission(
+          directCommand.target,
+          {
+            hasSession: Boolean(activeSession),
+            hasProvider: Boolean(selectedProvider && selectedModelId),
+            permissionPending,
+            attachmentPending,
+          },
+          (prompt) => {
+            skipPlannerNextRef.current = true;
+            const textPart = prompt.length > 0 ? [{ type: 'text' as const, text: prompt }] : [];
+            const parts = [...textPart, ...attachmentParts];
+            setDrafts([]);
+            sendPrompt(prompt, parts);
+          },
+        );
+        if (!directAttempt.sent) {
+          setError(directAttempt.reason);
+          return;
+        }
         return;
       }
       // P5.7: Force mode (or `/force <goal>`) launches a multi-agent run.
@@ -1510,6 +1562,7 @@ function AgentCanvas({
               onPlanAction={handlePlanAction}
               onContinue={() => submit(buildContinuePrompt())}
               onExplain={setQueuedExplainPrompt}
+              onApproveBrief={() => submit('Approved — continue with this reviewed Brief.')}
               planOverride={currentPlan}
               vibeMode={isVibeMode}
               showToolDetails={showToolDetails}
@@ -1664,6 +1717,7 @@ function AgentCanvas({
           providerLabel={selectedProvider?.name ?? 'No AI provider'}
           providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
           modelLabel={selectedModelId?.split('/').pop() ?? '—'}
+          rolePresetLabel={activeSession?.kind === 'code' ? roleSummaryLabel(activeSession.model_roles) : null}
           onOpenProviderModal={(trigger) => openProviderModal(trigger)}
           workspaceId={activeWorkspace?.id ?? null}
           runCommandEnabled={system ? system.run_command_enabled : null}

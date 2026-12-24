@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { UIMessage } from 'ai';
 import type {
+  ModelRoles,
   PermissionMode,
   ProviderDto,
   ReasoningEffort,
@@ -100,6 +101,8 @@ interface SessionStoreValue {
   createChatSession: (initialPrompt?: string) => Promise<SessionDto | null>;
   compactSession: (sessionId?: string | null) => Promise<SessionDto>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
+  /** Phase 9 MR-5: persist per-session model role assignments (null = roles off). */
+  updateSessionRoles: (sessionId: string, roles: ModelRoles | null) => Promise<SessionDto>;
   deleteSession: (sessionId: string) => Promise<void>;
 }
 
@@ -756,6 +759,22 @@ export function SessionProvider({
     [handleFailure],
   );
 
+  const updateSessionRoles = useCallback(
+    async (sessionId: string, roles: ModelRoles | null): Promise<SessionDto> => {
+      try {
+        const updated = await api.sessions.update(sessionId, { model_roles: roles });
+        setSessions((current) =>
+          current.map((entry) => (entry.id === updated.id ? updated : entry)),
+        );
+        return updated;
+      } catch (caught) {
+        handleFailure(caught);
+        throw caught instanceof Error ? caught : new Error('Could not save model roles.');
+      }
+    },
+    [handleFailure],
+  );
+
   const deleteSession = useCallback(
     async (sessionId: string): Promise<void> => {
       try {
@@ -840,6 +859,7 @@ export function SessionProvider({
       createChatSession,
       compactSession,
       renameSession,
+      updateSessionRoles,
       deleteSession,
     }),
     [
@@ -892,6 +912,7 @@ export function SessionProvider({
       createChatSession,
       compactSession,
       renameSession,
+      updateSessionRoles,
       deleteSession,
     ],
   );

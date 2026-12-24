@@ -42,7 +42,7 @@ type BudgetEvent struct {
 
 // Event is one orchestrator event for the streaming layer (P1.8).
 type Event struct {
-	Type           string // step | text | reasoning | citation | tool_call_start | tool_call_delta | tool_result | compact_recommended | auto_compacted | budget
+	Type           string // step | text | reasoning | citation | tool_call_start | tool_call_delta | tool_result | compact_recommended | auto_compacted | budget | fallback
 	Step           int
 	Text           string
 	Citation       *Citation
@@ -60,6 +60,15 @@ type Event struct {
 	ApprovalStatus string
 	DurationMS     int
 	Budget         *BudgetEvent
+	Fallback       *FallbackEvent
+	// Phase 9 MR-4 role lifecycle fields (role_start / role_end events).
+	Role             string
+	Attempt          int
+	RoleStatus       string
+	RoleFinishReason string
+	RoleSummary      string
+	RoleChangedFiles []string
+	RoleBriefVersion int
 }
 
 // ApprovalRequest is one tool call presented to the approval gate before it
@@ -98,10 +107,13 @@ type AskUserRequest struct {
 type RunRequest struct {
 	ProviderBaseURL  string
 	ProviderProtocol string
-	APIKey           string
-	Model            string
-	ReasoningEffort  string
-	SystemPrompt     string
+	// ProviderID identifies the selected provider for model-call accounting
+	// (Phase 9 MR-6); empty on legacy callers.
+	ProviderID      string
+	APIKey          string
+	Model           string
+	ReasoningEffort string
+	SystemPrompt    string
 	// Messages is the conversation history without the system message.
 	Messages      []Message
 	WorkspaceRoot string
@@ -159,6 +171,21 @@ type RunRequest struct {
 	// measured against TokenBudget (vibe.md VB-8).
 	TokenBudget int
 	BudgetUsed  int
+	// Fallback, when set, wraps the model client for this run with an
+	// explicitly selected fallback provider/model (Phase 9 MR-2). Nil keeps
+	// the single-model path unchanged.
+	Fallback *FallbackConfig
+	// Role, when set, marks this run as one model-role invocation (Phase 9
+	// MR-4): role_start is emitted before any model call and role_end with the
+	// outcome/change summary when Run returns. Empty keeps roles-off/Force
+	// paths unchanged (no role events).
+	Role             string
+	RoleAttempt      int
+	RoleBriefVersion int
+	// OnModelCall, when set, receives one usage-only record per underlying
+	// model call attempt (including failed and fallback calls). Never carries
+	// prompt, response or tool text.
+	OnModelCall ModelCallObserver
 }
 
 // RunResult is the outcome of one agent turn.
@@ -213,6 +240,37 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		if req.OnEvent != nil {
 			req.OnEvent(ev)
 		}
+	}
+
+	roleAttempt := req.RoleAttempt
+	if roleAttempt <= 0 {
+		roleAttempt = 1
+	}
+	callRole := req.Role
+	if callRole == "" {
+		callRole = ModelRoleExecutor
+	}
+
+	// Phase 9 MR-4: role lifecycle events wrap the whole run (including early
+	// budget stops and cancellation) so every role attempt is correlated by
+	// run + attempt.
+	if req.Role != "" {
+		emit(Event{
+			Type: "role_start", Role: req.Role, Attempt: roleAttempt,
+			RoleBriefVersion: req.RoleBriefVersion,
+		})
+		defer func() {
+			emit(Event{
+				Type:             "role_end",
+				Role:             req.Role,
+				Attempt:          roleAttempt,
+				RoleStatus:       RoleEndStatusFor(res, runErr, ctx),
+				RoleFinishReason: res.FinishReason,
+				RoleSummary:      SummarizeRunMessages(res.NewMessages),
+				RoleChangedFiles: ChangedFilesFromMessages(res.NewMessages),
+				RoleBriefVersion: req.RoleBriefVersion,
+			})
+		}()
 	}
 
 	// VB-8: per-session token budget — soft warning at 80%, hard stop at 100%.
@@ -317,6 +375,39 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		registry = req.Registry
 	}
 
+	// Phase 9 MR-2: fallback wraps the model client at the LLM call boundary.
+	// The wrapper is shared across steps of this run (breaker state lives in
+	// the host-supplied ProviderBreaker); events emit with the current step.
+	currentStep := 0
+	client := o.client
+	recordCall := func(rec ModelCallRecord) {
+		if req.OnModelCall == nil {
+			return
+		}
+		rec.SessionID = req.SessionID
+		rec.ParentRunID = req.RunID
+		rec.Role = callRole
+		rec.Attempt = roleAttempt
+		if rec.ProviderID == "" {
+			rec.ProviderID = req.ProviderID
+		}
+		if rec.ModelID == "" {
+			rec.ModelID = req.Model
+		}
+		req.OnModelCall(rec)
+	}
+	if req.Fallback != nil {
+		fc := NewFallbackClient(o.client, *req.Fallback)
+		fc.OnFallback = func(fe FallbackEvent) {
+			copy := fe
+			emit(Event{Type: "fallback", Step: currentStep, Fallback: &copy})
+		}
+		if req.OnModelCall != nil {
+			fc.OnCall = recordCall
+		}
+		client = fc
+	}
+
 	questionCap := req.QuestionCap
 	if questionCap <= 0 {
 		questionCap = tools.DefaultQuestionCap
@@ -326,6 +417,7 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
+		currentStep = step
 		res.Steps = step
 		emit(Event{Type: "step", Step: step})
 		if req.Hooks != nil {
@@ -360,6 +452,10 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 			})
 			if threshold > 0 && estimated >= threshold {
 				if req.AutoCompact && len(msgs) > 2 {
+					compactCallID := ""
+					if req.OnModelCall != nil {
+						compactCallID = NewModelCallID()
+					}
 					compactRes, cerr := Compact(ctx, o.client, CompactRequest{
 						BaseURL:         req.ProviderBaseURL,
 						APIKey:          req.APIKey,
@@ -367,6 +463,14 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 						ReasoningEffort: req.ReasoningEffort,
 						Messages:        msgs,
 					})
+					if req.OnModelCall != nil {
+						in, out, cacheRead, cacheCreation := usageFields(compactRes.Usage)
+						recordCall(ModelCallRecord{
+							ID: compactCallID, ProviderID: req.ProviderID, ModelID: req.Model,
+							Status: modelCallStatus(ctx, cerr), InputTokens: in, OutputTokens: out,
+							CacheReadTokens: cacheRead, CacheCreationTokens: cacheCreation,
+						})
+					}
 					if cerr == nil && strings.TrimSpace(compactRes.Summary) != "" {
 						res.Usage.InputTokens += compactRes.Usage.InputTokens
 						res.Usage.OutputTokens += compactRes.Usage.OutputTokens
@@ -410,9 +514,15 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 		}
 
 		seenToolCalls := make(map[int]bool)
-		chatRes, err := o.client.StreamChat(ctx, ChatRequest{
+		callID := ""
+		directRecord := req.OnModelCall != nil && req.Fallback == nil
+		if directRecord {
+			callID = NewModelCallID()
+		}
+		chatRes, err := client.StreamChat(ctx, ChatRequest{
 			BaseURL:         req.ProviderBaseURL,
 			Protocol:        req.ProviderProtocol,
+			ProviderID:      req.ProviderID,
 			APIKey:          req.APIKey,
 			Model:           req.Model,
 			ReasoningEffort: req.ReasoningEffort,
@@ -437,6 +547,14 @@ func (o *Orchestrator) Run(ctx context.Context, req RunRequest) (res RunResult, 
 				emit(Event{Type: "tool_call_delta", ToolCallID: se.ID, ToolName: se.Name, Arguments: se.ArgumentsDelta, Step: step})
 			}
 		})
+		if directRecord {
+			in, out, cacheRead, cacheCreation := usageFields(chatRes.Usage)
+			recordCall(ModelCallRecord{
+				ID: callID, ProviderID: req.ProviderID, ModelID: req.Model,
+				Status: modelCallStatus(ctx, err), InputTokens: in, OutputTokens: out,
+				CacheReadTokens: cacheRead, CacheCreationTokens: cacheCreation,
+			})
+		}
 		res.Usage.InputTokens += chatRes.Usage.InputTokens
 		res.Usage.OutputTokens += chatRes.Usage.OutputTokens
 		res.Usage.CacheReadTokens += chatRes.Usage.CacheReadTokens

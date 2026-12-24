@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  Bot,
   ChartBar,
   Close,
   Command,
@@ -46,6 +47,7 @@ import { ShortcutsSection } from '@/components/settings/ShortcutsSection';
 import { ProvidersSection } from '@/components/settings/ProvidersSection';
 import { providerTier, saveProviderTier, type PopularProviderPreset } from '@/lib/provider-presets';
 import { ModelsSection } from '@/components/settings/ModelsSection';
+import { ModelRolesSection } from '@/components/settings/ModelRolesSection';
 import { ProjectsSection } from '@/components/settings/ProjectsSection';
 import { CommandsSection } from '@/components/settings/CommandsSection';
 import { SecuritySection } from '@/components/settings/SecuritySection';
@@ -80,6 +82,7 @@ const SECTION_ICONS: Record<
   shortcuts: Command,
   providers: Sparkles,
   models: Layers,
+  roles: Bot,
   projects: Folder,
   server: Terminal,
   security: Shield,
@@ -143,6 +146,7 @@ export function SettingsDialog({
   >(null);
   const [shellError, setShellError] = useState<string | null>(null);
   const [shellNotice, setShellNotice] = useState<string | null>(null);
+  const [rolesSettingsError, setRolesSettingsError] = useState<string | null>(null);
   const [timeoutDraft, setTimeoutDraft] = useState('60');
 
   const [settingsModels, setSettingsModels] = useState<Record<string, ProviderModelOption[]>>({});
@@ -321,7 +325,7 @@ export function SettingsDialog({
     .join(',');
 
   useEffect(() => {
-    if (!settingsOpen || activeSection !== 'models') {
+    if (!settingsOpen || (activeSection !== 'models' && activeSection !== 'roles')) {
       settingsModelsLoadedRef.current.clear();
       return;
     }
@@ -386,6 +390,29 @@ export function SettingsDialog({
             caught instanceof ApiClientError
               ? caught.message
               : 'Could not load the shell settings.',
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsOpen, activeSection]);
+
+  useEffect(() => {
+    if (!settingsOpen || activeSection !== 'roles') return;
+    let cancelled = false;
+    setRolesSettingsError(null);
+    void (async () => {
+      try {
+        const current = await api.settings.get();
+        if (!cancelled) setAppSettings(current);
+      } catch (caught) {
+        if (!cancelled) {
+          setRolesSettingsError(
+            caught instanceof ApiClientError
+              ? caught.message
+              : 'Could not load the model role defaults.',
           );
         }
       }
@@ -902,6 +929,16 @@ export function SettingsDialog({
                     onSetDefaultModel={(providerId, modelId) =>
                       void handleSetDefaultModel(providerId, modelId)
                     }
+                  />
+                ) : null}
+
+                {!showSearchFallback && activeSection === 'roles' ? (
+                  <ModelRolesSection
+                    providers={providers}
+                    modelsByProvider={settingsModels}
+                    appSettings={appSettings}
+                    loadError={rolesSettingsError}
+                    onSaved={(next) => setAppSettings(next)}
                   />
                 ) : null}
 

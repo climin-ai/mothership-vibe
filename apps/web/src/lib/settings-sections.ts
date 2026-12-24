@@ -9,6 +9,7 @@ export type SettingsSection =
   | 'shortcuts'
   | 'providers'
   | 'models'
+  | 'roles'
   | 'projects'
   | 'server'
   | 'security'
@@ -21,6 +22,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'providers', label: 'AI providers' },
   { id: 'models', label: 'Models' },
+  { id: 'roles', label: 'Model roles' },
   { id: 'projects', label: 'Projects' },
   { id: 'server', label: 'Commands' },
   { id: 'security', label: 'Security' },
@@ -30,7 +32,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
 
 export const SETTINGS_SECTION_GROUPS: ReadonlyArray<ReadonlyArray<SettingsSection>> = [
   ['preferences', 'appearance', 'shortcuts'],
-  ['providers', 'models'],
+  ['providers', 'models', 'roles'],
   ['projects', 'server', 'security', 'usage'],
   ['about'],
 ];

@@ -288,7 +288,12 @@ func (c *MessagesClient) StreamChat(ctx context.Context, req ChatRequest, onEven
 			msg = msg[:300]
 		}
 		lastStatus, lastBody = resp.StatusCode, msg
-		lastErr = fmt.Errorf("provider returned HTTP %d%s", resp.StatusCode, formatProviderMessage(msg))
+		lastErr = ProviderHTTPFailure(resp.StatusCode, msg)
+		if resp.StatusCode == http.StatusTooManyRequests && req.RetryAfterLimit > 0 {
+			if delay, ok := retryAfterHeaderDelay(resp.Header); ok && delay > req.RetryAfterLimit {
+				return ChatResult{}, withRetryAfter(lastErr, delay)
+			}
+		}
 		if !shouldRetryStatus(resp.StatusCode, resp.Header) || attempt == retries || ctx.Err() != nil {
 			return ChatResult{}, providerLimitOrLast(lastStatus, lastBody, lastErr)
 		}
@@ -417,10 +422,14 @@ func parseMessagesSSE(body io.ReadCloser, onEvent func(StreamEvent)) (ChatResult
 		switch ev.Type {
 		case "error":
 			msg := "stream error"
-			if ev.Error != nil && ev.Error.Message != "" {
-				msg = ev.Error.Message
+			errType := ""
+			if ev.Error != nil {
+				if ev.Error.Message != "" {
+					msg = ev.Error.Message
+				}
+				errType = ev.Error.Type
 			}
-			return result, fmt.Errorf("provider error: %s", msg)
+			return result, &ProviderStreamError{Type: errType, Message: "provider error: " + msg}
 		case "message_start":
 			if ev.Message != nil {
 				applyNativeUsage(&result.Usage, ev.Message.Usage)
@@ -491,7 +500,7 @@ func parseMessagesSSE(body io.ReadCloser, onEvent func(StreamEvent)) (ChatResult
 		return result, fmt.Errorf("stream interrupted: %w", err)
 	}
 	if !sawStop && result.FinishReason == "" {
-		return result, errors.New("stream ended unexpectedly")
+		return result, ErrStreamInterrupted
 	}
 
 	for _, idx := range order {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/agent"
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
+	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/services"
 )
 
 // compactMaxMessages bounds how many stored messages /compact loads for the
@@ -274,6 +275,7 @@ func (h *ChatHandler) Compact(w http.ResponseWriter, r *http.Request) {
 		ReasoningEffort: session.ReasoningEffort,
 		PermissionMode:  session.PermissionMode,
 		ParentSessionID: &parentID,
+		ModelRolesJSON:  services.ModelRolesForCopy(session.Kind, session.ModelRolesJSON, provider.ID, modelID),
 		CreatedAt:       now,
 		UpdatedAt:       now,
 		LastActivityAt:  now,
@@ -336,6 +338,8 @@ func (h *ChatHandler) Compact(w http.ResponseWriter, r *http.Request) {
 			"updated_at":        cont.UpdatedAt,
 			"parent_session_id": cont.ParentSessionID,
 			"compacted_at":      cont.CompactedAt,
+			"allowed_roles":     agent.AllowedRolesForKind(cont.Kind),
+			"model_roles":       services.SessionModelRolesDTO(cont.Kind, cont.ModelRolesJSON, cont.ProviderID, cont.ModelID),
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

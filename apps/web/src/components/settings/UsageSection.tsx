@@ -24,6 +24,16 @@ const MODE_LABELS: Record<string, string> = {
   code: 'Code',
   chat: 'Chat',
   force: 'Force',
+  vibe: 'Vibe',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  orchestrator: 'Orchestrator',
+  executor: 'Executor',
+  verifier: 'Verifier',
+  judge: 'Judge',
+  memory: 'Memory',
+  fallback: 'Fallback',
 };
 
 function dayTokens(day: UsageSummary['by_day'][number]): number {
@@ -31,8 +41,8 @@ function dayTokens(day: UsageSummary['by_day'][number]): number {
 }
 
 /**
- * Settings → Usage (C2): aggregated local token usage from the runs table
- * (docs/API.md §6.18). Range selector drives GET /usage/summary; the per-day
+ * Settings → Usage (C2/MR-6): aggregated local token usage from per-call
+ * records and legacy runs (docs/API.md §6.18). Range selector drives GET /usage/summary; the per-day
  * chart has the table right below it as its text alternative.
  * No prompt or response text is ever stored or shown — only counts.
  */
@@ -210,10 +220,17 @@ export function UsageSection() {
 
           <div className="flex flex-col gap-2">
             <SettingGroupLabel>Breakdowns</SettingGroupLabel>
-            <div className="grid gap-3 @lg/settings:grid-cols-3">
+            <div className="grid gap-3 @lg/settings:grid-cols-2">
               {[
                 { title: 'By provider', rows: summary.by_provider },
                 { title: 'By model', rows: summary.by_model },
+                {
+                  title: 'By role',
+                  rows: summary.by_role.map((slice) => ({
+                    ...slice,
+                    label: ROLE_LABELS[slice.key] ?? slice.label,
+                  })),
+                },
                 {
                   title: 'By mode',
                   rows: summary.by_mode.map((slice) => ({

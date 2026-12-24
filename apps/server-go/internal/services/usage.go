@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
@@ -47,7 +48,7 @@ type UsageDay struct {
 	CostUSD      *float64 `json:"cost"`
 }
 
-// UsageSlice is one breakdown row (provider, model or session kind).
+// UsageSlice is one breakdown row (provider, model, session kind or role).
 type UsageSlice struct {
 	Key          string   `json:"key"`
 	Label        string   `json:"label"`
@@ -67,10 +68,12 @@ type UsageSummary struct {
 	ByProvider []UsageSlice `json:"by_provider"`
 	ByModel    []UsageSlice `json:"by_model"`
 	ByMode     []UsageSlice `json:"by_mode"`
+	ByRole     []UsageSlice `json:"by_role"`
 }
 
-// UsageService aggregates token usage over the runs table. It stores no
-// prompt or response text — every query reads only counts and token columns.
+// UsageService aggregates token usage over model call rows (model_calls) with
+// legacy runs that have no recorded calls. It stores no prompt or response
+// text — every query reads only counts and token columns.
 type UsageService struct {
 	q *db.Queries
 }
@@ -155,15 +158,21 @@ func (s *UsageService) Summary(ctx context.Context, rng string) (*UsageSummary, 
 		ByProvider: []UsageSlice{},
 		ByModel:    []UsageSlice{},
 		ByMode:     []UsageSlice{},
+		ByRole:     []UsageSlice{},
 	}
 
-	totalsSQL := fmt.Sprintf(`
+	// One row per underlying model call. Legacy runs without recorded call
+	// rows are included once as executor calls so pre-MR-6 usage is preserved;
+	// runs that already have model_calls are not double counted. The earlier
+	// `where` fragment used alias r; rewrite it for the unified calls alias c.
+	callWhere := strings.ReplaceAll(strings.ReplaceAll(where, "r.", "c."), "r ", "c ")
+	totalsSQL := fmt.Sprintf(`%s
 		SELECT COUNT(*),
-		       COALESCE(SUM(r.input_tokens), 0),
-		       COALESCE(SUM(r.output_tokens), 0),
-		       COALESCE(SUM(r.cache_read_tokens), 0),
-		       COALESCE(SUM(r.cost_usd), 0)
-		FROM runs r WHERE %s`, where)
+		       COALESCE(SUM(c.input_tokens), 0),
+		       COALESCE(SUM(c.output_tokens), 0),
+		       COALESCE(SUM(c.cache_read_tokens), 0),
+		       COALESCE(SUM(c.cost_usd), 0)
+		FROM calls c WHERE %s`, usageCallsCTE, callWhere)
 	var cost float64
 	if err := s.q.DB().QueryRowContext(ctx, totalsSQL, args...).
 		Scan(&summary.Totals.Runs, &summary.Totals.InputTokens, &summary.Totals.OutputTokens,
@@ -172,39 +181,39 @@ func (s *UsageService) Summary(ctx context.Context, rng string) (*UsageSummary, 
 	}
 	summary.Totals.CostUSD = usageCost(cost)
 
-	daySQL := fmt.Sprintf(`
-		SELECT substr(r.created_at, 1, 10),
+	daySQL := fmt.Sprintf(`%s
+		SELECT substr(c.created_at, 1, 10),
 		       COUNT(*),
-		       COALESCE(SUM(r.input_tokens), 0),
-		       COALESCE(SUM(r.output_tokens), 0),
-		       COALESCE(SUM(r.cost_usd), 0)
-		FROM runs r WHERE %s GROUP BY substr(r.created_at, 1, 10) ORDER BY 1`, where)
+		       COALESCE(SUM(c.input_tokens), 0),
+		       COALESCE(SUM(c.output_tokens), 0),
+		       COALESCE(SUM(c.cost_usd), 0)
+		FROM calls c WHERE %s GROUP BY substr(c.created_at, 1, 10) ORDER BY 1`, usageCallsCTE, callWhere)
 	days, err := s.queryDays(ctx, daySQL, args...)
 	if err != nil {
 		return nil, err
 	}
 	summary.ByDay = days
 
-	// by_provider LEFT JOINs so runs without a provider still count (the rows
-	// the ON DELETE SET NULL migration left behind); by_mode joins sessions.
+	// by_provider LEFT JOINs so calls without a provider still count (provider
+	// rows deleted by ON DELETE SET NULL); by_mode joins sessions.
 	sliceSQL := func(join, keyCol, labelCol, groupCol string) string {
-		return fmt.Sprintf(`
+		return fmt.Sprintf(`%s
 			SELECT %s, %s,
 			       COUNT(*),
-			       COALESCE(SUM(r.input_tokens), 0),
-			       COALESCE(SUM(r.output_tokens), 0),
-			       COALESCE(SUM(r.cost_usd), 0)
-			FROM runs r %s
+			       COALESCE(SUM(c.input_tokens), 0),
+			       COALESCE(SUM(c.output_tokens), 0),
+			       COALESCE(SUM(c.cost_usd), 0)
+			FROM calls c %s
 			WHERE %s
 			GROUP BY %s
-			ORDER BY COALESCE(SUM(r.input_tokens), 0) + COALESCE(SUM(r.output_tokens), 0) DESC`,
-			keyCol, labelCol, join, where, groupCol)
+			ORDER BY COALESCE(SUM(c.input_tokens), 0) + COALESCE(SUM(c.output_tokens), 0) DESC`,
+			usageCallsCTE, keyCol, labelCol, join, callWhere, groupCol)
 	}
 
 	providers, err := s.querySlices(ctx, sliceSQL(
-		"LEFT JOIN providers p ON p.id = r.provider_id",
-		"COALESCE(r.provider_id, '')", "COALESCE(NULLIF(p.name, ''), '')",
-		"COALESCE(r.provider_id, ''), COALESCE(NULLIF(p.name, ''), '')",
+		"LEFT JOIN providers p ON p.id = c.provider_id",
+		"COALESCE(c.provider_id, '')", "COALESCE(NULLIF(p.name, ''), '')",
+		"COALESCE(c.provider_id, ''), COALESCE(NULLIF(p.name, ''), '')",
 	), args...)
 	if err != nil {
 		return nil, err
@@ -216,21 +225,74 @@ func (s *UsageService) Summary(ctx context.Context, rng string) (*UsageSummary, 
 	}
 	summary.ByProvider = providers
 
-	models, err := s.querySlices(ctx, sliceSQL("", "r.model_id", "r.model_id", "r.model_id"), args...)
+	models, err := s.querySlices(ctx, sliceSQL("", "c.model_id", "c.model_id", "c.model_id"), args...)
 	if err != nil {
 		return nil, err
 	}
 	summary.ByModel = models
 
 	modes, err := s.querySlices(ctx, sliceSQL(
-		"JOIN sessions s ON s.id = r.session_id", "s.kind", "s.kind", "s.kind",
+		"JOIN sessions s ON s.id = c.session_id", "s.kind", "s.kind", "s.kind",
 	), args...)
 	if err != nil {
 		return nil, err
 	}
 	summary.ByMode = modes
 
+	roles, err := s.querySlices(ctx, sliceSQL("", "c.role", "c.role", "c.role"), args...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range roles {
+		roles[i].Label = usageRoleLabel(roles[i].Key)
+	}
+	summary.ByRole = roles
+
 	return summary, nil
+}
+
+// usageCallsCTE is the unified per-call usage source: every model_calls row
+// (completed, failed or aborted, each underlying call exactly once) plus any
+// legacy run row that has no recorded model call rows. Fallback calls keep
+// their logical role and carry fallback_of_call_id as a relationship.
+const usageCallsCTE = `WITH calls AS (
+	SELECT mc.id AS id, mc.session_id AS session_id, mc.parent_run_id AS parent_run_id,
+	       mc.role AS role, mc.attempt AS attempt, mc.provider_id AS provider_id,
+	       mc.model_id AS model_id, mc.status AS status,
+	       mc.input_tokens AS input_tokens, mc.output_tokens AS output_tokens,
+	       mc.cache_read_tokens AS cache_read_tokens, mc.cost_usd AS cost_usd,
+	       mc.created_at AS created_at, mc.fallback_of_call_id AS fallback_of_call_id
+	FROM model_calls mc
+	UNION ALL
+	SELECT 'legacy:' || r.id, r.session_id, r.id, 'executor', 1, r.provider_id,
+	       r.model_id,
+	       CASE WHEN r.status IN ('failed', 'aborted') THEN r.status ELSE 'completed' END,
+	       r.input_tokens, r.output_tokens, r.cache_read_tokens,
+	       CASE WHEN r.cost_usd > 0 THEN r.cost_usd ELSE NULL END,
+	       r.created_at, NULL
+	FROM runs r
+	WHERE NOT EXISTS (SELECT 1 FROM model_calls mc WHERE mc.parent_run_id = r.id)
+)`
+
+func usageRoleLabel(role string) string {
+	switch role {
+	case "orchestrator":
+		return "Orchestrator"
+	case "executor":
+		return "Executor"
+	case "verifier":
+		return "Verifier"
+	case "judge":
+		return "Judge"
+	case "memory":
+		return "Memory"
+	case "fallback":
+		return "Fallback"
+	case "":
+		return "Unknown role"
+	default:
+		return role
+	}
 }
 
 // usageCost maps a summed cost to the nullable JSON field: no priced run in
