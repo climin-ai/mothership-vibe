@@ -14,7 +14,7 @@ import type {
   ForceVerdict,
   ForceWorkerDiffDto,
 } from '@/lib/api';
-import type { SessionMode } from '@mothership/shared';
+import { forceRankModelRole, type SessionMode } from '@mothership/shared';
 
 /**
  * P5.7 — pure helpers for the Force UI (launch row, roster, board feed,
@@ -93,6 +93,26 @@ export const FORCE_MEMBER_ROLE_LABELS: Record<ForceMemberRole, string> = {
 
 export function forceMemberRoleLabel(role: ForceMemberRole | string): string {
   return FORCE_MEMBER_ROLE_LABELS[role as ForceMemberRole] ?? String(role);
+}
+
+const FORCE_MODEL_ROLE_LABELS: Record<string, string> = {
+  orchestrator: 'Orchestrator',
+  executor: 'Executor',
+  verifier: 'Verifier',
+  judge: 'Judge',
+  memory: 'Memory',
+  fallback: 'Fallback',
+};
+
+/** Phase 9 MR-7: "Orchestrator · model" style assignment label, or null. */
+export function forceMemberModelLabel(
+  member: Pick<ForceMemberDto, 'role' | 'model_role' | 'model_id' | 'provider_id'>,
+): string | null {
+  const model = member.model_id?.trim();
+  if (!model) return null;
+  const role = member.model_role || forceRankModelRole(member.role);
+  const roleLabel = FORCE_MODEL_ROLE_LABELS[role] ?? role;
+  return `${roleLabel} · ${model}`;
 }
 
 export const FORCE_VERDICT_LABELS: Record<ForceVerdict, string> = {

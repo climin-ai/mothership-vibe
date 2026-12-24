@@ -480,34 +480,34 @@ Source: local `HARDENING.md` Part B and [PRD V2.15](PRD.md). All slices below ar
 
 ### 9B · Execute and verify against the original objective
 
-- [ ] **MR-7 — Map Code model assignments onto Force ranks** · Deps: MR-6, P5.10
+- [x] **MR-7 — Map Code model assignments onto Force ranks** · Deps: MR-6, P5.10
   - Build: On explicit Force launch, pass the Brief to the Major, route Privates to the Executor model and assign the Verifier model to the read-only Captain. Reuse Phase 5 scheduling, worktrees, board, budgets, verdict and Apply. Keep ordinary Code turns single-worker.
   - Files: Go force/runtime.go, httpapi/force.routes.go, shared Force contracts, ForcePanel.tsx and Phase 5 smoke fixtures.
   - Verify: Two Privates use separate existing worktrees. Confirm one task board, one Captain verdict and no nested Force launch. Stop and Continue preserve assignments and pending approvals. No automatic Apply.
-- [ ] **MR-12 — Generate evaluation criteria before execution** · Deps: MR-3, MR-4
+- [x] **MR-12 — Generate evaluation criteria before execution** · Deps: MR-3, MR-4
   - Build: Extend the same Brief with stable criterion IDs, expected behavior, required flags, check types and evidence requirements for correctness, edge cases and regressions. Freeze the approved version before dispatch. Let Go map declarative checks to permitted runners.
   - Files: Shared Brief schema, Go agent/roles.go, evaluation validation tests, Brief card and docs/API.md.
   - Verify: A login fixture covers success, invalid credentials, empty inputs and regressions. Reject arbitrary commands and duplicate IDs. A changed objective requires a new version and invalidates prior evidence.
-- [ ] **MR-11 — Verify a specific candidate independently** · Deps: MR-7, MR-12
+- [x] **MR-11 — Verify a specific candidate independently** · Deps: MR-7, MR-12
   - Build: In a separate context, request approved unit, integration, lint, type, build and E2E checks on the exact candidate. For Force use a disposable combined snapshot of selected branches. Go invokes existing sandbox and approval paths. Record bounded evidence, exit status and candidate identity. Keep the Captain read-only.
   - Files: Go agent/verification.go, force/ candidate preparation, existing tools and policy adapters, shared evidence types and docs/SECURITY.md.
   - Verify: Catch an integration failure across individually passing branches. Check failure, unavailable runner, denied command, timeout, cancellation and cleanup. No workspace mutation. Browser checks remain unavailable until BR-4.
-- [ ] **MR-13 — Judge objective coverage independently** · Deps: MR-11
+- [x] **MR-13 — Judge objective coverage independently** · Deps: MR-11
   - Build: Give a separate read-only Judge the original request, frozen criteria, candidate diff and evidence. Require per-criterion findings and evidence references. Go validates coverage and derives the verdict. Display optional advisory scores only for supported assessments.
   - Files: Go agent/evaluation.go, packages/shared, HTTP stream adapters and docs/API.md.
   - Verify: Catch a missing requirement despite green tests. Reject invented evidence, outdated results and malformed assessments. A high score cannot pass a required failure, blocked check or policy violation.
-- [ ] **MR-14 — Route bounded corrections to the responsible worker** · Deps: MR-13
+- [x] **MR-14 — Route bounded corrections to the responsible worker** · Deps: MR-13
   - Build: Track one shared correction budget per parent turn, default two retries after the initial attempt, configurable down to zero. Route actionable findings to the original Executor or owning Private. Reverify the changed candidate and rejudge against the same criteria. Persist remaining attempts across restarts.
   - Files: Go agent/roles.go, force/runtime.go, db/ run state, shared progress events and docs/DATABASE.md.
   - Verify: Exercise fail then pass, repeated failure, no progress, restart and concurrent findings. Stop on cancellation, exhausted budgets, missing approvals or unsafe actions. No replay of prior side effects or provider fallback on test failures.
 
 ### 9C · Human review and lessons
 
-- [ ] **MR-16 — Present the final report for human review** · Deps: MR-14, P5.6
+- [x] **MR-16 — Present the final report for human review** · Deps: MR-14, P5.6
   - Build: Show the candidate diff, each criterion and evidence, missing checks, Judge findings, corrections, fallback calls and usage. Offer request changes or accept. Force retains its existing explicit Apply action and conflict checks. A changed selection or diff invalidates the verdict.
   - Files: Web canvas and Force panel, Go report service, shared report types, DESIGN.md, docs/API.md and docs/TESTING.md.
   - Verify: Reopen a report after restart. Exercise pass, failed and incomplete states, keyboard review and stale candidates. Acceptance never commits, pushes or applies automatically.
-- [ ] **MR-15 — Propose reusable lessons from reviewed outcomes** · Deps: MR-16
+- [x] **MR-15 — Propose reusable lessons from reviewed outcomes** · Deps: MR-16
   - Build: The optional Memory model derives a short root cause, proven fix and prevention rule from reviewed, redacted evidence. Emit a proposal only. Test the handoff against an in-memory receiver and keep persistence unavailable until MA-2 and MA-3 are integrated.
   - Files: Go agent/lessons.go, shared proposal schema, web report action and docs/SECURITY.md.
   - Verify: Check reviewed fixes, rejected findings, no useful lesson, secret filtering and cancellation. No model writes files. The Phase 12 integration test proves approved lessons reach the next session.

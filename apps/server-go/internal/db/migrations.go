@@ -925,6 +925,64 @@ SELECT 'mc_legacy_' || r.id, r.session_id, r.id, 'executor', 1, r.provider_id, r
   r.created_at, r.updated_at
 FROM runs r;`,
 	},
+	{
+		// Phase 9 MR-14: per-parent-turn correction budget and state on the
+		// parent run row. Default 0 here for legacy rows; new parent turns set
+		// the configured 0–2 limit through EnsureRunCorrectionState. Remaining
+		// attempts and in-flight status persist across restarts.
+		ID: "028_add_run_corrections",
+		SQL: `
+ALTER TABLE runs ADD COLUMN correction_limit INTEGER NOT NULL DEFAULT 0 CHECK (correction_limit >= 0 AND correction_limit <= 2);
+ALTER TABLE runs ADD COLUMN corrections_used INTEGER NOT NULL DEFAULT 0 CHECK (corrections_used >= 0);
+ALTER TABLE runs ADD COLUMN corrections_remaining INTEGER NOT NULL DEFAULT 0 CHECK (corrections_remaining >= 0);
+ALTER TABLE runs ADD COLUMN correction_in_flight INTEGER NOT NULL DEFAULT 0 CHECK (correction_in_flight IN (0, 1));
+ALTER TABLE runs ADD COLUMN correction_last_candidate_digest TEXT DEFAULT NULL;
+ALTER TABLE runs ADD COLUMN correction_last_finding_signature TEXT DEFAULT NULL;
+ALTER TABLE runs ADD COLUMN correction_verdict TEXT DEFAULT NULL
+  CHECK (correction_verdict IS NULL OR correction_verdict IN ('verified', 'failed', 'blocked', 'incomplete', 'cancelled'));
+ALTER TABLE runs ADD COLUMN correction_stop_reason TEXT DEFAULT NULL;
+ALTER TABLE runs ADD COLUMN correction_updated_at TEXT DEFAULT NULL;`,
+	},
+	{
+		// Phase 9 MR-16: persisted final reports for human review. The report
+		// payload is the bounded, redacted shared report contract
+		// (packages/shared/src/report.schema.ts); key fields are indexed so a
+		// report can be reopened after restart, listed by session/Force run
+		// and revalidated for stale candidate diffs/selections.
+		ID: "029_add_reports",
+		SQL: `
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+  force_run_id TEXT REFERENCES force_runs(id) ON DELETE SET NULL,
+  workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'force')),
+  status TEXT NOT NULL CHECK (status IN ('passed', 'failed', 'blocked', 'incomplete', 'cancelled')),
+  candidate_digest TEXT NOT NULL,
+  selection_digest TEXT NOT NULL DEFAULT '',
+  snapshot_id TEXT NOT NULL DEFAULT '',
+  force_worker_ids_json TEXT NOT NULL DEFAULT '[]',
+  brief_version INTEGER NOT NULL DEFAULT 0,
+  objective_hash TEXT NOT NULL DEFAULT '',
+  criteria_digest TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (review_status IN ('pending', 'accepted', 'changes_requested')),
+  review_note TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT NOT NULL DEFAULT '',
+  stale INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+  stale_reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_reports_session_created
+  ON reports(session_id, created_at DESC) WHERE session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_run_created
+  ON reports(run_id, created_at DESC) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_force_run_created
+  ON reports(force_run_id, created_at DESC) WHERE force_run_id IS NOT NULL;`,
+	},
 }
 
 // Run applies every pending migration inside a transaction and records it in

@@ -20,6 +20,7 @@ import {
   type ForceRunDto,
   type ForceStopResult,
   type ForceStreamEvent,
+  type ReviewReport,
 } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import {
@@ -75,6 +76,10 @@ export interface ForceStoreValue {
   diffs: ForceDiffsResult | null;
   diffsLoading: boolean;
   diffsError: string | null;
+  /** Phase 9 MR-16: final report for the selected finished Force run. */
+  report: ReviewReport | null;
+  reportLoading: boolean;
+  reportError: string | null;
   streamState: ForceStreamState;
   loading: boolean;
   error: string | null;
@@ -96,6 +101,7 @@ export interface ForceStoreValue {
   stopRun: (runId: string) => Promise<ForceStopResult>;
   stopMember: (runId: string, memberId: string) => Promise<ForceStopResult>;
   loadDiffs: (runId: string) => Promise<ForceDiffsResult | null>;
+  loadReport: (runId: string) => Promise<ReviewReport | null>;
   applyWorkers: (runId: string, workerIds: string[]) => Promise<ForceApplyResult>;
   deleteRun: (runId: string) => Promise<void>;
   openStopDialog: () => void;
@@ -120,6 +126,9 @@ export function ForceProvider({ children }: { children: ReactNode }) {
   const [diffs, setDiffs] = useState<ForceDiffsResult | null>(null);
   const [diffsLoading, setDiffsLoading] = useState(false);
   const [diffsError, setDiffsError] = useState<string | null>(null);
+  const [report, setReport] = useState<ReviewReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<ForceStreamState>('idle');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -263,6 +272,23 @@ export function ForceProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loadReport = useCallback(async (runId: string): Promise<ReviewReport | null> => {
+    setReportLoading(true);
+    setReportError(null);
+    try {
+      const result = await api.force.report(runId, {});
+      if (selectedRunIdRef.current === runId) setReport(result);
+      return result;
+    } catch (caught) {
+      if (selectedRunIdRef.current === runId) {
+        setReportError(forceErrorMessage(caught, 'Could not load the final report.'));
+      }
+      return null;
+    } finally {
+      if (selectedRunIdRef.current === runId) setReportLoading(false);
+    }
+  }, []);
+
   const openStream = useCallback(
     async (runId: string, token: number, wasActive: boolean) => {
       const controller = new AbortController();
@@ -303,7 +329,10 @@ export function ForceProvider({ children }: { children: ReactNode }) {
           } catch {
             // Keep the streamed board when the final read fails.
           }
-          if (detail.status === 'completed') void loadDiffs(runId);
+          if (detail.status === 'completed') {
+            void loadDiffs(runId);
+            void loadReport(runId);
+          }
           void refreshSessions().catch(() => undefined);
           const wsId = workspaceIdRef.current;
           if (wsId) void fetchRuns(wsId).catch(() => undefined);
@@ -318,7 +347,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
         // Keep the streamed state when the final read fails.
       }
     },
-    [fetchRuns, handleStreamEvent, loadDiffs, refreshSessions],
+    [fetchRuns, handleStreamEvent, loadDiffs, loadReport, refreshSessions],
   );
 
   const selectRun = useCallback(
@@ -332,6 +361,9 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       setBoard([]);
       setDiffs(null);
       setDiffsError(null);
+      setReport(null);
+      setReportError(null);
+      setReportLoading(false);
       setBudget(null);
       setError(null);
       setStreamState('idle');
@@ -376,10 +408,11 @@ export function ForceProvider({ children }: { children: ReactNode }) {
         }
         if (token === streamTokenRef.current && detail.status === 'completed') {
           void loadDiffs(runId);
+          void loadReport(runId);
         }
       })();
     },
-    [loadDiffs, openStream, setBoard],
+    [loadDiffs, loadReport, openStream, setBoard],
   );
 
   const refreshRuns = useCallback(async () => {
@@ -411,6 +444,9 @@ export function ForceProvider({ children }: { children: ReactNode }) {
     setBoard([]);
     setDiffs(null);
     setDiffsError(null);
+    setReport(null);
+    setReportError(null);
+    setReportLoading(false);
     setBudget(null);
     setError(null);
     setLaunchError(null);
@@ -594,6 +630,9 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       diffs,
       diffsLoading,
       diffsError,
+      report,
+      reportLoading,
+      reportError,
       streamState,
       loading,
       error,
@@ -613,6 +652,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       stopRun,
       stopMember,
       loadDiffs,
+      loadReport,
       applyWorkers,
       deleteRun,
       openStopDialog,
@@ -630,6 +670,9 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       diffs,
       diffsLoading,
       diffsError,
+      report,
+      reportLoading,
+      reportError,
       streamState,
       loading,
       error,
@@ -649,6 +692,7 @@ export function ForceProvider({ children }: { children: ReactNode }) {
       stopRun,
       stopMember,
       loadDiffs,
+      loadReport,
       applyWorkers,
       deleteRun,
       openStopDialog,

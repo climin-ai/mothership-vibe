@@ -68,7 +68,11 @@ func newFakeLLM(t *testing.T, scripts ...[]string) *fakeLLM {
 			if entered != nil {
 				close(entered)
 			}
-			<-block
+			select {
+			case <-block:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl, _ := w.(http.Flusher)
@@ -164,6 +168,7 @@ func newChatTestEnvWithDeps(t *testing.T, registry *tools.Registry, mutate func(
 		Plans:       chatDeps.Plans,
 		Safety:      chatDeps.Safety,
 		GitHubLogin: githubLogin,
+		Reports:     chatDeps.Reports,
 	})
 	return &chatTestEnv{router: router, q: q, chat: chat, snapshots: snapshotSvc, prs: prSvc, attachments: attachmentSvc, githubLogin: githubLogin, dataDir: dataDir}
 }

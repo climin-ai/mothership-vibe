@@ -186,15 +186,6 @@ func (s *AttachmentsService) Upload(ctx context.Context, sessionID, fileName, de
 		stored = data
 	}
 
-	// Session quota (stored bytes).
-	used, qerr := s.q.SessionAttachmentBytes(ctx, sessionID)
-	if qerr != nil {
-		return nil, qerr
-	}
-	if used+int64(len(stored)) > AttachmentMaxSessionBytes {
-		return nil, conflictErr("Session attachment quota exceeded (100 MB)")
-	}
-
 	if derived != nil {
 		b, _ := json.Marshal(derived)
 		str := string(b)
@@ -216,8 +207,12 @@ func (s *AttachmentsService) Upload(ctx context.Context, sessionID, fileName, de
 		Status:       "processing",
 		CreatedAt:    nowStamp(),
 	}
-	if err := s.q.CreateAttachment(ctx, row); err != nil {
+	created, err := s.q.CreateAttachmentWithinQuota(ctx, row, AttachmentMaxSessionBytes)
+	if err != nil {
 		return nil, err
+	}
+	if !created {
+		return nil, conflictErr("Session attachment quota exceeded (100 MB)")
 	}
 
 	dir, derr := s.dirFor(storageKey)

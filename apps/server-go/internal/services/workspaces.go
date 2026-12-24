@@ -162,7 +162,7 @@ func toWorkspaceDTO(w *db.Workspace) WorkspaceDTO {
 		IsGitRepo:             w.IsGitRepo,
 		HasPAT:                w.GithubPATEncrypted != nil && *w.GithubPATEncrypted != "",
 		DefaultPermissionMode: w.DefaultPermissionMode,
-		HasPlanMD:             w.HasPlanMD || planTotal > 0,
+		HasPlanMD:             planTotal > 0,
 		PlanCompletedCount:    planDone,
 		PlanRemainingCount:    planTotal - planDone,
 		PlanTotalCount:        planTotal,

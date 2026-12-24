@@ -44,10 +44,12 @@ import { SummaryCard } from '@/components/canvas/SummaryCard';
 import { BriefCard } from '@/components/canvas/BriefCard';
 import { FallbackNotice } from '@/components/canvas/FallbackNotice';
 import { ChangeSummaryCard } from '@/components/canvas/ChangeSummaryCard';
+import { ReportCard } from '@/components/canvas/ReportCard';
 import {
   readBriefEvent,
   readChangeSummary,
   readFallbackEvent,
+  readReviewEvent,
 } from '@/lib/role-events';
 import {
   formatBudgetNotice,
@@ -869,6 +871,17 @@ export function AgentFeed({
                         <ChangeSummaryCard
                           key={`${message.id}-report-${index}`}
                           summary={summary}
+                        />
+                      );
+                    }
+
+                    if (part.type === 'data-review') {
+                      const report = readReviewEvent(part as { type?: unknown; data?: unknown });
+                      if (!report) return null;
+                      return (
+                        <ReportCard
+                          key={`${message.id}-review-${report.id}-${index}`}
+                          report={report}
                         />
                       );
                     }

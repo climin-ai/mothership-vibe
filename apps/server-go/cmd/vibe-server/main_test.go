@@ -29,13 +29,18 @@ func TestApplyStdinBootstrapFailsClosed(t *testing.T) {
 		t.Fatalf("token = %q, want the bootstrap token", cfg.Token)
 	}
 
-	// An env-provided token wins and is still validated for length.
+	// Even if config carried a token from the environment, a missing stdin
+	// bootstrap fails closed and a valid stdin token replaces it.
 	cfg = &config.Config{Token: validToken}
-	if err := applyStdinBootstrap(cfg, stdinBootstrap{}); err != nil {
-		t.Fatalf("env token: %v", err)
+	if err := applyStdinBootstrap(cfg, stdinBootstrap{}); err == nil {
+		t.Fatal("missing stdin bootstrap must fail closed even with an env token")
+	}
+	cfg = &config.Config{Token: strings.Repeat("b", 32)}
+	if err := applyStdinBootstrap(cfg, stdinBootstrap{Token: validToken}); err != nil {
+		t.Fatalf("valid bootstrap token: %v", err)
 	}
 	if cfg.Token != validToken {
-		t.Fatalf("env token was overwritten: %q", cfg.Token)
+		t.Fatalf("stdin token did not replace env token: %q", cfg.Token)
 	}
 
 	// The automation token can arrive over stdin too; a configured automation

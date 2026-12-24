@@ -109,6 +109,31 @@ func TestRegisterGitRepoWithPlan(t *testing.T) {
 	}
 }
 
+func TestHasPlanMDReflectsRemovedPlanTasks(t *testing.T) {
+	svc, _ := newWorkspaceSvc(t)
+	dir := filepath.Join(t.TempDir(), "plan-removed")
+	_ = os.MkdirAll(dir, 0o755)
+	plan := filepath.Join(dir, "PLAN.md")
+	_ = os.WriteFile(plan, []byte("# Plan\n\n- [ ] Task one\n"), 0o644)
+	out, err := svc.Create(context.Background(), CreateWorkspaceInput{LocalPath: dir})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !out.HasPlanMD {
+		t.Fatal("has_plan_md = false with tasks")
+	}
+	if err := os.Remove(plan); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(context.Background(), out.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.HasPlanMD || got.PlanTotalCount != 0 {
+		t.Fatalf("removed PLAN.md still reported: %+v", got)
+	}
+}
+
 func TestPLANWithoutCheckboxesIsNotDetected(t *testing.T) {
 	svc, _ := newWorkspaceSvc(t)
 	dir := filepath.Join(t.TempDir(), "docs-only")

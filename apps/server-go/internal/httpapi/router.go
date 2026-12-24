@@ -80,6 +80,8 @@ type Deps struct {
 	Safety *services.SafetyService
 	// GitHubLogin drives the VB-7 GitHub device flow (nil → device routes 503).
 	GitHubLogin *services.GitHubLoginService
+	// Reports owns persisted final reports for human review (Phase 9 MR-16).
+	Reports *services.ReportsService
 }
 
 // NewRouter builds the HTTP handler with every route mounted under /api/v1.
@@ -160,6 +162,10 @@ func NewRouter(deps Deps) http.Handler {
 		api.Post("/sessions/{id}/plan/reject", rejectSessionPlanHandler(deps))
 		api.Post("/sessions/{id}/plan/progress", sessionPlanProgressHandler(deps))
 		api.Get("/sessions/{id}/questions", listSessionQuestionsHandler(deps))
+		api.Get("/sessions/{id}/reports", listSessionReportsHandler(deps))
+		api.Get("/reports/{id}", getReportHandler(deps))
+		api.Post("/reports/{id}/review", reviewReportHandler(deps))
+		api.Post("/reports/{id}/lesson", proposeReportLessonHandler(deps))
 		api.Post("/questions/{id}/answer", answerQuestionHandler(deps))
 		api.Post("/sessions/{id}/convert", convertSessionHandler(deps))
 		api.Post("/sessions/{id}/compact", func(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +252,8 @@ func mountForceRoutes(api chi.Router, deps Deps) {
 		api.Post("/force/{id}/apply", unavailable)
 		api.Get("/force/{id}/board", unavailable)
 		api.Get("/force/{id}/tasks", unavailable)
+		api.Get("/force/{id}/report", unavailable)
+		api.Post("/force/{id}/report", unavailable)
 		api.Delete("/force/{id}", unavailable)
 		return
 	}
@@ -260,5 +268,7 @@ func mountForceRoutes(api chi.Router, deps Deps) {
 	api.Post("/force/{id}/apply", deps.Force.Apply)
 	api.Get("/force/{id}/board", deps.Force.Board)
 	api.Get("/force/{id}/tasks", deps.Force.Tasks)
+	api.Get("/force/{id}/report", deps.Force.LatestReport)
+	api.Post("/force/{id}/report", deps.Force.Report)
 	api.Delete("/force/{id}", deps.Force.Delete)
 }

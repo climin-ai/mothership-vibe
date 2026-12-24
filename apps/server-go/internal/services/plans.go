@@ -229,12 +229,12 @@ func (s *PlansService) InjectApprovedPrompt(record *db.PlanRecord) string {
 	if err := json.Unmarshal([]byte(record.PlanJSON), &block); err != nil {
 		return ""
 	}
-	var done map[string]bool
-	if err := json.Unmarshal([]byte(record.DoneSteps), &done); err != nil {
-		done = map[string]bool{}
-	}
-	if len(done) == 0 && record.DoneSteps != "" {
-		_ = json.Unmarshal([]byte(record.DoneSteps), &done)
+	done := map[string]bool{}
+	var doneSteps []string
+	if err := json.Unmarshal([]byte(record.DoneSteps), &doneSteps); err == nil {
+		for _, id := range doneSteps {
+			done[id] = true
+		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nApproved plan (goal): %s\n", block.Goal)

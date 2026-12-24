@@ -37,7 +37,9 @@ export function isRenderableFeedPart(part: UIMessage['parts'][number]): boolean 
     type === 'data-continue' ||
     type === 'data-brief' ||
     type === 'data-fallback' ||
-    type === 'data-report'
+    type === 'data-report' ||
+    type === 'data-review' ||
+    type === 'data-lesson'
   ) {
     return true;
   }

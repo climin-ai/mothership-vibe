@@ -889,8 +889,19 @@ type RunRecord struct {
 	CostUSD             float64
 	DurationMS          int
 	ErrorCode           *string
-	CreatedAt           string
-	UpdatedAt           string
+	// Phase 9 MR-14 correction budget/state (parent turn rows; persists
+	// remaining attempts and in-flight status across restarts).
+	CorrectionLimit                int
+	CorrectionsUsed                int
+	CorrectionsRemaining           int
+	CorrectionInFlight             bool
+	CorrectionLastCandidateDigest  *string
+	CorrectionLastFindingSignature *string
+	CorrectionVerdict              *string
+	CorrectionStopReason           *string
+	CorrectionUpdatedAt            *string
+	CreatedAt                      string
+	UpdatedAt                      string
 }
 
 func (q *Queries) CreateRun(ctx context.Context, r *RunRecord) error {
@@ -930,14 +941,20 @@ func (q *Queries) FinishRun(ctx context.Context, r *RunRecord) error {
 
 const runCols = `id, session_id, force_run_id, provider_id, model_id, status, input_tokens,
 	output_tokens, cache_read_tokens, cache_creation_tokens, context_tokens, context_limit, tokens_per_sec, cost_usd,
-	duration_ms, error_code, created_at, updated_at`
+	duration_ms, error_code, created_at, updated_at, correction_limit, corrections_used,
+	corrections_remaining, correction_in_flight, correction_last_candidate_digest,
+	correction_last_finding_signature, correction_verdict, correction_stop_reason,
+	correction_updated_at`
 
 func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
 	var r RunRecord
 	var forceRun, prov, ctxTokens, ctxLimit, errCode sql.NullString
+	var inFlight int
+	var lastDigest, lastSignature, verdict, stopReason, correctionUpdated sql.NullString
 	if err := row.Scan(&r.ID, &r.SessionID, &forceRun, &prov, &r.ModelID, &r.Status, &r.InputTokens,
 		&r.OutputTokens, &r.CacheReadTokens, &r.CacheCreationTokens, &ctxTokens, &ctxLimit, &r.TokensPerSec, &r.CostUSD,
-		&r.DurationMS, &errCode, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.DurationMS, &errCode, &r.CreatedAt, &r.UpdatedAt, &r.CorrectionLimit, &r.CorrectionsUsed,
+		&r.CorrectionsRemaining, &inFlight, &lastDigest, &lastSignature, &verdict, &stopReason, &correctionUpdated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -946,6 +963,12 @@ func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
 	r.ForceRunID = fromNullString(forceRun)
 	r.ProviderID = fromNullString(prov)
 	r.ErrorCode = fromNullString(errCode)
+	r.CorrectionInFlight = inFlight != 0
+	r.CorrectionLastCandidateDigest = fromNullString(lastDigest)
+	r.CorrectionLastFindingSignature = fromNullString(lastSignature)
+	r.CorrectionVerdict = fromNullString(verdict)
+	r.CorrectionStopReason = fromNullString(stopReason)
+	r.CorrectionUpdatedAt = fromNullString(correctionUpdated)
 	if ctxTokens.Valid {
 		var n int
 		_, _ = fmt.Sscanf(ctxTokens.String, "%d", &n)
@@ -990,6 +1013,360 @@ func (q *Queries) ListRuns(ctx context.Context, sessionID string, params ListPar
 	}
 	defer rows.Close()
 	return collectPage(rows, scanRun, limit, func(r *RunRecord) string { return r.CreatedAt }, func(r *RunRecord) string { return r.ID })
+}
+
+// RunCorrectionState is the persisted correction budget/state for one parent
+// run (Phase 9 MR-14). Used and Remaining count shared correction rounds
+// across all workers of that parent turn.
+type RunCorrectionState struct {
+	ParentRunID          string
+	Limit                int
+	Used                 int
+	Remaining            int
+	InFlight             bool
+	LastCandidateDigest  string
+	LastFindingSignature string
+	Verdict              string
+	StopReason           string
+	UpdatedAt            string
+}
+
+const runCorrectionCols = `id, correction_limit, corrections_used, corrections_remaining,
+	correction_in_flight, correction_last_candidate_digest, correction_last_finding_signature,
+	correction_verdict, correction_stop_reason, correction_updated_at`
+
+func scanRunCorrection(row interface{ Scan(...any) error }) (*RunCorrectionState, error) {
+	var st RunCorrectionState
+	var inFlight int
+	var lastDigest, lastSig, verdict, stopReason, updated sql.NullString
+	if err := row.Scan(&st.ParentRunID, &st.Limit, &st.Used, &st.Remaining, &inFlight,
+		&lastDigest, &lastSig, &verdict, &stopReason, &updated); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	st.InFlight = inFlight != 0
+	st.LastCandidateDigest = derefNullString(lastDigest)
+	st.LastFindingSignature = derefNullString(lastSig)
+	st.Verdict = derefNullString(verdict)
+	st.StopReason = derefNullString(stopReason)
+	st.UpdatedAt = derefNullString(updated)
+	return &st, nil
+}
+
+func derefNullString(v sql.NullString) string {
+	if !v.Valid {
+		return ""
+	}
+	return v.String
+}
+
+// GetRunCorrectionState returns the correction state for a parent run.
+func (q *Queries) GetRunCorrectionState(ctx context.Context, runID string) (*RunCorrectionState, error) {
+	row := q.db.QueryRowContext(ctx, `SELECT `+runCorrectionCols+` FROM runs WHERE id = ?`, runID)
+	return scanRunCorrection(row)
+}
+
+// EnsureRunCorrectionState initializes the correction budget once for a
+// parent turn. Re-running it after restart returns the existing state and
+// never refills remaining attempts. Limit is clamped to 0–2.
+func (q *Queries) EnsureRunCorrectionState(ctx context.Context, runID string, limit int) (*RunCorrectionState, error) {
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > 2 {
+		limit = 2
+	}
+	now := nowUTC()
+	if _, err := q.db.ExecContext(ctx, `
+		UPDATE runs SET correction_limit = ?, corrections_used = 0, corrections_remaining = ?,
+			correction_in_flight = 0, correction_last_candidate_digest = NULL,
+			correction_last_finding_signature = NULL, correction_verdict = NULL,
+			correction_stop_reason = NULL, correction_updated_at = ?
+		WHERE id = ? AND correction_updated_at IS NULL`,
+		limit, limit, now, runID); err != nil {
+		return nil, err
+	}
+	return q.GetRunCorrectionState(ctx, runID)
+}
+
+// ReserveRunCorrection atomically reserves one shared correction round before
+// dispatch. It fails (false) when no attempts remain, the state is stopped, or
+// another round is already in flight. Concurrent callers can never spend more
+// than the configured limit.
+func (q *Queries) ReserveRunCorrection(ctx context.Context, runID, candidateDigest, findingSignature string) (*RunCorrectionState, bool, error) {
+	now := nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE runs SET corrections_used = corrections_used + 1,
+			corrections_remaining = corrections_remaining - 1,
+			correction_in_flight = 1,
+			correction_last_candidate_digest = ?, correction_last_finding_signature = ?,
+			correction_verdict = NULL,
+			correction_stop_reason = NULL,
+			correction_updated_at = ?
+		WHERE id = ? AND correction_updated_at IS NOT NULL
+			AND corrections_remaining > 0 AND correction_in_flight = 0
+			AND (correction_stop_reason IS NULL OR correction_stop_reason = '')`,
+		candidateDigest, findingSignature, now, runID)
+	if err != nil {
+		return nil, false, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		state, gerr := q.GetRunCorrectionState(ctx, runID)
+		if gerr != nil {
+			return nil, false, gerr
+		}
+		return state, false, nil
+	}
+	state, err := q.GetRunCorrectionState(ctx, runID)
+	if err != nil {
+		return nil, false, err
+	}
+	return state, true, nil
+}
+
+// UpdateRunCorrectionState persists correction state fields (in-flight completion,
+// verdict and stop reason) for restart-safe resumption.
+func (q *Queries) UpdateRunCorrectionState(ctx context.Context, st *RunCorrectionState) error {
+	if st == nil {
+		return errors.New("nil correction state")
+	}
+	if st.Limit < 0 {
+		st.Limit = 0
+	}
+	if st.Limit > 2 {
+		st.Limit = 2
+	}
+	if st.Used < 0 {
+		st.Used = 0
+	}
+	if st.Remaining < 0 {
+		st.Remaining = 0
+	}
+	now := nowUTC()
+	st.UpdatedAt = now
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE runs SET correction_limit = ?, corrections_used = ?, corrections_remaining = ?,
+			correction_in_flight = ?, correction_last_candidate_digest = ?,
+			correction_last_finding_signature = ?, correction_verdict = ?, correction_stop_reason = ?,
+			correction_updated_at = ?
+		WHERE id = ?`,
+		st.Limit, st.Used, st.Remaining, boolToInt(st.InFlight),
+		nullString(stringPtrOrNil(st.LastCandidateDigest)), nullString(stringPtrOrNil(st.LastFindingSignature)),
+		nullString(stringPtrOrNil(st.Verdict)), nullString(stringPtrOrNil(st.StopReason)),
+		now, st.ParentRunID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func stringPtrOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// ReportRecord is one persisted final report for human review (Phase 9
+// MR-16). PayloadJSON is the shared report contract; the remaining columns
+// carry the candidate/selection binding and review state needed for reopening
+// and stale-action rejection.
+type ReportRecord struct {
+	ID               string
+	SessionID        *string
+	RunID            *string
+	ForceRunID       *string
+	WorkspaceID      *string
+	Kind             string
+	Status           string
+	CandidateDigest  string
+	SelectionDigest  string
+	SnapshotID       string
+	ForceWorkerIDsJS string
+	BriefVersion     int
+	ObjectiveHash    string
+	CriteriaDigest   string
+	PayloadJSON      string
+	ReviewStatus     string
+	ReviewNote       string
+	ReviewedAt       string
+	Stale            bool
+	StaleReason      string
+	CreatedAt        string
+	UpdatedAt        string
+}
+
+const reportCols = `id, session_id, run_id, force_run_id, workspace_id, kind, status,
+	candidate_digest, selection_digest, snapshot_id, force_worker_ids_json, brief_version,
+	objective_hash, criteria_digest, payload_json, review_status, review_note, reviewed_at,
+	stale, stale_reason, created_at, updated_at`
+
+func scanReport(row interface{ Scan(...any) error }) (*ReportRecord, error) {
+	var r ReportRecord
+	var session, run, forceRun, workspace sql.NullString
+	var stale int
+	if err := row.Scan(&r.ID, &session, &run, &forceRun, &workspace, &r.Kind, &r.Status,
+		&r.CandidateDigest, &r.SelectionDigest, &r.SnapshotID, &r.ForceWorkerIDsJS, &r.BriefVersion,
+		&r.ObjectiveHash, &r.CriteriaDigest, &r.PayloadJSON, &r.ReviewStatus, &r.ReviewNote,
+		&r.ReviewedAt, &stale, &r.StaleReason, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	r.SessionID = fromNullString(session)
+	r.RunID = fromNullString(run)
+	r.ForceRunID = fromNullString(forceRun)
+	r.WorkspaceID = fromNullString(workspace)
+	r.Stale = stale != 0
+	return &r, nil
+}
+
+// CreateReport inserts one persisted report row.
+func (q *Queries) CreateReport(ctx context.Context, r *ReportRecord) error {
+	now := nowUTC()
+	if r.CreatedAt == "" {
+		r.CreatedAt = now
+	}
+	if r.UpdatedAt == "" {
+		r.UpdatedAt = now
+	}
+	if r.Kind == "" {
+		r.Kind = "code"
+	}
+	if r.ReviewStatus == "" {
+		r.ReviewStatus = "pending"
+	}
+	if r.ForceWorkerIDsJS == "" {
+		r.ForceWorkerIDsJS = "[]"
+	}
+	_, err := q.db.ExecContext(ctx, `
+		INSERT INTO reports (id, session_id, run_id, force_run_id, workspace_id, kind, status,
+			candidate_digest, selection_digest, snapshot_id, force_worker_ids_json, brief_version,
+			objective_hash, criteria_digest, payload_json, review_status, review_note, reviewed_at,
+			stale, stale_reason, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, nullString(r.SessionID), nullString(r.RunID), nullString(r.ForceRunID),
+		nullString(r.WorkspaceID), r.Kind, r.Status, r.CandidateDigest, r.SelectionDigest,
+		r.SnapshotID, r.ForceWorkerIDsJS, r.BriefVersion, r.ObjectiveHash, r.CriteriaDigest,
+		r.PayloadJSON, r.ReviewStatus, r.ReviewNote, r.ReviewedAt, boolToInt(r.Stale),
+		r.StaleReason, r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+// GetReport returns one report by id.
+func (q *Queries) GetReport(ctx context.Context, id string) (*ReportRecord, error) {
+	row := q.db.QueryRowContext(ctx, `SELECT `+reportCols+` FROM reports WHERE id = ?`, id)
+	return scanReport(row)
+}
+
+// UpdateReportState persists the canonical payload plus review/stale fields.
+func (q *Queries) UpdateReportState(ctx context.Context, r *ReportRecord) error {
+	r.UpdatedAt = nowUTC()
+	res, err := q.db.ExecContext(ctx, `
+		UPDATE reports SET status = ?, candidate_digest = ?, selection_digest = ?, snapshot_id = ?,
+			force_worker_ids_json = ?, brief_version = ?, objective_hash = ?, criteria_digest = ?,
+			payload_json = ?, review_status = ?, review_note = ?, reviewed_at = ?, stale = ?,
+			stale_reason = ?, updated_at = ?
+		WHERE id = ?`,
+		r.Status, r.CandidateDigest, r.SelectionDigest, r.SnapshotID, r.ForceWorkerIDsJS,
+		r.BriefVersion, r.ObjectiveHash, r.CriteriaDigest, r.PayloadJSON, r.ReviewStatus,
+		r.ReviewNote, r.ReviewedAt, boolToInt(r.Stale), r.StaleReason, r.UpdatedAt, r.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListReportsBySession returns a session's reports newest-first (bounded).
+func (q *Queries) ListReportsBySession(ctx context.Context, sessionID string, limit int) ([]ReportRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+reportCols+` FROM reports WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+		sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return collectReports(rows)
+}
+
+// ListReportsByForceRun returns a Force run's reports newest-first.
+func (q *Queries) ListReportsByForceRun(ctx context.Context, forceRunID string, limit int) ([]ReportRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+reportCols+` FROM reports WHERE force_run_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+		forceRunID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return collectReports(rows)
+}
+
+func collectReports(rows *sql.Rows) ([]ReportRecord, error) {
+	out := make([]ReportRecord, 0)
+	for rows.Next() {
+		rec, err := scanReport(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *rec)
+	}
+	return out, rows.Err()
+}
+
+// ListModelCallsByParentRun returns the model calls of one parent turn.
+func (q *Queries) ListModelCallsByParentRun(ctx context.Context, parentRunID string) ([]ModelCallRecord, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+modelCallCols+` FROM model_calls WHERE parent_run_id = ?
+		 ORDER BY created_at ASC, id ASC`, parentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return collectModelCalls(rows)
+}
+
+// ListModelCallsByForceRun returns every model call recorded by a Force run's
+// member turns (joined through runs.force_run_id).
+func (q *Queries) ListModelCallsByForceRun(ctx context.Context, forceRunID string) ([]ModelCallRecord, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT mc.id, mc.session_id, mc.parent_run_id, mc.role, mc.attempt, mc.provider_id,
+		        mc.model_id, mc.status, mc.input_tokens, mc.output_tokens, mc.cache_read_tokens,
+		        mc.cache_creation_tokens, mc.cost_usd, mc.fallback_of_call_id, mc.created_at, mc.updated_at
+		 FROM model_calls mc JOIN runs r ON r.id = mc.parent_run_id
+		 WHERE r.force_run_id = ? ORDER BY mc.created_at ASC, mc.id ASC`, forceRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return collectModelCalls(rows)
+}
+
+func collectModelCalls(rows *sql.Rows) ([]ModelCallRecord, error) {
+	out := make([]ModelCallRecord, 0)
+	for rows.Next() {
+		rec, err := scanModelCall(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *rec)
+	}
+	return out, rows.Err()
 }
 
 // ToolCallRecord is one audited tool invocation.
@@ -1515,6 +1892,46 @@ func (q *Queries) CreateAttachment(ctx context.Context, a *AttachmentRecord) err
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.SessionID, workspaceID, a.OriginalName, a.MediaType, a.SizeBytes, a.Kind, a.StorageKey, derived, a.Status, a.CreatedAt, a.UpdatedAt)
 	return err
+}
+
+// CreateAttachmentWithinQuota inserts one attachment row only when the session's
+// existing stored bytes plus this file stay within maxBytes. The check and insert
+// are one SQL statement, so concurrent uploads cannot overspend the quota.
+func (q *Queries) CreateAttachmentWithinQuota(ctx context.Context, a *AttachmentRecord, maxBytes int64) (bool, error) {
+	now := nowUTC()
+	if a.ID == "" {
+		a.ID = "att_" + randomHex(12)
+	}
+	if a.Status == "" {
+		a.Status = "processing"
+	}
+	if a.CreatedAt == "" {
+		a.CreatedAt = now
+	}
+	if a.UpdatedAt == "" {
+		a.UpdatedAt = a.CreatedAt
+	}
+	var workspaceID, derived any
+	if a.WorkspaceID != nil {
+		workspaceID = *a.WorkspaceID
+	}
+	if a.DerivedJSON != nil {
+		derived = *a.DerivedJSON
+	}
+	res, err := q.db.ExecContext(ctx, `
+		INSERT INTO attachments (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, derived_json, status, created_at, updated_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM attachments WHERE session_id = ?) + ? <= ?`,
+		a.ID, a.SessionID, workspaceID, a.OriginalName, a.MediaType, a.SizeBytes, a.Kind, a.StorageKey, derived, a.Status, a.CreatedAt, a.UpdatedAt,
+		a.SessionID, a.SizeBytes, maxBytes)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // GetAttachment loads one attachment row by ID.

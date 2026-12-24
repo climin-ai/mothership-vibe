@@ -568,6 +568,40 @@ type forceDeleteResponse struct {
 	WorktreesRemoved int    `json:"worktrees_removed"`
 }
 
+// GET /api/v1/force/{id}/report — newest persisted final report for a Force
+// run (revalidated for stale selection/diff; docs/API.md §9.15).
+func (h *ForceHandler) LatestReport(w http.ResponseWriter, r *http.Request) {
+	report, err := h.runtime.LatestReport(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+type forceReportRequest struct {
+	WorkerIDs []string `json:"worker_ids,omitempty"`
+}
+
+// POST /api/v1/force/{id}/report — build or reopen the final report for the
+// selected private branches (empty worker_ids = every private branch). It never
+// applies branches; Apply stays a separate endpoint (docs/API.md §9.15).
+func (h *ForceHandler) Report(w http.ResponseWriter, r *http.Request) {
+	var req forceReportRequest
+	if r.Body != nil {
+		if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, CodeValidationError, "Malformed JSON body", nil)
+			return
+		}
+	}
+	report, err := h.runtime.BuildReport(r.Context(), chi.URLParam(r, "id"), req.WorkerIDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 // DELETE /api/v1/force/{id} — soft-delete a finished run and clean its
 // worktrees (docs/API.md §9.8).
 func (h *ForceHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -592,10 +626,15 @@ func findForceMember(members []force.MemberDTO, match func(force.MemberDTO) bool
 }
 
 func memberEventFromDTO(m force.MemberDTO) force.MemberEvent {
-	return force.MemberEvent{
+	ev := force.MemberEvent{
 		ID: m.ID, Name: m.Name, Role: m.Role, Status: m.Status,
 		TokensUsed: m.TokensUsed, CostUSD: m.CostUSD, TurnsUsed: m.TurnsUsed, ErrorCode: m.ErrorCode,
+		ModelRole: m.ModelRole, ModelID: m.ModelID,
 	}
+	if m.ProviderID != nil {
+		ev.ProviderID = *m.ProviderID
+	}
+	return ev
 }
 
 func taskEventFromDTO(t force.TaskDTO) force.TaskEvent {

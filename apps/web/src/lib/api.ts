@@ -37,7 +37,13 @@ import type {
   GitHubDevicePoll,
   GitHubDeviceStart,
   ModelRoles,
+  ModelRole,
+  Brief,
+  ReviewReport,
+  ReviewSubmission,
+  LessonProposalResponse,
 } from '@mothership/shared';
+export type { ReviewReport, ReviewSubmission, LessonProposal, LessonProposalResponse } from '@mothership/shared';
 
 /**
  * Typed fetch wrapper for `/api/v1` (ARCHITECTURE.md §4.1).
@@ -753,6 +759,10 @@ export interface ForceMemberDto {
   turns_used: number;
   error_code: string | null;
   finished_at: string | null;
+  /** Phase 9 MR-7 rank model assignment (IDs only; omitted on legacy rows). */
+  model_role?: ModelRole | null;
+  provider_id?: string | null;
+  model_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -802,6 +812,12 @@ export interface ForceLaunchInput {
   wall_clock_seconds?: number;
   provider_id?: string;
   model_id?: string;
+  /** Phase 9 MR-7: eligible Code model-role launch snapshot. */
+  model_roles?: ModelRoles | null;
+  /** Phase 9 MR-7: validated planning Brief passed to the Major. */
+  brief?: Brief | null;
+  /** Phase 9 MR-7: source Code session for the role/Brief snapshot. */
+  session_id?: string;
 }
 
 export interface ForceBoardEntryDto {
@@ -1436,6 +1452,20 @@ export const api = {
     },
   },
 
+  reports: {
+    /** Phase 9 MR-16: reopen a persisted final report. */
+    get: (id: string) => get<ReviewReport>(`/reports/${encodeURIComponent(id)}`),
+    /** Reports persisted for a session, newest first. */
+    listForSession: (sessionId: string) =>
+      get<ListResponse<ReviewReport>>(`/sessions/${encodeURIComponent(sessionId)}/reports`),
+    /** Record accept or request_changes; never commits, pushes or applies. */
+    review: (id: string, input: ReviewSubmission) =>
+      post<ReviewReport>(`/reports/${encodeURIComponent(id)}/review`, input),
+    /** Phase 9 MR-15: optional Memory lesson proposal; never writes files or memory. */
+    lesson: (id: string) =>
+      post<LessonProposalResponse>(`/reports/${encodeURIComponent(id)}/lesson`),
+  },
+
   force: {
     /** P5.7: launch a Force run (POST /force, docs/API.md §9.1). */
     launch: (input: ForceLaunchInput) => post<ForceRunDto>('/force', input),
@@ -1496,6 +1526,9 @@ export const api = {
       get<ListResponse<ForceTaskDto>>(`/force/${encodeURIComponent(id)}/tasks`),
     /** Per-private diffs + merged-candidate summary (docs/API.md §9.11). */
     diffs: (id: string) => get<ForceDiffsResult>(`/force/${encodeURIComponent(id)}/diffs`),
+    /** Phase 9 MR-16: build or reopen the final report for a completed run. */
+    report: (id: string, input: { worker_ids?: string[] } = {}) =>
+      post<ReviewReport>(`/force/${encodeURIComponent(id)}/report`, input),
     /** Apply selected private branches into the main tree as one snapshot (docs/API.md §9.7). */
     apply: (id: string, workerIds: string[]) =>
       post<ForceApplyResult>(`/force/${encodeURIComponent(id)}/apply`, {

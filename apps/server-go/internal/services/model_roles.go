@@ -247,6 +247,58 @@ func defaultCodeModelRoles(ctx context.Context, q *db.Queries) *agent.ModelRoles
 	return sanitizeStoredModelRoles(ctx, q, "code", roles)
 }
 
+// DecodeForceModelRoles decodes the optional Force launch model_roles snapshot.
+// A malformed/unknown-field map is rejected with 422 (matching MR-1 session
+// validation); an omitted/null/empty map means roles are off.
+func DecodeForceModelRoles(opt agent.ModelRolesOption) (*agent.ModelRoles, error) {
+	if !opt.Set {
+		return nil, nil
+	}
+	roles, err := opt.Decode()
+	if err != nil {
+		return nil, unprocessableErr("%s", err.Error())
+	}
+	if roles == nil || roles.IsEmpty() {
+		return nil, nil
+	}
+	return roles, nil
+}
+
+// ForceModelRolesFromStored returns a sanitized Code role map for a Force
+// launch source session. Stale/disallowed stored values are ignored (nil means
+// roles off) rather than failing the launch; explicit launch roles are still
+// validated with 422 by ValidateForceModelRoles.
+func ForceModelRolesFromStored(ctx context.Context, q *db.Queries, raw string) *agent.ModelRoles {
+	roles := agent.ParseStoredModelRoles(raw)
+	if roles == nil {
+		return nil
+	}
+	return sanitizeStoredModelRoles(ctx, q, "code", roles)
+}
+
+// ValidateForceModelRoles validates an eligible Code model-role launch snapshot
+// for an explicit Force launch (HARDENING.md §B.7). Force sessions stay kind
+// "force" with their existing profiles; this only checks the role map using the
+// Code profile rules and requires an explicit executor slot to match the
+// resolved Privates model.
+func ValidateForceModelRoles(ctx context.Context, q *db.Queries, roles *agent.ModelRoles, executorProviderID, executorModelID string) error {
+	if roles == nil || roles.IsEmpty() {
+		return nil
+	}
+	executorProviderID = strings.TrimSpace(executorProviderID)
+	executorModelID = strings.TrimSpace(executorModelID)
+	if roles.Executor != nil {
+		roles.Normalize()
+		if roles.Executor.ProviderID != executorProviderID || roles.Executor.ModelID != executorModelID {
+			return unprocessableErr("model_roles.executor must match the Force executor model")
+		}
+	}
+	return validateIncomingModelRoles(ctx, q, "code", roles, &executorRef{
+		ProviderID: executorProviderID,
+		ModelID:    executorModelID,
+	})
+}
+
 // ValidateChatRoleOverrides validates the optional per-turn model_roles
 // override, skip_planner (/direct) and brief_review flags on POST /chat. Only
 // Code supports role overrides and planning controls; Chat and Vibe reject

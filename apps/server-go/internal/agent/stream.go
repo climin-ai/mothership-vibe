@@ -216,6 +216,34 @@ func (e *Emitter) DataBrief(data any) {
 	e.write(map[string]any{"type": "data-brief", "data": data})
 }
 
+// DataReview emits the Phase 9 MR-16 persisted final report for human review.
+func (e *Emitter) DataReview(data any) {
+	e.write(map[string]any{"type": "data-review", "data": data})
+}
+
+// DataLesson emits the Phase 9 MR-15 optional Memory lesson proposal.
+func (e *Emitter) DataLesson(data any) {
+	e.write(map[string]any{"type": "data-lesson", "data": data})
+}
+
+// DataCorrection emits a Phase 9 MR-14 bounded correction progress event
+// (round dispatch, verified, or stopped with a reason and remaining budget).
+func (e *Emitter) DataCorrection(data any) {
+	e.write(map[string]any{"type": "data-correction", "data": data})
+}
+
+// DataEvaluation emits a Phase 9 MR-13 independent Judge evaluation report
+// (Go-derived verdict, per-criterion findings, citations and advisory scores).
+func (e *Emitter) DataEvaluation(data any) {
+	e.write(map[string]any{"type": "data-evaluation", "data": data})
+}
+
+// DataVerification emits a Phase 9 MR-11 verification evidence report
+// (candidate identity, check results, bounded redacted output).
+func (e *Emitter) DataVerification(data any) {
+	e.write(map[string]any{"type": "data-verification", "data": data})
+}
+
 // DataCompact emits a context-compaction advisory or auto-compaction notice
 // (docs/API.md §7.1): event is "compact_recommended" or "auto_compacted".
 func (e *Emitter) DataCompact(data any) {

@@ -57,6 +57,9 @@ type ChatDeps struct {
 	Sessions *services.SessionService
 	// Safety runs the VB-5 ship-review scan/audit (nil → audit route errors).
 	Safety *services.SafetyService
+	// Reports persists final MR-16 reports for human review (nil → roles turns
+	// do not emit a report and the report routes return 503).
+	Reports *services.ReportsService
 	// FallbackBreaker optionally shares the Phase 9 MR-2 per-provider circuit
 	// breaker across handlers (nil → NewChatHandler creates a 5-minute one).
 	FallbackBreaker *agent.ProviderBreaker
@@ -1138,6 +1141,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var stoppedBudget *agent.BudgetEvent
+	var fallbackEvents []agent.FallbackEvent
 	onEvent := func(ev agent.Event) {
 		switch ev.Type {
 		case "budget":
@@ -1184,6 +1188,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if ev.Fallback == nil {
 				return
 			}
+			fallbackEvents = append(fallbackEvents, *ev.Fallback)
 			emitter.DataFallback(fallbackEventPayload(runID, ev.Step, ev.Fallback))
 		case "compact_recommended", "auto_compacted":
 			payload := map[string]any{
@@ -1283,6 +1288,8 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var activeBrief *agent.Brief
 	executorBriefVersion := 0
 	var changeSummary *agent.ChangeSummary
+	var finalReport *services.ReportDTO
+	var phase9Result *codePhase9Result
 	// Phase 9 MR-3: Code roles with an Orchestrator (and no /direct bypass)
 	// produce a validated planning Brief before execution. Roles-off, Chat,
 	// Vibe, Force and /direct turns keep the existing single-model path.
@@ -1291,6 +1298,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		effectiveRoles.Orchestrator != nil && h.deps.Orchestrator != nil
 	if plannerActive {
 		plannerRes, plannerErr := h.producePlanningBrief(ctx, session, effectiveRoles, workspaceRoot, workspaceName, mode, effort, promptText, runID, history, body.BriefReview, emitter)
+		fallbackEvents = append(fallbackEvents, plannerRes.FallbackEvents...)
 		plannerUsage = plannerRes.Usage
 		plannerContextTokens = plannerRes.ContextTokens
 		if plannerErr != nil {
@@ -1325,18 +1333,20 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	executorSystemPrompt := systemPrompt
+	var executorFallback *agent.FallbackConfig
 	if !skipExecutor {
-		var fallbackConfig *agent.FallbackConfig
 		if session.Kind == "code" && effectiveRoles != nil && effectiveRoles.Fallback != nil {
-			fallbackConfig = h.resolveFallbackConfig(ctx, effectiveRoles.Fallback, provider.ID, contextLimit)
+			executorFallback = h.resolveFallbackConfig(ctx, effectiveRoles.Fallback, provider.ID, contextLimit)
 		}
 		// Phase 9 MR-4: hand the validated Brief to the existing execution loop
 		// as guidance in the system prompt; the original user request remains
 		// verbatim in Messages (HARDENING.md §B.5).
-		executorPrompt := systemPrompt
+		executorPrompt := executorSystemPrompt
 		if activeBrief != nil {
 			executorPrompt += "\n\n" + agent.BuildExecutorBriefPrompt(activeBrief)
 		}
+		executorSystemPrompt = executorPrompt
 		executorRole := ""
 		if rolesEnabled {
 			executorRole = agent.ModelRoleExecutor
@@ -1368,7 +1378,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			OnEvent:          onEvent,
 			TokenBudget:      sessionTokenBudget,
 			BudgetUsed:       session.TotalTokens + plannerUsage.InputTokens + plannerUsage.OutputTokens,
-			Fallback:         fallbackConfig,
+			Fallback:         executorFallback,
 			Role:             executorRole,
 			RoleAttempt:      1,
 			RoleBriefVersion: executorBriefVersion,
@@ -1379,9 +1389,44 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			execRes.ContextTokens = plannerContextTokens
 		}
 		res, runErr = execRes, execErr
-		if execErr == nil && rolesEnabled {
-			changeSummary = h.buildChangeSummary(ctx, runID, workspace, executorBriefVersion, execRes, turnSnapshotID)
-		}
+	}
+	if runErr == nil && rolesEnabled && activeBrief != nil && effectiveRoles != nil &&
+		effectiveRoles.Verifier != nil && effectiveRoles.Judge != nil {
+		phase9Result = h.runCodePhase9(ctx, codePhase9Input{
+			Session:          session,
+			Workspace:        workspace,
+			WorkspaceRoot:    workspaceRoot,
+			RunID:            runID,
+			Prompt:           promptText,
+			Brief:            activeBrief,
+			Roles:            effectiveRoles,
+			Policy:           policyConfig,
+			Mode:             approvalMode,
+			Provider:         provider,
+			APIKey:           apiKey,
+			ModelID:          modelID,
+			SystemPrompt:     executorSystemPrompt,
+			Effort:           effort,
+			Fallback:         executorFallback,
+			MaxSteps:         maxSteps,
+			ContextLimit:     contextLimit,
+			AutoCompact:      autoCompact,
+			AutoCompactRatio: autoCompactRatio,
+			Hooks:            hooks,
+			OnApproval:       onApproval,
+			OnAskUser:        onAskUser,
+			QuestionCap:      questionCap,
+			TokenBudget:      sessionTokenBudget,
+			OnEvent:          onEvent,
+			ToolSpecs:        toolSpecs,
+			Emitter:          emitter,
+			History:          history,
+			Result:           &res,
+			OnModelCall:      h.recordModelCall,
+		})
+	}
+	if runErr == nil && rolesEnabled && !skipExecutor {
+		changeSummary = h.buildChangeSummary(ctx, runID, workspace, executorBriefVersion, res, turnSnapshotID)
 	}
 	// The run is over: nothing may stay pending (aborted/undecided approvals
 	// become denied rows, and the manager forgets the run).
@@ -1753,6 +1798,29 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	session.LastActivityAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	_ = h.deps.Queries.UpdateSession(context.Background(), session)
 
+	// Phase 9 MR-16: roles-enabled Code turns with a validated Brief persist a
+	// final report for human review (roles-off, Chat and Vibe stay unchanged).
+	if h.deps.Reports != nil && rolesEnabled && activeBrief != nil && runErr == nil && status == "completed" {
+		if report, rerr := h.buildFinalReport(ctx, session, workspace, runID, activeBrief, phase9Result, fallbackEvents); rerr != nil {
+			slog.Warn("final report could not be generated", "session", session.ID, "run", runID, "error", rerr)
+		} else if report != nil {
+			finalReport = report
+			if raw, merr := json.Marshal(report); merr == nil {
+				parts, _ := json.Marshal([]storedPart{{Type: "data-review", Data: raw}})
+				partsStr := string(parts)
+				_ = h.deps.Queries.InsertMessage(ctx, &db.Message{
+					ID:        newMessageID("msg"),
+					SessionID: session.ID,
+					RunID:     &runID,
+					Role:      "assistant",
+					Content:   "",
+					PartsJSON: &partsStr,
+					CreatedAt: nextStamp(),
+				})
+			}
+		}
+	}
+
 	// --- Close the stream --------------------------------------------------------
 	// Close the last step (text/reasoning end + finish-step) before telemetry.
 	emitter.EndStep()
@@ -1787,6 +1855,9 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if budgetNotice != nil {
 		emitter.DataBudget(budgetNotice)
+	}
+	if finalReport != nil {
+		emitter.DataReview(finalReport)
 	}
 	emitter.DataRun(map[string]any{"run_id": run.ID, "status": status, "error_code": nil})
 	emitter.Finish(finishReason)

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { briefSchema } from './brief.schema';
+import { modelRolesOptionSchema, type ModelRole } from './model-roles.schema';
 
 /**
  * Multi-agent Force contracts (PRD §5.1 D, docs/DATABASE.md §2.11–2.14,
@@ -23,6 +25,23 @@ export type ForceRunStatus = z.infer<typeof forceRunStatusSchema>;
 export const FORCE_MEMBER_ROLES = ['major', 'captain', 'private'] as const;
 export const forceMemberRoleSchema = z.enum(FORCE_MEMBER_ROLES);
 export type ForceMemberRole = z.infer<typeof forceMemberRoleSchema>;
+
+/**
+ * Phase 9 MR-7: Force ranks map onto Code model-role assignments. The Major
+ * uses the planner (Orchestrator) model, each Private the Executor model and
+ * the read-only Captain the Verifier model.
+ */
+export const FORCE_RANK_MODEL_ROLES = {
+  major: 'orchestrator',
+  private: 'executor',
+  captain: 'verifier',
+} as const satisfies Record<ForceMemberRole, ModelRole>;
+
+export function forceRankModelRole(role: ForceMemberRole | string): ModelRole {
+  if (role === 'major') return 'orchestrator';
+  if (role === 'captain') return 'verifier';
+  return 'executor';
+}
 
 /** Verdict the captain records with `verify_report` (pass | fail). */
 export const FORCE_VERDICTS = ['pass', 'fail'] as const;
@@ -107,6 +126,12 @@ export const forceLaunchSchema = z
     wall_clock_seconds: z.number().int().positive().max(FORCE_LIMITS.wallClockSeconds).optional(),
     provider_id: z.string().min(1).optional(),
     model_id: z.string().trim().min(1).optional(),
+    /** Phase 9 MR-7: optional eligible Code model-role launch snapshot. */
+    model_roles: modelRolesOptionSchema,
+    /** Phase 9 MR-7: optional validated Brief passed to the Major. */
+    brief: briefSchema.nullable().optional(),
+    /** Phase 9 MR-7: optional source Code session for roles/Brief snapshot. */
+    session_id: z.string().trim().min(1).optional(),
   })
   .strict();
 
@@ -152,6 +177,10 @@ export interface ForceMemberDto {
   turns_used: number;
   error_code: string | null;
   finished_at: string | null;
+  /** Phase 9 MR-7 rank model assignment (IDs only; omitted on legacy rows). */
+  model_role?: ModelRole | null;
+  provider_id?: string | null;
+  model_id?: string | null;
   created_at: string;
   updated_at: string;
 }

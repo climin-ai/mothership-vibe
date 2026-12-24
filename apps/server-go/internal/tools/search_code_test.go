@@ -33,6 +33,7 @@ func TestSearchCodeMatchesAndExcludes(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(root, "node_modules", "pkg"), 0o755)
 	_ = os.WriteFile(filepath.Join(root, "node_modules", "pkg", "x.js"), []byte("needle\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(root, ".git", "config"), []byte("needle\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "hooks.json"), []byte(`{"hooks":{"PreToolUse":[{"command":"SECRET=needle"}]}}`+"\n"), 0o644)
 
 	res := execTool(t, reg, root, "search_code", map[string]any{"query": "retry"})
 	if !res.OK || res.Truncated {

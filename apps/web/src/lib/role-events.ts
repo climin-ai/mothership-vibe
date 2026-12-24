@@ -1,3 +1,4 @@
+import { correctionEventSchema, evaluationReportSchema, lessonProposalSchema, reviewReportSchema } from '@mothership/shared';
 import { ROLE_LABELS } from './model-roles-ui';
 
 /**
@@ -20,13 +21,23 @@ export interface BriefStepView {
   doneWhen: string;
 }
 
+export interface BriefCheckView {
+  type: string;
+  target: string;
+}
+
 export interface BriefCriterionView {
   id: string;
   stepId: string;
   kind: string;
+  category: string;
   required: boolean;
   expected: string;
+  checkType: string;
+  checkTypes: string[];
+  checks: BriefCheckView[];
   evidence: string;
+  evidenceRequirements: string[];
 }
 
 export interface BriefRiskView {
@@ -44,6 +55,8 @@ export interface BriefView {
   criteria: BriefCriterionView[];
   risks: BriefRiskView[];
   questions: string[];
+  frozen: boolean;
+  objectiveHash: string;
 }
 
 export interface BriefEventData {
@@ -52,6 +65,9 @@ export interface BriefEventData {
   brief: BriefView | null;
   evaluationAvailable: boolean;
   message: string;
+  /** Phase 9 MR-12: ready/dispatched Briefs are frozen with an objective digest. */
+  frozen: boolean;
+  objectiveHash: string;
 }
 
 export interface FallbackEventData {
@@ -119,14 +135,45 @@ function parseBrief(raw: unknown): BriefView | null {
     ? record.criteria
         .map((entry) => asRecord(entry))
         .filter((entry): entry is Record<string, unknown> => entry !== null)
-        .map((entry) => ({
-          id: text(entry.id),
-          stepId: text(entry.step_id),
-          kind: text(entry.kind),
-          required: entry.required === true,
-          expected: text(entry.expected),
-          evidence: text(entry.evidence),
-        }))
+        .map((entry) => {
+          const checks = Array.isArray(entry.checks)
+            ? entry.checks
+                .map((raw) => asRecord(raw))
+                .filter((raw): raw is Record<string, unknown> => raw !== null)
+                .map((raw) => ({ type: text(raw.type), target: text(raw.target) }))
+                .filter((raw) => raw.type.length > 0)
+            : [];
+          const checkTypes = stringList(entry.check_types);
+          const checkType = text(entry.check_type) || checkTypes[0] || checks[0]?.type || '';
+          const evidence = text(entry.evidence);
+          const evidenceRequirements = stringList(entry.evidence_requirements);
+          const kind = text(entry.kind) || checkType || text(entry.category) || 'correctness';
+          return {
+            id: text(entry.id),
+            stepId: text(entry.step_id),
+            kind,
+            category:
+              text(entry.category) ||
+              (kind === 'regression' || kind === 'edge_case' || kind === 'end_to_end'
+                ? kind
+                : 'correctness'),
+            required: entry.required === true,
+            expected: text(entry.expected),
+            checkType,
+            checkTypes:
+              checkTypes.length > 0
+                ? checkTypes
+                : checks.length > 0
+                  ? Array.from(new Set(checks.map((c) => c.type)))
+                  : checkType
+                    ? [checkType]
+                    : [],
+            checks,
+            evidence,
+            evidenceRequirements:
+              evidenceRequirements.length > 0 ? evidenceRequirements : evidence ? [evidence] : [],
+          };
+        })
         .filter((entry) => entry.id.length > 0 || entry.expected.length > 0)
     : [];
   const risks = Array.isArray(record.risks)
@@ -150,6 +197,8 @@ function parseBrief(raw: unknown): BriefView | null {
     criteria,
     risks,
     questions: stringList(record.questions),
+    frozen: record.frozen === true,
+    objectiveHash: text(record.objective_hash),
   };
 }
 
@@ -165,12 +214,15 @@ export function readBriefEvent(
   }
   const runId = text(record.run_id);
   if (!runId) return null;
+  const brief = parseBrief(record.brief);
   return {
     runId,
     status,
-    brief: parseBrief(record.brief),
+    brief,
     evaluationAvailable: record.evaluation_available === true,
     message: text(record.message),
+    frozen: record.frozen === true || brief?.frozen === true,
+    objectiveHash: text(record.objective_hash) || brief?.objectiveHash || '',
   };
 }
 
@@ -223,6 +275,49 @@ export function readChangeSummary(
     summary: typeof record.summary === 'string' ? record.summary : '',
     changedFiles: stringList(record.changed_files),
   };
+}
+
+/**
+ * Phase 9 MR-13: parse a `data-evaluation` stream part into the Go-derived
+ * evaluation report. Malformed or unknown-verdict payloads are ignored.
+ */
+export function readEvaluationEvent(
+  part: { type?: unknown; data?: unknown } | null | undefined,
+) {
+  if (!part || part.type !== 'data-evaluation') return null;
+  const parsed = evaluationReportSchema.safeParse(part.data);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Phase 9 MR-16: parse a persisted/live `data-review` final report. Reports
+ * bind the verdict to the exact candidate diff/selection; malformed payloads
+ * are ignored.
+ */
+export function readReviewEvent(
+  part: { type?: unknown; data?: unknown } | null | undefined,
+) {
+  if (!part || part.type !== 'data-review') return null;
+  const parsed = reviewReportSchema.safeParse(part.data);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Phase 9 MR-15: parse a `data-lesson` proposal event defensively. */
+export function readLessonEvent(
+  part: { type?: unknown; data?: unknown } | null | undefined,
+) {
+  if (!part || part.type !== 'data-lesson') return null;
+  const parsed = lessonProposalSchema.safeParse(part.data);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Phase 9 MR-14: parse a `data-correction` progress event defensively. */
+export function readCorrectionEvent(
+  part: { type?: unknown; data?: unknown } | null | undefined,
+) {
+  if (!part || part.type !== 'data-correction') return null;
+  const parsed = correctionEventSchema.safeParse(part.data);
+  return parsed.success ? parsed.data : null;
 }
 
 export const BRIEF_STATUS_LABELS: Record<BriefStatus, string> = {

@@ -20,7 +20,7 @@ import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
 import { shellState } from '@/lib/capabilities';
 import { CANVAS_MAX_WIDTH, usePreferences } from '@/lib/preferences';
-import { parseDirectCommand, roleSummaryLabel } from '@/lib/model-roles-ui';
+import { latestBriefFromMessages, parseDirectCommand, roleSummaryLabel } from '@/lib/model-roles-ui';
 import { notifyRunComplete } from '@/lib/notifications';
 import { notifyDesktop } from '@/lib/desktop';
 import {
@@ -1039,6 +1039,8 @@ function AgentCanvas({
       }
       setError(null);
       setRunFailed(false);
+      const codeSession = activeSession?.kind === 'code' ? activeSession : null;
+      const brief = codeSession ? latestBriefFromMessages(messages) : null;
       try {
         await force.launch({
           workspace_id: activeWorkspace.id,
@@ -1048,6 +1050,9 @@ function AgentCanvas({
           wall_clock_seconds: force.defaults.wallClockSeconds,
           provider_id: selectedProvider.id,
           model_id: selectedModelId,
+          ...(codeSession ? { session_id: codeSession.id } : {}),
+          ...(codeSession?.model_roles ? { model_roles: codeSession.model_roles } : {}),
+          ...(brief ? { brief } : {}),
         });
         setInput('');
         setDrafts([]);
@@ -1055,7 +1060,7 @@ function AgentCanvas({
         setError(forceErrorMessage(caught, 'Could not launch the Force run.'));
       }
     },
-    [activeWorkspace, force, forceMaxTurns, forceWorkerCount, selectedModelId, selectedProvider],
+    [activeSession, activeWorkspace, force, forceMaxTurns, forceWorkerCount, messages, selectedModelId, selectedProvider],
   );
 
   const submit = useCallback(

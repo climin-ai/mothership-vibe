@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
@@ -541,6 +542,55 @@ func TestAttachmentsQuotaDeleteListGet(t *testing.T) {
 	}
 	if _, err := e.svc.Raw(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Raw after delete err = %v", err)
+	}
+}
+
+func TestAttachmentsQuotaConcurrentUploads(t *testing.T) {
+	e := newAttachmentTestEnv(t)
+	ctx := context.Background()
+	oneMB := int64(1 << 20)
+	if err := e.q.CreateAttachment(ctx, &db.AttachmentRecord{
+		ID: "att_quota_race", SessionID: e.sessionID, OriginalName: "old.txt", MediaType: "text/plain",
+		SizeBytes: AttachmentMaxSessionBytes - int(oneMB), Kind: "text", StorageKey: e.sessionID + "/att_quota_race", Status: "ready",
+	}); err != nil {
+		t.Fatalf("seed quota row: %v", err)
+	}
+	data := bytes.Repeat([]byte("a"), int(oneMB))
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, err := e.svc.Upload(ctx, e.sessionID, fmt.Sprintf("race-%d.txt", i), "", data)
+			errs <- err
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	success, conflicts := 0, 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			success++
+		case errors.Is(err, ErrConflict):
+			conflicts++
+		default:
+			t.Fatalf("upload error = %v", err)
+		}
+	}
+	if success != 1 || conflicts != 1 {
+		t.Fatalf("concurrent quota results: success=%d conflicts=%d", success, conflicts)
+	}
+	total, err := e.q.SessionAttachmentBytes(ctx, e.sessionID)
+	if err != nil {
+		t.Fatalf("SessionAttachmentBytes: %v", err)
+	}
+	if total > AttachmentMaxSessionBytes {
+		t.Fatalf("total bytes = %d, quota = %d", total, AttachmentMaxSessionBytes)
 	}
 }
 

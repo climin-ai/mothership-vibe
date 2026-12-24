@@ -106,42 +106,43 @@ func (t *readFileTool) Execute(_ context.Context, root string, rawArgs json.RawM
 	truncated := false
 
 	for {
-		line, readErr := reader.ReadString('\n')
-		if len(line) > 0 {
-			lineNo++
-			if lineNo >= start && lineNo <= end && linesUsed < maxLines {
-				trimmed := strings.TrimRight(line, "\r\n")
-				formatted := fmt.Sprintf("%6d\t%s", lineNo, trimmed)
-				need := len(formatted) + 1
-				if bytesUsed+need > ReadFileMaxBytes {
-					// Partial line: fit what remains, then stop.
-					remaining := ReadFileMaxBytes - bytesUsed
-					if remaining > 0 && linesUsed == 0 {
-						if len(formatted) > remaining {
-							formatted = formatted[:remaining]
-						}
-						out.WriteString(formatted)
-						linesUsed++
+		line, _, tooLong, readErr := readBoundedFileLine(reader, ReadFileMaxBytes+32)
+		if len(line) == 0 && readErr == io.EOF {
+			break
+		}
+		lineNo++
+		if lineNo >= start && lineNo <= end && linesUsed < maxLines {
+			trimmed := strings.TrimRight(string(line), "\r\n")
+			formatted := fmt.Sprintf("%6d\t%s", lineNo, trimmed)
+			need := len(formatted) + 1
+			if bytesUsed+need > ReadFileMaxBytes || tooLong {
+				// Partial line: fit what remains, then stop.
+				remaining := ReadFileMaxBytes - bytesUsed
+				if remaining > 0 && linesUsed == 0 {
+					if len(formatted) > remaining {
+						formatted = formatted[:remaining]
 					}
-					truncated = true
-					break
+					out.WriteString(formatted)
+					linesUsed++
 				}
-				if out.Len() > 0 {
-					out.WriteByte('\n')
-				}
-				out.WriteString(formatted)
-				bytesUsed += need
-				linesUsed++
-			}
-			if lineNo > end || linesUsed >= maxLines {
-				// Only a cap-driven stop with more data left counts as truncation.
-				if !explicitEnd && readErr == nil {
-					if _, peekErr := reader.Peek(1); peekErr == nil {
-						truncated = true
-					}
-				}
+				truncated = true
 				break
 			}
+			if out.Len() > 0 {
+				out.WriteByte('\n')
+			}
+			out.WriteString(formatted)
+			bytesUsed += need
+			linesUsed++
+		}
+		if lineNo > end || linesUsed >= maxLines {
+			// Only a cap-driven stop with more data left counts as truncation.
+			if !explicitEnd && readErr != io.EOF {
+				if _, peekErr := reader.Peek(1); peekErr == nil {
+					truncated = true
+				}
+			}
+			break
 		}
 		if readErr != nil {
 			break
@@ -149,4 +150,39 @@ func (t *readFileTool) Execute(_ context.Context, root string, rawArgs json.RawM
 	}
 
 	return ToolResult{OK: true, Output: out.String(), Truncated: truncated}
+}
+
+// readBoundedFileLine reads one line without ever retaining more than max
+// bytes. Excess bytes are discarded until the newline so a very long generated
+// line cannot allocate its full size.
+func readBoundedFileLine(r *bufio.Reader, max int) ([]byte, bool, bool, error) {
+	var out []byte
+	tooLong := false
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(frag) > 0 {
+			if len(out) < max {
+				n := max - len(out)
+				if len(frag) < n {
+					n = len(frag)
+				}
+				out = append(out, frag[:n]...)
+				if n < len(frag) {
+					tooLong = true
+				}
+			} else {
+				tooLong = true
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err == nil {
+			return out, true, tooLong, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return out, false, tooLong, io.EOF
+		}
+		return out, false, tooLong, err
+	}
 }

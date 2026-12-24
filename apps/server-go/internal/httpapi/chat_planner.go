@@ -28,11 +28,12 @@ const plannerMaxSteps = 6
 var plannerReadOnlyTools = []string{"list_files", "read_file", "search_code", "git_diff"}
 
 type plannerOutcome struct {
-	Event         agent.BriefEvent
-	Pause         bool
-	FinishReason  string
-	Usage         agent.Usage
-	ContextTokens int
+	Event          agent.BriefEvent
+	Pause          bool
+	FinishReason   string
+	Usage          agent.Usage
+	ContextTokens  int
+	FallbackEvents []agent.FallbackEvent
 }
 
 func addPlannerUsage(dst *agent.Usage, src agent.Usage) {
@@ -200,10 +201,12 @@ func (h *ChatHandler) producePlanningBrief(
 	}
 	onApproval := plannerReadOnlyApproval(allow)
 	fallbackConfig := h.resolveFallbackConfigFor(ctx, roles.Fallback, agent.ModelRoleOrchestrator, provider.ID, contextLimit)
+	outcome := plannerOutcome{}
 	onEvent := func(ev agent.Event) {
 		switch ev.Type {
 		case "fallback":
 			if ev.Fallback != nil {
+				outcome.FallbackEvents = append(outcome.FallbackEvents, *ev.Fallback)
 				emitter.DataFallback(fallbackEventPayload(runID, ev.Step, ev.Fallback))
 			}
 		case "role_start":
@@ -238,7 +241,6 @@ func (h *ChatHandler) producePlanningBrief(
 		})
 	}
 
-	outcome := plannerOutcome{}
 	addUsage := func(res agent.RunResult) {
 		addPlannerUsage(&outcome.Usage, res.Usage)
 		if res.ContextTokens > 0 {
@@ -270,18 +272,25 @@ func (h *ChatHandler) producePlanningBrief(
 		}
 		brief, verr = agent.ParseBrief(lastAssistantText(res2.NewMessages), validateOpts)
 		if verr != nil {
-			return rawPromptOutcomeWithUsage(runID,
+			raw := rawPromptOutcomeWithUsage(runID,
 				"The planning model could not produce a valid Brief after one repair attempt. Continuing with the original request without a Brief; evaluation is unavailable for this turn.",
-				outcome.Usage, outcome.ContextTokens), nil
+				outcome.Usage, outcome.ContextTokens)
+			raw.FallbackEvents = outcome.FallbackEvents
+			return raw, nil
 		}
 	}
 
 	// Go binds the frozen revision: first accepted Brief is revision 1; each
 	// accepted follow-up Brief increments it, invalidating earlier results.
+	// MR-12: a changed objective requires a strictly newer version, and the
+	// ready/dispatched version is frozen before execution starts.
 	if previousBrief == nil {
 		brief.Version = 1
 	} else {
 		brief.Version = previousBrief.Version + 1
+	}
+	if rerr := agent.ValidateBriefRevision(previousBrief, brief); rerr != nil {
+		return outcome, rerr
 	}
 	status := agent.BriefStatusReady
 	pause := false
@@ -297,12 +306,21 @@ func (h *ChatHandler) producePlanningBrief(
 		finishReason = "review"
 		message = "The planning Brief is ready for review before execution."
 	}
+	frozen, ferr := agent.FreezeBrief(brief)
+	if ferr != nil {
+		return outcome, ferr
+	}
+	if !pause {
+		brief = frozen.Brief
+	}
 	outcome.Event = agent.BriefEvent{
 		RunID:               runID,
 		Status:              status,
 		Brief:               brief,
 		EvaluationAvailable: verified,
 		Message:             message,
+		Frozen:              !pause,
+		ObjectiveHash:       frozen.ObjectiveHash,
 	}
 	outcome.Pause = pause
 	outcome.FinishReason = finishReason

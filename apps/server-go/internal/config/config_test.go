@@ -419,6 +419,24 @@ func TestLoadAutomationConfig(t *testing.T) {
 	}
 }
 
+func TestLoadStdinLivenessIgnoresInheritedTokens(t *testing.T) {
+	tmp := t.TempDir()
+	cfg, err := Load(lookupFrom(map[string]string{
+		"VIBE_DATA_DIR":         filepath.Join(tmp, "data"),
+		"VIBE_CONFIG_DIR":       filepath.Join(tmp, "config"),
+		"VIBE_STDIN_LIVENESS":   "1",
+		"VIBE_API_TOKEN":        "short",
+		"VIBE_AUTOMATION_URL":   "http://127.0.0.1:47614",
+		"VIBE_AUTOMATION_TOKEN": "stale-environment-token",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Token != "" || cfg.AutomationToken != "" {
+		t.Fatalf("inherited tokens survived liveness bootstrap: token=%q automation=%q", cfg.Token, cfg.AutomationToken)
+	}
+}
+
 // TestLoadStdinLivenessDefersAutomationTokenAndParsesPushURL covers MV-007 and
 // MV-006: when the supervisor uses the stdin liveness pipe, the automation
 // token may arrive over stdin (validated in main), and the test-only push URL

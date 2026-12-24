@@ -51,6 +51,10 @@ type forceFakeLLM struct {
 	workerFn func(worker string, msgs []agent.Message) []string
 	// captainFn overrides the captain response frames.
 	captainFn func(msgs []agent.Message) []string
+	// judgeFn overrides the independent Judge response frames.
+	judgeFn func(msgs []agent.Message) []string
+	// modelsSeen records the request model for every call (MR-7 rank routing).
+	modelsSeen []string
 
 	entered     chan struct{}
 	enteredOnce sync.Once
@@ -92,6 +96,7 @@ func (f *forceFakeLLM) setFailFrom(from, status int) {
 func (f *forceFakeLLM) serve(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Messages []agent.Message `json:"messages"`
+		Model    string          `json:"model"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	f.mu.Lock()
@@ -99,6 +104,7 @@ func (f *forceFakeLLM) serve(w http.ResponseWriter, r *http.Request) {
 	f.callSeq++
 	blockAfter := f.blockAfter
 	failFrom, failStatus := f.failFrom, f.failStatus
+	f.modelsSeen = append(f.modelsSeen, req.Model)
 	f.mu.Unlock()
 	if failStatus > 0 && idx >= failFrom {
 		w.Header().Set("Content-Type", "application/json")
@@ -148,6 +154,12 @@ func (f *forceFakeLLM) respond(msgs []agent.Message) []string {
 			return f.captainFn(msgs)
 		}
 		return f.defaultCaptainFrames(msgs)
+	}
+	if strings.Contains(system, "independent, read-only Judge") {
+		if f.judgeFn != nil {
+			return f.judgeFn(msgs)
+		}
+		return f.textFrames("{}", 10)
 	}
 	worker := "private-1"
 	if m := workerNamePattern.FindStringSubmatch(system); len(m) == 2 {
@@ -1253,4 +1265,10 @@ func TestRuntimeStopDuringCaptainStopsTheRun(t *testing.T) {
 	if captain := memberByName(t, final, "captain"); captain.Status == "done" {
 		t.Fatalf("captain should not finish after Stop: %+v", captain)
 	}
+}
+
+func (f *forceFakeLLM) modelsUsed() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.modelsSeen...)
 }

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,13 +69,9 @@ func (t *searchCodeTool) Execute(ctx context.Context, root string, rawArgs json.
 	}
 
 	rgArgs := []string{
-		"--line-number", "--no-heading", "--color", "never", "--with-filename",
+		"--line-number", "--no-heading", "--color", "never", "--with-filename", "--null",
 		"--glob", "!**/.git/**",
 		"--glob", "!**/node_modules/**",
-		"--glob", "!**/.env",
-		"--glob", "!**/.env.*",
-		"--glob", "!**/.env.example",
-		"--glob", "!**/.env.sample",
 		"--",
 		query,
 		relTarget,
@@ -87,16 +84,49 @@ func (t *searchCodeTool) Execute(ctx context.Context, root string, rawArgs json.
 	// Scrubbed allowlist env: no VIBE_* variables, secrets, or
 	// RIPGREP_CONFIG_PATH (a user rc file could re-enable hidden globs).
 	cmd.Env = ScrubbedEnv()
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return errorResult(fmt.Sprintf("search failed: %v", err))
+	}
+	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return errorResult(fmt.Sprintf("search failed: %v", err))
+	}
 
-	runErr := cmd.Run()
+	lines := make([]string, 0, SearchCodeMaxMatches+1)
+	truncated := false
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	var scanErr error
+	for scanner.Scan() {
+		line, ok := searchResultLine(scanner.Text())
+		if !ok {
+			continue
+		}
+		if len(lines) >= SearchCodeMaxMatches {
+			truncated = true
+			cancel()
+			break
+		}
+		lines = append(lines, line)
+	}
+	if err := scanner.Err(); err != nil && !truncated {
+		scanErr = err
+		cancel()
+	}
+	runErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return ToolResult{OK: false, Output: "search cancelled"}
+	}
 	if runCtx.Err() == context.DeadlineExceeded {
 		return ToolResult{OK: false, Output: fmt.Sprintf("search timed out after %s", t.timeout), Truncated: true}
 	}
-	if ctx.Err() != nil {
-		return ToolResult{OK: false, Output: "search cancelled"}
+	if scanErr != nil {
+		return errorResult(fmt.Sprintf("search failed: %v", scanErr))
+	}
+	if truncated {
+		return ToolResult{OK: true, Output: strings.Join(lines, "\n"), Truncated: true}
 	}
 	if runErr != nil {
 		var exitErr *exec.ExitError
@@ -115,16 +145,23 @@ func (t *searchCodeTool) Execute(ctx context.Context, root string, rawArgs json.
 		}
 		return errorResult(fmt.Sprintf("search failed: %v", runErr))
 	}
+	return ToolResult{OK: true, Output: strings.Join(lines, "\n")}
+}
 
-	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	// rg prints "./src/x.ts" when the target is "."; normalize to "src/x.ts".
-	for i, line := range lines {
-		lines[i] = strings.TrimPrefix(line, "./")
+// searchResultLine parses one `rg --null` result, drops protected paths and
+// normalizes a leading "./" to the workspace-relative path callers expect.
+func searchResultLine(raw string) (string, bool) {
+	line := strings.TrimRight(raw, "\r\n")
+	sep := strings.IndexByte(line, 0)
+	if sep < 0 {
+		sep = strings.IndexByte(line, ':')
 	}
-	truncated := false
-	if len(lines) > SearchCodeMaxMatches {
-		lines = lines[:SearchCodeMaxMatches]
-		truncated = true
+	if sep <= 0 || sep >= len(line)-1 {
+		return "", false
 	}
-	return ToolResult{OK: true, Output: strings.Join(lines, "\n"), Truncated: truncated}
+	path := strings.TrimPrefix(line[:sep], "./")
+	if path == "" || ContainsProtectedSegment(path) {
+		return "", false
+	}
+	return path + ":" + line[sep+1:], true
 }

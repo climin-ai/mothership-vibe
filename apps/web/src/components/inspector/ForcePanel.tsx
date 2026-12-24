@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ReportCard } from '@/components/canvas/ReportCard';
 import { toast } from '@/components/ui/toast';
 import {
   Alert,
@@ -26,6 +27,7 @@ import {
   forceElapsedSeconds,
   forceErrorMessage,
   forceMemberDotClass,
+  forceMemberModelLabel,
   forceMemberRoleLabel,
   forceMemberStatusLabel,
   forceRunDotClass,
@@ -80,6 +82,9 @@ export function ForcePanel() {
     diffs,
     diffsLoading,
     diffsError,
+    report,
+    reportLoading,
+    reportError,
     streamState,
     loading,
     error,
@@ -93,6 +98,7 @@ export function ForcePanel() {
     openStopDialog,
     deleteRun,
     continueRun,
+    loadReport,
   } = useForceStore();
 
   const [channel, setChannel] = useState<ForceChannel>('ALL');
@@ -131,6 +137,13 @@ export function ForcePanel() {
     }
     void loadDiffs(runId);
   }, [runId, runStatus, diffs, diffsLoading, loadDiffs]);
+
+  // Phase 9 MR-16: completed runs reopen their persisted final report; the
+  // report stays separate from the Force timeline and review never applies.
+  useEffect(() => {
+    if (!runId || runStatus !== 'completed' || report || reportLoading) return;
+    void loadReport(runId);
+  }, [runId, runStatus, report, reportLoading, loadReport]);
 
   const visibleBoard = useMemo(() => filterBoardEntries(board, channel), [board, channel]);
   const graph = useMemo(() => mentionGraph(board), [board]);
@@ -414,6 +427,43 @@ export function ForcePanel() {
         </div>
       </div>
 
+      {/* Final report (MR-16) — separate from the Force timeline. */}
+      {runStatus === 'completed' || report || reportError ? (
+        <section aria-label="Final report" className="flex flex-col gap-1.5">
+          {report ? (
+            <ReportCard report={report} />
+          ) : reportLoading ? (
+            <p role="status" className="text-micro text-muted-foreground">
+              report loading…
+            </p>
+          ) : reportError ? (
+            <Alert
+              variant="destructive"
+              role="alert"
+              className="rounded-lg px-2.5 py-1.5 text-micro"
+              contentClassName="items-center gap-2"
+            >
+              <AlertIcon className="mt-0" />
+              <AlertContent className="flex items-center justify-between gap-2 space-y-0">
+                <AlertDescription className="min-w-0 break-words text-current">
+                  {reportError}
+                </AlertDescription>
+                <button
+                  type="button"
+                  onClick={() => void loadReport(run.id)}
+                  className={cn(
+                    'shrink-0 rounded-md border border-error-border px-2 py-0.5 text-current hover:bg-card',
+                    FOCUS_RING,
+                  )}
+                >
+                  Retry
+                </button>
+              </AlertContent>
+            </Alert>
+          ) : null}
+        </section>
+      ) : null}
+
       {streamState === 'error' ? (
         <Alert
           variant="destructive"
@@ -515,6 +565,15 @@ export function ForcePanel() {
                         >
                           {forceMemberRoleLabel(member.role)}
                         </Badge>
+                        {member.model_id ? (
+                          <span
+                            data-force-member-model={member.model_id}
+                            title={member.provider_id ? `Provider: ${member.provider_id}` : undefined}
+                            className="mt-0.5 block font-mono text-micro text-muted-foreground"
+                          >
+                            {forceMemberModelLabel(member)}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-2.5 py-1.5">
                         <span className="flex items-center gap-1.5">
@@ -599,6 +658,15 @@ export function ForcePanel() {
                         ) : (
                           workerDiffSummary(undefined)
                         )}
+                      </span>
+                    ) : null}
+                    {member.model_id ? (
+                      <span
+                        data-force-member-model={member.model_id}
+                        title={member.provider_id ? `Provider: ${member.provider_id}` : undefined}
+                        className="font-mono text-muted-foreground"
+                      >
+                        {forceMemberModelLabel(member)}
                       </span>
                     ) : null}
                     {member.error_code ? (

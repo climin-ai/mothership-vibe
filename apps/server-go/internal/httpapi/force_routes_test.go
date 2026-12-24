@@ -217,13 +217,14 @@ func (f *forceRouteLLM) usageFrame(usage int) string {
 // ------------------------------------------------------------------ test env
 
 type forceRouteEnv struct {
-	router http.Handler
-	server *httptest.Server
-	q      *db.Queries
-	rt     *force.Runtime
-	board  *force.BoardService
-	repo   string
-	llm    *forceRouteLLM
+	router  http.Handler
+	server  *httptest.Server
+	q       *db.Queries
+	rt      *force.Runtime
+	board   *force.BoardService
+	reports *services.ReportsService
+	repo    string
+	llm     *forceRouteLLM
 }
 
 func initForceRouteRepo(t *testing.T) string {
@@ -319,17 +320,19 @@ func newForceRouteEnv(t *testing.T, llm *forceRouteLLM) *forceRouteEnv {
 	providerSvc := services.NewProviderService(q, store, nil)
 	workspaceSvc := services.NewWorkspaceService(q, store)
 	sessionSvc := services.NewSessionService(q)
+	reportSvc := services.NewReportsService(q, services.NewSnapshotService(q))
 	router := NewRouter(Deps{
 		Version: "test", StartedAt: time.Now(), Token: routeTestToken,
 		AllowedHosts: AllowedHostsForPort(testPort),
 		Secrets:      store, Providers: providerSvc, Workspaces: workspaceSvc, Sessions: sessionSvc,
 		Snapshots: services.NewSnapshotService(q),
 		Force:     handler,
+		Reports:   reportSvc,
 	})
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	t.Cleanup(rt.Shutdown) // runs before server.Close (LIFO)
-	return &forceRouteEnv{router: router, server: server, q: q, rt: rt, board: board, repo: repo, llm: llm}
+	return &forceRouteEnv{router: router, server: server, q: q, rt: rt, board: board, reports: reportSvc, repo: repo, llm: llm}
 }
 
 func (e *forceRouteEnv) do(t *testing.T, method, path, body string) *httptest.ResponseRecorder {

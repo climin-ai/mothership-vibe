@@ -192,6 +192,12 @@ func run() error {
 	approvals := policy.NewApprovalManager(policy.DefaultApprovalTimeout)
 	questionsSvc := services.NewQuestionsService(queries)
 	snapshotSvc := services.NewSnapshotService(queries)
+	reportSvc := services.NewReportsService(queries, snapshotSvc)
+	reportSvc.ConfigureLessons(services.LessonRuntime{
+		Orchestrator: orchestrator,
+		Secrets:      secretStore,
+		Providers:    providerSvc,
+	})
 	previewSvc := services.NewPreviewService(queries, settingsSvc, registry)
 	plansSvc.SetSnapshots(snapshotSvc)
 	safetySvc := services.NewSafetyService(queries, snapshotSvc)
@@ -262,7 +268,9 @@ func run() error {
 		Settings:     settingsSvc,
 		Policy:       policy.Config{ShellEnabled: cfg.ShellEnabled},
 		Registry:     registry,
+		Providers:    providerSvc,
 		Snapshots:    snapshotSvc,
+		Reports:      reportSvc,
 	})
 	forceHandler := httpapi.NewForceHandler(forceRuntime, forceBoard)
 
@@ -281,6 +289,7 @@ func run() error {
 		Plans:        plansSvc,
 		Questions:    questionsSvc,
 		Safety:       safetySvc,
+		Reports:      reportSvc,
 	})
 
 	// Loopback bind only. config.Load already rejected non-loopback hosts;
@@ -327,6 +336,7 @@ func run() error {
 		Preview:             previewSvc,
 		Safety:              safetySvc,
 		GitHubLogin:         githubLoginSvc,
+		Reports:             reportSvc,
 	})
 	server := &http.Server{
 		Handler:           router,
@@ -366,17 +376,17 @@ func run() error {
 // carry a valid bearer token, and a configured automation sidecar must carry
 // its token too (env or stdin).
 func applyStdinBootstrap(cfg *config.Config, boot stdinBootstrap) error {
-	if cfg.Token == "" {
-		cfg.Token = boot.Token
-	}
+	// The stdin bootstrap is authoritative under VIBE_STDIN_LIVENESS; never let
+	// an inherited environment token disagree with the supervisor token.
+	cfg.Token = boot.Token
 	if len(cfg.Token) < config.MinTokenLength {
 		return fmt.Errorf("stdin bootstrap: bearer token missing or shorter than %d characters (fail closed)", config.MinTokenLength)
 	}
-	if cfg.AutomationToken == "" {
+	if cfg.AutomationURL != "" {
 		cfg.AutomationToken = boot.AutomationToken
-	}
-	if cfg.AutomationURL != "" && cfg.AutomationToken == "" {
-		return fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
+		if cfg.AutomationToken == "" {
+			return fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
+		}
 	}
 	return nil
 }

@@ -1,9 +1,11 @@
-import type {
-  ModelRole,
-  ModelRoleAssignment,
-  ModelRoles,
-  ProviderDto,
-  ProviderModelOption,
+import {
+  briefSchema,
+  type Brief,
+  type ModelRole,
+  type ModelRoleAssignment,
+  type ModelRoles,
+  type ProviderDto,
+  type ProviderModelOption,
 } from '@mothership/shared';
 import { fallbackModelOptions } from './model-filters';
 
@@ -518,5 +520,34 @@ export function roleSummaryLabel(roles: ModelRoles | null | undefined): string |
   if (editable.fallback) return 'Fallback';
   if (editable.memory) return 'Memory';
   if (roles && Object.keys(editable).length > 0) return 'Roles';
+  return null;
+}
+
+
+/**
+ * Phase 9 MR-7: find the newest accepted Code planning Brief in session
+ * messages so an explicit Force launch can pass it to the Major. Questions /
+ * raw-prompt fallbacks are not dispatched.
+ */
+export function latestBriefFromMessages(
+  messages:
+    | ReadonlyArray<{ parts?: ReadonlyArray<{ type?: unknown; data?: unknown }> }>
+    | null
+    | undefined,
+): Brief | null {
+  if (!messages) return null;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const parts = messages[i]?.parts ?? [];
+    for (let j = parts.length - 1; j >= 0; j -= 1) {
+      const part = parts[j];
+      if (!part || part.type !== 'data-brief') continue;
+      const data = part.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+      const record = data as { status?: unknown; brief?: unknown };
+      if (record.status !== 'ready' && record.status !== 'review') continue;
+      const parsed = briefSchema.safeParse(record.brief);
+      if (parsed.success && parsed.data.questions.length === 0) return parsed.data;
+    }
+  }
   return null;
 }

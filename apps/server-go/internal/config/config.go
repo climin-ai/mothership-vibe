@@ -112,11 +112,17 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		cfg.Port = p
 	}
 
-	if v, ok := lookup("VIBE_API_TOKEN"); ok {
-		cfg.Token = v
-	}
-	if cfg.Token != "" && len(cfg.Token) < MinTokenLength {
-		return nil, fmt.Errorf("VIBE_API_TOKEN: must be at least %d characters when set", MinTokenLength)
+	stdinLiveness := getEnv(lookup, "VIBE_STDIN_LIVENESS") == "1"
+	// The supervisor hands both sidecar tokens over stdin. Ignore inherited
+	// environment tokens on that path so a stale shell export cannot disagree
+	// with the token returned to the webview.
+	if !stdinLiveness {
+		if v, ok := lookup("VIBE_API_TOKEN"); ok {
+			cfg.Token = v
+		}
+		if cfg.Token != "" && len(cfg.Token) < MinTokenLength {
+			return nil, fmt.Errorf("VIBE_API_TOKEN: must be at least %d characters when set", MinTokenLength)
+		}
 	}
 
 	home, err := os.UserHomeDir()
@@ -216,11 +222,13 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		}
 		cfg.AutomationURL = strings.TrimRight(raw, "/")
 	}
-	if v, ok := lookup("VIBE_AUTOMATION_TOKEN"); ok {
-		cfg.AutomationToken = strings.TrimSpace(v)
-	}
-	if cfg.AutomationURL != "" && cfg.AutomationToken == "" && getEnv(lookup, "VIBE_STDIN_LIVENESS") != "1" {
-		return nil, fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
+	if !stdinLiveness {
+		if v, ok := lookup("VIBE_AUTOMATION_TOKEN"); ok {
+			cfg.AutomationToken = strings.TrimSpace(v)
+		}
+		if cfg.AutomationURL != "" && cfg.AutomationToken == "" {
+			return nil, fmt.Errorf("VIBE_AUTOMATION_TOKEN: required when VIBE_AUTOMATION_URL is set")
+		}
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

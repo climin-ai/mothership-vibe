@@ -542,7 +542,9 @@ impl Supervisor {
         if let Some(path) = &self.cfg.login_path {
             cmd.env("PATH", path);
         }
-        cmd.env("VIBE_API_HOST", "127.0.0.1")
+        cmd.env_remove("VIBE_API_TOKEN")
+            .env_remove("VIBE_AUTOMATION_TOKEN")
+            .env("VIBE_API_HOST", "127.0.0.1")
             .env("VIBE_API_PORT", port.to_string())
             .env("VIBE_DATA_DIR", &self.cfg.data_dir)
             .env("VIBE_CONFIG_DIR", &self.cfg.config_dir)
@@ -710,7 +712,9 @@ impl Supervisor {
         if let Some(path) = &self.cfg.login_path {
             cmd.env("PATH", path);
         }
-        cmd.env("VIBE_AUTOMATION_HOST", "127.0.0.1")
+        cmd.env_remove("VIBE_API_TOKEN")
+            .env_remove("VIBE_AUTOMATION_TOKEN")
+            .env("VIBE_AUTOMATION_HOST", "127.0.0.1")
             .env("VIBE_AUTOMATION_PORT", port.to_string())
             .env(
                 "VIBE_AUTOMATION_LOG_LEVEL",

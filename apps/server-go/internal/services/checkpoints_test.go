@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/climin-ai/mothership-vibe/apps/server-go/internal/db"
@@ -100,6 +101,27 @@ func TestCheckpointPlanProgress(t *testing.T) {
 	items, err := e.svc.Checkpoints(ctx, e.sessionID)
 	if err != nil || len(items) != 2 || items[0].Kind != "plan_step" || items[0].Label != "After Tests" || items[1].Label != "After Login" {
 		t.Fatal(items, err)
+	}
+}
+
+func TestInjectApprovedPromptShowsDoneSteps(t *testing.T) {
+	e := newSnapshotTestEnv(t, initRepo(t))
+	ctx := context.Background()
+	p := &db.PlanRecord{ID: "plan_prompt", SessionID: e.sessionID, Status: "approved", PlanJSON: `{"goal":"Build it","steps":[{"id":"a","title":"Login"},{"id":"b","title":"Tests"}]}`}
+	if err := e.q.CreatePlan(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	plans := NewPlansService(e.q, nil)
+	if _, err := plans.Progress(ctx, e.sessionID, p.ID, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := e.q.GetPlan(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := plans.InjectApprovedPrompt(record)
+	if !strings.Contains(prompt, "[x] a: Login") || !strings.Contains(prompt, "[ ] b: Tests") {
+		t.Fatalf("approved prompt lost progress: %q", prompt)
 	}
 }
 

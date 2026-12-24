@@ -10,6 +10,19 @@ import {
  * Phase 9 MR-3/MR-5 — the validated planning Brief card. Shows the goal,
  * steps, criteria, risks, open questions and review/raw-prompt states.
  */
+const CATEGORY_LABELS: Record<string, string> = {
+  correctness: 'Correctness',
+  edge_case: 'Edge case',
+  edge_cases: 'Edge case',
+  regression: 'Regression',
+  end_to_end: 'End-to-end',
+  e2e: 'End-to-end',
+};
+
+function categoryLabel(value: string): string {
+  return CATEGORY_LABELS[value] ?? value;
+}
+
 export function BriefCard({
   event,
   canApprove = false,
@@ -52,6 +65,11 @@ export function BriefCard({
         <AnimatedBadge status={statusTone} size="sm" showIcon={false}>
           {BRIEF_STATUS_LABELS[event.status]}
         </AnimatedBadge>
+        {event.frozen ? (
+          <AnimatedBadge status="info" size="sm" showIcon={false}>
+            <span data-brief-frozen="true">Frozen</span>
+          </AnimatedBadge>
+        ) : null}
         <span className="ms-auto text-micro text-muted-foreground">
           {event.evaluationAvailable ? 'Evaluation available' : 'Evaluation unavailable'}
         </span>
@@ -122,16 +140,44 @@ export function BriefCard({
               <p className="label-micro text-muted-foreground">Criteria</p>
               <ul className="mt-1 flex flex-col gap-1 text-micro text-muted-foreground">
                 {brief.criteria.map((criterion) => (
-                  <li key={criterion.id} className="flex flex-wrap items-baseline gap-1.5">
+                  <li
+                    key={criterion.id}
+                    data-criterion-category={criterion.category}
+                    data-criterion-required={criterion.required ? 'true' : 'false'}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
                     <span className="font-mono text-code text-foreground">{criterion.id}</span>
                     <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-micro text-muted-foreground">
-                      {criterion.kind}
+                      {categoryLabel(criterion.category || criterion.kind)}
                     </span>
+                    {criterion.checkTypes.map((checkType) => (
+                      <span
+                        key={`${criterion.id}-check-${checkType}`}
+                        data-criterion-check-type={checkType}
+                        className="rounded-full border border-border bg-card px-2 py-0.5 font-mono text-micro text-muted-foreground"
+                      >
+                        {checkType}
+                      </span>
+                    ))}
                     {criterion.required ? (
                       <span className="text-warning-text">required</span>
-                    ) : null}
+                    ) : (
+                      <span className="text-muted-foreground">optional</span>
+                    )}
                     <span>{criterion.expected}</span>
-                    {criterion.evidence ? (
+                    {criterion.checks.length > 0 ? (
+                      <span
+                        data-criterion-checks
+                        className="font-mono text-micro text-muted-foreground"
+                      >
+                        Checks: {criterion.checks.map((check) => check.target ? `${check.type} (${check.target})` : check.type).join(' · ')}
+                      </span>
+                    ) : null}
+                    {criterion.evidenceRequirements.length > 0 ? (
+                      <span className="text-muted-foreground">
+                        Evidence: {criterion.evidenceRequirements.join('; ')}
+                      </span>
+                    ) : criterion.evidence ? (
                       <span className="text-muted-foreground">Evidence: {criterion.evidence}</span>
                     ) : null}
                   </li>

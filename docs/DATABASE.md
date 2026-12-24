@@ -141,8 +141,19 @@ Telemetry and execution metrics for every streaming agent turn (`POST /api/v1/ch
 | `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Estimated run cost (USD); `0.0` = not calculated. |
 | `duration_ms` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (duration_ms >= 0)` | Wall-clock duration in milliseconds. |
 | `error_code` | `TEXT` | `DEFAULT NULL` | Standardized error code if `status = 'failed'`. |
+| `correction_limit` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (correction_limit >= 0 AND correction_limit <= 2)` (migration `028`) | Parent-turn shared correction budget (default 2 for new parent turns; legacy rows 0). |
+| `corrections_used` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (corrections_used >= 0)` (migration `028`) | Correction rounds reserved/dispatched for this parent turn across all workers. |
+| `corrections_remaining` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (corrections_remaining >= 0)` (migration `028`) | Remaining attempts; decremented atomically before dispatch and preserved across restarts. |
+| `correction_in_flight` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (correction_in_flight IN (0,1))` (migration `028`) | A correction round is dispatched and awaiting fresh evidence/judgment; an interrupted in-flight row stops instead of replaying side effects. |
+| `correction_last_candidate_digest` | `TEXT` | `DEFAULT NULL` (migration `028`) | Candidate digest at the last reserved correction/dispatch (used for no-progress detection). |
+| `correction_last_finding_signature` | `TEXT` | `DEFAULT NULL` (migration `028`) | Canonical actionable-finding signature for repeated-failure detection. |
+| `correction_verdict` | `TEXT` | `DEFAULT NULL CHECK (correction_verdict IS NULL OR correction_verdict IN ('verified','failed','blocked','incomplete','cancelled'))` (migration `028`) | Last Go-derived evaluation verdict for the correction flow. |
+| `correction_stop_reason` | `TEXT` | `DEFAULT NULL` (migration `028`) | Terminal correction stop reason (`exhausted`, `no_progress`, `repeated_failure`, `cancelled`, `policy_denied`, `missing_approval`, `unsafe_action`, `interrupted`, `in_progress`, `blocked`, `incomplete`, `error`) once stopped. |
+| `correction_updated_at` | `TEXT` | `DEFAULT NULL` (migration `028`) | Set once when the correction state is initialized; `NULL` marks rows not yet initialized. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run start timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run completion/update timestamp (UTC). |
+
+**Correction budget (MR-14):** `EnsureRunCorrectionState` initializes the budget once (`correction_updated_at` non-null); restarts reuse it and never refill remaining attempts. `ReserveRunCorrection` atomically increments `corrections_used`, decrements `corrections_remaining`, and sets `correction_in_flight = 1` only when remaining > 0, no stop reason is recorded and no round is in flight, so concurrent findings cannot overspend the shared parent-turn budget. State lives on the parent run row (`runs`), and `UpdateRunCorrectionState` persists round completion/verdict/stop reason for restart-safe reporting.
 
 **Usage aggregation (C2/MR-6, docs/API.md §6.18):** `GET /api/v1/usage/summary` aggregates per-model-call rows from `model_calls` (§2.5.1) and includes legacy `runs` rows that have no recorded calls exactly once (unified view). It reads only counts and token/cost columns — no prompt or response text. `DELETE /api/v1/usage` never deletes run or call rows; it stamps `app_settings["usage_cleared_at"]` (RFC3339, millisecond layout) and summaries exclude rows with `created_at` at or before the marker. `cost` aggregates to `null` unless at least one row in the group carries a priced cost (`cost_usd > 0` for legacy runs; non-null priced `cost_usd` for calls). `totals.runs` counts the unified call rows (model calls, including failed calls with reported usage; a legacy run row counts once as an executor call). `by_role` groups by logical role; fallback calls keep their original role.
 
@@ -390,6 +401,35 @@ END;
 ```
 
 Query: `SELECT m.session_id, snippet(messages_fts, 0, '[', ']', '…', 12) FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ? ORDER BY rank LIMIT 50;`
+
+### 2.18 `reports` (Phase 9 MR-16)
+Persisted final reports for human review (migration `029_add_reports`). `payload_json` holds the strict shared `reviewReportSchema` — bounded, redacted candidate diff, criteria/evidence, Judge findings, corrections, fallback calls and per-call usage. Key fields are columns so reports reopen after restart and stale review actions are rejected.
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Report id (`rep_...`). |
+| `session_id` | `TEXT` | `REFERENCES sessions(id) ON DELETE CASCADE` (nullable) | Session that owns the report (Code session or Force coordinator). |
+| `run_id` | `TEXT` | `REFERENCES runs(id) ON DELETE SET NULL` (nullable) | Parent Code turn run. |
+| `force_run_id` | `TEXT` | `REFERENCES force_runs(id) ON DELETE SET NULL` (nullable) | Force run for Force reports. |
+| `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE SET NULL` (nullable) | Workspace whose diff snapshot binds staleness. |
+| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code','force'))` | Report source. |
+| `status` | `TEXT` | `NOT NULL CHECK (status IN ('passed','failed','blocked','incomplete','cancelled'))` | Go-derived outcome. |
+| `candidate_digest` | `TEXT` | `NOT NULL` | Exact candidate identity digest. |
+| `selection_digest` | `TEXT` | `NOT NULL DEFAULT ''` | Force base commit + selected branch-tip digest. |
+| `snapshot_id` | `TEXT` | `NOT NULL DEFAULT ''` | Workspace review snapshot binding for Code reports. |
+| `force_worker_ids_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | Selected Force private member ids. |
+| `brief_version` | `INTEGER` | `NOT NULL DEFAULT 0` | Frozen Brief revision. |
+| `objective_hash` | `TEXT` | `NOT NULL DEFAULT ''` | Frozen objective hash. |
+| `criteria_digest` | `TEXT` | `NOT NULL DEFAULT ''` | Frozen criteria digest. |
+| `payload_json` | `TEXT` | `NOT NULL` | Canonical shared report payload (redacted, bounded). |
+| `review_status` | `TEXT` | `NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','accepted','changes_requested'))` | Human review decision; never triggers Git or Force Apply. |
+| `review_note` | `TEXT` | `NOT NULL DEFAULT ''` | Optional human note. |
+| `reviewed_at` | `TEXT` | `NOT NULL DEFAULT ''` | Review timestamp (UTC). |
+| `stale` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (stale IN (0,1))` | Candidate diff/selection changed after the verdict. |
+| `stale_reason` | `TEXT` | `NOT NULL DEFAULT ''` | `diff_changed`, `selection_changed`, etc. |
+| `created_at` / `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))` | Timestamps (UTC). |
+
+Indexes: `idx_reports_session_created (session_id, created_at DESC)`, `idx_reports_run_created (run_id, created_at DESC)`, `idx_reports_force_run_created (force_run_id, created_at DESC)`.
 
 ---
 
@@ -867,6 +907,8 @@ Migrations run synchronously and idempotently on Go sidecar boot, respecting for
 | 025 | `add_workspace_preview_enabled` | vibe.md VB-3 — `workspaces.preview_enabled` (default `0`; set once by the Preview panel's Enable) |
 | 026 | `add_session_model_roles` | Phase 9 MR-1 — nullable `sessions.model_roles_json` (role → provider/model IDs only; `NULL` = roles off, legacy sessions preserved) |
 | 027 | `add_model_calls` | Phase 9 MR-6 — `model_calls` table + indexes (§2.5.1), backfilling legacy `runs` rows as `mc_legacy_<run_id>` executor calls |
+| 028 | `add_run_corrections` | Phase 9 MR-14 — correction budget/state columns on `runs` (`correction_limit`, `corrections_used`, `corrections_remaining`, `correction_in_flight`, last digest/signature, verdict, stop reason, updated-at); legacy rows default to 0 remaining |
+| 029 | `add_reports` | Phase 9 MR-16 — `reports` table + session/run/Force indexes (§2.18) for persisted final reports, review state and stale-candidate revalidation |
 
 Every migration records its ID in `schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))` so re-runs skip applied IDs while still being safe to execute idempotently.
 
@@ -976,7 +1018,7 @@ VB-8 reuses `turn_snapshots` with `kind = 'auto'`: a run that stops at the token
 
 MR-1 (built) adds migration `026_add_session_model_roles`: nullable `sessions.model_roles_json` and the `app_settings.model_roles_default` key. Executor IDs stay in the existing `sessions.provider_id`/`model_id` fields; when an explicit `executor` role is present it is kept synchronized with them. Only provider/model IDs are stored. `NULL` keeps roles off and preserves legacy sessions; stored roles disallowed by the current profile are ignored on read.
 
-MR-6 links a call to its logical role, parent turn, attempt and fallback origin. Count chargeable calls once even if the parent summarizes them. Use the existing usage-clear marker. Keep redacted Brief revisions, candidate digests, evidence references and human review records separate from usage aggregates. MR-14 persists the remaining correction budget and atomically reserves each round. Reuse existing Force member and task IDs. MR-15 needs no second memory table. MA-2 and MA-3 own durable lessons.
+MR-6 links a call to its logical role, parent turn, attempt and fallback origin. Count chargeable calls once even if the parent summarizes them. Use the existing usage-clear marker. Keep redacted Brief revisions, candidate digests, evidence references and human review records separate from usage aggregates. MR-14 persists the remaining correction budget and atomically reserves each round. Reuse existing Force member and task IDs. MR-15 needs no second memory table: it returns an in-memory lesson proposal only and adds no migration; MA-2 and MA-3 own durable lessons.
 
 
 ### Migration `023_create_questions` (VB-11)

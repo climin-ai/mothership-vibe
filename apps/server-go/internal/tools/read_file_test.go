@@ -140,6 +140,25 @@ func TestReadFileByteCap(t *testing.T) {
 
 // TestReadFileRejectsFIFOAndSymlinkSwap covers MV-014: a FIFO in the workspace
 // must not block the read goroutine, and a symlink is never opened through.
+func TestReadFileLongLineStaysBounded(t *testing.T) {
+	root, _ := setupJail(t)
+	reg := tools.NewRegistry()
+	_ = os.WriteFile(filepath.Join(root, "huge.txt"), []byte(strings.Repeat("x", 2<<20)+"\nsecond\n"), 0o644)
+
+	res := execTool(t, reg, root, "read_file", map[string]any{"path": "huge.txt"})
+	if !res.OK || !res.Truncated {
+		t.Fatalf("huge read = ok:%v truncated:%v", res.OK, res.Truncated)
+	}
+	if len(res.Output) > tools.ReadFileMaxBytes+16 {
+		t.Fatalf("huge output = %d bytes, exceeds cap", len(res.Output))
+	}
+	// The long line can still be skipped when it is before the requested range.
+	res = execTool(t, reg, root, "read_file", map[string]any{"path": "huge.txt", "startLine": 2})
+	if !res.OK || res.Truncated || !strings.Contains(res.Output, "     2\tsecond") {
+		t.Fatalf("start after long line = %+v", res)
+	}
+}
+
 func TestReadFileRejectsFIFOAndSymlinkSwap(t *testing.T) {
 	root := t.TempDir()
 	fifo := filepath.Join(root, "pipe.txt")

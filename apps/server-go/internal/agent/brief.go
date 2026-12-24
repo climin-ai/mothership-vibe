@@ -52,14 +52,22 @@ type BriefStep struct {
 	DoneWhen string   `json:"done_when"`
 }
 
-// BriefCriterion is one measurable acceptance criterion.
+// BriefCriterion is one measurable acceptance criterion (Phase 9 MR-12).
+// Category covers correctness, edge cases, regressions and end-to-end
+// behavior; checks are declarative check types (never commands) that Go maps
+// to permitted runners; evidence_requirements state what must be recorded.
 type BriefCriterion struct {
-	ID       string `json:"id"`
-	StepID   string `json:"step_id"`
-	Kind     string `json:"kind"`
-	Required bool   `json:"required"`
-	Expected string `json:"expected"`
-	Evidence string `json:"evidence"`
+	ID                   string       `json:"id"`
+	StepID               string       `json:"step_id"`
+	Kind                 string       `json:"kind"`
+	Category             string       `json:"category,omitempty"`
+	Required             bool         `json:"required"`
+	Expected             string       `json:"expected"`
+	CheckType            string       `json:"check_type,omitempty"`
+	CheckTypes           []string     `json:"check_types,omitempty"`
+	Checks               []BriefCheck `json:"checks,omitempty"`
+	Evidence             string       `json:"evidence"`
+	EvidenceRequirements []string     `json:"evidence_requirements,omitempty"`
 }
 
 // BriefRisk is advisory display only; it never changes policy.
@@ -79,6 +87,10 @@ type Brief struct {
 	Criteria    []BriefCriterion `json:"criteria"`
 	Risks       []BriefRisk      `json:"risks"`
 	Questions   []string         `json:"questions"`
+	// Phase 9 MR-12 freeze metadata is set by Go before dispatch; planner
+	// output supplying these fields is cleared during parsing.
+	Frozen        bool   `json:"frozen,omitempty"`
+	ObjectiveHash string `json:"objective_hash,omitempty"`
 }
 
 // BriefEvent is the `data-brief` stream payload (docs/API.md §7.1).
@@ -88,6 +100,10 @@ type BriefEvent struct {
 	Brief               *Brief `json:"brief"`
 	EvaluationAvailable bool   `json:"evaluation_available"`
 	Message             string `json:"message,omitempty"`
+	// Phase 9 MR-12: ready/dispatched Briefs are frozen with an objective
+	// digest; prior evidence bound to another objective is invalid.
+	Frozen        bool   `json:"frozen,omitempty"`
+	ObjectiveHash string `json:"objective_hash,omitempty"`
 }
 
 // BriefValidationOptions controls Go-side Brief validation.
@@ -130,6 +146,8 @@ func ParseBrief(raw string, opts BriefValidationOptions) (*Brief, error) {
 		}
 		return nil, fmt.Errorf("invalid Brief JSON: %v", err)
 	}
+	brief.Frozen = false
+	brief.ObjectiveHash = ""
 	if err := ValidateBrief(&brief, opts); err != nil {
 		return nil, err
 	}
@@ -237,15 +255,9 @@ func ValidateBrief(brief *Brief, opts BriefValidationOptions) error {
 		if !stepIDs[criterion.StepID] {
 			return fmt.Errorf("criterion %q refers to unknown step %q", criterion.ID, criterion.StepID)
 		}
-		criterion.Kind = strings.TrimSpace(criterion.Kind)
-		if criterion.Kind == "" {
-			return fmt.Errorf("criterion %q is missing its kind", criterion.ID)
+		if err := normalizeCriterion(criterion, opts.Verified); err != nil {
+			return err
 		}
-		criterion.Expected = strings.TrimSpace(criterion.Expected)
-		if criterion.Expected == "" {
-			return fmt.Errorf("criterion %q is missing an expected result", criterion.ID)
-		}
-		criterion.Evidence = strings.TrimSpace(criterion.Evidence)
 	}
 	if opts.Verified && len(brief.Criteria) == 0 {
 		return errors.New("verified runs require a non-empty criteria list")
@@ -361,13 +373,17 @@ func BuildPlannerSystemPrompt(opts PlannerPromptOptions) string {
   "constraints": ["constraint"],
   "acceptance": ["measurable acceptance statement"],
   "criteria": [
-    {"id": "c1", "step_id": "s1", "kind": "unit", "required": true, "expected": "expected result", "evidence": "evidence to record"}
+    {"id": "c1", "step_id": "s1", "kind": "unit", "category": "correctness", "required": true,
+     "expected": "expected behavior", "checks": [{"type": "unit", "target": "workspace/relative/test-or-package"}],
+     "evidence": "evidence to record", "evidence_requirements": ["what the evidence must show"]}
   ],
   "risks": [{"level": "low|med|high", "note": "risk to watch"}],
   "questions": []
 }
 `)
-	fmt.Fprintf(&b, "\nHard limits: JSON at most %d bytes (16 KiB), at most %d steps, at most %d context files and at most %d criteria. Step IDs and criterion IDs must be unique; every criterion.step_id must name an existing step and have a non-empty expected result. Unknown fields are rejected — never add fields such as permissions, tools, approval or policy controls, and never ask to widen permissions.\n", MaxBriefBytes, MaxBriefSteps, MaxBriefContextFiles, MaxBriefCriteria)
+	fmt.Fprintf(&b, "\nHard limits: JSON at most %d bytes (16 KiB), at most %d steps, at most %d context files and at most %d criteria. Step IDs and criterion IDs must be unique; every criterion.step_id must name an existing step and have a non-empty expected result.\n", MaxBriefBytes, MaxBriefSteps, MaxBriefContextFiles, MaxBriefCriteria)
+	b.WriteString("Criteria categories: correctness, edge_case, regression, end_to_end. Declarative check types: unit, integration, lint, type, build, e2e. Each criterion must carry check types and evidence requirements; targets are safe workspace-relative paths or test identifiers, never shell commands or arbitrary executables — Go maps check types to permitted runners.\n")
+	b.WriteString("Unknown fields are rejected — never add fields such as permissions, tools, approval, policy controls or commands, and never ask to widen permissions.\n")
 	if opts.Verified {
 		b.WriteString("This run has Verifier and Judge roles: include at least one criterion in criteria. Describe expected outcomes and evidence; generated tests are proposed code subject to normal review and execution approval.\n")
 	} else {

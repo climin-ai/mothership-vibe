@@ -22,3 +22,8 @@ export * from './shipping.schema.js';
 export * from './model-roles.schema.js';
 export * from './brief.schema.js';
 export * from './role-events.schema.js';
+export * from './evidence.schema.js';
+export * from './evaluation.schema.js';
+export * from './correction.schema.js';
+export * from './report.schema.js';
+export * from './lesson.schema.js';

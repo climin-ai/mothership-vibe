@@ -424,8 +424,16 @@ class ForceSmoke(p1.Phase1Smoke):
             s in ("done", "failed", "stopped") for s in statuses
         ):
             self.fail(f"member statuses while running = {members}")
+        assignments = self.query(
+            "select fm.name, s.provider_id, s.model_id from force_members fm "
+            "join sessions s on s.id = fm.session_id where fm.force_run_id = ? order by fm.name",
+            (self.run_id,),
+        )
+        if len(assignments) != 4 or any(not row[1] or row[2] != "force-model" for row in assignments):
+            self.fail(f"member model assignments = {assignments!r}, want all on force-model")
         self.screenshot("02-force-panel-live.png")
-        self.log("panel streams roster (major waiting, captain idle, 2 privates working) and both board posts")
+        self.log("panel streams roster (major waiting, captain idle, 2 privates working) and both board posts; "
+                 "each member session keeps its provider/model assignment")
 
     def step_message_worker(self) -> None:
         self.log("step 5/8: message private-1 from the panel")

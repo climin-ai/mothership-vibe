@@ -13,6 +13,11 @@ Behaviour (OpenAI chat completions, streamed SSE):
   * captain (the verifier): branch_diff -> verify_report (verdict pass) ->
     final report.
 
+Role model mapping (Phase 9 MR-7): requests are routed by the Force rank
+system prompt, not the model id, so the same fake also serves the Orchestrator
+(plan-model), Executor (exec-model) and Verifier (verify-model) assignments.
+GET /__state exposes per-model request counts for assertions.
+
 Control endpoints (used by the smoke to hold/release workers):
   POST /__control {"mode": "normal"|"hold"|"block"} or {"release": true}
   GET  /__state
@@ -33,6 +38,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = "force-model"
+ROLE_MODEL_IDS = ("force-model", "plan-model", "exec-model", "verify-model")
 EXPECTED_KEY = "force-key"
 WORKER_RE = re.compile(r"You are (private-\d+), a private in a Force run")
 PLAN_TEXT = json.dumps(
@@ -43,7 +49,7 @@ PLAN_TEXT = json.dumps(
 )
 SUMMARY = "Summary: both tasks completed. Review the worker branches before applying."
 
-STATE = {"mode": "normal", "release": 0, "requests": 0}
+STATE = {"mode": "normal", "release": 0, "requests": 0, "models": {}}
 COND = threading.Condition()
 ID_LOCK = threading.Lock()
 ID_SEQ = [0]
@@ -131,6 +137,7 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
                         "mode": STATE["mode"],
                         "release": STATE["release"],
                         "requests": STATE["requests"],
+                        "models": dict(STATE["models"]),
                     },
                 )
             return
@@ -143,11 +150,12 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
                     "object": "list",
                     "data": [
                         {
-                            "id": self.model_id,
+                            "id": model_id,
                             "object": "model",
-                            "name": "Force Model",
+                            "name": "Force Model" if model_id == self.model_id else model_id,
                             "context_length": 128000,
                         }
+                        for model_id in ROLE_MODEL_IDS
                     ],
                 },
             )
@@ -184,9 +192,12 @@ class FakeForceLLMHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": {"message": "invalid json"}})
             return
         messages = body.get("messages") or []
+        requested_model = str(body.get("model") or "")
         with COND:
             STATE["requests"] += 1
             request_no = STATE["requests"]
+            counts = STATE["models"]
+            counts[requested_model] = counts.get(requested_model, 0) + 1
         system = ""
         if messages and messages[0].get("role") == "system":
             system = str(messages[0].get("content") or "")
