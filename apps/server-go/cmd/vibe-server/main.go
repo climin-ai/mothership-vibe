@@ -49,7 +49,7 @@ type stdinBootstrap struct {
 }
 
 // version is overridden at build time with -ldflags "-X main.version=...".
-var version = "0.3.4"
+var version = "0.4.0"
 
 func main() {
 	if err := run(); err != nil {
