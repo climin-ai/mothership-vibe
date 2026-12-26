@@ -520,7 +520,7 @@ Source: local `HARDENING.md` Part B and [PRD V2.15](PRD.md). All slices below ar
 
 Source: `advance-features.md §3`.
 
-- [ ] **TH-1 — Theme schema, derivation and apply** · Deps: none
+- [x] **TH-1 — Theme schema, derivation and apply** · Deps: none
   - Build: `theme.schema.ts` (seeds, wallpapers, limits); `deriveTokens(seed, mode)` building every token for both modes; apply and remove through CSS custom properties; contrast fixer using the existing helpers; built-in themes expressed as read-only themes without changing their rendered values.
   - Files: `packages/shared/src/theme.schema.ts`, `apps/web/src/lib/theme-derive.ts`, `apps/web/src/lib/theme.ts`, `apps/web/src/lib/theme-contrast.ts`, `apps/web/src/lib/__tests__/theme-derive.test.ts`.
   - Verify: for random seeds, every token exists in both modes and every `DESIGN.md` §2.7 pair meets its threshold; built-in themes render exactly as before; schema rejects bad colours and oversized files.
@@ -674,14 +674,35 @@ Source: `advance-features.md §3`.
   - Files: Go bridge fixtures, `scripts/smoke/`, `docs/TESTING.md`.
   - Verify: Simulate a lost submission response, restart and OOM. Trace one job per intended attempt, zero model calls while polling and a Vibe configuration fix only after reconciliation. Verify disconnected Vibe blocks edits while job accounting continues. Label dry-run and live results separately.
 
+### Climin Gateway bot keys, BYO GPU vault & lifecycle controls · `BOT-15`–`BOT-18`
+
+Aligns Mothership Vibe host infrastructure with locked **Vibe Bots Pricing v1.0** (`Climin AI/docs/business/04-vibe-bots-pricing-v1.0.md`). Existing Gateway coding-hour plans (`Lite $12`–`Max $99/mo`) and Vibe's standard `Providers` keys remain untouched.
+
+- [ ] **BOT-15 — Scoped Climin Bot API key & separate plan wiring** · Deps: BOT-4, BOT-6
+  - Build: Add **Settings → Bots & API Keys** for storing **scoped `clm_live_` bot credentials** (`mammoth`, `sabretooth`, or bundle key) under a separate `product_line = 'bot'` section — never mixed into coding `Providers`. Encrypt keys with AES-256-GCM under Vibe's existing OS keyring master key inside Go; never expose raw keys to TypeScript, React, logs, or SQLite plaintext. Expose a **Vibe Go bot-inference proxy/grant** so paired bots power LLM/multimodal calls through Vibe's configured bot key without receiving raw Climin credentials over the bridge (standalone bot-local keyring remains an opt-in fallback when Vibe is absent).
+  - Files: Go `bots/{keys,proxy}.go`, `db/{migrations,queries}.go`, `httpapi/bots.routes.go`, web `components/settings/BotsSection.tsx`, `docs/SECURITY.md`, `docs/API.md`.
+  - Verify: Save/rotate/revoke each bot key independently. Confirm `GET` endpoints return only `has_key`, scope, and plan summary — never key bytes. Test a paired bot completing one authorized call via the Vibe Go proxy while coding `Providers` keys stay isolated. Reject cross-bot key reuse and missing/expired scopes with `403`.
+- [ ] **BOT-16 — Independent On/Off toggles & bot lifecycle supervision** · Deps: BOT-4, BOT-10, BOT-15
+  - Build: Add **master On / Off switches** for **Mammoth** and **Sabretooth** in **Settings → Bots** (and compact status-menu quick toggle in Cockpit/topbar). Default **Off** on fresh install (zero child process, zero bridge grant, zero cloud calls). States: `Off` (revokes grant, terminates/detaches supervised process, closes Mammoth shutter, halts new Sabretooth dispatches), `Standby` (connected, `$0` idle/waiting), `Paused` (keeps bridge/state warm, blocks new cues or iterations), and `Active` (running authorized work). Add an independent *"Quit bots when Vibe closes"* preference (default **false** so enabled bots hand off cleanly to HUD mode). If Sabretooth has an active `waiting_async` cloud GPU job when toggled Off, warn before stopping and preserve job reconciliation state in SQLite.
+  - Files: Rust `apps/desktop/src-tauri/src/{supervisor,bots}.rs`, Go `bots/lifecycle.go`, web `components/settings/BotsSection.tsx`, Cockpit status chip, `docs/TESTING.md`.
+  - Verify: Toggle Mammoth Off/On without affecting Sabretooth (and vice versa). Confirm Off leaves zero active camera/mic tracks, zero bridge grants, and zero outbound calls. Verify restart honors saved On/Off defaults and preserves pending Sabretooth job IDs.
+- [ ] **BOT-17 — BYO Cloud GPU Key Vault for Sabretooth (token-only Gateway boundary)** · Deps: BOT-15, SAB-1
+  - Build: Add **Settings → Bots → Cloud GPU Keys (BYO)** inside Mothership Vibe so users bring their own cloud GPU credentials (e.g., Modal, RunPod, AWS/SageMaker, custom runner) for Sabretooth `cloud_model_training` goals. Climin Gateway remains **strictly token-only** (zero managed GPU billing or markup). Encrypt GPU keys via AES-256-GCM under Vibe's OS keyring inside Go, bind each key to an **opaque runner alias** (`gpu_runner_id`) plus user-configured max runtime/spend guardrail, and let Sabretooth invoke approved runner operations by alias without ever receiving raw GPU secrets.
+  - Files: Go `bots/gpu_vault.go`, `db/{migrations,queries}.go`, shared `bot-gpu.schema.ts`, web `components/settings/BotsGpuSection.tsx`, `docs/SECURITY.md`.
+  - Verify: Add, test-ping (metadata only), rotate, and delete a GPU runner alias. Confirm Sabretooth receives only alias, capabilities, and status — never raw keys. Refuse `cloud_model_training` dispatch when no GPU alias is configured or spend ceiling is unset. Verify zero GPU charges hit Climin Gateway usage endpoints.
+- [ ] **BOT-18 — Bot usage meters, weekly pacing, Boost toggles & top-up UX** · Deps: BOT-15, BOT-16
+  - Build: Show separate live meters in **Settings → Bots** and the bot panel backed by Climin Gateway status: **Mammoth** (`Lite $19 / 10,700 credits`, `Pro $49 / 27,500 credits`, est. active voice/vision hrs, `$0` local idle indicator, **Boost Voice** toggle), **Sabretooth** (`Loop $29 / 16,300 credits`, `Factory $79 / 44,300 credits`, `$0` `waiting_async` polling indicator, **Boost Reasoning** toggle), and **Bundles** (`Starter $39` `8,700 + 13,200` / `Factory $109` `23,400 + 37,700` **isolated sub-buckets**). Enforce 25%/week pacing display, clean `429` capped state, zero auto-overage, and an explicit link to buy an optional **$20 Bot Top-Up Pack** (`11,200` credits, 60-day expiry).
+  - Files: Go `bots/usage.go`, web `components/settings/BotsUsageCard.tsx`, shared bot-usage fixtures, `docs/API.md`.
+  - Verify: Render individual plans, isolated bundle sub-buckets (prove Sabretooth exhaustion cannot zero out Mammoth), weekly reset countdown, and `429` capped state with top-up CTA. Confirm coding-hour plan meters (`Lite–Max`) remain unchanged.
+
 ### Joint release checks · both P7
 
-- [ ] **BOT-14 — Exercise independent upgrades and coexistence** · Deps: MAM-5, SAB-7
+- [ ] **BOT-14 — Exercise independent upgrades and coexistence** · Deps: MAM-5, SAB-7, BOT-18
   - Build: Record supported revisions, capability matrix and safe fallbacks for Vibe alone, each bot alone with Vibe and all three together. Include missing or incompatible peers, both startup orders, suspend and revocation.
   - Files: `scripts/smoke/`, `docs/TESTING.md`, `docs/SECURITY.md`.
   - Verify: On Linux, check focus, themes, reduced motion, restart and independent shutdown. Revoke one bot while the other works. Verify no crossed grants, stale displays, secret leakage or unsolicited turns. Exercise optional Mammoth notification suppression if available.
 
-**Phase 10A acceptance.** Record each sibling’s real P0 exchange separately before enabling its later capabilities. Demonstrate one approved Mammoth handoff and one bounded Sabretooth correction with independent evidence. Keep fixtures and live traces distinct. BOT-14 covers coexistence and does not gate either sibling’s independent P0.
+**Phase 10A acceptance.** Record each sibling’s real P0 exchange separately before enabling its later capabilities. Demonstrate one approved Mammoth handoff and one bounded Sabretooth correction with independent evidence. Verify `BOT-15`–`BOT-18` (scoped bot key isolation, independent On/Off shutdown, BYO GPU alias vault, and isolated bundle sub-buckets) before opening paid bot checkout. Keep fixtures and live traces distinct. BOT-14 covers coexistence and does not gate either sibling’s independent P0.
 
 ## Phase 11 — Document retrieval
 
