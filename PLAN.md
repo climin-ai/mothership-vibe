@@ -4,6 +4,8 @@ Checkbox slices in order; `/next` executes the first unchecked task. Each task t
 
 Legend: `[x]` done · `[ ]` open · `Deps:` prerequisite task IDs.
 
+**Day-zero bot work.** Start BOT-1 in [Phase 10A](#phase-10a--mammoth-and-sabretooth-integration) alongside the active theme work. The ordered `/next` queue reaches this track after TH-7. Mammoth and Sabretooth share Vibe’s platform services and prove access independently.
+
 **Rules for every slice.** Follow [language boundaries](languages.md) and run `pnpm lint` after code changes. [Cockpit](cockpit.md) and [Vibe](vibe.md) govern Phase 7. Local `HARDENING.md` and `advance-features.md` govern Phases 8–14. [Future requirements](future-requirements.md) maps FR-1 to Phase 11, FR-3 to Phase 15 and FR-2 to Phase 16. This file alone owns execution order and completion. Keep deferred decisions out of the checkbox queue.
 
 ---
@@ -549,6 +551,138 @@ Source: `advance-features.md §3`.
 
 **Phase 10 acceptance.** Round-trip a validated pack and restore built-ins. Check contrast in both modes and reduced motion.
 
+## Phase 10A — Mammoth and Sabretooth integration
+
+**Day zero starts at BOT-1 in parallel with Phase 10.** Neither bot depends on themes or on the other bot shipping. Vibe supplies one restricted local bridge and one canvas host pattern. Each sibling must prove its own read-only connection to a real Vibe build during its P0. Keep capabilities disabled until their own checks pass.
+
+| Sibling and pinned source | Vibe work by sibling milestone |
+| --- | --- |
+| Mammoth · [architecture](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/architecture.md) · [plan](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/plan.md) | P0 pairing, P1 host, P2 context invalidation, P3 text, P4 consent, P5 approved delegation, P6 voice, P7 compatibility |
+| Sabretooth · [architecture](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/architecture.md) · [plan](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/plan.md) | P0 pairing, P1 goal binding, P2 bounded execution, P3 verification and recovery, P4 host and controls, P5–P6 factory workflows, P7 compatibility |
+
+**Ownership.** Vibe owns workspace and session identity, conversation, approvals, sandboxed tools, Git, Force and review. Mammoth owns sensing, shutter, interruption policy, memory and voice. Sabretooth owns Goal Contracts, iteration history, spending decisions, cloud jobs and Mission Control. Each process owns its data and lifetime. Neither sibling reads Vibe’s database or runs local project commands. Their optional escalation channel carries a redacted notification and confers no Vibe authority.
+
+### Shared day-zero connection · both P0.1–P0.8
+
+- [ ] **BOT-1 — Record the platform contract and baseline** · Deps: HD-7, C3
+  - Build: Read both siblings’ pinned architecture and plan links at the start of Phase 10A. Record the shared bridge and separate bot scopes in Vibe’s PRD and architecture. Inventory the actual router, bootstrap, selection stores, evidence, stop and Force limits. Match capability IDs and revisions to each P0 compatibility record.
+  - Files: `PRD.md`, `ARCHITECTURE.md`, `docs/API.md`, `docs/TESTING.md`.
+  - Verify: Open two disposable Git workspaces and a workspace-free Chat session. Record selection and window changes. Demonstrate why the webview’s `vibe_bootstrap` and ordinary operator token cannot be handed to a bot.
+- [ ] **BOT-2 — Export bridge v1 contracts** · Deps: BOT-1
+  - Build: Define hello, protocol version, peer and launch identity, capabilities, expiry, revocation and presence in Vibe’s private shared package. Export versioned schemas and sanitized conformance fixtures for both Go clients without checkout-relative imports.
+  - Files: `packages/shared/src/bot-bridge.schema.ts`, `packages/shared/src/index.ts`, shared tests, `docs/API.md`.
+  - Verify: Validate fixtures in Zod and Go. Reject unknown actions and incompatible versions. Exercise duplicate event IDs, sequence gaps and a new launch requiring a fresh snapshot.
+- [ ] **BOT-3 — Specify local pairing and revocation** · Deps: BOT-2
+  - Build: Review the proposed user-private runtime socket for discovery, peer checks, expiring confirmation tied to the requesting instance, restart authentication and immediate revocation. Specify separate per-bot grants held in Go memory. Keep discovery separate from loopback transport.
+  - Files: `docs/SECURITY.md`, `docs/API.md`, Go bridge policy tests.
+  - Verify: Cover impersonation, same-user unapproved peers, stale prompts and cross-bot token reuse. No port probing, grants in URLs, or reuse of provider, operator or automation credentials.
+- [ ] **BOT-4 — Pair one named bot through Vibe** · Deps: BOT-3
+  - Build: Add explicit pair, deny and revoke in existing Settings. Implement the reviewed rendezvous in Go. Issue short-lived read-only grants to the confirmed instance. Keep peer credentials out of TypeScript and persistent storage.
+  - Files: Go `bots/`, web `components/settings/SecuritySection.tsx`, `docs/SECURITY.md`.
+  - Verify: Pair each bot independently. Deny or revoke one without affecting the other. Restart Vibe and reject stale grants. Declining leaves no access.
+- [ ] **BOT-5 — Publish authoritative presence and selection** · Deps: BOT-2
+  - Build: Report visible, minimized and closing from Tauri. Combine canvas readiness, selection revision, nullable workspace and session IDs and mode in Go. Clear stale selection during navigation. Never infer focus from recency.
+  - Files: `apps/desktop/src-tauri/src/main.rs`, web `pages/WorkspacePage.tsx`, `store/{workspace,session}-store.tsx`, Go `bots/`.
+  - Verify: Switch folders, sessions, Chat, Code, Vibe Mode and Cockpit. An unfocused visible window stays visible. No prompt, draft, attachment or file content enters presence.
+- [ ] **BOT-6 — Serve a read-only snapshot and ordered events** · Deps: BOT-4, BOT-5
+  - Build: Mount a restricted Go adapter isolated from operator routes. Enforce loopback peer, exact Host, timing-safe launch authentication and per-operation scope. Send a snapshot and bounded ordered updates. Expire streams on revocation.
+  - Files: Go `httpapi/{router,middleware,bots.routes}.go`, `bots/`, route tests, `docs/API.md`.
+  - Verify: A presence grant can read only consented fields. Reject operator endpoints, writes, wrong peers and expired grants. Reconnect after a gap using a snapshot without replaying actions.
+- [ ] **BOT-7 — Prove Mammoth P0 with real processes** · Deps: BOT-6
+  - Build: Exercise the Mammoth Go client and Vibe in both startup orders. Record synthetic selection and visibility traces with both revisions.
+  - Files: `scripts/smoke/`, `docs/TESTING.md`.
+  - Verify: Switch, minimize, restore, revoke and restart. Confirm correct IDs, no stale access, no media capture, turns, provider calls or project changes.
+- [ ] **BOT-8 — Prove Sabretooth P0 and pin the P1 target** · Deps: BOT-6
+  - Build: Repeat the real read-only exchange with Sabretooth Go. Expose the authorized identity for explicit goal binding. Distinguish the selected tab from a previously confirmed workspace.
+  - Files: Go `bots/`, `scripts/smoke/`, `docs/TESTING.md`.
+  - Verify: Revoke and restart in both launch orders. A tab switch never retargets a goal. A missing, replaced or revoked target blocks future dispatch. Count zero created sessions, turns, jobs and mutations.
+
+### Shared presentation and execution services
+
+- [ ] **BOT-9 — Host distinct sibling avatars in the existing canvas** · Deps: BOT-6
+  - Build: Consume pinned, reviewed component exports with scoped CSS and one React runtime. Use a common accessible 64 px slot per bot. Default to Mammoth’s blue Clover and Sabretooth’s amber fanged Cat. Support either alone, both or neither.
+  - Files: Web `components/canvas/{AgentWorkspace,AgentFeed}.tsx`, bot host and tests, `DESIGN.md`.
+  - Verify: Check both themes, keyboard, reduced motion, distinct names and states, and the two-second thinking orb. Preserve composer drafts, attachments, scroll and focus. No preview entry points or hardcoded sibling paths.
+- [ ] **BOT-10 — Transfer each avatar between canvas and HUD** · Deps: BOT-9
+  - Build: Use per-bot host generations, readiness, release acknowledgement and expiring display grants. Each sibling owns its 96 px avatar in a 144 px desktop HUD while Vibe is minimized or closed. Restore the intended conversation only on deliberate activation.
+  - Files: Go `bots/`, web canvas host, Tauri window events, `docs/TESTING.md`.
+  - Verify: Exercise Mammoth P1 and Sabretooth P4 independently through close, reopen, rapid switches and crashed peers. No duplicate avatar, focus theft or action on restore. Pausing a goal never toggles Mammoth’s shutter.
+- [ ] **BOT-11 — Persist caller-scoped action receipts** · Deps: BOT-6
+  - Build: Store peer, stable intent ID, payload digest, authorized target, expiry and outcome before dispatch. Correlate created sessions and run IDs. Expose scoped lookup and reconcile interrupted writes. Keep unknown outcomes blocked.
+  - Files: Shared action schemas, Go `db/{migrations,queries}.go`, `bots/`, `docs/DATABASE.md`, `docs/API.md`.
+  - Verify: Concurrent duplicates return one receipt. Conflicting reuse fails. Lose the acknowledgement, crash before recording a run ID and recover without resubmission. Peers cannot read each other’s records.
+- [ ] **BOT-12 — Delegate approved turns through the existing engine** · Deps: BOT-11, VB-2, VB-11
+  - Build: Require a reviewed Mammoth intent (MAM-4) or a pinned Sabretooth goal with an enforceable allowance and stop path (SAB-1–SAB-3). Recheck scope, identity, session kind, permission mode and busy state in Go. Resolve or create the intended session once. Vibe owns the stream, questions, plan approval, tool policy, jail, sandbox and snapshots. Test with fixtures until the caller’s gates pass.
+  - Files: Go `bots/`, `services/sessions.go`, `httpapi/{sessions.routes,chat.routes}.go`, integration tests.
+  - Verify: Exercise denial, stale context, disconnect and session conflict. Preserve workspace-free Chat and existing Code and Vibe Mode defaults. No new tool, implicit approval or automatic retry.
+- [ ] **BOT-13 — Reuse explicit Force launch and review** · Deps: BOT-11, P5.10, MR-16
+  - Build: Require a separately authorized Force choice and existing launch checks. Correlate status, stop, selected workers, branch tips, diffs and report. Preserve the Captain, worker worktrees and human Apply decision.
+  - Files: Go `httpapi/force.routes.go`, `force/{runtime,apply}.go`, Force tests, `docs/API.md`.
+  - Verify: A normal turn never launches Force. Reject wrong targets and stale selections. A verdict, accepted report or goal cannot implicitly apply, commit, push or deploy.
+
+### Mammoth · ambient assistance in Vibe
+
+- [ ] **MAM-1 — Supply minimal context for Mammoth P2–P3** · Deps: BOT-7
+  - Build: Grant selected context separately from presence. Return bounded change counts, run status, sanitized failure category and freshness. Invalidate pending suggestions when selection, launch or access changes.
+  - Files: Go `bots/`, session, diff and Force services, shared schemas and `docs/API.md`.
+  - Verify: Test stale replies, quiet idle time, missing Git, disconnected Vibe and Chat with no workspace. No raw patch, terminal log, transcript or draft crosses the bridge.
+- [ ] **MAM-2 — Render suggestions and route explicit replies** · Deps: MAM-1, BOT-10
+  - Build: Bind display-only messages to origin, suggestion ID, destination and expiry. Route an explicit Mammoth reply through Vibe Go to Mammoth. Leave ordinary composer submissions on the existing path.
+  - Files: Web `components/canvas/AgentFeed.tsx`, `components/composer/FloatingComposer.tsx`, Go `bots/`, shared message fixtures.
+  - Verify: Complete Mammoth P3 with one suggestion and one reply in the correct conversation. Dismissal, silence, display, restart and HUD activation never invoke `POST /chat`.
+- [ ] **MAM-3 — Reflect Mammoth P4 privacy controls** · Deps: MAM-2
+  - Build: Present separate camera, microphone, one-shot screen and remote evaluation opt-ins in Settings. Mirror the authoritative shutter and consent generation from Mammoth. Clear pending effects on closure or disconnect.
+  - Files: Web `components/settings/`, canvas host, Go `bots/`, `docs/SECURITY.md`.
+  - Verify: Pairing never enables sensing. Test refusal, revocation, shutter during a pending cue and late callbacks. Vibe receives no raw media and cannot reopen capture on reconnect.
+- [ ] **MAM-4 — Confirm one reviewed handoff for Mammoth P5** · Deps: MAM-3, BOT-12, BOT-13
+  - Build: Show the editable prompt, target, mode and action. Bind acceptance to the final content, selection revision and short-lived approval in Go. Invalidate on change. Require a separate Force choice.
+  - Files: Web canvas approval controls, Go `bots/`, shared intent tests, `docs/TESTING.md`.
+  - Verify: A failing-build suggestion creates one intended turn on acceptance. Editing after approval, dismissal, expiry, wrong session, repeated clicks and disconnect never create an extra run. Plan, tool and Apply approvals remain separate.
+- [ ] **MAM-5 — Mirror authorized voice activity for Mammoth P6** · Deps: MAM-4
+  - Build: Show the composer effect from state and numeric level only. Hand presentation back to the HUD when minimized. Keep capture, playback and interruption in Mammoth. Bind a spoken response to one current reviewed proposal.
+  - Files: Web composer and canvas host, Go `bots/`, shared activity schema, `DESIGN.md`.
+  - Verify: Test interruption, shutter, ambiguous assent and session switch. Require canvas confirmation when ambiguous. Only one effect appears and no audio stream enters Vibe.
+
+### Sabretooth · bounded engineering goals in Vibe
+
+- [ ] **SAB-1 — Negotiate a hard per-action allowance for Sabretooth P2** · Deps: BOT-8, BOT-11, C2
+  - Build: Bind goal revision, approved workspace, allowed operations, expiry, token and API cost reservations to one action. Report enforceable bounds and final usage by receipt. Sabretooth owns cumulative limits. Reject unknown prices or unbounded requests.
+  - Files: Shared allowance schema, Go `bots/`, `services/usage.go`, `docs/API.md`.
+  - Verify: Test exact fit, one unit over, stale revision, conflicting reservations, duplicate settlement and a missing price. Unknown cost stays unknown. A mere usage report cannot authorize spending.
+- [ ] **SAB-2 — Enforce delegated limits across Vibe calls** · Deps: SAB-1, BOT-12, BOT-13, MR-14
+  - Build: Enforce the accepted allowance before billable work across planning, execution, concurrent workers, corrections and fallback. The baseline Force `token_ceiling` is zero (unlimited). Require a proven upper bound or disable that operation. Preserve normal interactive defaults.
+  - Files: Go `agent/`, `force/{runtime,budgets}.go`, `bots/`, usage and concurrency tests.
+  - Verify: Exhaust the shared allowance mid-run with counting providers. Race workers, retry a correction, disconnect and expire the deadline. No excess call starts. A denied Force run creates no worker.
+- [ ] **SAB-3 — Track and stop the exact delegated run** · Deps: SAB-2
+  - Build: Expose scoped stop and terminal reconciliation for single turns. Reconcile the documented `POST /runs/{id}/stop` with its absence from the baseline router. Reuse Force stop. Keep cancellation pending until confirmed and retain final charges.
+  - Files: Go `httpapi/{router,chat.routes,force.routes}.go`, `bots/`, `docs/API.md`.
+  - Verify: Complete Sabretooth P2 with bounded Code, approved Vibe planning and explicit Force runs. Stop a live turn and Force run, reject another caller’s stop and reconnect after a lost response without launching a replacement.
+- [ ] **SAB-4 — Return candidate-bound evidence for Sabretooth P3** · Deps: SAB-3, MR-11, MR-16
+  - Build: Reuse matching structured verification evidence. For missing coverage expose only approved declarative checks through the existing sandbox and policy path. Bind criterion, revision, runner, result and redacted output to the exact workspace digest or combined worker tips.
+  - Files: Go `agent/verification.go`, `httpapi/chat_verification.go`, `force/candidate.go`, shared evidence fixtures, `docs/API.md`.
+  - Verify: Exercise tests, builds, lint, health probes and unsupported checks. Reject mixed candidates, stale tips and missing, skipped or denied results. A Captain pass cannot replace required evidence.
+- [ ] **SAB-5 — Guard checkpoints, Apply and rollback** · Deps: SAB-4, P2.9, VB-4
+  - Build: Bind named checkpoints to verified content. Check current tree and authorization atomically before restore. Distinguish a pre-turn `turn_snapshot_id` from a review `snapshot_id` whose discard restores toward HEAD. Record the undo checkpoint and verify again after approved Apply or restore.
+  - Files: Go `services/{checkpoints,snapshots}.go`, `httpapi/diff.routes.go`, `force/apply.go`, regression tests.
+  - Verify: Complete a two-iteration build-test-fix loop. Regress and restore a known good tree. Preserve unrelated edits, refuse missing or stale checkpoints and confirm three identical failures cause no fourth dispatch.
+- [ ] **SAB-6 — Connect the canvas to Mission Control for Sabretooth P4** · Deps: SAB-5, BOT-10
+  - Build: Show scoped stage and check status in the bound conversation. Open the matching goal deliberately. Keep Pause, Resume, Steer and Abort authoritative in Sabretooth Go. Reflect pending cancellation and clear working indicators during cloud waits.
+  - Files: Web canvas host, shared goal status schema, Go `bots/`, `docs/TESTING.md`.
+  - Verify: Switch tabs mid-goal, pause, steer, resume and abort. Reconnect both processes. Confirm the original target, one run history, unchanged draft and no implicit approval or budget increase.
+- [ ] **SAB-7 — Verify factory handoffs for Sabretooth P5–P6** · Deps: SAB-6
+  - Build: Exercise approved bot, coding-agent and training templates through the existing workspace services. Return only the approved versioned artifact reference. Keep runner credentials, submission keys, polling and GPU accounting in Sabretooth.
+  - Files: Go bridge fixtures, `scripts/smoke/`, `docs/TESTING.md`.
+  - Verify: Simulate a lost submission response, restart and OOM. Trace one job per intended attempt, zero model calls while polling and a Vibe configuration fix only after reconciliation. Verify disconnected Vibe blocks edits while job accounting continues. Label dry-run and live results separately.
+
+### Joint release checks · both P7
+
+- [ ] **BOT-14 — Exercise independent upgrades and coexistence** · Deps: MAM-5, SAB-7
+  - Build: Record supported revisions, capability matrix and safe fallbacks for Vibe alone, each bot alone with Vibe and all three together. Include missing or incompatible peers, both startup orders, suspend and revocation.
+  - Files: `scripts/smoke/`, `docs/TESTING.md`, `docs/SECURITY.md`.
+  - Verify: On Linux, check focus, themes, reduced motion, restart and independent shutdown. Revoke one bot while the other works. Verify no crossed grants, stale displays, secret leakage or unsolicited turns. Exercise optional Mammoth notification suppression if available.
+
+**Phase 10A acceptance.** Record each sibling’s real P0 exchange separately before enabling its later capabilities. Demonstrate one approved Mammoth handoff and one bounded Sabretooth correction with independent evidence. Keep fixtures and live traces distinct. BOT-14 covers coexistence and does not gate either sibling’s independent P0.
+
 ## Phase 11 — Document retrieval
 
 Source: `advance-features.md §2`.
@@ -752,6 +886,12 @@ HD-3 → MR-1 → MR-2 → MR-3 → MR-4 → MR-5 → MR-6 (also C2) → MR-7 (a
 MR-4 → MR-12 ; MR-7 + MR-12 → MR-11 → MR-13 → MR-14 → MR-16 → MR-15
 MR-15 + MA-2 + RG-2 → MA-3
 C0 + TH-2 → TH-5 → TH-6
+HD-7 + C3 → BOT-1 → BOT-2 → BOT-3 → BOT-4
+BOT-2 → BOT-5 ; BOT-4 + BOT-5 → BOT-6 → BOT-7 / BOT-8 / BOT-9 / BOT-11
+BOT-9 → BOT-10 ; BOT-11 → BOT-12 / BOT-13
+BOT-7 → MAM-1 ; MAM-1 + BOT-10 → MAM-2 → MAM-3 ; MAM-3 + BOT-12 + BOT-13 → MAM-4 → MAM-5
+BOT-8 + BOT-11 + C2 → SAB-1 ; SAB-1 + BOT-12 + BOT-13 + MR-14 → SAB-2 → SAB-3 → SAB-4 → SAB-5
+SAB-5 + BOT-10 → SAB-6 → SAB-7 ; MAM-5 + SAB-7 → BOT-14
 VB-11 + P5.10 → MA-1 → MA-5
 TU-1 → TU-2 → TU-3 → TU-4 → TU-5 ; VB-3 → BR-1 ; BR-2 → BR-3 → BR-4
 SK-1 → SK-2 → SK-3 → SK-4 → SK-5 → SK-6 → SK-7 → WS-1
