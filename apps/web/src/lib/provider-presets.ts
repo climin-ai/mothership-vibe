@@ -11,7 +11,7 @@ export interface PopularProviderPreset {
   id?: string;
 }
 
-// Routes match the first protocol listed for each endpoint in providors.md.
+// Routes match the first protocol listed for each endpoint in providers.md.
 export const POPULAR_PROVIDERS: PopularProviderPreset[] = [
   {
     name: 'OpenRouter',

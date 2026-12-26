@@ -4,7 +4,7 @@ import { POPULAR_PROVIDERS, providerTier, saveProviderTier } from '../provider-p
 import { filterModels } from '../model-filters';
 
 it('includes every reference provider and a blank custom route', () => {
-  const names = readFileSync(new URL('../../../../../providors.md', import.meta.url), 'utf8')
+  const names = readFileSync(new URL('../../../../../providers.md', import.meta.url), 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('| ['))
     .map((line) => line.split(']')[0]?.slice(3));

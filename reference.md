@@ -20,12 +20,12 @@ Each application has an independent Linux process lifetime, settings and local d
 
 ## Read the three projects together
 
-The links below pin the sibling revisions used to plan Phase 10A. Check the current revisions before changing a contract. Each repository controls its own behavior and release evidence.
+The development references follow each sibling’s `main` branch. The other sibling links pin the revisions used to plan Phase 10A. Check the current revisions before changing a contract. Each repository controls its own behavior and release evidence.
 
 | Source | Vibe | Mammoth · 7c4fbd7 | Sabretooth · 4a750a6 |
 | --- | --- | --- | --- |
 | Product requirements | [Vibe PRD](./PRD.md) | [Ambient companion](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/prd.md) | [Goal-driven engineer](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/prd-sabretooth.md) |
-| Development rules | [Project rules](./AGENTS.md) and [language ownership](./languages.md) | [Mammoth reference](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/referance.md) | [Sabretooth reference](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/referance.md) |
+| Development rules | [Project rules](./AGENTS.md) and [language ownership](./languages.md) | [Mammoth reference](https://github.com/climin-ai/mammoth/blob/main/reference.md) | [Sabretooth reference](https://github.com/climin-ai/sabretooth/blob/main/reference.md) |
 | Runtime | [Architecture](./ARCHITECTURE.md) | [Presence, consent and initiative](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/architecture.md) | [Contracts, ledger and verification](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/architecture.md) |
 | Interface | [Vibe design system](./DESIGN.md) | [Clover, shutter and speech](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/design.md) | [Cat, progress and steering](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/design.md) |
 | Implementation order | [Phase 10A](./PLAN.md#phase-10a--mammoth-and-sabretooth-integration) | [Mammoth P0–P7](https://github.com/climin-ai/mammoth/blob/7c4fbd7e6524f9469cb116b74af2f3e97229cc1c59c3176d6ca0013e158c22d8/plan.md) | [Sabretooth P0–P7](https://github.com/climin-ai/sabretooth/blob/4a750a61bf206733cd2838848329ca6250977fea211918131b52a92356574289/plan.md) |
